@@ -1,0 +1,173 @@
+const multer = require('multer');
+const fs = require('fs');
+const path = require('path');
+const { encryptBuffer, decryptBuffer } = require('./cryptoService');
+require('dotenv').config();
+
+// Environment variable configuration
+const UPLOADS_BASE_PATH = process.env.UPLOADS_BASE_PATH;
+const UPLOAD_DIR_NAME = process.env.UPLOAD_DIR_NAME || 'uploads';
+// Public, unauthenticated directory for branding assets (favicon, login logo, faculty logo) —
+// served statically, separate from the private/authenticated uploads directory above.
+const PUBLIC_UPLOAD_DIR_NAME = process.env.PUBLIC_UPLOAD_DIR_NAME || 'public-uploads';
+
+// Files are held in memory just long enough to be encrypted and written to disk by the
+// route handler (see fileRoutes.js) — plaintext is never written to disk. Suitable at the
+// 50MB limit below; a genuinely large-file use case would need a streaming cipher instead.
+const storage = multer.memoryStorage();
+
+// Configure multer with storage options
+const upload = multer({
+    storage: storage,
+    limits: {
+        fileSize: 50 * 1024 * 1024 // 50MB limit
+    },
+    fileFilter: (req, file, cb) => {
+        // Whitelist common safe types (extend via env if needed)
+        const allowed = [
+            'image/png', 'image/jpeg', 'image/gif', 'image/webp', 'image/svg+xml',
+            'application/pdf', 'text/plain'
+        ];
+        if (allowed.includes(file.mimetype)) return cb(null, true);
+        return cb(new Error('Unsupported file type'));
+    }
+});
+
+/**
+ * Generate a unique on-disk filename for an upload, preserving its extension.
+ * @param {string} originalname
+ * @returns {string}
+ */
+const generateUniqueFilename = (originalname) => {
+    const timestamp = Date.now();
+    const randomString = Math.random().toString(36).substring(2);
+    const fileExtension = path.extname(originalname);
+    return `${timestamp}_${randomString}${fileExtension}`;
+};
+
+/**
+ * Encrypt a buffer and write it to the private uploads directory under a unique filename.
+ * @param {Buffer} buffer - Plaintext file contents
+ * @param {string} originalname - Original filename, used only to preserve the extension
+ * @returns {Promise<string>} The generated filename the encrypted file was saved under
+ */
+const saveEncryptedUpload = async (buffer, originalname) => {
+    const filename = generateUniqueFilename(originalname);
+    const encrypted = encryptBuffer(buffer);
+    await fs.promises.writeFile(getFilePath(filename), encrypted);
+    return filename;
+};
+
+/**
+ * Read and decrypt a file from the private uploads directory.
+ * @param {string} filename
+ * @returns {Promise<Buffer>} Plaintext file contents
+ */
+const readEncryptedUpload = async (filename) => {
+    const encrypted = await fs.promises.readFile(getFilePath(filename));
+    return decryptBuffer(encrypted);
+};
+
+/**
+ * Initialize the uploads directory
+ * @returns {Promise<void>}
+ */
+const initializeUploadsDirectory = async () => {
+    const uploadsDir = path.join(__dirname, '../../../', UPLOAD_DIR_NAME);
+    try {
+        await fs.promises.mkdir(uploadsDir, { recursive: true });
+        console.log('Uploads directory created/verified:', uploadsDir);
+    } catch (err) {
+        console.error('Error creating uploads directory:', err);
+        throw err;
+    }
+};
+
+/**
+ * Delete a file from the uploads directory
+ * @param {string} filename - The name of the file to delete
+ * @returns {Promise<void>}
+ */
+const deleteFile = async (filename) => {
+    const filePath = path.join(__dirname, '../../../', UPLOAD_DIR_NAME, filename);
+    try {
+        await fs.promises.unlink(filePath);
+        console.log(`File deleted: ${filename}`);
+    } catch (err) {
+        console.error(`Error deleting file ${filename}:`, err);
+        throw err;
+    }
+};
+
+/**
+ * Get the full path to a file in the uploads directory
+ * @param {string} filename - The name of the file
+ * @returns {string} - The full path to the file
+ */
+const getFilePath = (filename) => {
+    return path.join(__dirname, '../../../', UPLOAD_DIR_NAME, filename);
+};
+
+/**
+ * Full path to the public (unauthenticated) uploads directory.
+ * @returns {string}
+ */
+const getPublicUploadsDir = () => path.join(__dirname, '../../../', PUBLIC_UPLOAD_DIR_NAME);
+
+/**
+ * Initialize the public uploads directory
+ * @returns {Promise<void>}
+ */
+const initializePublicUploadsDirectory = async () => {
+    const publicDir = getPublicUploadsDir();
+    try {
+        await fs.promises.mkdir(publicDir, { recursive: true });
+        console.log('Public uploads directory created/verified:', publicDir);
+    } catch (err) {
+        console.error('Error creating public uploads directory:', err);
+        throw err;
+    }
+};
+
+/**
+ * Decrypt a file already in the private uploads directory and write the plaintext into
+ * the public uploads directory, so it can be served without authentication (branding
+ * assets only). The public copy is intentionally NOT encrypted — it's meant to be
+ * publicly readable, and express.static serves raw bytes with no decryption step.
+ * @param {string} filename - The name of the file, as stored in the private uploads directory
+ * @returns {Promise<void>}
+ */
+const copyToPublicUploads = async (filename) => {
+    const plaintext = await readEncryptedUpload(filename);
+    const dest = path.join(getPublicUploadsDir(), filename);
+    await fs.promises.writeFile(dest, plaintext);
+};
+
+/**
+ * Remove a file from the public uploads directory (e.g. when unset or replaced).
+ * @param {string} filename
+ * @returns {Promise<void>}
+ */
+const deleteFromPublicUploads = async (filename) => {
+    const dest = path.join(getPublicUploadsDir(), filename);
+    try {
+        await fs.promises.unlink(dest);
+    } catch (err) {
+        if (err.code !== 'ENOENT') throw err;
+    }
+};
+
+module.exports = {
+    upload,
+    initializeUploadsDirectory,
+    deleteFile,
+    getFilePath,
+    saveEncryptedUpload,
+    readEncryptedUpload,
+    UPLOADS_BASE_PATH,
+    PUBLIC_UPLOAD_DIR_NAME,
+    getPublicUploadsDir,
+    initializePublicUploadsDirectory,
+    copyToPublicUploads,
+    deleteFromPublicUploads
+};

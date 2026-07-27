@@ -1,0 +1,1266 @@
+import React, { useState, useEffect } from 'react';
+import api, { buildFileUrl, buildPublicAssetUrl } from '../api/client';
+import { getConfigSync } from '../config/appConfig';
+import { useRoles } from '../hooks/useRoles';
+
+function PreferencesTab({ userData, accessiblePages = {} }) {
+    const { canManageUsers } = useRoles(userData);
+    const [error, setError] = useState('');
+
+    // Sub-section navigation
+    const [activeSubTab, setActiveSubTab] = useState(() => {
+        return localStorage.getItem('preferencesActiveSubTab') || 'notifications';
+    });
+
+    const [preferences, setPreferences] = useState({
+        faculty_logo_file_id: null,
+        user_image_file_id: null,
+        favicon_file_id: null,
+        login_logo_file_id: null,
+        theme: 'light',
+        language: 'en',
+        notifications: true,
+        auto_save: true,
+        default_view: 'facilities',
+        ticket_notification_user_ids: '',
+        project_info_user_ids: '',
+        user_management_user_ids: ''
+    });
+
+    // Image handling states
+    const [facultyLogo, setFacultyLogo] = useState('');
+    const [userImage, setUserImage] = useState('');
+    const [favicon, setFavicon] = useState('');
+    const [loginLogo, setLoginLogo] = useState('');
+    const [userFiles, setUserFiles] = useState([]);
+    const [allUsers, setAllUsers] = useState([]);
+    const [showTicketDropdown, setShowTicketDropdown] = useState(false);
+    const [showProjectDropdown, setShowProjectDropdown] = useState(false);
+    const [showManagementDropdown, setShowManagementDropdown] = useState(false);
+
+    // Page access state
+    const [pages, setPages] = useState([]);
+    const [loadingPages, setLoadingPages] = useState(false);
+    const [editingPage, setEditingPage] = useState(null);
+    const [pageRoles, setPageRoles] = useState('');
+    const [pageEnabled, setPageEnabled] = useState(true);
+
+    // Handle sub-tab changes
+    const handleSubTabChange = (subTab) => {
+        setActiveSubTab(subTab);
+        localStorage.setItem('preferencesActiveSubTab', subTab);
+    };
+
+    const fetchAllUsers = async () => {
+        try {
+            const response = await api.get('/users');
+            const users = Array.isArray(response.data) ? response.data : (response.data?.users || []);
+            setAllUsers(users);
+        } catch (err) {
+            console.error('Error fetching users:', err);
+            setAllUsers([]);
+        }
+    };
+
+    const fetchUserFiles = async () => {
+        try {
+            const response = await api.get('/files', { cache: true, ttl: 60000 });
+            console.log('Files API response:', response.data); // Debug log
+
+            // Get all files and filter for images
+            const allFiles = response.data || [];
+            const imageFiles = allFiles.filter(file => {
+                // Check multiple possible fields for image type
+                const hasImageCategory = file.file_category === 'image';
+                const hasImageType = file.file_type && file.file_type.startsWith('image/');
+                const hasImageMimetype = file.mimetype && file.mimetype.startsWith('image/');
+                const hasImageExtension = file.original_name && /\.(jpg|jpeg|png|gif|svg|webp|ico|bmp)$/i.test(file.original_name);
+
+                return hasImageCategory || hasImageType || hasImageMimetype || hasImageExtension;
+            });
+
+            console.log('Filtered image files:', imageFiles); // Debug log
+            setUserFiles(imageFiles);
+            setError('');
+        } catch (err) {
+            console.error('Error fetching user files:', err);
+            if (err.response?.status !== 404) {
+                setError('Failed to load user files');
+            }
+            setUserFiles([]);
+        }
+    };
+
+    const fetchUserPreferences = async () => {
+        try {
+            const response = await api.get('/user-preferences');
+            const prefs = response.data;
+
+            setPreferences({
+                faculty_logo_file_id: prefs.faculty_logo_file_id,
+                user_image_file_id: prefs.user_image_file_id,
+                favicon_file_id: prefs.favicon_file_id,
+                login_logo_file_id: prefs.login_logo_file_id,
+                theme: prefs.theme || 'light',
+                language: prefs.language || 'en',
+                notifications: prefs.notifications !== undefined ? prefs.notifications : true,
+                auto_save: prefs.auto_save !== undefined ? prefs.auto_save : true,
+                default_view: prefs.default_view || 'facilities',
+                ticket_notification_user_ids: prefs.ticket_notification_user_ids || '',
+                project_info_user_ids: prefs.project_info_user_ids || '',
+                user_management_user_ids: prefs.user_management_user_ids || ''
+            });
+
+            localStorage.removeItem('facultyLogo');
+            localStorage.removeItem('facilityLogo');
+            localStorage.removeItem('userImage');
+            localStorage.removeItem('faviconUrl');
+            localStorage.removeItem('loginLogoUrl');
+            setFacultyLogo('');
+            setUserImage('');
+            setFavicon('');
+            setLoginLogo('');
+
+            if (prefs.faculty_logo_path) {
+                const url = buildPublicAssetUrl(prefs.faculty_logo_path);
+                setFacultyLogo(url);
+                localStorage.setItem('facultyLogo', url);
+            }
+
+            if (prefs.user_image_path) {
+                const url = buildFileUrl(prefs.user_image_path);
+                setUserImage(url);
+                localStorage.setItem('userImage', url);
+            }
+
+            if (prefs.favicon_path) {
+                const url = buildPublicAssetUrl(prefs.favicon_path);
+                setFavicon(url);
+                localStorage.setItem('faviconUrl', url);
+                updateFavicon(url);
+            }
+
+            if (prefs.login_logo_path) {
+                const url = buildPublicAssetUrl(prefs.login_logo_path);
+                setLoginLogo(url);
+                localStorage.setItem('loginLogoUrl', url);
+            }
+
+            setError('');
+        } catch (err) {
+            setError('Failed to load user preferences');
+            console.error('Error fetching user preferences:', err);
+        }
+    };
+
+    const updateFavicon = (url) => {
+        // Remove existing favicon links
+        const existingLinks = document.querySelectorAll('link[rel*="icon"]');
+        existingLinks.forEach(link => link.remove());
+
+        // Create new favicon link
+        const link = document.createElement('link');
+        link.rel = 'icon';
+        link.href = url;
+        document.head.appendChild(link);
+
+        // Also update apple-touch-icon
+        const appleLink = document.createElement('link');
+        appleLink.rel = 'apple-touch-icon';
+        appleLink.href = url;
+        document.head.appendChild(appleLink);
+    };
+
+    const handleFileSelection = async (type, fileId) => {
+        const selectedFile = userFiles.find(file => file.id === parseInt(fileId));
+        if (selectedFile) {
+            const updatedPreferences = { ...preferences };
+
+            if (type === 'faculty') {
+                updatedPreferences.faculty_logo_file_id = parseInt(fileId);
+                const url = buildPublicAssetUrl(selectedFile.file_name || selectedFile.file_path);
+                setFacultyLogo(url);
+                localStorage.setItem('facultyLogo', url);
+            } else if (type === 'user') {
+                updatedPreferences.user_image_file_id = parseInt(fileId);
+                const url = buildFileUrl(selectedFile.file_name || selectedFile.file_path);
+                setUserImage(url);
+                localStorage.setItem('userImage', url);
+            } else if (type === 'favicon') {
+                updatedPreferences.favicon_file_id = parseInt(fileId);
+                const url = buildPublicAssetUrl(selectedFile.file_name || selectedFile.file_path);
+                setFavicon(url);
+                localStorage.setItem('faviconUrl', url);
+                updateFavicon(url);
+            } else if (type === 'login') {
+                updatedPreferences.login_logo_file_id = parseInt(fileId);
+                const url = buildPublicAssetUrl(selectedFile.file_name || selectedFile.file_path);
+                setLoginLogo(url);
+                localStorage.setItem('loginLogoUrl', url);
+            }
+
+            setPreferences(updatedPreferences);
+
+            // Auto-save the preference
+            await savePreferences(updatedPreferences);
+
+            // Trigger a page refresh to update the dashboard (except for favicon and login logo)
+            if (type !== 'favicon' && type !== 'login') {
+                window.location.reload();
+            }
+        }
+    };
+
+    const handleRemoveImage = async (type) => {
+        const updatedPreferences = { ...preferences };
+
+        if (type === 'faculty') {
+            updatedPreferences.faculty_logo_file_id = null;
+            setFacultyLogo('');
+            localStorage.removeItem('facultyLogo');
+        } else if (type === 'user') {
+            updatedPreferences.user_image_file_id = null;
+            setUserImage('');
+            localStorage.removeItem('userImage');
+        } else if (type === 'favicon') {
+            updatedPreferences.favicon_file_id = null;
+            setFavicon('');
+            localStorage.removeItem('faviconUrl');
+            // Reset to default favicon
+            const { apiBasePath } = getConfigSync();
+            const defaultFavicon = `${window.location.origin}${apiBasePath || ''}/favicon.ico`;
+            updateFavicon(defaultFavicon);
+        } else if (type === 'login') {
+            updatedPreferences.login_logo_file_id = null;
+            setLoginLogo('');
+            localStorage.removeItem('loginLogoUrl');
+        }
+
+        setPreferences(updatedPreferences);
+
+        // Auto-save the preference
+        await savePreferences(updatedPreferences);
+
+        // Trigger a page refresh to update the dashboard (except for favicon and login logo)
+        if (type !== 'favicon' && type !== 'login') {
+            window.location.reload();
+        }
+    };
+
+    const savePreferences = async (prefsToSave = preferences) => {
+        try {
+            await api.put('/user-preferences', prefsToSave);
+            setError('');
+            return true;
+        } catch (err) {
+            setError('Failed to save preferences. Please try again.');
+            console.error('Error saving preferences:', err);
+            return false;
+        }
+    };
+
+    const fetchPages = async () => {
+        setLoadingPages(true);
+        try {
+            const response = await api.get('/page-access');
+            if (response.data.success) {
+                setPages(response.data.pages || []);
+            }
+        } catch (err) {
+            console.error('Error fetching pages:', err);
+        } finally {
+            setLoadingPages(false);
+        }
+    };
+
+    const handleEditPage = (page) => {
+        setEditingPage(page);
+        setPageRoles(page.allowed_roles || '');
+        setPageEnabled(page.is_enabled === 1);
+    };
+
+    const handleSavePage = async () => {
+        if (!editingPage) return;
+
+        try {
+            await api.patch(`/page-access/${editingPage.id}`, {
+                allowed_roles: pageRoles || null,
+                is_enabled: pageEnabled ? 1 : 0
+            });
+
+            // Refresh pages list
+            await fetchPages();
+            setEditingPage(null);
+            setPageRoles('');
+            setPageEnabled(true);
+        } catch (err) {
+            console.error('Error saving page:', err);
+            setError('Failed to update page access');
+        }
+    };
+
+    useEffect(() => {
+        // Fetch user preferences, files, and all users on component mount
+        fetchUserPreferences();
+        fetchUserFiles();
+        fetchAllUsers();
+    }, []);
+
+    useEffect(() => {
+        // Fetch pages when Features tab is active
+        if (activeSubTab === 'features') {
+            fetchPages();
+        }
+    }, [activeSubTab]);
+
+    const canRemoveUser = (field, userId) => {
+        // For all notification fields, check if user has developer/admin/facility_manager role
+        const user = allUsers.find(u => String(u.id) === String(userId));
+        if (user) {
+            const userRoles = Array.isArray(user.roles) ? user.roles : [];
+            const roleNames = userRoles.map(r => typeof r === 'string' ? r : r.role).filter(Boolean);
+            // Cannot remove users with developer, administrator, or facility_manager roles
+            return !roleNames.some(role => ['developer', 'administrator', 'facility_manager'].includes(role));
+        }
+        return true;
+    };
+
+    const handleUserSelection = async (field, userId) => {
+        const currentIds = preferences[field] ? preferences[field].split(',').filter(id => id) : [];
+        const userIdStr = String(userId);
+
+        let updatedIds;
+        if (currentIds.includes(userIdStr)) {
+            // Check if user can be removed
+            if (!canRemoveUser(field, userId)) {
+                return; // Don't allow removal
+            }
+            // Remove user
+            updatedIds = currentIds.filter(id => id !== userIdStr);
+        } else {
+            // Add user
+            currentIds.push(userIdStr);
+            updatedIds = currentIds;
+        }
+
+        const updatedPreferences = {
+            ...preferences,
+            [field]: updatedIds.join(',')
+        };
+
+        setPreferences(updatedPreferences);
+
+        // Auto-save immediately
+        await savePreferences(updatedPreferences);
+    };
+
+    const isUserSelected = (field, userId) => {
+        const currentIds = preferences[field] ? preferences[field].split(',').filter(id => id) : [];
+        return currentIds.includes(String(userId));
+    };
+
+    const getDropdownState = (field) => {
+        if (field === 'ticket_notification_user_ids') return [showTicketDropdown, setShowTicketDropdown];
+        if (field === 'project_info_user_ids') return [showProjectDropdown, setShowProjectDropdown];
+        if (field === 'user_management_user_ids') return [showManagementDropdown, setShowManagementDropdown];
+        return [false, () => {}];
+    };
+
+    const renderUserSelectionSection = (title, description, field) => {
+        const selectedIds = preferences[field] ? preferences[field].split(',').filter(id => id) : [];
+        const selectedUsers = allUsers.filter(user => selectedIds.includes(String(user.id)));
+        const [showDropdown, setShowDropdown] = getDropdownState(field);
+
+        return (
+            <div style={{ marginBottom: '30px', padding: '20px', border: '1px solid #ddd', borderRadius: '8px', backgroundColor: '#f9f9f9' }}>
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '10px' }}>
+                    <h4 style={{ margin: 0 }}>{title}</h4>
+                    {canManageUsers && (
+                        <button
+                            onClick={() => setShowDropdown(!showDropdown)}
+                            style={{
+                                padding: '6px 12px',
+                                backgroundColor: '#007bff',
+                                color: 'white',
+                                border: 'none',
+                                borderRadius: '4px',
+                                cursor: 'pointer',
+                                fontSize: '13px'
+                            }}
+                        >
+                            {showDropdown ? 'Cancel' : '+ Add User'}
+                        </button>
+                    )}
+                </div>
+                <p style={{ margin: '0 0 15px 0', fontSize: '14px', color: '#666' }}>{description}</p>
+
+                {showDropdown && canManageUsers && (
+                    <div style={{ marginBottom: '15px' }}>
+                        <select
+                            onChange={(e) => {
+                                if (e.target.value) {
+                                    handleUserSelection(field, e.target.value);
+                                    e.target.value = '';
+                                    setShowDropdown(false);
+                                }
+                            }}
+                            style={{
+                                padding: '8px 12px',
+                                border: '1px solid #ccc',
+                                borderRadius: '4px',
+                                backgroundColor: 'white',
+                                fontSize: '14px',
+                                width: '100%'
+                            }}
+                        >
+                            <option value="">Select a user to add...</option>
+                            {allUsers
+                                .filter(user => !isUserSelected(field, user.id))
+                                .map(user => (
+                                    <option key={user.id} value={user.id}>
+                                        {user.username} - {user.first_name} {user.last_name} ({user.email})
+                                    </option>
+                                ))}
+                        </select>
+                    </div>
+                )}
+
+                {selectedUsers.length === 0 ? (
+                    <p style={{ margin: '0', fontSize: '14px', color: '#999', fontStyle: 'italic' }}>No users selected</p>
+                ) : (
+                    <ul style={{ margin: 0, padding: '0 0 0 20px', listStyleType: 'disc' }}>
+                        {selectedUsers.map(user => (
+                            <li key={user.id} style={{ marginBottom: '8px', fontSize: '14px' }}>
+                                <strong>{user.username}</strong> - {user.first_name} {user.last_name} ({user.email})
+                                {canManageUsers && canRemoveUser(field, user.id) && (
+                                    <button
+                                        onClick={() => handleUserSelection(field, user.id)}
+                                        style={{
+                                            marginLeft: '10px',
+                                            padding: '2px 8px',
+                                            backgroundColor: '#dc3545',
+                                            color: 'white',
+                                            border: 'none',
+                                            borderRadius: '3px',
+                                            cursor: 'pointer',
+                                            fontSize: '12px'
+                                        }}
+                                    >
+                                        Remove
+                                    </button>
+                                )}
+                            </li>
+                        ))}
+                    </ul>
+                )}
+            </div>
+        );
+    };
+
+    // Render sub-navigation
+    const renderSubNavigation = () => (
+        <div style={{
+            display: 'flex',
+            borderBottom: '1px solid #dee2e6',
+            marginBottom: '0',
+            backgroundColor: '#f8f9fa'
+        }}>
+            {accessiblePages['setup_preferences_notifications'] !== false && (
+                <div
+                    onClick={() => handleSubTabChange('notifications')}
+                    style={{
+                        padding: '10px 20px',
+                        cursor: 'pointer',
+                        backgroundColor: activeSubTab === 'notifications' ? '#ffffff' : 'transparent',
+                        fontWeight: activeSubTab === 'notifications' ? 'bold' : 'normal',
+                        border: activeSubTab === 'notifications' ? '1px solid #dee2e6' : 'none',
+                        borderBottom: activeSubTab === 'notifications' ? 'none' : '1px solid #dee2e6'
+                    }}
+                >
+                    📧 Notifications
+                </div>
+            )}
+            {accessiblePages['setup_preferences_appearance'] !== false && (
+                <div
+                    onClick={() => handleSubTabChange('appearance')}
+                    style={{
+                        padding: '10px 20px',
+                        cursor: 'pointer',
+                        backgroundColor: activeSubTab === 'appearance' ? '#ffffff' : 'transparent',
+                        fontWeight: activeSubTab === 'appearance' ? 'bold' : 'normal',
+                        border: activeSubTab === 'appearance' ? '1px solid #dee2e6' : 'none',
+                        borderBottom: activeSubTab === 'appearance' ? 'none' : '1px solid #dee2e6'
+                    }}
+                >
+                    🎨 Appearance
+                </div>
+            )}
+            {accessiblePages['setup_preferences_features'] !== false && (
+                <div
+                    onClick={() => handleSubTabChange('features')}
+                    style={{
+                        padding: '10px 20px',
+                        cursor: 'pointer',
+                        backgroundColor: activeSubTab === 'features' ? '#ffffff' : 'transparent',
+                        fontWeight: activeSubTab === 'features' ? 'bold' : 'normal',
+                        border: activeSubTab === 'features' ? '1px solid #dee2e6' : 'none',
+                        borderBottom: activeSubTab === 'features' ? 'none' : '1px solid #dee2e6'
+                    }}
+                >
+                    ⚙️ Features
+                </div>
+            )}
+            <div
+                onClick={() => handleSubTabChange('security')}
+                style={{
+                    padding: '10px 20px',
+                    cursor: 'pointer',
+                    backgroundColor: activeSubTab === 'security' ? '#ffffff' : 'transparent',
+                    fontWeight: activeSubTab === 'security' ? 'bold' : 'normal',
+                    border: activeSubTab === 'security' ? '1px solid #dee2e6' : 'none',
+                    borderBottom: activeSubTab === 'security' ? 'none' : '1px solid #dee2e6'
+                }}
+            >
+                🔒 Security
+            </div>
+        </div>
+    );
+
+    // Render Notifications subsection
+    const renderNotificationsSection = () => (
+        <div style={{ maxWidth: '800px' }}>
+
+            {renderUserSelectionSection(
+                '🎫 Ticket Notifications',
+                'Users who will receive email notifications when new support tickets are created',
+                'ticket_notification_user_ids'
+            )}
+
+            {renderUserSelectionSection(
+                '📋 Project Information Recipients',
+                'Users who will receive project updates and information',
+                'project_info_user_ids'
+            )}
+
+            {renderUserSelectionSection(
+                '👥 User Registration & Management',
+                'Users responsible for managing user registrations and account management',
+                'user_management_user_ids'
+            )}
+        </div>
+    );
+
+    // Render Appearance subsection
+    const renderAppearanceSection = () => (
+        <div style={{ maxWidth: '800px' }}>
+
+                {/* App Logo Upload */}
+                <div style={{ marginBottom: '30px', padding: '20px', border: '1px solid #ddd', borderRadius: '8px', backgroundColor: '#f9f9f9' }}>
+                    <h4 style={{ marginTop: 0, marginBottom: '15px' }}>App Logo</h4>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '15px', marginBottom: '15px' }}>
+                        {facultyLogo ? (
+                            <img
+                                src={facultyLogo}
+                                alt="App Logo Preview"
+                                style={{
+                                    height: '60px',
+                                    width: 'auto',
+                                    maxWidth: '150px',
+                                    objectFit: 'contain',
+                                    border: '1px solid #ccc',
+                                    borderRadius: '4px'
+                                }}
+                            />
+                        ) : (
+                            <div style={{
+                                height: '60px',
+                                width: '60px',
+                                backgroundColor: '#007bff',
+                                borderRadius: '8px',
+                                display: 'flex',
+                                alignItems: 'center',
+                                justifyContent: 'center',
+                                color: 'white',
+                                fontSize: '16px',
+                                fontWeight: 'bold'
+                            }}>
+                                {process.env.REACT_APP_NAME || 'App'}
+                            </div>
+                        )}
+                        <div>
+                            <p style={{ margin: 0, fontSize: '14px', color: '#666' }}>
+                                Select a logo from your uploaded files
+                            </p>
+                            <small style={{ color: '#888' }}>Choose from files you've uploaded to the system</small>
+                        </div>
+                    </div>
+                    <div style={{ display: 'flex', gap: '10px', alignItems: 'center' }}>
+                        <select
+                            value={preferences.faculty_logo_file_id || ''}
+                            onChange={(e) => handleFileSelection('faculty', e.target.value)}
+                            style={{
+                                padding: '8px 12px',
+                                border: '1px solid #ccc',
+                                borderRadius: '4px',
+                                backgroundColor: 'white',
+                                fontSize: '14px',
+                                minWidth: '200px'
+                            }}
+                        >
+                            <option value="">Select a file...</option>
+                            {userFiles.map(file => (
+                                <option key={file.id} value={file.id}>
+                                    {file.original_name}
+                                </option>
+                            ))}
+                        </select>
+                        {facultyLogo && (
+                            <button
+                                onClick={() => handleRemoveImage('faculty')}
+                                style={{
+                                    padding: '8px 16px',
+                                    backgroundColor: '#dc3545',
+                                    color: 'white',
+                                    border: 'none',
+                                    borderRadius: '4px',
+                                    cursor: 'pointer'
+                                }}
+                            >
+                                Remove
+                            </button>
+                        )}
+                    </div>
+                </div>
+
+                {/* User Profile Image Upload */}
+                <div style={{ marginBottom: '30px', padding: '20px', border: '1px solid #ddd', borderRadius: '8px', backgroundColor: '#f9f9f9' }}>
+                    <h4 style={{ marginTop: 0, marginBottom: '15px' }}>Profile Image</h4>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '15px', marginBottom: '15px' }}>
+                        {userImage ? (
+                            <img
+                                src={userImage}
+                                alt="User Profile Preview"
+                                style={{
+                                    width: '60px',
+                                    height: '60px',
+                                    borderRadius: '50%',
+                                    objectFit: 'cover',
+                                    border: '3px solid #007bff'
+                                }}
+                            />
+                        ) : (
+                            <div style={{
+                                width: '60px',
+                                height: '60px',
+                                borderRadius: '50%',
+                                backgroundColor: '#007bff',
+                                color: 'white',
+                                display: 'flex',
+                                alignItems: 'center',
+                                justifyContent: 'center',
+                                fontSize: '20px'
+                            }}>
+                                {userData.user.first_name ? userData.user.first_name.charAt(0) : ''}
+                                {userData.user.last_name ? userData.user.last_name.charAt(0) : ''}
+                            </div>
+                        )}
+                        <div>
+                            <p style={{ margin: 0, fontSize: '14px', color: '#666' }}>
+                                Select your profile picture from uploaded files
+                            </p>
+                            <small style={{ color: '#888' }}>Choose from files you've uploaded to the system</small>
+                        </div>
+                    </div>
+                    <div style={{ display: 'flex', gap: '10px', alignItems: 'center' }}>
+                        <select
+                            value={preferences.user_image_file_id || ''}
+                            onChange={(e) => handleFileSelection('user', e.target.value)}
+                            style={{
+                                padding: '8px 12px',
+                                border: '1px solid #ccc',
+                                borderRadius: '4px',
+                                backgroundColor: 'white',
+                                fontSize: '14px',
+                                minWidth: '200px'
+                            }}
+                        >
+                            <option value="">Select a file...</option>
+                            {userFiles.map(file => (
+                                <option key={file.id} value={file.id}>
+                                    {file.original_name}
+                                </option>
+                            ))}
+                        </select>
+                        {userImage && (
+                            <button
+                                onClick={() => handleRemoveImage('user')}
+                                style={{
+                                    padding: '8px 16px',
+                                    backgroundColor: '#dc3545',
+                                    color: 'white',
+                                    border: 'none',
+                                    borderRadius: '4px',
+                                    cursor: 'pointer'
+                                }}
+                            >
+                                Remove
+                            </button>
+                        )}
+                    </div>
+                </div>
+
+                {/* Login Page Logo Upload */}
+                <div style={{ marginBottom: '30px', padding: '20px', border: '1px solid #ddd', borderRadius: '8px', backgroundColor: '#f9f9f9' }}>
+                    <h4 style={{ marginTop: 0, marginBottom: '15px' }}>Login Page Logo</h4>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '15px', marginBottom: '15px' }}>
+                        {loginLogo ? (
+                            <img
+                                src={loginLogo}
+                                alt="Login Logo Preview"
+                                style={{
+                                    maxHeight: '120px',
+                                    maxWidth: '300px',
+                                    objectFit: 'contain',
+                                    border: '1px solid #ccc',
+                                    borderRadius: '4px',
+                                    backgroundColor: 'white',
+                                    padding: '10px'
+                                }}
+                            />
+                        ) : (
+                            <div style={{
+                                height: '120px',
+                                width: '200px',
+                                backgroundColor: '#007bff',
+                                borderRadius: '8px',
+                                display: 'flex',
+                                alignItems: 'center',
+                                justifyContent: 'center',
+                                color: 'white',
+                                fontSize: '16px',
+                                fontWeight: 'bold',
+                                flexDirection: 'column',
+                                gap: '10px'
+                            }}>
+                                <span style={{ fontSize: '36px' }}>🔐</span>
+                                <span>Login Logo</span>
+                            </div>
+                        )}
+                        <div>
+                            <p style={{ margin: 0, fontSize: '14px', color: '#666' }}>
+                                Large logo displayed on the login page
+                            </p>
+                            <small style={{ color: '#888' }}>This helps users identify the application. Choose a clear, high-quality image.</small>
+                        </div>
+                    </div>
+                    <div style={{ display: 'flex', gap: '10px', alignItems: 'center' }}>
+                        <select
+                            value={preferences.login_logo_file_id || ''}
+                            onChange={(e) => handleFileSelection('login', e.target.value)}
+                            style={{
+                                padding: '8px 12px',
+                                border: '1px solid #ccc',
+                                borderRadius: '4px',
+                                backgroundColor: 'white',
+                                fontSize: '14px',
+                                minWidth: '200px'
+                            }}
+                        >
+                            <option value="">Select a file...</option>
+                            {userFiles.map(file => (
+                                <option key={file.id} value={file.id}>
+                                    {file.original_name}
+                                </option>
+                            ))}
+                        </select>
+                        {loginLogo && (
+                            <button
+                                onClick={() => handleRemoveImage('login')}
+                                style={{
+                                    padding: '8px 16px',
+                                    backgroundColor: '#dc3545',
+                                    color: 'white',
+                                    border: 'none',
+                                    borderRadius: '4px',
+                                    cursor: 'pointer'
+                                }}
+                            >
+                                Remove
+                            </button>
+                        )}
+                    </div>
+                </div>
+
+                {/* Favicon Upload */}
+                <div style={{ marginBottom: '30px', padding: '20px', border: '1px solid #ddd', borderRadius: '8px', backgroundColor: '#f9f9f9' }}>
+                    <h4 style={{ marginTop: 0, marginBottom: '15px' }}>App Favicon</h4>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '15px', marginBottom: '15px' }}>
+                        {favicon ? (
+                            <img
+                                src={favicon}
+                                alt="Favicon Preview"
+                                style={{
+                                    width: '32px',
+                                    height: '32px',
+                                    objectFit: 'contain',
+                                    border: '1px solid #ccc',
+                                    borderRadius: '4px',
+                                    backgroundColor: 'white'
+                                }}
+                            />
+                        ) : (
+                            <div style={{
+                                width: '32px',
+                                height: '32px',
+                                backgroundColor: '#007bff',
+                                borderRadius: '4px',
+                                display: 'flex',
+                                alignItems: 'center',
+                                justifyContent: 'center',
+                                color: 'white',
+                                fontSize: '12px',
+                                fontWeight: 'bold'
+                            }}>
+                                <span style={{ fontSize: '16px' }}>⭐</span>
+                            </div>
+                        )}
+                        <div>
+                            <p style={{ margin: 0, fontSize: '14px', color: '#666' }}>
+                                Select a favicon for the browser tab
+                            </p>
+                            <small style={{ color: '#888' }}>Image will be automatically scaled to 32x32 pixels</small>
+                        </div>
+                    </div>
+                    <div style={{ display: 'flex', gap: '10px', alignItems: 'center' }}>
+                        <select
+                            value={preferences.favicon_file_id || ''}
+                            onChange={(e) => handleFileSelection('favicon', e.target.value)}
+                            style={{
+                                padding: '8px 12px',
+                                border: '1px solid #ccc',
+                                borderRadius: '4px',
+                                backgroundColor: 'white',
+                                fontSize: '14px',
+                                minWidth: '200px'
+                            }}
+                        >
+                            <option value="">Select a file...</option>
+                            {userFiles.map(file => (
+                                <option key={file.id} value={file.id}>
+                                    {file.original_name}
+                                </option>
+                            ))}
+                        </select>
+                        {favicon && (
+                            <button
+                                onClick={() => handleRemoveImage('favicon')}
+                                style={{
+                                    padding: '8px 16px',
+                                    backgroundColor: '#dc3545',
+                                    color: 'white',
+                                    border: 'none',
+                                    borderRadius: '4px',
+                                    cursor: 'pointer'
+                                }}
+                            >
+                                Remove
+                            </button>
+                        )}
+                    </div>
+                </div>
+        </div>
+    );
+
+    // Render Features subsection
+    const renderFeaturesSection = () => {
+        // Build hierarchy
+        const rootPages = pages.filter(p => !p.parent_key);
+        const childPages = (parentKey) => pages.filter(p => p.parent_key === parentKey);
+
+        const renderPageRow = (page, depth = 0) => {
+            const indent = depth * 30;
+            return (
+                <React.Fragment key={page.id}>
+                    <tr style={{ backgroundColor: depth % 2 === 0 ? '#fff' : '#f9f9f9' }}>
+                        <td style={{ padding: '12px', borderBottom: '1px solid #eee', paddingLeft: `${indent + 12}px` }}>
+                            <strong>{page.page_name}</strong>
+                            <div style={{ fontSize: '11px', color: '#999' }}>{page.page_key}</div>
+                        </td>
+                        <td style={{ padding: '12px', borderBottom: '1px solid #eee' }}>
+                            {page.allowed_roles ? (
+                                page.allowed_roles.split(',').map(role => (
+                                    <span key={role} style={{
+                                        display: 'inline-block',
+                                        padding: '2px 6px',
+                                        marginRight: '4px',
+                                        marginBottom: '4px',
+                                        borderRadius: '8px',
+                                        fontSize: '11px',
+                                        backgroundColor: '#007bff',
+                                        color: 'white'
+                                    }}>
+                                        {role.trim()}
+                                    </span>
+                                ))
+                            ) : (
+                                <span style={{ fontSize: '12px', color: '#999', fontStyle: 'italic' }}>All users</span>
+                            )}
+                        </td>
+                        <td style={{ padding: '12px', borderBottom: '1px solid #eee', textAlign: 'center' }}>
+                            <span style={{
+                                padding: '4px 8px',
+                                borderRadius: '12px',
+                                fontSize: '11px',
+                                backgroundColor: page.is_enabled ? '#28a745' : '#dc3545',
+                                color: 'white'
+                            }}>
+                                {page.is_enabled ? 'Enabled' : 'Disabled'}
+                            </span>
+                        </td>
+                        <td style={{ padding: '12px', borderBottom: '1px solid #eee' }}>
+                            <button
+                                onClick={() => handleEditPage(page)}
+                                style={{
+                                    padding: '6px 12px',
+                                    backgroundColor: '#007bff',
+                                    color: 'white',
+                                    border: 'none',
+                                    borderRadius: '4px',
+                                    cursor: 'pointer',
+                                    fontSize: '12px'
+                                }}
+                            >
+                                Edit
+                            </button>
+                        </td>
+                    </tr>
+                    {childPages(page.page_key).map(child => renderPageRow(child, depth + 1))}
+                </React.Fragment>
+            );
+        };
+
+        return (
+            <div style={{ maxWidth: '1200px' }}>
+                <div style={{ marginBottom: '20px' }}>
+                    <p style={{ color: '#666', fontSize: '14px', marginBottom: '10px' }}>
+                        Control which roles can access specific pages and features in the application.
+                        By default, <strong>developer</strong> role can see everything.
+                    </p>
+                    <p style={{ color: '#666', fontSize: '14px' }}>
+                        Leave "Allowed Roles" empty to allow all users to access a page.
+                    </p>
+                </div>
+
+                {loadingPages ? (
+                    <div style={{ textAlign: 'center', padding: '20px' }}>Loading pages...</div>
+                ) : (
+                    <div style={{ border: '1px solid #ddd', borderRadius: '4px', overflow: 'auto' }}>
+                        <table style={{ width: '100%', borderCollapse: 'collapse' }}>
+                            <thead style={{ backgroundColor: '#f8f9fa' }}>
+                                <tr>
+                                    <th style={{ padding: '12px', textAlign: 'left', borderBottom: '1px solid #ddd' }}>Page / Feature</th>
+                                    <th style={{ padding: '12px', textAlign: 'left', borderBottom: '1px solid #ddd' }}>Allowed Roles</th>
+                                    <th style={{ padding: '12px', textAlign: 'center', borderBottom: '1px solid #ddd' }}>Status</th>
+                                    <th style={{ padding: '12px', textAlign: 'left', borderBottom: '1px solid #ddd' }}>Actions</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                {rootPages.map(page => renderPageRow(page))}
+                            </tbody>
+                        </table>
+                    </div>
+                )}
+
+                {/* Edit Page Modal */}
+                {editingPage && (
+                    <div style={{
+                        position: 'fixed',
+                        top: 0,
+                        left: 0,
+                        right: 0,
+                        bottom: 0,
+                        backgroundColor: 'rgba(0, 0, 0, 0.5)',
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                        zIndex: 1000
+                    }}>
+                        <div style={{
+                            backgroundColor: 'white',
+                            borderRadius: '8px',
+                            padding: '30px',
+                            maxWidth: '500px',
+                            width: '90%'
+                        }}>
+                            <h3 style={{ marginTop: 0, marginBottom: '20px' }}>Edit Page Access: {editingPage.page_name}</h3>
+
+                            <div style={{ marginBottom: '15px' }}>
+                                <label style={{ display: 'block', marginBottom: '5px', fontWeight: 'bold' }}>
+                                    Page Key:
+                                </label>
+                                <div style={{
+                                    padding: '8px',
+                                    backgroundColor: '#f8f9fa',
+                                    borderRadius: '4px',
+                                    color: '#666',
+                                    fontSize: '13px'
+                                }}>
+                                    {editingPage.page_key}
+                                </div>
+                            </div>
+
+                            <div style={{ marginBottom: '15px' }}>
+                                <label style={{ display: 'block', marginBottom: '5px', fontWeight: 'bold' }}>
+                                    Allowed Roles:
+                                </label>
+                                <input
+                                    type="text"
+                                    value={pageRoles}
+                                    onChange={(e) => setPageRoles(e.target.value)}
+                                    placeholder="Leave empty for all users, or enter comma-separated roles (e.g., developer,administrator)"
+                                    style={{
+                                        width: '100%',
+                                        padding: '8px',
+                                        borderRadius: '4px',
+                                        border: '1px solid #ccc'
+                                    }}
+                                />
+                                <small style={{ color: '#666', fontSize: '12px' }}>
+                                    Available roles: developer, administrator, facility_manager, facility_staff, researcher, user
+                                </small>
+                            </div>
+
+                            <div style={{ marginBottom: '20px' }}>
+                                <label style={{ display: 'flex', alignItems: 'center', gap: '8px', cursor: 'pointer' }}>
+                                    <input
+                                        type="checkbox"
+                                        checked={pageEnabled}
+                                        onChange={(e) => setPageEnabled(e.target.checked)}
+                                    />
+                                    <span style={{ fontWeight: 'bold' }}>Page Enabled</span>
+                                </label>
+                            </div>
+
+                            <div style={{ display: 'flex', gap: '10px', justifyContent: 'flex-end' }}>
+                                <button
+                                    onClick={() => {
+                                        setEditingPage(null);
+                                        setPageRoles('');
+                                        setPageEnabled(true);
+                                    }}
+                                    style={{
+                                        padding: '10px 20px',
+                                        backgroundColor: '#6c757d',
+                                        color: 'white',
+                                        border: 'none',
+                                        borderRadius: '4px',
+                                        cursor: 'pointer'
+                                    }}
+                                >
+                                    Cancel
+                                </button>
+                                <button
+                                    onClick={handleSavePage}
+                                    style={{
+                                        padding: '10px 20px',
+                                        backgroundColor: '#28a745',
+                                        color: 'white',
+                                        border: 'none',
+                                        borderRadius: '4px',
+                                        cursor: 'pointer'
+                                    }}
+                                >
+                                    Save Changes
+                                </button>
+                            </div>
+                        </div>
+                    </div>
+                )}
+            </div>
+        );
+    };
+
+    // ─── Security (MFA) section ───────────────────────────────────────────────
+    const [mfaStatus, setMfaStatus] = useState(null); // { totp_enabled, recovery_codes_remaining }
+    const [mfaLoading, setMfaLoading] = useState(false);
+    const [mfaError, setMfaError] = useState('');
+    const [mfaSetupStep, setMfaSetupStep] = useState('idle'); // 'idle'|'qr'|'confirm'|'recovery'
+    const [mfaQr, setMfaQr] = useState('');
+    const [mfaSecret, setMfaSecret] = useState('');
+    const [mfaCode, setMfaCode] = useState('');
+    const [mfaRecoveryCodes, setMfaRecoveryCodes] = useState([]);
+    const [mfaCodesCopied, setMfaCodesCopied] = useState(false);
+
+    useEffect(() => {
+        if (activeSubTab === 'security' && !mfaStatus) {
+            api.get('/auth/mfa/setup/status')
+                .then(res => { if (res.data?.success) setMfaStatus(res.data); })
+                .catch(() => {});
+        }
+    }, [activeSubTab, mfaStatus]);
+
+    const mfaStartSetup = async () => {
+        setMfaError(''); setMfaLoading(true);
+        try {
+            const res = await api.post('/auth/mfa/setup/init');
+            if (res.data?.success) { setMfaQr(res.data.qr); setMfaSecret(res.data.secret); setMfaSetupStep('qr'); }
+            else setMfaError(res.data?.message || 'Failed to initialise');
+        } catch (err) { setMfaError(err.response?.data?.message || 'Failed to initialise'); }
+        finally { setMfaLoading(false); }
+    };
+
+    const mfaConfirm = async (e) => {
+        e.preventDefault();
+        setMfaError(''); setMfaLoading(true);
+        try {
+            const res = await api.post('/auth/mfa/setup/confirm', { code: mfaCode.trim() });
+            if (res.data?.success) { setMfaRecoveryCodes(res.data.recoveryCodes); setMfaSetupStep('recovery'); setMfaStatus(null); }
+            else setMfaError(res.data?.message || 'Invalid code');
+        } catch (err) { setMfaError(err.response?.data?.message || 'Invalid code'); }
+        finally { setMfaLoading(false); }
+    };
+
+    const mfaRegenCodes = async () => {
+        if (!window.confirm('Generate 10 new recovery codes? Your existing codes will be invalidated.')) return;
+        setMfaError(''); setMfaLoading(true);
+        try {
+            const res = await api.post('/auth/mfa/setup/regenerate-recovery');
+            if (res.data?.success) { setMfaRecoveryCodes(res.data.recoveryCodes); setMfaSetupStep('recovery'); }
+            else setMfaError(res.data?.message || 'Failed');
+        } catch (err) { setMfaError(err.response?.data?.message || 'Failed'); }
+        finally { setMfaLoading(false); }
+    };
+
+    const mfaDisable = async () => {
+        if (!window.confirm('Disable MFA on your account? You will only need your password to log in.')) return;
+        setMfaError(''); setMfaLoading(true);
+        try {
+            const res = await api.post('/auth/mfa/disable');
+            if (res.data?.success) { setMfaStatus(null); }
+            else setMfaError(res.data?.message || 'Failed to disable MFA');
+        } catch (err) { setMfaError(err.response?.data?.message || 'Failed to disable MFA'); }
+        finally { setMfaLoading(false); }
+    };
+
+    const mfaFinishSetup = () => {
+        setMfaSetupStep('idle'); setMfaStatus(null); setMfaCode(''); setMfaQr(''); setMfaSecret(''); setMfaRecoveryCodes([]);
+        api.get('/auth/mfa/setup/status').then(res => { if (res.data?.success) setMfaStatus(res.data); }).catch(() => {});
+    };
+
+    const renderSecuritySection = () => (
+        <div style={{ maxWidth: '600px' }}>
+            <h3 style={{ marginTop: 0 }}>Two-Factor Authentication (2FA)</h3>
+
+            {mfaError && <div style={{ color: 'red', marginBottom: '12px', fontSize: '14px' }}>{mfaError}</div>}
+
+            {/* Recovery codes display */}
+            {mfaSetupStep === 'recovery' && (
+                <div style={{ backgroundColor: '#fff3cd', border: '1px solid #ffc107', borderRadius: '6px', padding: '16px', marginBottom: '20px' }}>
+                    <strong>Save your recovery codes</strong>
+                    <p style={{ fontSize: '13px', margin: '8px 0 12px', color: '#856404' }}>
+                        These 10 single-use codes allow you to log in if you lose your authenticator app. Store them safely — you won't see them again.
+                    </p>
+                    <div style={{ fontFamily: 'monospace', display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '6px', marginBottom: '12px' }}>
+                        {mfaRecoveryCodes.map((c, i) => (
+                            <div key={i} style={{ backgroundColor: '#fff', border: '1px solid #dee2e6', borderRadius: '4px', padding: '6px 10px', fontSize: '14px' }}>{c}</div>
+                        ))}
+                    </div>
+                    <button onClick={() => { navigator.clipboard.writeText(mfaRecoveryCodes.join('\n')).then(() => { setMfaCodesCopied(true); setTimeout(() => setMfaCodesCopied(false), 2000); }); }}
+                        style={{ padding: '8px 16px', backgroundColor: '#ffc107', color: '#212529', border: 'none', borderRadius: '4px', cursor: 'pointer', fontSize: '13px', marginRight: '10px' }}>
+                        {mfaCodesCopied ? 'Copied!' : 'Copy all codes'}
+                    </button>
+                    <button onClick={mfaFinishSetup} style={{ padding: '8px 16px', backgroundColor: '#28a745', color: 'white', border: 'none', borderRadius: '4px', cursor: 'pointer', fontSize: '13px' }}>
+                        Done — I've saved my codes
+                    </button>
+                </div>
+            )}
+
+            {/* QR setup */}
+            {mfaSetupStep === 'qr' && (
+                <div style={{ border: '1px solid #dee2e6', borderRadius: '6px', padding: '20px', marginBottom: '20px' }}>
+                    <h4 style={{ marginTop: 0 }}>Scan QR Code</h4>
+                    <p style={{ fontSize: '14px', color: '#555' }}>Open your authenticator app and scan this code, then enter the 6-digit code to confirm.</p>
+                    <div style={{ textAlign: 'center', margin: '16px 0' }}>
+                        <img src={mfaQr} alt="TOTP QR Code" style={{ width: '180px', height: '180px', border: '3px solid #007bff', borderRadius: '6px' }} />
+                    </div>
+                    <details style={{ marginBottom: '16px', fontSize: '13px', color: '#666' }}>
+                        <summary style={{ cursor: 'pointer' }}>Can't scan? Enter manually</summary>
+                        <div style={{ marginTop: '8px', padding: '10px', backgroundColor: '#f8f9fa', borderRadius: '4px', fontFamily: 'monospace', wordBreak: 'break-all' }}>{mfaSecret}</div>
+                    </details>
+                    <form onSubmit={mfaConfirm}>
+                        <input type="text" inputMode="numeric" placeholder="6-digit code" value={mfaCode} onChange={e => setMfaCode(e.target.value)} maxLength={8}
+                            style={{ width: '100%', padding: '10px', fontSize: '20px', textAlign: 'center', letterSpacing: '6px', marginBottom: '12px', boxSizing: 'border-box' }}
+                            autoFocus disabled={mfaLoading} />
+                        <div style={{ display: 'flex', gap: '10px' }}>
+                            <button type="submit" disabled={mfaLoading} style={{ flex: 1, padding: '10px', backgroundColor: '#28a745', color: 'white', border: 'none', borderRadius: '4px', cursor: 'pointer' }}>
+                                {mfaLoading ? 'Verifying...' : 'Enable MFA'}
+                            </button>
+                            <button type="button" onClick={() => { setMfaSetupStep('idle'); setMfaCode(''); setMfaQr(''); setMfaSecret(''); }} style={{ padding: '10px 16px', backgroundColor: '#6c757d', color: 'white', border: 'none', borderRadius: '4px', cursor: 'pointer' }}>
+                                Cancel
+                            </button>
+                        </div>
+                    </form>
+                </div>
+            )}
+
+            {/* Current status card */}
+            {mfaSetupStep === 'idle' && (
+                <div style={{ border: '1px solid #dee2e6', borderRadius: '6px', padding: '20px' }}>
+                    {!mfaStatus ? (
+                        <div style={{ color: '#888', fontSize: '14px' }}>Loading status...</div>
+                    ) : mfaStatus.totp_enabled ? (
+                        <>
+                            <div style={{ display: 'flex', alignItems: 'center', gap: '10px', marginBottom: '16px' }}>
+                                <span style={{ fontSize: '24px' }}>✅</span>
+                                <div>
+                                    <strong>MFA is enabled</strong>
+                                    <div style={{ fontSize: '13px', color: '#555' }}>{mfaStatus.recovery_codes_remaining} recovery code{mfaStatus.recovery_codes_remaining !== 1 ? 's' : ''} remaining</div>
+                                </div>
+                            </div>
+                            <div style={{ display: 'flex', gap: '10px', flexWrap: 'wrap' }}>
+                                <button onClick={mfaRegenCodes} disabled={mfaLoading} style={{ padding: '8px 16px', backgroundColor: '#ffc107', color: '#212529', border: 'none', borderRadius: '4px', cursor: 'pointer', fontSize: '13px' }}>
+                                    {mfaLoading ? '...' : 'Regenerate recovery codes'}
+                                </button>
+                                <button onClick={mfaDisable} disabled={mfaLoading} style={{ padding: '8px 16px', backgroundColor: '#dc3545', color: 'white', border: 'none', borderRadius: '4px', cursor: 'pointer', fontSize: '13px' }}>
+                                    {mfaLoading ? '...' : 'Disable MFA'}
+                                </button>
+                            </div>
+                        </>
+                    ) : (
+                        <>
+                            <div style={{ display: 'flex', alignItems: 'center', gap: '10px', marginBottom: '16px' }}>
+                                <span style={{ fontSize: '24px' }}>⚠️</span>
+                                <div>
+                                    <strong>MFA is not enabled</strong>
+                                    <div style={{ fontSize: '13px', color: '#555' }}>Your account is protected by password only.</div>
+                                </div>
+                            </div>
+                            <button onClick={mfaStartSetup} disabled={mfaLoading} style={{ padding: '10px 20px', backgroundColor: '#007bff', color: 'white', border: 'none', borderRadius: '4px', cursor: 'pointer', fontSize: '14px' }}>
+                                {mfaLoading ? 'Loading...' : 'Set up MFA'}
+                            </button>
+                        </>
+                    )}
+                </div>
+            )}
+        </div>
+    );
+
+    return (
+        <div>
+            {error && <div style={{ color: 'red', marginBottom: '15px' }}>{error}</div>}
+
+            {/* Sub-navigation tabs */}
+            {renderSubNavigation()}
+
+            {/* Render active subsection */}
+            <div style={{ padding: '20px' }}>
+                {activeSubTab === 'notifications' && accessiblePages['setup_preferences_notifications'] !== false && renderNotificationsSection()}
+                {activeSubTab === 'appearance' && accessiblePages['setup_preferences_appearance'] !== false && renderAppearanceSection()}
+                {activeSubTab === 'features' && accessiblePages['setup_preferences_features'] !== false && renderFeaturesSection()}
+                {activeSubTab === 'security' && renderSecuritySection()}
+            </div>
+        </div>
+    );
+}
+
+export default PreferencesTab;

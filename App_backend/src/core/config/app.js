@@ -1,0 +1,58 @@
+require('dotenv').config();
+
+function requireSecret(name) {
+    const value = process.env[name];
+    if (!value) {
+        throw new Error(`${name} must be set in .env`);
+    }
+    return value;
+}
+
+function normalizeBasePath(p) {
+    if (!p) return '/api';
+    // ensure leading slash
+    if (!p.startsWith('/')) p = '/' + p;
+    // remove trailing slash
+    if (p.length > 1 && p.endsWith('/')) p = p.slice(0, -1);
+    return p;
+}
+
+// Application configuration with sane defaults and light validation
+const config = {
+    // Server configuration
+    port: Number(process.env.BACKEND_PORT || process.env.PORT) || 3000,
+    apiBasePath: normalizeBasePath(process.env.API_BASE_PATH),
+
+    // Application branding
+    appName: process.env.APP_NAME || null,
+    bannerTitle: process.env.APP_BANNER_TITLE || null,
+
+    // Upload configuration
+    uploadsBasePath: process.env.UPLOADS_BASE_PATH || '',
+    uploadDirName: process.env.UPLOAD_DIR_NAME || 'uploads',
+
+    // Frontend URL for links in emails
+    frontendUrl: process.env.FRONTEND_URL || '',
+
+    // Email configuration
+    mailAdminEmail: process.env.MAIL_ADMIN_EMAIL || '',
+    systemEmail: process.env.SYSTEM_EMAIL || 'system@example.com',
+    fromEmail: process.env.FROM_EMAIL || '',
+
+    // Environment
+    nodeEnv: process.env.NODE_ENV || 'development',
+
+    // Security
+    saltRounds: 10, // For bcrypt password hashing
+
+    // JWT configuration
+    jwtAccessSecret: requireSecret('JWT_ACCESS_SECRET'),
+    jwtRefreshSecret: requireSecret('JWT_REFRESH_SECRET'),
+    jwtAccessExpiresIn: process.env.JWT_ACCESS_EXPIRES_IN || '15m',
+    jwtRefreshExpiresIn: process.env.JWT_REFRESH_EXPIRES_IN || '7d',
+
+    // Role name that bypasses checkRole permission checks (break-glass superuser). Empty/unset disables the bypass.
+    superuserRole: process.env.SUPERUSER_ROLE || ''
+};
+
+module.exports = config;

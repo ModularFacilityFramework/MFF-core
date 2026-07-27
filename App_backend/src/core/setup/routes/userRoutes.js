@@ -1,0 +1,327 @@
+const express = require('express');
+const router = express.Router();
+const pool = require('../../config/database');
+const { authenticateToken, checkRole } = require('../../middleware/auth');
+const { sendEmail } = require('../../services/emailService');
+const config = require('../../config/app');
+const cache = require('../../services/cache');
+
+// GET /users - Get all users (admin only) with optional pagination, sorting, filtering
+router.get('/', authenticateToken, checkRole(['administrator']), async (req, res) => {
+    const page = parseInt(req.query.page, 10) || null;
+    const limit = parseInt(req.query.limit, 10) || 25;
+    const offset = page ? (page - 1) * limit : 0;
+    const sortBy = (req.query.sortBy || 'id').toLowerCase();
+    const sortDir = (req.query.sortDir || 'asc').toUpperCase() === 'DESC' ? 'DESC' : 'ASC';
+    const search = (req.query.search || '').trim();
+
+    // Whitelist columns for ORDER BY
+    const sortable = new Set(['id','username','email','status','created_at','last_login','first_name','last_name']);
+    const orderColumn = sortable.has(sortBy) ? sortBy : 'id';
+
+    // Cache only for the default unpaginated, no-search request sorted by id ASC
+    const cacheKey = !page && !search && orderColumn === 'id' && sortDir === 'ASC' ? 'users:all:default' : null;
+    if (cacheKey) {
+        const cached = cache.get(cacheKey);
+        if (cached) return res.json(cached);
+    }
+
+    try {
+        const conn = await pool.getConnection();
+
+        // Build WHERE for search
+        const whereClauses = [];
+        const params = [];
+        if (search) {
+            whereClauses.push(`(u.username LIKE ? OR u.email LIKE ? OR u.first_name LIKE ? OR u.last_name LIKE ?)`);
+            const q = `%${search}%`;
+            params.push(q, q, q, q);
+        }
+        const whereSql = whereClauses.length ? `WHERE ${whereClauses.join(' AND ')}` : '';
+
+        // If paginated, get total first
+        let total = null;
+        if (page) {
+            const totalRows = await conn.query(`SELECT COUNT(*) as cnt FROM setup_users u ${whereSql}`, params);
+            total = Number(totalRows[0].cnt);
+        }
+
+        // Fetch users list
+        const usersSql = `
+            SELECT u.id, u.username, u.first_name, u.last_name, u.email,
+                   u.university, u.company, u.faculty, u.institute,
+                   u.building, u.room, u.phone_number, u.profile_link,
+                   u.photo_link, u.linkedin_link, u.group_website,
+                   u.status, u.created_at, u.last_login, u.notes, u.group_id,
+                   g.group_name
+            FROM setup_users u
+            LEFT JOIN setup_groups g ON u.group_id = g.id
+            ${whereSql}
+            ORDER BY u.${orderColumn} ${sortDir}
+            ${page ? 'LIMIT ? OFFSET ?' : ''}
+        `;
+        const usersParams = page ? [...params, limit, offset] : params;
+        const users = await conn.query(usersSql, usersParams);
+
+        // Fetch all roles in a single query to avoid N+1
+        let rolesByUser = {};
+        if (users.length) {
+            const ids = users.map(u => u.id);
+            const placeholders = ids.map(() => '?').join(',');
+            const roleRows = await conn.query(
+                `SELECT ur.user_id, r.role FROM setup_user_roles ur JOIN setup_roles r ON ur.role_id = r.id WHERE ur.user_id IN (${placeholders})`,
+                ids
+            );
+            rolesByUser = roleRows.reduce((acc, r) => {
+                if (!acc[r.user_id]) acc[r.user_id] = [];
+                acc[r.user_id].push({ role: r.role });
+                return acc;
+            }, {});
+        }
+
+        for (const user of users) {
+            user.roles = rolesByUser[user.id] || [];
+        }
+
+        conn.release();
+
+        if (page) {
+            const pages = Math.ceil(total / limit) || 1;
+            return res.json({ success: true, items: users, total, page, pages, limit });
+        }
+
+        // Legacy response shape when not paginated
+        const payload = { success: true, users };
+        if (cacheKey) try { cache.set(cacheKey, payload, 30000); } catch (_) {}
+        res.json(payload);
+    } catch (err) {
+        console.error('Error fetching users:', err);
+        res.status(500).json({ success: false, message: 'Failed to fetch users', error: err.message });
+    }
+});
+
+// GET /users/:id - Get user by ID (admin or self)
+router.get('/:id', authenticateToken, async (req, res) => {
+    const userId = parseInt(req.params.id);
+    
+    // Check if user is requesting their own info or is an admin
+    if (req.user.id !== userId) {
+        // If not self, check if admin
+        const isAdmin = (req.user.roles || []).includes('administrator');
+        if (!isAdmin) {
+            return res.status(403).json({
+                success: false,
+                message: 'Unauthorized to access this user information'
+            });
+        }
+    }
+
+    try {
+        const conn = await pool.getConnection();
+        const users = await conn.query(`
+            SELECT u.id, u.username, u.first_name, u.last_name, u.email,
+                   u.university, u.company, u.faculty, u.institute,
+                   u.building, u.room, u.phone_number, u.profile_link,
+                   u.photo_link, u.linkedin_link, u.group_website,
+                   u.status, u.created_at, u.last_login, u.notes, u.group_id,
+                   g.group_name
+            FROM setup_users u
+            LEFT JOIN setup_groups g ON u.group_id = g.id
+            WHERE u.id = ?
+        `, [userId]);
+
+        if (users.length === 0) {
+            conn.release();
+            return res.status(404).json({
+                success: false,
+                message: 'User not found'
+            });
+        }
+
+        const user = users[0];
+
+        // Get roles for the user
+        const roles = await conn.query(`
+            SELECT r.role FROM setup_user_roles ur JOIN setup_roles r ON ur.role_id = r.id WHERE ur.user_id = ?
+        `, [userId]);
+        
+        user.roles = roles.map(r => r.role);
+
+        conn.release();
+        res.json({
+            success: true,
+            user
+        });
+    } catch (err) {
+        console.error(`Error fetching user ${userId}:`, err);
+        res.status(500).json({
+            success: false,
+            message: 'Failed to fetch user',
+            error: err.message
+        });
+    }
+});
+
+// PUT /users/:id - Update user information
+router.put('/:id', authenticateToken, checkRole(['developer', 'administrator']), async (req, res) => {
+    const userId = parseInt(req.params.id);
+    const { first_name, last_name, email, university, company, faculty, institute,
+            building, room, phone_number, profile_link, photo_link, linkedin_link,
+            group_website, group_id, status } = req.body;
+
+    try {
+        const conn = await pool.getConnection();
+
+        // Build update query dynamically based on provided fields
+        const updates = [];
+        const params = [];
+
+        if (first_name !== undefined) { updates.push('first_name = ?'); params.push(first_name); }
+        if (last_name !== undefined) { updates.push('last_name = ?'); params.push(last_name); }
+        if (email !== undefined) { updates.push('email = ?'); params.push(email); }
+        if (university !== undefined) { updates.push('university = ?'); params.push(university); }
+        if (company !== undefined) { updates.push('company = ?'); params.push(company); }
+        if (faculty !== undefined) { updates.push('faculty = ?'); params.push(faculty); }
+        if (institute !== undefined) { updates.push('institute = ?'); params.push(institute); }
+        if (building !== undefined) { updates.push('building = ?'); params.push(building); }
+        if (room !== undefined) { updates.push('room = ?'); params.push(room); }
+        if (phone_number !== undefined) { updates.push('phone_number = ?'); params.push(phone_number); }
+        if (profile_link !== undefined) { updates.push('profile_link = ?'); params.push(profile_link); }
+        if (photo_link !== undefined) { updates.push('photo_link = ?'); params.push(photo_link); }
+        if (linkedin_link !== undefined) { updates.push('linkedin_link = ?'); params.push(linkedin_link); }
+        if (group_website !== undefined) { updates.push('group_website = ?'); params.push(group_website); }
+        if (group_id !== undefined) { updates.push('group_id = ?'); params.push(group_id || null); }
+        if (status !== undefined) { updates.push('status = ?'); params.push(status); }
+
+        if (updates.length === 0) {
+            conn.release();
+            return res.status(400).json({ success: false, message: 'No fields to update' });
+        }
+
+        params.push(userId);
+        await conn.query(`UPDATE setup_users SET ${updates.join(', ')} WHERE id = ?`, params);
+        conn.release();
+
+        cache.del('users:all:default');
+        res.json({ success: true, message: 'User updated successfully' });
+    } catch (err) {
+        console.error('Error updating user:', err);
+        res.status(500).json({ success: false, message: 'Failed to update user' });
+    }
+});
+
+// PUT /users/:id/status - Update user status (admin only)
+router.put('/:id/status', authenticateToken, checkRole(['administrator']), async (req, res) => {
+    const userId = parseInt(req.params.id);
+    const { status } = req.body;
+
+    if (!status || !['active', 'inactive'].includes(status)) {
+        return res.status(400).json({
+            success: false,
+            message: 'Invalid status. Must be "active" or "inactive"'
+        });
+    }
+
+    try {
+        const conn = await pool.getConnection();
+        
+        // Get user info for email notification
+        const users = await conn.query(
+            'SELECT email, first_name, last_name FROM setup_users WHERE id = ?',
+            [userId]
+        );
+
+        if (users.length === 0) {
+            conn.release();
+            return res.status(404).json({
+                success: false,
+                message: 'User not found'
+            });
+        }
+
+        const user = users[0];
+
+        // Update user status
+        await conn.query(
+            'UPDATE setup_users SET status = ? WHERE id = ?',
+            [status, userId]
+        );
+
+        conn.release();
+
+        // Send email notification to user
+        try {
+            await sendEmail({
+                to: user.email,
+                subject: `Account ${status === 'active' ? 'Activated' : 'Deactivated'} - User Management System`,
+                html: `
+                    <p>Hello ${user.first_name} ${user.last_name},</p>
+                    <p>Your account has been ${status === 'active' ? 'activated' : 'deactivated'} by an administrator.</p>
+                    ${status === 'active' 
+                        ? `<p>You can now log in to the system using your credentials.</p>` 
+                        : `<p>You will not be able to log in until your account is reactivated.</p>`}
+                    <p>If you have any questions, please contact support.</p>
+                `
+            });
+        } catch (emailErr) {
+            console.error('Failed to send status update email:', emailErr);
+            // Continue with the response even if email fails
+        }
+
+        // Invalidate users cache (default list)
+        try { cache.del('users:all:default'); } catch (_) {}
+
+        res.json({
+            success: true,
+            message: `User status updated to ${status}`
+        });
+    } catch (err) {
+        console.error(`Error updating user ${userId} status:`, err);
+        res.status(500).json({
+            success: false,
+            message: 'Failed to update user status',
+            error: err.message
+        });
+    }
+});
+
+// DELETE /users/:id - Delete user (admin, developer, administrator only)
+router.delete('/:id', authenticateToken, checkRole(['developer', 'administrator']), async (req, res) => {
+    const userId = parseInt(req.params.id);
+
+    try {
+        const conn = await pool.getConnection();
+
+        // Check if user exists
+        const users = await conn.query('SELECT id FROM setup_users WHERE id = ?', [userId]);
+        if (users.length === 0) {
+            conn.release();
+            return res.status(404).json({
+                success: false,
+                message: 'User not found'
+            });
+        }
+
+        // Delete user (cascade will delete roles and other related data)
+        await conn.query('DELETE FROM setup_users WHERE id = ?', [userId]);
+
+        conn.release();
+
+        // Invalidate users cache
+        try { cache.del('users:all:default'); } catch (_) {}
+
+        res.json({
+            success: true,
+            message: 'User deleted successfully'
+        });
+    } catch (err) {
+        console.error(`Error deleting user ${userId}:`, err);
+        res.status(500).json({
+            success: false,
+            message: 'Failed to delete user',
+            error: err.message
+        });
+    }
+});
+
+module.exports = router;

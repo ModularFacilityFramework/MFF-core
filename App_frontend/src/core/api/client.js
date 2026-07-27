@@ -1,0 +1,199 @@
+import axios from 'axios';
+
+/**
+ * Axios API client configured for the frontend application.
+ * - Base URL configured via backend .env
+ * - Injects Authorization header from localStorage
+ * - Handles 401 by calling /auth/refresh and retries queued requests
+ * - Optional in-memory GET cache when config.cache = true
+ * @module api/client
+ */
+// Get base URL from runtime config or use default
+function getBaseURL() {
+  if (typeof window !== 'undefined' && window._runtimeConfig?.apiBasePath) {
+    return window._runtimeConfig.apiBasePath;
+  }
+  // Default fallback for initial config fetch
+  return process.env.REACT_APP_API_BASE_PATH || '/api';
+}
+
+// Simple in-memory GET cache
+const cache = new Map();
+/**
+ * Build a deterministic cache key for a GET request.
+ * @param {string} url - Request URL path
+ * @param {object} [params] - Query parameters
+ * @returns {string}
+ */
+function getCacheKey(url, params) {
+  const p = params ? JSON.stringify(params) : '';
+  return `${url}?${p}`;
+}
+
+let isRefreshing = false;
+let refreshQueue = [];
+
+/**
+ * Queue a request until token refresh completes.
+ * @param {(token: string) => Promise<any>} cb - Callback to execute with new access token
+ * @returns {Promise<any>}
+ */
+function queueUntilRefreshed(cb) {
+  return new Promise((resolve, reject) => {
+    refreshQueue.push({ resolve, reject, cb });
+  });
+}
+
+/**
+ * Resolve or reject all queued requests after refresh attempt.
+ * @param {Error|null} error - Error if refresh failed
+ * @param {string} [token] - New access token
+ */
+function flushQueue(error, token) {
+  const queue = [...refreshQueue];
+  refreshQueue = [];
+  queue.forEach(({ resolve, reject, cb }) => {
+    if (error) return reject(error);
+    try { resolve(cb(token)); } catch (e) { reject(e); }
+  });
+}
+
+/** Axios instance - baseURL is set dynamically in request interceptor */
+const api = axios.create();
+
+api.interceptors.request.use((config) => {
+  // Set baseURL dynamically from runtime config
+  const baseURL = getBaseURL();
+  config.baseURL = baseURL;
+
+  // Attach Authorization header from localStorage
+  const token = localStorage.getItem('accessToken');
+  if (token) {
+    config.headers = config.headers || {};
+    config.headers.Authorization = `Bearer ${token}`;
+  }
+  // Apply cache only for GET if requested
+  if (config.method === 'get' && config.cache) {
+    const key = getCacheKey(config.url, config.params);
+    const entry = cache.get(key);
+    const now = Date.now();
+    if (entry && entry.exp > now) {
+      return Promise.reject({ __fromCache: true, data: entry.data });
+    }
+  }
+  return config;
+});
+
+api.interceptors.response.use(
+  (response) => {
+    // Populate cache if requested on GET
+    const cfg = response.config || {};
+    if (cfg.method === 'get' && cfg.cache) {
+      const key = getCacheKey(cfg.url, cfg.params);
+      const ttl = typeof cfg.ttl === 'number' ? cfg.ttl : 30000;
+      cache.set(key, { data: response, exp: Date.now() + ttl });
+    }
+    return response;
+  },
+  async (error) => {
+    // Serve from cache for GET if request interceptor short-circuited
+    if (error && error.__fromCache) {
+      return error.data;
+    }
+
+    const { response, config } = error || {};
+    if (!response) return Promise.reject(error);
+
+    // If 401, attempt refresh once
+    if (response.status === 401 && !config.__isRetry) {
+      const refreshToken = localStorage.getItem('refreshToken');
+      if (!refreshToken) {
+        // No refresh token available: clear any stale tokens and notify app to redirect to /login
+        localStorage.removeItem('accessToken');
+        localStorage.removeItem('refreshToken');
+        try {
+          const evt = new Event('app:auth:cleared');
+          window.dispatchEvent(evt);
+        } catch (_) { /* ignore */ }
+        return Promise.reject(error);
+      }
+
+      if (isRefreshing) {
+        return queueUntilRefreshed((newToken) => {
+          const retry = { ...config, __isRetry: true };
+          retry.headers = retry.headers || {};
+          retry.headers.Authorization = `Bearer ${newToken}`;
+          return api.request(retry);
+        });
+      }
+
+      try {
+        isRefreshing = true;
+        const baseURL = getBaseURL();
+        const refreshRes = await axios.post(`${baseURL}/auth/refresh`, { refreshToken });
+        const { accessToken, refreshToken: newRt } = refreshRes.data || {};
+        if (accessToken) {
+          localStorage.setItem('accessToken', accessToken);
+        }
+        if (newRt) localStorage.setItem('refreshToken', newRt);
+        flushQueue(null, accessToken);
+        const retry = { ...config, __isRetry: true };
+        retry.headers = retry.headers || {};
+        retry.headers.Authorization = `Bearer ${accessToken}`;
+        return api.request(retry);
+      } catch (e) {
+        flushQueue(e);
+        // Cleanup tokens on hard auth failure
+        localStorage.removeItem('accessToken');
+        localStorage.removeItem('refreshToken');
+        // Notify app that auth has been cleared so UI can redirect to /login
+        try {
+          const evt = new Event('app:auth:cleared');
+          window.dispatchEvent(evt);
+        } catch (_) { /* ignore */ }
+        return Promise.reject(e);
+      } finally {
+        isRefreshing = false;
+      }
+    }
+
+    return Promise.reject(error);
+  }
+);
+
+export default api;
+export const apiGet = (url, config) => api.get(url, config);
+export const apiPost = (url, data, config) => api.post(url, data, config);
+export const apiPut = (url, data, config) => api.put(url, data, config);
+export const apiDelete = (url, config) => api.delete(url, config);
+
+/**
+ * Build a URL for a private (authenticated) uploaded file — profile pictures,
+ * announcement images, general documents. Appends the current access token as a
+ * query param since <img>/<a> tags cannot send an Authorization header.
+ * @param {string} pathOrFilename - A stored file_path/file_name, or bare filename
+ * @returns {string}
+ */
+export function buildFileUrl(pathOrFilename) {
+  if (!pathOrFilename) return '';
+  const s = String(pathOrFilename).trim();
+  if (!s || /^https?:\/\//i.test(s)) return s;
+  const filename = s.split('/').pop();
+  const token = localStorage.getItem('accessToken');
+  const base = getBaseURL();
+  return `${base}/files/${filename}${token ? `?token=${encodeURIComponent(token)}` : ''}`;
+}
+
+/**
+ * Build a URL for a public branding asset (favicon, login logo, faculty logo).
+ * No authentication — served from the backend's public-uploads static directory.
+ * @param {string} pathOrFilename - A stored file_path/file_name, or bare filename
+ * @returns {string}
+ */
+export function buildPublicAssetUrl(pathOrFilename) {
+  if (!pathOrFilename) return '';
+  const s = String(pathOrFilename).trim();
+  if (!s || /^https?:\/\//i.test(s)) return s;
+  const filename = s.split('/').pop();
+  return `/public-files/${filename}`;
+}

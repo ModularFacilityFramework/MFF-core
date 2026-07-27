@@ -1,0 +1,15 @@
+[Unit]
+Description=YourAppName Backend Service
+After=network.target
+
+[Service]
+Type=simple
+User=your_username
+Environment=PORT=your_backend_port_here
+WorkingDirectory=/path/to/your/app/YourAppName_backend
+ExecStart=/usr/bin/npm start
+Restart=on-failure
+Environment=NODE_ENV=development
+
+[Install]
+WantedBy=multi-user.target

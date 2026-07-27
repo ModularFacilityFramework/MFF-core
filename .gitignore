@@ -1,0 +1,49 @@
+# Node modules
+node_modules/
+
+# Environment files
+.env
+.env.local
+
+# Log files
+*.log
+npm-debug.log*
+
+# OS files
+.DS_Store
+Thumbs.db
+
+# IDE/editor files
+.idea/
+.vscode/
+*.swp
+*.swo
+
+# Service files (actual services, not examples)
+services/*-*.service
+!services/*.service.example
+
+# Backend-specific
+App_backend/node_modules/
+App_backend/.env
+App_backend/uploads/*
+!App_backend/uploads/.gitkeep
+App_backend/public-uploads/*
+
+# Frontend-specific
+App_frontend/node_modules/
+App_frontend/.env
+App_frontend/build/
+App_frontend/dist/
+
+# Test coverage
+coverage/
+.nyc_output/
+
+# Backup scripts (real config and output, not the checked-in .example/scripts)
+scripts/backup.env
+backups/
+
+# Temporary files
+*.tmp
+*.temp

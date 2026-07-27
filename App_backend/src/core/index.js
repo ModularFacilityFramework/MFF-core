@@ -1,0 +1,183 @@
+const express = require('express');
+const cors = require('cors');
+const helmet = require('helmet');
+const rateLimit = require('express-rate-limit');
+const config = require('./config/app');
+const bigIntSerializer = require('./middleware/bigIntSerializer');
+const { initializeUploadsDirectory, initializePublicUploadsDirectory, getPublicUploadsDir } = require('./services/fileService');
+const { getModules } = require('./services/moduleRegistry');
+
+// Import routes
+const authRoutes = require('./routes/authRoutes');
+const emailRoutes = require('./routes/emailRoutes');
+const userRoutes = require('./setup/routes/userRoutes');
+const fileRoutes = require('./routes/fileRoutes');
+
+// Initialize Express app
+const app = express();
+
+// Apply middleware
+const allowedOrigins = (process.env.CORS_ORIGINS || '').split(',').map(s => s.trim()).filter(Boolean);
+app.use(cors({ origin: (origin, cb) => {
+    if (!origin || allowedOrigins.length === 0 || allowedOrigins.includes(origin)) return cb(null, true);
+    return cb(new Error('Not allowed by CORS'));
+}}));
+app.use(helmet({
+    contentSecurityPolicy: false // can be fine-tuned per app pages
+}));
+app.use(express.json({ limit: '1mb' }));
+app.use(bigIntSerializer);
+
+// Rate limiting for auth endpoints
+const authLimiter = rateLimit({ windowMs: 15 * 60 * 1000, max: 100, standardHeaders: true, legacyHeaders: false });
+app.use(`${config.apiBasePath}/auth`, authLimiter);
+
+// Structured request logging
+const { requestLogger } = require('./services/logger');
+app.use(requestLogger());
+
+// Initialize uploads directory
+initializeUploadsDirectory()
+    .then(() => {
+        console.log('Uploads directory initialized');
+    })
+    .catch((err) => {
+        console.error('Error initializing uploads directory:', err);
+    });
+
+// Initialize and serve the public (unauthenticated) uploads directory — branding
+// assets only (favicon, login logo, faculty logo). Never put private files here.
+initializePublicUploadsDirectory()
+    .then(() => {
+        console.log('Public uploads directory initialized');
+    })
+    .catch((err) => {
+        console.error('Error initializing public uploads directory:', err);
+    });
+app.use('/public-files', express.static(getPublicUploadsDir()));
+
+// Apply routes
+app.use(`${config.apiBasePath}/auth`, authRoutes);
+app.use(`${config.apiBasePath}/email`, emailRoutes);
+app.use(`${config.apiBasePath}/users`, userRoutes);
+app.use(`${config.apiBasePath}/files`, fileRoutes);
+// Search routes
+const searchRoutes = require('./routes/searchRoutes');
+app.use(`${config.apiBasePath}/search`, searchRoutes);
+// Preferences routes
+const preferencesRoutes = require('./setup/routes/preferencesRoutes');
+app.use(`${config.apiBasePath}`, preferencesRoutes);
+// Reports routes
+const reportsRoutes = require('./routes/reportsRoutes');
+app.use(`${config.apiBasePath}/reports`, reportsRoutes);
+// Comments routes
+const commentsRoutes = require('./routes/commentsRoutes');
+app.use(`${config.apiBasePath}/comments`, commentsRoutes);
+// Password reset routes under auth namespace
+const passwordRoutes = require('./setup/routes/passwordRoutes');
+app.use(`${config.apiBasePath}/auth`, passwordRoutes);
+// MFA routes under auth namespace
+const mfaRoutes = require('./setup/routes/mfaRoutes');
+app.use(`${config.apiBasePath}/auth`, mfaRoutes);
+// Shares routes
+const sharesRoutes = require('./routes/sharesRoutes');
+app.use(`${config.apiBasePath}/shares`, sharesRoutes);
+// Notifications routes
+const notificationsRoutes = require('./routes/notificationsRoutes');
+app.use(`${config.apiBasePath}/notifications`, notificationsRoutes);
+// Groups routes
+const groupsRoutes = require('./setup/routes/groupsRoutes');
+app.use(`${config.apiBasePath}/groups`, groupsRoutes);
+// Tickets routes
+const ticketsRoutes = require('./routes/ticketsRoutes');
+app.use(`${config.apiBasePath}/tickets`, ticketsRoutes);
+// Announcements routes
+const announcementsRoutes = require('./routes/announcementsRoutes');
+app.use(`${config.apiBasePath}/announcements`, announcementsRoutes);
+// Page Access routes
+const pageAccessRoutes = require('./setup/routes/pageAccessRoutes');
+app.use(`${config.apiBasePath}/page-access`, pageAccessRoutes);
+
+// Module registry endpoint (no auth required — the frontend needs it before login
+// to know what to render). Returns [] until a module calls registerModule() from
+// its own entry file, required here the same way core's own route files are above.
+app.get(`${config.apiBasePath}/modules`, (req, res) => {
+    res.json(getModules());
+});
+
+// Health check endpoint
+app.get(`${config.apiBasePath}/health`, (req, res) => {
+    res.json({ status: 'ok', timestamp: new Date() });
+});
+
+// Public configuration endpoint (no auth required)
+// Serves all frontend configuration from backend .env
+app.get(`${config.apiBasePath}/config`, (req, res) => {
+    try {
+        const appName = config.appName;
+        const bannerTitle = config.bannerTitle;
+
+        // Log warning if config is missing
+        if (!appName) {
+            console.warn('⚠ WARNING: APP_NAME not set in .env file');
+        }
+        if (!bannerTitle) {
+            console.warn('⚠ WARNING: APP_BANNER_TITLE not set in .env file');
+        }
+
+        console.log('Config endpoint called - appName:', appName, 'bannerTitle:', bannerTitle);
+
+        const apiBasePath = config.apiBasePath || '/api';
+
+        res.json({
+            appName: appName,
+            bannerTitle: bannerTitle,
+            apiBasePath: apiBasePath,
+            REACT_APP_UPLOADS_BASE_PATH: process.env.REACT_APP_UPLOADS_BASE_PATH || `${apiBasePath}/files`,
+            REACT_APP_FILE_DOWNLOAD_PATH: process.env.REACT_APP_FILE_DOWNLOAD_PATH || `${apiBasePath}/files`,
+            REACT_APP_API_BASE_PATH: process.env.REACT_APP_API_BASE_PATH || apiBasePath
+        });
+    } catch (err) {
+        console.error('Error fetching config:', err);
+        res.status(500).json({ error: 'Failed to fetch configuration' });
+    }
+});
+
+// Optional Prometheus metrics
+if (process.env.ENABLE_METRICS === 'true') {
+    const client = require('prom-client');
+    client.collectDefaultMetrics();
+    app.get(`${config.apiBasePath}/metrics`, async (req, res) => {
+        try {
+            res.set('Content-Type', client.register.contentType);
+            res.end(await client.register.metrics());
+        } catch (err) {
+            res.status(500).end(err.message);
+        }
+    });
+}
+
+// Error handling middleware
+app.use((err, req, res, next) => {
+    const { logger } = require('./services/logger');
+    logger.error({ err }, 'Unhandled error');
+    res.status(500).json({
+        success: false,
+        message: 'An unexpected error occurred',
+        error: process.env.NODE_ENV === 'production' ? undefined : err.message
+    });
+});
+
+// Start the server — only when run directly (`node src/core/index.js`), not when
+// require()'d (e.g. by tests via supertest, which binds its own ephemeral server
+// around the exported app). Otherwise the real listener stays open and prevents
+// the process — and test runners like Jest — from ever exiting cleanly.
+if (require.main === module) {
+    const PORT = config.port || 3000;
+    app.listen(PORT, () => {
+        const { logger } = require('./services/logger');
+        logger.info({ port: PORT, basePath: config.apiBasePath }, 'Server started');
+    });
+}
+
+module.exports = app;

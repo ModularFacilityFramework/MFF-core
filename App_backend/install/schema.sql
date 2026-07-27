@@ -1,0 +1,295 @@
+-- MFF-core canonical database schema.
+-- One database. Every table is prefixed by the domain that owns it: core_ or
+-- setup_. A module prefixes its own tables with its module ID (e.g. chem_,
+-- slurm_) and ships its own setup script.
+-- No migrations — this file is the single source of truth. Changing it means
+-- editing this file directly, not adding an incremental migration on top.
+
+-- ── setup domain: users, roles, groups ──────────────────────────────────────
+
+CREATE TABLE IF NOT EXISTS setup_roles (
+  id BIGINT AUTO_INCREMENT PRIMARY KEY,
+  role VARCHAR(50) NOT NULL,
+  description VARCHAR(255) NULL,
+  created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+  UNIQUE KEY uq_role (role)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+CREATE TABLE IF NOT EXISTS setup_groups (
+  id BIGINT AUTO_INCREMENT PRIMARY KEY,
+  group_name VARCHAR(255) NOT NULL,
+  pi_name VARCHAR(255) NULL,
+  pi_email VARCHAR(255) NULL,
+  created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+  archived_at TIMESTAMP NULL DEFAULT NULL,
+  UNIQUE KEY uq_group_name (group_name)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+CREATE TABLE IF NOT EXISTS setup_users (
+  id BIGINT AUTO_INCREMENT PRIMARY KEY,
+  username VARCHAR(50) NOT NULL,
+  first_name VARCHAR(100) NOT NULL,
+  last_name VARCHAR(100) NOT NULL,
+  email VARCHAR(255) NOT NULL,
+  password_hash VARCHAR(255) NOT NULL,
+  university VARCHAR(255) NULL,
+  company VARCHAR(255) NULL,
+  faculty VARCHAR(255) NULL,
+  institute VARCHAR(255) NULL,
+  building VARCHAR(255) NULL,
+  room VARCHAR(50) NULL,
+  phone_number VARCHAR(50) NULL,
+  profile_link VARCHAR(255) NULL,
+  photo_link VARCHAR(255) NULL,
+  linkedin_link VARCHAR(255) NULL,
+  group_website VARCHAR(255) NULL,
+  status ENUM('active','inactive') DEFAULT 'inactive',
+  notes TEXT NULL,
+  group_id BIGINT NULL,
+  totp_secret VARCHAR(255) NULL,
+  totp_enabled TINYINT(1) NOT NULL DEFAULT 0,
+  last_login TIMESTAMP NULL DEFAULT NULL,
+  created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+  UNIQUE KEY uq_username (username),
+  UNIQUE KEY uq_email (email),
+  KEY idx_group_id (group_id),
+  CONSTRAINT fk_users_group FOREIGN KEY (group_id) REFERENCES setup_groups(id) ON DELETE SET NULL
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+-- Normalized role assignment: role_id references setup_roles.id, not a free-text string.
+-- This is deliberate — it guarantees a user can only ever be assigned a role that
+-- actually exists, and a role is renamed in exactly one place, not wherever its
+-- name was typed into a query. (A plain-string design already caused a real bug
+-- in this codebase: 'admin' vs 'administrator' silently diverging across files.)
+CREATE TABLE IF NOT EXISTS setup_user_roles (
+  id BIGINT AUTO_INCREMENT PRIMARY KEY,
+  user_id BIGINT NOT NULL,
+  role_id BIGINT NOT NULL,
+  assigned_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+  UNIQUE KEY uq_user_role (user_id, role_id),
+  KEY idx_role_id (role_id),
+  CONSTRAINT fk_user_roles_user FOREIGN KEY (user_id) REFERENCES setup_users(id) ON DELETE CASCADE,
+  CONSTRAINT fk_user_roles_role FOREIGN KEY (role_id) REFERENCES setup_roles(id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+CREATE TABLE IF NOT EXISTS setup_user_preferences (
+  id BIGINT AUTO_INCREMENT PRIMARY KEY,
+  user_id BIGINT NOT NULL UNIQUE,
+  faculty_logo_file_id BIGINT NULL,
+  user_image_file_id BIGINT NULL,
+  favicon_file_id BIGINT NULL,
+  login_logo_file_id BIGINT NULL,
+  theme VARCHAR(32) DEFAULT 'light',
+  language VARCHAR(8) DEFAULT 'en',
+  notifications TINYINT(1) DEFAULT 1,
+  auto_save TINYINT(1) DEFAULT 1,
+  default_view VARCHAR(64) DEFAULT 'dashboard',
+  ticket_notification_user_ids TEXT NULL COMMENT 'Comma-separated user IDs to receive ticket notifications',
+  project_info_user_ids TEXT NULL COMMENT 'Comma-separated user IDs to receive project information',
+  user_management_user_ids TEXT NULL COMMENT 'Comma-separated user IDs who manage user registration',
+  created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+  updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  CONSTRAINT fk_prefs_user FOREIGN KEY (user_id) REFERENCES setup_users(id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+CREATE TABLE IF NOT EXISTS setup_page_access (
+  id BIGINT AUTO_INCREMENT PRIMARY KEY,
+  page_key VARCHAR(100) NOT NULL COMMENT 'Unique identifier for the page (e.g. setup_preferences)',
+  page_name VARCHAR(255) NOT NULL COMMENT 'Display name of the page',
+  parent_key VARCHAR(100) NULL COMMENT 'Parent page key for hierarchy',
+  page_order INT DEFAULT 0 COMMENT 'Display order within parent',
+  allowed_roles TEXT NULL COMMENT 'Comma-separated role names that can access this page. NULL = all roles',
+  is_enabled TINYINT(1) DEFAULT 1,
+  created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+  updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  UNIQUE KEY uq_page_key (page_key),
+  KEY idx_parent_key (parent_key),
+  KEY idx_is_enabled (is_enabled)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+-- One-time password-reset links. Stores a hash of the token (not the token itself)
+-- and a used flag, so a leaked database backup can't be used to reset a password —
+-- more defensive than a plain-token design.
+CREATE TABLE IF NOT EXISTS setup_password_resets (
+  id BIGINT AUTO_INCREMENT PRIMARY KEY,
+  user_id BIGINT NOT NULL,
+  token_hash VARCHAR(128) NOT NULL,
+  expires_at DATETIME NOT NULL,
+  used TINYINT(1) DEFAULT 0,
+  created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+  KEY idx_user (user_id),
+  KEY idx_token (token_hash),
+  CONSTRAINT fk_password_resets_user FOREIGN KEY (user_id) REFERENCES setup_users(id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+-- MFA: TOTP setup-in-progress, recovery codes, and email OTP codes.
+CREATE TABLE IF NOT EXISTS setup_mfa_setup_pending (
+  id BIGINT AUTO_INCREMENT PRIMARY KEY,
+  user_id BIGINT NOT NULL,
+  secret_enc TEXT NOT NULL,
+  expires_at DATETIME NOT NULL,
+  created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+  UNIQUE KEY uq_user (user_id),
+  CONSTRAINT fk_mfa_setup_pending_user FOREIGN KEY (user_id) REFERENCES setup_users(id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+CREATE TABLE IF NOT EXISTS setup_mfa_recovery_codes (
+  id BIGINT AUTO_INCREMENT PRIMARY KEY,
+  user_id BIGINT NOT NULL,
+  code_hash VARCHAR(64) NOT NULL,
+  used TINYINT(1) NOT NULL DEFAULT 0,
+  created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+  KEY idx_user (user_id),
+  CONSTRAINT fk_mfa_recovery_codes_user FOREIGN KEY (user_id) REFERENCES setup_users(id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+CREATE TABLE IF NOT EXISTS setup_mfa_email_otp (
+  id BIGINT AUTO_INCREMENT PRIMARY KEY,
+  user_id BIGINT NOT NULL,
+  code_hash VARCHAR(64) NOT NULL,
+  expires_at DATETIME NOT NULL,
+  used TINYINT(1) NOT NULL DEFAULT 0,
+  created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+  KEY idx_user (user_id),
+  CONSTRAINT fk_mfa_email_otp_user FOREIGN KEY (user_id) REFERENCES setup_users(id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+-- ── core domain: files, announcements, tickets, notifications, comments, shares ──
+
+CREATE TABLE IF NOT EXISTS core_refresh_tokens (
+  id BIGINT AUTO_INCREMENT PRIMARY KEY,
+  user_id BIGINT NOT NULL,
+  token VARCHAR(512) NOT NULL,
+  expires_at DATETIME NOT NULL,
+  revoked TINYINT(1) DEFAULT 0,
+  created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+  KEY idx_user_id (user_id),
+  KEY idx_token (token),
+  CONSTRAINT fk_refresh_tokens_user FOREIGN KEY (user_id) REFERENCES setup_users(id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+CREATE TABLE IF NOT EXISTS core_file_uploads (
+  id BIGINT AUTO_INCREMENT PRIMARY KEY,
+  file_name VARCHAR(255) NOT NULL,
+  original_name VARCHAR(255) NOT NULL,
+  file_path VARCHAR(500) NOT NULL,
+  file_type VARCHAR(100) NOT NULL,
+  file_size BIGINT NOT NULL,
+  file_category VARCHAR(50) NOT NULL DEFAULT 'document',
+  description TEXT NULL,
+  uploaded_by BIGINT NOT NULL,
+  upload_timestamp TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+  KEY idx_uploaded_by (uploaded_by),
+  KEY idx_file_category (file_category),
+  KEY idx_upload_timestamp (upload_timestamp),
+  CONSTRAINT fk_file_uploads_user FOREIGN KEY (uploaded_by) REFERENCES setup_users(id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+CREATE TABLE IF NOT EXISTS core_file_roles (
+  id BIGINT AUTO_INCREMENT PRIMARY KEY,
+  file_id BIGINT NOT NULL,
+  role VARCHAR(50) NOT NULL,
+  created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+  UNIQUE KEY uq_file_role (file_id, role),
+  KEY idx_file_id (file_id),
+  KEY idx_role (role),
+  CONSTRAINT fk_file_roles_file FOREIGN KEY (file_id) REFERENCES core_file_uploads(id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+CREATE TABLE IF NOT EXISTS core_announcements (
+  id BIGINT AUTO_INCREMENT PRIMARY KEY,
+  title VARCHAR(255) NOT NULL,
+  content TEXT NOT NULL,
+  image_file_id BIGINT NULL,
+  weight INT DEFAULT 5,
+  status ENUM('active','suspended') DEFAULT 'active',
+  created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+  updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  KEY idx_status (status),
+  KEY idx_weight (weight),
+  CONSTRAINT fk_announcements_image FOREIGN KEY (image_file_id) REFERENCES core_file_uploads(id) ON DELETE SET NULL
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+CREATE TABLE IF NOT EXISTS core_tickets (
+  id BIGINT AUTO_INCREMENT PRIMARY KEY,
+  user_id BIGINT NOT NULL,
+  title VARCHAR(255) NOT NULL,
+  category VARCHAR(50) NOT NULL DEFAULT 'technical',
+  priority ENUM('low','medium','high') NOT NULL DEFAULT 'medium',
+  description TEXT NOT NULL,
+  status ENUM('open','in_progress','resolved') NOT NULL DEFAULT 'open',
+  assigned_to_id BIGINT NULL,
+  created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+  updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  KEY idx_user_id (user_id),
+  KEY idx_status (status),
+  KEY idx_assigned_to (assigned_to_id),
+  CONSTRAINT fk_tickets_user FOREIGN KEY (user_id) REFERENCES setup_users(id) ON DELETE CASCADE,
+  CONSTRAINT fk_tickets_assigned FOREIGN KEY (assigned_to_id) REFERENCES setup_users(id) ON DELETE SET NULL
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+CREATE TABLE IF NOT EXISTS core_ticket_responses (
+  id BIGINT AUTO_INCREMENT PRIMARY KEY,
+  ticket_id BIGINT NOT NULL,
+  user_id BIGINT NOT NULL,
+  response TEXT NOT NULL,
+  created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+  KEY idx_ticket_id (ticket_id),
+  KEY idx_user_id (user_id),
+  CONSTRAINT fk_ticket_responses_ticket FOREIGN KEY (ticket_id) REFERENCES core_tickets(id) ON DELETE CASCADE,
+  CONSTRAINT fk_ticket_responses_user FOREIGN KEY (user_id) REFERENCES setup_users(id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+CREATE TABLE IF NOT EXISTS core_notifications (
+  id BIGINT AUTO_INCREMENT PRIMARY KEY,
+  user_id BIGINT NOT NULL,
+  type VARCHAR(64) NOT NULL,
+  payload_json TEXT NOT NULL,
+  read_at DATETIME NULL,
+  created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+  KEY idx_user (user_id),
+  KEY idx_unread (user_id, read_at),
+  CONSTRAINT fk_notifications_user FOREIGN KEY (user_id) REFERENCES setup_users(id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+CREATE TABLE IF NOT EXISTS core_comments (
+  id BIGINT AUTO_INCREMENT PRIMARY KEY,
+  entity_type VARCHAR(32) NOT NULL,
+  entity_id BIGINT NOT NULL,
+  user_id BIGINT NOT NULL,
+  body TEXT NOT NULL,
+  is_edited TINYINT(1) DEFAULT 0,
+  is_deleted TINYINT(1) DEFAULT 0,
+  created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+  updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  KEY idx_entity (entity_type, entity_id),
+  KEY idx_user (user_id),
+  CONSTRAINT fk_comments_user FOREIGN KEY (user_id) REFERENCES setup_users(id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+CREATE TABLE IF NOT EXISTS core_shares (
+  id BIGINT AUTO_INCREMENT PRIMARY KEY,
+  entity_type VARCHAR(32) NOT NULL,
+  entity_id BIGINT NOT NULL,
+  owner_id BIGINT NOT NULL,
+  target_user_id BIGINT NULL,
+  target_role VARCHAR(32) NULL,
+  link_token VARCHAR(64) NULL,
+  can_edit TINYINT(1) DEFAULT 0,
+  expires_at DATETIME NULL,
+  created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+  KEY idx_entity (entity_type, entity_id),
+  KEY idx_owner (owner_id),
+  CONSTRAINT fk_shares_owner FOREIGN KEY (owner_id) REFERENCES setup_users(id) ON DELETE CASCADE,
+  CONSTRAINT fk_shares_target_user FOREIGN KEY (target_user_id) REFERENCES setup_users(id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+-- ── seed data ─────────────────────────────────────────────────────────────
+
+INSERT IGNORE INTO setup_roles (role, description) VALUES
+  ('developer', 'Break-glass superuser (see SUPERUSER_ROLE in .env)'),
+  ('administrator', 'Full administrative access'),
+  ('facility_manager', 'Facility management access'),
+  ('facility_staff', 'Facility staff access'),
+  ('facility_superuser', 'Elevated facility access'),
+  ('facility_user', 'Standard user access');

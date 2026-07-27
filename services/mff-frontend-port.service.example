@@ -1,0 +1,24 @@
+[Unit]
+Description=YourAppName Frontend Service
+After=network.target YourAppName-backend-port.service
+
+[Service]
+Type=simple
+User=your_username
+WorkingDirectory=/path/to/your/app/YourAppName_frontend
+Environment=PORT=your_frontend_port_here
+Environment=NODE_ENV=development
+Environment=PUBLIC_URL=/your-app-name
+Environment=REACT_APP_API_BASE_PATH=/your-app-name-api
+Environment=REACT_APP_NAME=YourAppName
+Environment=REACT_APP_BANNER_TITLE=Your application title here
+Environment=REACT_APP_BASENAME=/your-app-name
+ExecStart=/usr/bin/npm start
+Restart=always
+RestartSec=5
+StandardOutput=journal
+StandardError=journal
+SyslogIdentifier=YourAppName-frontend
+
+[Install]
+WantedBy=multi-user.target

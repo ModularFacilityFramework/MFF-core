@@ -104,42 +104,6 @@ Production only:
 
 Everything above is identical for development and production. What differs is how the two processes are actually run — covered below.
 
-## Running in Development
-
-No Apache/nginx needed — you talk to the backend and frontend dev servers directly.
-
-### Option A — plain terminals (simplest, for coding on your own machine)
-
-```bash
-# Terminal 1
-cd App_backend
-npm start          # or: npm run dev (nodemon, restarts on file changes)
-
-# Terminal 2
-cd App_frontend
-npm start           # CRA dev server, hot-reload
-```
-
-The frontend dev server needs to reach the backend, which runs on a different port. `App_frontend/package.json` already has `"proxy": "http://localhost:5000"` — CRA forwards any request it doesn't recognize as a static asset to that target. `5000` is the suggested dev `BACKEND_PORT`; if you use a different one, update that `proxy` field to match.
-
-Open `http://localhost:3000` (CRA's default dev port) and log in with the admin user you created above.
-
-### Option B — always-on dev server via systemd
-
-Useful for a shared dev box everyone can hit, instead of a laptop-only `npm start`.
-
-```bash
-cp services/mff-backend-dev.service.example services/mff-core-backend-dev.service
-cp services/mff-frontend-dev.service.example services/mff-core-frontend-dev.service
-# edit User=, WorkingDirectory=, and the frontend's Environment=PORT= in both files
-sudo cp services/mff-core-backend-dev.service services/mff-core-frontend-dev.service /etc/systemd/system/
-sudo systemctl daemon-reload
-sudo systemctl enable --now mff-core-backend-dev.service mff-core-frontend-dev.service
-sudo systemctl status mff-core-backend-dev.service mff-core-frontend-dev.service
-```
-
-Logs: `sudo journalctl -u mff-core-backend-dev -n 50 --no-pager` (same pattern for the frontend unit).
-
 ## Running in Production
 
 Production has two real differences from development: the frontend is **built once** into static files instead of running a dev server, and Apache sits in front of everything to terminate HTTPS and reverse-proxy to the backend. There is no frontend systemd service in production — Apache serves the built files directly, which is both simpler and how CRA apps are meant to be deployed.
@@ -234,6 +198,42 @@ cd App_frontend && npm install && npm run build && cd ..   # only if frontend ch
 sudo systemctl restart mff-core-backend.service    # only if backend changed
 sudo systemctl reload apache2                      # only if the vhost config changed
 ```
+
+## Running in Development
+
+No Apache/nginx needed — you talk to the backend and frontend dev servers directly.
+
+### Option A — plain terminals (simplest, for coding on your own machine)
+
+```bash
+# Terminal 1
+cd App_backend
+npm start          # or: npm run dev (nodemon, restarts on file changes)
+
+# Terminal 2
+cd App_frontend
+npm start           # CRA dev server, hot-reload
+```
+
+The frontend dev server needs to reach the backend, which runs on a different port. `App_frontend/package.json` already has `"proxy": "http://localhost:5000"` — CRA forwards any request it doesn't recognize as a static asset to that target. `5000` is the suggested dev `BACKEND_PORT`; if you use a different one, update that `proxy` field to match.
+
+Open `http://localhost:3000` (CRA's default dev port) and log in with the admin user you created above.
+
+### Option B — always-on dev server via systemd
+
+Useful for a shared dev box everyone can hit, instead of a laptop-only `npm start`.
+
+```bash
+cp services/mff-backend-dev.service.example services/mff-core-backend-dev.service
+cp services/mff-frontend-dev.service.example services/mff-core-frontend-dev.service
+# edit User=, WorkingDirectory=, and the frontend's Environment=PORT= in both files
+sudo cp services/mff-core-backend-dev.service services/mff-core-frontend-dev.service /etc/systemd/system/
+sudo systemctl daemon-reload
+sudo systemctl enable --now mff-core-backend-dev.service mff-core-frontend-dev.service
+sudo systemctl status mff-core-backend-dev.service mff-core-frontend-dev.service
+```
+
+Logs: `sudo journalctl -u mff-core-backend-dev -n 50 --no-pager` (same pattern for the frontend unit).
 
 ## Troubleshooting
 

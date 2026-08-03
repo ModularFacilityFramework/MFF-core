@@ -42,7 +42,7 @@ Production only:
 
 2. **Clone the repository:**
    ```bash
-   git clone git@github.com:ModularFacilityFramework/MFF-core.git
+   git clone https://github.com/ModularFacilityFramework/MFF-core.git
    cd MFF-core
    ```
 

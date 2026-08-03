@@ -42,8 +42,8 @@ Production only:
 
 2. **Clone the repository:**
    ```bash
-   git clone <this-repository-url>
-   cd <repository-directory>
+   git clone git@github.com:ModularFacilityFramework/MFF-core.git
+   cd MFF-core
    ```
 
 3. **Install dependencies:**

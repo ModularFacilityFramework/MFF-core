@@ -46,7 +46,15 @@ Production only:
    cd MFF-core
    ```
 
-3. **Install dependencies:**
+3. **Switch to the required Node version** (this repo needs Node 20 — `npm install` will refuse to run on anything older or newer, per `engines` in each `package.json` and `.npmrc`'s `engine-strict=true`):
+   ```bash
+   nvm install    # installs the version pinned in .nvmrc if you don't have it yet
+   nvm use        # switches this shell to it, reading .nvmrc
+   node -v        # confirm: v20.x
+   ```
+   No `nvm`? Install Node 20.x directly for your OS instead.
+
+4. **Install dependencies:**
    ```bash
    # Backend
    cd App_backend
@@ -61,7 +69,7 @@ Production only:
 
 ### Configuration (both modes)
 
-4. **Configure the backend** — there is only one `.env` file in the whole app, in `App_backend/`. The frontend has none; it fetches its runtime config from the backend's `/api/config` at startup.
+5. **Configure the backend** — there is only one `.env` file in the whole app, in `App_backend/`. The frontend has none; it fetches its runtime config from the backend's `/api/config` at startup.
    ```bash
    cd App_backend
    cp .env.example .env
@@ -80,14 +88,14 @@ Production only:
 
    See `App_backend/.env.example` for every available option, and [docs/configuration.md](docs/configuration.md) for the full reference.
 
-5. **Set up the database:**
+6. **Set up the database:**
    ```bash
    cd App_backend/install
    node setup-database.js
    ```
    Reads DB credentials from `../.env`, creates the database/user (requires sudo), and imports `schema.sql`.
 
-6. **Create the first admin user:**
+7. **Create the first admin user:**
    ```bash
    cd App_backend/install
    node create-admin-user.js

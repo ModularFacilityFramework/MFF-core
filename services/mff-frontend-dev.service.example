@@ -1,0 +1,20 @@
+[Unit]
+Description=MFF-core Frontend (development dev-server)
+After=network.target mff-core-backend-dev.service
+
+[Service]
+Type=simple
+User=your_username
+WorkingDirectory=/path/to/mff-core/App_frontend
+Environment=PORT=your_frontend_port_here
+Environment=NODE_ENV=development
+Environment=BROWSER=none
+ExecStart=/usr/bin/npm start
+Restart=always
+RestartSec=5
+StandardOutput=journal
+StandardError=journal
+SyslogIdentifier=mff-core-frontend-dev
+
+[Install]
+WantedBy=multi-user.target

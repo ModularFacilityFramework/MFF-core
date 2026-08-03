@@ -21,21 +21,32 @@ MFF-core is the minimum required to run any MFF deployment: authentication, user
 
 ### Prerequisites
 
+Common to both development and production:
 - Node.js 20.x (see `.nvmrc`; run `nvm use` if you use nvm)
 - MariaDB/MySQL database
 - npm
-- Apache2 or nginx (for production deployment)
-- Linux server with systemd (for service deployment)
 
-### Installation
+Production only:
+- Apache2 (or nginx) with a domain and, for a real deployment, an SSL certificate — see [Running in Production](#running-in-production) below for the actual install/setup steps
 
-1. **Clone the repository:**
+### Installation (both modes)
+
+1. **Install MariaDB** (if not already installed):
+   ```bash
+   sudo apt update
+   sudo apt install -y mariadb-server
+   sudo systemctl enable --now mariadb
+   sudo mysql_secure_installation   # optional but recommended — sets root password, removes test DB/anonymous users
+   ```
+   Confirm it's running: `sudo systemctl status mariadb`.
+
+2. **Clone the repository:**
    ```bash
    git clone <this-repository-url>
    cd <repository-directory>
    ```
 
-2. **Install dependencies:**
+3. **Install dependencies:**
    ```bash
    # Backend
    cd App_backend
@@ -48,9 +59,9 @@ MFF-core is the minimum required to run any MFF deployment: authentication, user
    cd ..
    ```
 
-### Configuration
+### Configuration (both modes)
 
-3. **Configure the backend:**
+4. **Configure the backend** — there is only one `.env` file in the whole app, in `App_backend/`. The frontend has none; it fetches its runtime config from the backend's `/api/config` at startup.
    ```bash
    cd App_backend
    cp .env.example .env
@@ -58,290 +69,186 @@ MFF-core is the minimum required to run any MFF deployment: authentication, user
    ```
 
    Edit the `.env` file with your settings:
-   - Database credentials (`DB_USER`, `DB_PASSWORD`, `DB_NAME`)
-   - Port numbers (`BACKEND_PORT`, `FRONTEND_PORT`)
-   - Application name and paths (`APP_NAME`, `API_BASE_PATH`)
+   - Database credentials (`DB_HOST`, `DB_USER`, `DB_PASSWORD`, `DB_NAME`)
+   - `BACKEND_PORT`, `API_BASE_PATH`
+   - Application name and branding (`APP_NAME`, `APP_BANNER_TITLE`)
    - SMTP settings for email
-   - JWT secrets (generate secure random strings)
-   - Encryption key (generate a 32-byte base64 key: `openssl rand -base64 32`)
+   - JWT secrets — generate secure random strings, e.g. `openssl rand -base64 48`
+   - `DATA_ENCRYPTION_KEY` — generate a 32-byte base64 key: `openssl rand -base64 32`
+   - `SUPERUSER_ROLE` — **`developer` in development** (convenient while testing), **empty/unset in production** (a standing bypass of every permission check is a real risk once real data depends on it)
+   - In production also set: `CORS_ORIGINS` (your real frontend origin — leaving this empty allows any site to call the API), `FRONTEND_URL` (your real HTTPS URL, used in password-reset emails), `NODE_ENV=production`
 
-   See `App_backend/.env.example` for all available configuration options.
+   See `App_backend/.env.example` for every available option, and [docs/configuration.md](docs/configuration.md) for the full reference.
 
-4. **Set up the database:**
-
-   Run the automated database setup script (requires sudo for database creation):
+5. **Set up the database:**
    ```bash
    cd App_backend/install
    node setup-database.js
    ```
+   Reads DB credentials from `../.env`, creates the database/user (requires sudo), and imports `schema.sql`.
 
-   This script will:
-   - Read database credentials from `../.env`
-   - Create the database and user with proper privileges
-   - Import the schema
-
-5. **Create the first admin user:**
-
-   Run the interactive user creation script:
+6. **Create the first admin user:**
    ```bash
    cd App_backend/install
    node create-admin-user.js
    ```
+   Prompts for username/name/email/password and a role (`developer`, `administrator`, `facility_manager`, `facility_staff`, `facility_superuser`, `facility_user`) — this is the account you'll log in with first.
 
-   You will be prompted to enter:
-   - Username
-   - First Name
-   - Last Name
-   - Email
-   - Password
-   - Role selection (administrator, developer, facility_manager, etc.)
+Everything above is identical for development and production. What differs is how the two processes are actually run — covered below.
 
-### Configuration Details Reference
+## Running in Development
 
-All application configuration is managed through the backend `.env` file. The frontend automatically fetches its configuration from the backend `/api/config` endpoint at startup — there is no frontend `.env`.
+No Apache/nginx needed — you talk to the backend and frontend dev servers directly.
 
-**Backend .env variables:**
-- `BACKEND_PORT` - Backend API server port
-- `FRONTEND_PORT` - Frontend dev server port
-- `APP_NAME` - Application name displayed in UI
-- `APP_BANNER_TITLE` - Banner title for the application
-- `API_BASE_PATH` - API base path
-- `DB_HOST`, `DB_USER`, `DB_PASSWORD`, `DB_NAME` - Database credentials
-- `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASS` - Email settings
-- `JWT_ACCESS_SECRET`, `JWT_REFRESH_SECRET` - Authentication secrets
-- `DATA_ENCRYPTION_KEY` - 32-byte base64 encryption key
+### Option A — plain terminals (simplest, for coding on your own machine)
 
-Complete documentation: `App_backend/.env.example`
+```bash
+# Terminal 1
+cd App_backend
+npm start          # or: npm run dev (nodemon, restarts on file changes)
 
-**Frontend systemd service environment variables:**
-When running with systemd, the frontend service requires these environment variables (configured in the service file):
-- `PUBLIC_URL` - Base URL for static assets
-- `REACT_APP_BASENAME` - Router basename
-- `REACT_APP_API_BASE_PATH` - API endpoint path
-- `REACT_APP_NAME` - Application name
-- `REACT_APP_BANNER_TITLE` - UI banner title
+# Terminal 2
+cd App_frontend
+npm start           # CRA dev server, hot-reload
+```
 
-See `services/mff-frontend-port.service.example` for the complete service configuration.
+The frontend dev server needs to reach the backend, which runs on a different port. `App_frontend/package.json` already has `"proxy": "http://localhost:5000"` — CRA forwards any request it doesn't recognize as a static asset to that target. `5000` is the suggested dev `BACKEND_PORT`; if you use a different one, update that `proxy` field to match.
 
-## Running the Application
+Open `http://localhost:3000` (CRA's default dev port) and log in with the admin user you created above.
 
-### Development Mode - Running with Systemd Services
+### Option B — always-on dev server via systemd
 
-For development on a server with systemd (recommended approach):
+Useful for a shared dev box everyone can hit, instead of a laptop-only `npm start`.
 
-#### Step 1: Prepare Service Configuration Files
+```bash
+cp services/mff-backend-dev.service.example services/mff-core-backend-dev.service
+cp services/mff-frontend-dev.service.example services/mff-core-frontend-dev.service
+# edit User=, WorkingDirectory=, and the frontend's Environment=PORT= in both files
+sudo cp services/mff-core-backend-dev.service services/mff-core-frontend-dev.service /etc/systemd/system/
+sudo systemctl daemon-reload
+sudo systemctl enable --now mff-core-backend-dev.service mff-core-frontend-dev.service
+sudo systemctl status mff-core-backend-dev.service mff-core-frontend-dev.service
+```
 
-1. Navigate to the services directory and copy the example files:
-   ```bash
-   cd services
-   cp mff-backend-port.service.example your-app-backend-BACKEND_PORT.service
-   cp mff-frontend-port.service.example your-app-frontend-FRONTEND_PORT.service
-   ```
+Logs: `sudo journalctl -u mff-core-backend-dev -n 50 --no-pager` (same pattern for the frontend unit).
 
-2. Edit the backend service file:
-   ```bash
-   nano your-app-backend-BACKEND_PORT.service
-   ```
+## Running in Production
 
-   Update the following values:
-   - `User=` - Your username
-   - `WorkingDirectory=` - Full path to `App_backend`
-   - `Environment=PORT=` - Backend port
+Production has two real differences from development: the frontend is **built once** into static files instead of running a dev server, and Apache sits in front of everything to terminate HTTPS and reverse-proxy to the backend. There is no frontend systemd service in production — Apache serves the built files directly, which is both simpler and how CRA apps are meant to be deployed.
 
-3. Edit the frontend service file:
-   ```bash
-   nano your-app-frontend-FRONTEND_PORT.service
-   ```
+### Step 1 — Install Apache and enable required modules
 
-   Update the following values:
-   - `User=` - Your username
-   - `WorkingDirectory=` - Full path to `App_frontend`
-   - `Environment=PORT=` - Frontend port
-   - `Environment=PUBLIC_URL=` - Base URL path (e.g., `/your-app-name`)
-   - `Environment=REACT_APP_BASENAME=` - Router basename (e.g., `/your-app-name`)
-   - `Environment=REACT_APP_API_BASE_PATH=` - API path (e.g., `/your-app-name-api`)
-   - `Environment=REACT_APP_NAME=` - Application name
-   - `Environment=REACT_APP_BANNER_TITLE=` - UI title
+```bash
+sudo apt update
+sudo apt install -y apache2
+sudo a2enmod proxy proxy_http headers ssl rewrite
+sudo systemctl enable --now apache2
+```
 
-#### Step 2: Install and Start Systemd Services
+### Step 2 — Set up the backend as a systemd service
 
-1. Copy service files to systemd directory:
-   ```bash
-   sudo cp your-app-backend-BACKEND_PORT.service /etc/systemd/system/
-   sudo cp your-app-frontend-FRONTEND_PORT.service /etc/systemd/system/
-   ```
+```bash
+cp services/mff-backend-prod.service.example services/mff-core-backend.service
+nano services/mff-core-backend.service   # set User=, WorkingDirectory=
+sudo cp services/mff-core-backend.service /etc/systemd/system/
+sudo systemctl daemon-reload
+sudo systemctl enable --now mff-core-backend.service
+sudo systemctl status mff-core-backend.service
+```
 
-2. Reload systemd to recognize new services:
-   ```bash
-   sudo systemctl daemon-reload
-   ```
+### Step 3 — Build the frontend
 
-3. Enable services to start on boot:
-   ```bash
-   sudo systemctl enable your-app-backend-BACKEND_PORT.service
-   sudo systemctl enable your-app-frontend-FRONTEND_PORT.service
-   ```
+The frontend has no server component in production — `npm run build` compiles it into static HTML/CSS/JS that Apache serves directly.
 
-4. Start the services:
-   ```bash
-   sudo systemctl start your-app-backend-BACKEND_PORT.service
-   sudo systemctl start your-app-frontend-FRONTEND_PORT.service
-   ```
+If you're deploying at the domain root (`https://yourdomain.com/`):
+```bash
+cd App_frontend
+npm run build
+```
 
-5. Verify services are running:
-   ```bash
-   sudo systemctl status your-app-backend-BACKEND_PORT.service
-   sudo systemctl status your-app-frontend-FRONTEND_PORT.service
-   ```
+If you're deploying under a subpath (e.g. `https://yourdomain.com/mff-core`), `PUBLIC_URL` and `REACT_APP_BASENAME` must be set **at build time** — CRA bakes them into the compiled output, they can't be changed afterward without rebuilding:
+```bash
+cd App_frontend
+PUBLIC_URL=/mff-core REACT_APP_BASENAME=/mff-core npm run build
+```
 
-6. Check logs if needed:
-   ```bash
-   sudo journalctl -u your-app-backend-BACKEND_PORT -n 50 --no-pager
-   sudo journalctl -u your-app-frontend-FRONTEND_PORT -n 50 --no-pager
-   ```
+Re-run this build (and nothing else on the frontend side) every time you deploy an update — there's no frontend service to restart.
 
-The application is now running via systemd services. Access it at `http://localhost:FRONTEND_PORT`
+### Step 4 — Configure the Apache virtual host
 
-#### Testing the Application
+Edit your HTTPS vhost (typically `/etc/apache2/sites-available/yourdomain-ssl.conf`) and add, inside `<VirtualHost *:443>`:
 
-1. **Verify the backend is responding:**
-   ```bash
-   curl http://localhost:BACKEND_PORT/your-app-name-api/config
-   ```
+```apache
+# Backend API
+ProxyPass /api http://localhost:BACKEND_PORT/api
+ProxyPassReverse /api http://localhost:BACKEND_PORT/api
 
-   You should see JSON configuration data.
+# Public branding assets (favicon, login logo, faculty logo) — served by the
+# backend at a fixed path outside API_BASE_PATH, not under /api
+ProxyPass /public-files http://localhost:BACKEND_PORT/public-files
+ProxyPassReverse /public-files http://localhost:BACKEND_PORT/public-files
 
-2. **Test the login with your admin user:**
+# Frontend — static build, served directly by Apache (no proxy, no Node process)
+Alias / /path/to/mff-core/App_frontend/build/
+<Directory /path/to/mff-core/App_frontend/build>
+    Options -Indexes +FollowSymLinks
+    AllowOverride None
+    Require all granted
+    # React Router: unmatched paths fall back to index.html
+    FallbackResource /index.html
+</Directory>
+```
 
-   Access the application at `http://localhost:FRONTEND_PORT` and login with the credentials you created in the `create-admin-user.js` script.
+Replace `/api` with your real `API_BASE_PATH` if you changed it from the default, and `BACKEND_PORT` with the value from `.env`. If deploying under a subpath, adjust the `Alias`/`ProxyPass` paths and `<Directory>` to match, and make sure they match what you built with in Step 3.
 
-3. **If you need to restart services after changes:**
-   ```bash
-   sudo systemctl restart your-app-backend-BACKEND_PORT.service
-   sudo systemctl restart your-app-frontend-FRONTEND_PORT.service
-   sudo systemctl status your-app-backend-BACKEND_PORT.service
-   sudo systemctl status your-app-frontend-FRONTEND_PORT.service
-   ```
+```bash
+sudo apache2ctl configtest
+sudo systemctl reload apache2
+```
 
-### Production Deployment - Apache Reverse Proxy
+**SSL**: this assumes a certificate is already configured for your domain (e.g. via `certbot`/Let's Encrypt). Testing locally without a real domain? Skip SSL for the initial functional test — use a plain `<VirtualHost *:80>` block with the same `ProxyPass`/`Alias` rules, confirm everything works over HTTP first, then add SSL before exposing it beyond localhost.
 
-To make the application accessible via HTTPS with a proper domain name, configure Apache as a reverse proxy.
+### Verifying it works
 
-#### Step 3: Configure Apache Virtual Host
+```bash
+curl http://localhost:BACKEND_PORT/api/health     # {"status":"ok",...}
+curl http://localhost/api/config                  # through Apache — JSON config
+```
 
-1. **Edit your Apache HTTPS virtual host configuration:**
+Then open the site in a browser and log in with the admin user from step 5 of Installation.
 
-   Typically located at `/etc/apache2/sites-enabled/yourdomain.conf` or `/etc/apache2/sites-available/yourdomain-ssl.conf`
+### Deploying an update
 
-   ```bash
-   sudo nano /etc/apache2/sites-enabled/yourdomain.conf
-   ```
+```bash
+git pull
+cd App_backend && npm install && cd ..            # only if dependencies changed
+cd App_frontend && npm install && npm run build && cd ..   # only if frontend changed
+sudo systemctl restart mff-core-backend.service    # only if backend changed
+sudo systemctl reload apache2                      # only if the vhost config changed
+```
 
-2. **Add proxy configuration inside the `<VirtualHost *:443>` section:**
+## Troubleshooting
 
-   ```apache
-   # API Server for your-app-name
-   <Location /your-app-name-api>
-      ProxyPass http://localhost:BACKEND_PORT/your-app-name-api
-      ProxyPassReverse http://localhost:BACKEND_PORT/your-app-name-api
-   </Location>
+**Backend service won't start:**
+```bash
+sudo systemctl status mff-core-backend.service
+sudo journalctl -u mff-core-backend -n 100 --no-pager
+```
+- Verify `App_backend/.env` exists and has real values (`cat App_backend/.env`) — the app refuses to start without `JWT_ACCESS_SECRET`/`JWT_REFRESH_SECRET`/`DATA_ENCRYPTION_KEY` set correctly.
+- Check the port isn't already in use: `sudo ss -tlnp | grep :BACKEND_PORT`.
+- Confirm `npm install` has been run in `App_backend/`.
 
-   # File Uploads
-   <Location /your-app-name-uploads>
-      ProxyPass http://localhost:BACKEND_PORT/your-app-name-uploads
-      ProxyPassReverse http://localhost:BACKEND_PORT/your-app-name-uploads
-   </Location>
+**Frontend dev service won't start (development, Option B):** same checks as above, against `App_frontend/` and its own port.
 
-   # File Downloads
-   <Location /your-app-name-downloads>
-      ProxyPass http://localhost:BACKEND_PORT/your-app-name-downloads
-      ProxyPassReverse http://localhost:BACKEND_PORT/your-app-name-downloads
-   </Location>
+**Production: site loads but API calls fail (404/CORS):**
+- Confirm the backend is actually reachable directly: `curl http://localhost:BACKEND_PORT/api/health`.
+- Check `CORS_ORIGINS` in `.env` includes your real frontend origin.
+- Check Apache error logs: `sudo tail -f /var/log/apache2/error.log`.
+- Confirm proxy modules are enabled: `apache2ctl -M | grep proxy`.
 
-   # Frontend Application
-   <Location /your-app-name>
-      ProxyPass http://localhost:FRONTEND_PORT/your-app-name
-      ProxyPassReverse http://localhost:FRONTEND_PORT/your-app-name
-   </Location>
-   ```
+**Production: routes other than `/` 404 on refresh:** the `FallbackResource /index.html` directive is missing or misplaced in the `<Directory>` block — React Router needs unmatched paths to fall back to `index.html`.
 
-   **What to replace:**
-   - `/your-app-name` → Your application basename from `.env`
-   - `/your-app-name-api` → Your API base path from `.env`
-   - `BACKEND_PORT` → Your backend port from `.env`
-   - `FRONTEND_PORT` → Your frontend port from `.env`
-
-3. **Enable required Apache modules** (if not already enabled):
-   ```bash
-   sudo a2enmod proxy
-   sudo a2enmod proxy_http
-   sudo a2enmod headers
-   ```
-
-4. **Test Apache configuration:**
-   ```bash
-   sudo apache2ctl configtest
-   ```
-
-5. **Reload Apache to apply changes:**
-   ```bash
-   sudo systemctl reload apache2
-   ```
-
-6. **Access your application:**
-   ```
-   https://yourdomain.com/your-app-name
-   ```
-
-**Note:** This assumes you already have SSL certificates configured for your domain (e.g., via Let's Encrypt).
-
-### Troubleshooting
-
-If services fail to start:
-
-1. Check service status and logs:
-   ```bash
-   sudo systemctl status your-app-backend-BACKEND_PORT.service
-   sudo journalctl -u your-app-backend-BACKEND_PORT -n 100
-   ```
-
-2. Verify working directories exist and are accessible:
-   ```bash
-   ls -ld /path/to/App_backend
-   ls -ld /path/to/App_frontend
-   ```
-
-3. Ensure npm dependencies are installed:
-   ```bash
-   cd App_backend && npm install
-   cd ../App_frontend && npm install
-   ```
-
-4. Check that ports are not already in use:
-   ```bash
-   sudo netstat -tlnp | grep :BACKEND_PORT
-   sudo netstat -tlnp | grep :FRONTEND_PORT
-   ```
-
-5. Verify .env configuration in backend:
-   ```bash
-   cd App_backend
-   cat .env
-   ```
-
-If Apache proxy is not working:
-
-1. Check Apache error logs:
-   ```bash
-   sudo tail -f /var/log/apache2/error.log
-   ```
-
-2. Verify proxy modules are enabled:
-   ```bash
-   apache2ctl -M | grep proxy
-   ```
-
-3. Test backend/frontend are accessible locally before adding proxy
+**Production: branding images/logos broken:** confirm the `/public-files` `ProxyPass` block is present — it's easy to miss since it's outside `API_BASE_PATH` and wasn't in earlier versions of this doc.
 
 ## Architecture
 
@@ -365,6 +272,13 @@ If Apache proxy is not working:
 - [Frontend README](App_frontend/README.md) - Frontend development guide
 - [API Documentation](docs/api.md) - Complete API reference
 - [Database Schema](docs/db-schema.md) - Database tables, naming convention, and relationships
+- [Configuration Reference](docs/configuration.md) - Every environment variable, in detail
+- [Developer Setup](docs/dev-setup.md) - Local dev environment, linting, tests
+- [Administrator Guide](docs/admin-guide.md) - Managing users, roles, and day-to-day operation
+- [User Guide](docs/user-guide.md) - End-user walkthrough
+- [Backup & Recovery](docs/backup-recovery.md) - Database and file backup scripts
+- [Troubleshooting](docs/troubleshooting.md) - Common issues and fixes
+- [Release Process](docs/release-process.md) - Versioning and release steps
 
 ## Changelog
 

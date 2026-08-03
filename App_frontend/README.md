@@ -61,20 +61,17 @@ App_frontend/
 
    No `.env` file is needed — configuration is fetched from the backend at runtime. Set `REACT_APP_API_BASE_PATH` only if you need to override the default API path during local development.
 
-## Deployment as a Systemd Service
+## Deployment
 
-1. Copy and configure the example service file:
-   ```bash
-   cp ../services/mff-frontend-port.service.example /etc/systemd/system/your-app-frontend.service
-   sudo nano /etc/systemd/system/your-app-frontend.service
-   ```
-2. Reload and enable:
-   ```bash
-   sudo systemctl daemon-reload
-   sudo systemctl enable your-app-frontend.service
-   sudo systemctl start your-app-frontend.service
-   sudo systemctl status your-app-frontend.service
-   ```
+**Development** (always-on dev server, e.g. a shared dev box): run the CRA dev server under systemd via `services/mff-frontend-dev.service.example`.
+```bash
+cp ../services/mff-frontend-dev.service.example /etc/systemd/system/your-app-frontend-dev.service
+sudo nano /etc/systemd/system/your-app-frontend-dev.service
+sudo systemctl daemon-reload
+sudo systemctl enable --now your-app-frontend-dev.service
+```
+
+**Production**: there is no frontend systemd service. Run `npm run build` once per deploy and let Apache serve the resulting `build/` folder directly as static files — no persistent Node process needed for the frontend in production. See the root [README](../README.md#running-in-production) for the full build + Apache vhost walkthrough.
 
 ## Further Documentation
 

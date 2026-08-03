@@ -120,9 +120,11 @@ All protected endpoints require `Authorization: Bearer <accessToken>`.
 
 ## Deployment as a Systemd Service
 
+Use `mff-backend-dev.service.example` for development (`NODE_ENV=development`) or `mff-backend-prod.service.example` for production (`NODE_ENV=production`, `Restart=always`) — see the root [README](../README.md#running-in-production) for the full production walkthrough, including Apache setup.
+
 1. Copy and configure the example service file:
    ```bash
-   cp ../services/mff-backend-port.service.example /etc/systemd/system/your-app-backend.service
+   cp ../services/mff-backend-prod.service.example /etc/systemd/system/your-app-backend.service
    sudo nano /etc/systemd/system/your-app-backend.service
    ```
 2. Reload and enable:

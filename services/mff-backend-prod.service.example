@@ -1,0 +1,18 @@
+[Unit]
+Description=MFF-core Backend (production)
+After=network.target
+
+[Service]
+Type=simple
+User=your_username
+Environment=NODE_ENV=production
+WorkingDirectory=/path/to/mff-core/App_backend
+ExecStart=/usr/bin/npm start
+Restart=always
+RestartSec=5
+StandardOutput=journal
+StandardError=journal
+SyslogIdentifier=mff-core-backend-prod
+
+[Install]
+WantedBy=multi-user.target

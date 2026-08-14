@@ -91,9 +91,9 @@ Production only:
    | Variable | What it is | Options / notes | Suggested default |
    |---|---|---|---|
    | `DB_HOST` | Host of the MariaDB server | | `127.0.0.1` |
-   | `DB_USER` | Username for the app's database user | Created by `setup-database.js` — doesn't need to already exist | pick your own |
+   | `DB_USER` | Username for the app's database user | Created by `setup-database.js` — doesn't need to already exist. Letters, digits, underscores only — no hyphens or spaces | pick your own |
    | `DB_PASSWORD` | Password for `DB_USER` | | `openssl rand -base64 24` |
-   | `DB_NAME` | Database name | Created by `setup-database.js` | pick your own |
+   | `DB_NAME` | Database name | Created by `setup-database.js`. Letters, digits, underscores only — no hyphens or spaces (MariaDB rejects a hyphenated name unless quoted; `setup-database.js` quotes it correctly, but simple names avoid the same risk anywhere else that isn't quoting-safe) | pick your own |
    | `DB_CONNECTION_LIMIT` | Max simultaneous DB connections in the pool | Optional | `5` |
 
    **Email** — SMTP settings, used for registration confirmations, password resets, ticket notifications, and MFA email OTP codes.

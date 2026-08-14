@@ -5,7 +5,6 @@ const { encryptBuffer, decryptBuffer } = require('./cryptoService');
 require('dotenv').config();
 
 // Environment variable configuration
-const UPLOADS_BASE_PATH = process.env.UPLOADS_BASE_PATH;
 const UPLOAD_DIR_NAME = process.env.UPLOAD_DIR_NAME || 'uploads';
 // Public, unauthenticated directory for branding assets (favicon, login logo, faculty logo) —
 // served statically, separate from the private/authenticated uploads directory above.
@@ -164,7 +163,6 @@ module.exports = {
     getFilePath,
     saveEncryptedUpload,
     readEncryptedUpload,
-    UPLOADS_BASE_PATH,
     PUBLIC_UPLOAD_DIR_NAME,
     getPublicUploadsDir,
     initializePublicUploadsDirectory,

@@ -28,7 +28,6 @@ const config = {
     bannerTitle: process.env.APP_BANNER_TITLE || null,
 
     // Upload configuration
-    uploadsBasePath: process.env.UPLOADS_BASE_PATH || '',
     uploadDirName: process.env.UPLOAD_DIR_NAME || 'uploads',
 
     // Frontend URL for links in emails

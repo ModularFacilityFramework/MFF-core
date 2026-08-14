@@ -129,7 +129,6 @@ Production only:
    |---|---|---|---|
    | `UPLOAD_DIR_NAME` | Directory (under `App_backend/`) for private, authenticated, encrypted-at-rest uploads | Optional, defaults to `uploads` | `uploads` |
    | `PUBLIC_UPLOAD_DIR_NAME` | Directory (under `App_backend/`) for public branding assets (favicon, login logo, faculty logo), served at `/public-files` | Optional, defaults to `public-uploads` | `public-uploads` |
-   | `UPLOADS_BASE_PATH` | Reserved for a future external/CDN URL base for uploads | Not currently read by any code in this repo — safe to leave unset | leave unset |
    | `REACT_APP_UPLOADS_BASE_PATH` | Frontend default for building upload URLs, returned via `/api/config` | Optional, defaults to `${API_BASE_PATH}/files` — only override for unusual proxy setups | leave unset |
    | `REACT_APP_FILE_DOWNLOAD_PATH` | Frontend default for building download URLs, returned via `/api/config` | Optional, defaults to `${API_BASE_PATH}/files` — only override for unusual proxy setups | leave unset |
 

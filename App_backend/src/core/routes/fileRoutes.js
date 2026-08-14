@@ -94,19 +94,21 @@ router.get('/', authenticateToken, async (req, res) => {
     const page = parseInt(req.query.page, 10) || null;
     const limit = parseInt(req.query.limit, 10) || 25;
     const offset = page ? (page - 1) * limit : 0;
-    const sortBy = (req.query.sortBy || 'created_at').toLowerCase();
+    const sortBy = (req.query.sortBy || 'upload_timestamp').toLowerCase();
     const sortDir = (req.query.sortDir || 'desc').toUpperCase() === 'ASC' ? 'ASC' : 'DESC';
     const search = (req.query.search || '').trim();
 
     // Cache only for the default unpaginated list without filters (rarely used in UI)
-    const cacheKey = !page && !search && sortBy === 'created_at' && sortDir === 'DESC' ? 'files:all:default' : null;
+    const cacheKey = !page && !search && sortBy === 'upload_timestamp' && sortDir === 'DESC' ? 'files:all:default' : null;
     if (cacheKey) {
         const cached = cache.get(cacheKey);
         if (cached) return res.json(cached);
     }
 
-    // Whitelist columns for ORDER BY
-    const sortable = new Set(['id','file_name','original_name','file_type','file_size','uploaded_by','created_at','upload_timestamp']);
+    // Whitelist columns for ORDER BY. core_file_uploads has no created_at column
+    // (it's upload_timestamp) - don't add it here even though it's a natural-looking
+    // name, or an explicit ?sortBy=created_at request will hit the same bad-column error.
+    const sortable = new Set(['id','file_name','original_name','file_type','file_size','uploaded_by','upload_timestamp']);
     const orderColumn = sortable.has(sortBy) ? sortBy : 'upload_timestamp';
 
     try {

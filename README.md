@@ -76,17 +76,7 @@ Production only:
    nano .env
    ```
 
-   Edit the `.env` file with your settings:
-   - Database credentials (`DB_HOST`, `DB_USER`, `DB_PASSWORD`, `DB_NAME`)
-   - `BACKEND_PORT`, `API_BASE_PATH`
-   - Application name and branding (`APP_NAME`, `APP_BANNER_TITLE`)
-   - SMTP settings for email
-   - JWT secrets — generate secure random strings, e.g. `openssl rand -base64 48`
-   - `DATA_ENCRYPTION_KEY` — generate a 32-byte base64 key: `openssl rand -base64 32`
-   - `SUPERUSER_ROLE` — **`developer` in development** (convenient while testing), **empty/unset in production** (a standing bypass of every permission check is a real risk once real data depends on it)
-   - In production also set: `CORS_ORIGINS` (your real frontend origin — leaving this empty allows any site to call the API), `FRONTEND_URL` (your real HTTPS URL, used in password-reset emails), `NODE_ENV=production`
-
-   Every option is commented directly in `App_backend/.env.example`, and listed in full below in [Environment Variables Reference](#environment-variables-reference).
+   Edit every value in the `.env` file you just created — every option is commented directly in `App_backend/.env.example`, and listed in full, with a suggested default for each, in [Environment Variables Reference](#environment-variables-reference) below. Two settings specifically depend on which mode you're setting up: `NODE_ENV` (`development` vs `production`) and `SUPERUSER_ROLE` (`developer` in dev, empty in prod) — the reference section spells out why for each.
 
 6. **Set up the database:**
    ```bash

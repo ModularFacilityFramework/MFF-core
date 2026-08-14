@@ -16,6 +16,14 @@ const fileRoutes = require('./routes/fileRoutes');
 // Initialize Express app
 const app = express();
 
+// Trust the first proxy hop (Apache/nginx in front of this app in every documented
+// deployment). Without this, Express ignores X-Forwarded-For entirely, which makes
+// express-rate-limit refuse to start (it throws ERR_ERL_UNEXPECTED_X_FORWARDED_FOR
+// specifically to stop IP-based rate limiting from silently trusting a spoofable
+// header) and would make any other client-IP logic see the proxy's IP for every
+// request instead of the real client. Harmless with no proxy in front (dev/no-op).
+app.set('trust proxy', 1);
+
 // Apply middleware
 const allowedOrigins = (process.env.CORS_ORIGINS || '').split(',').map(s => s.trim()).filter(Boolean);
 app.use(cors({ origin: (origin, cb) => {

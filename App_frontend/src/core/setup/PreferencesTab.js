@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import api, { buildFileUrl, buildPublicAssetUrl } from '../api/client';
 import { getConfigSync } from '../config/appConfig';
+import { getModules } from '../config/modules';
 import { useRoles } from '../hooks/useRoles';
 
 function PreferencesTab({ userData, accessiblePages = {} }) {
@@ -307,11 +308,61 @@ function PreferencesTab({ userData, accessiblePages = {} }) {
     }, []);
 
     useEffect(() => {
-        // Fetch pages when Features tab is active
-        if (activeSubTab === 'features') {
+        // Fetch pages when Page Access tab is active
+        if (activeSubTab === 'pageAccess') {
             fetchPages();
         }
     }, [activeSubTab]);
+
+    // ─── Modules (read-only status) ────────────────────────────────────────────
+    const [modulesList, setModulesList] = useState([]);
+    const [modulesLoading, setModulesLoading] = useState(false);
+
+    useEffect(() => {
+        if (activeSubTab === 'modules') {
+            setModulesLoading(true);
+            getModules()
+                .then(setModulesList)
+                .finally(() => setModulesLoading(false));
+        }
+    }, [activeSubTab]);
+
+    const renderModulesSection = () => (
+        <div style={{ maxWidth: '800px' }}>
+            <p style={{ color: '#666', fontSize: '14px', marginBottom: '15px' }}>
+                Modules currently registered with this MFF-core installation. A module appears here once it is
+                installed and reports itself active — there is no separate activation step.
+            </p>
+            {modulesLoading ? (
+                <div style={{ textAlign: 'center', padding: '20px' }}>Loading modules...</div>
+            ) : modulesList.length === 0 ? (
+                <div style={{ padding: '20px', color: '#999', fontStyle: 'italic', border: '1px solid #ddd', borderRadius: '4px' }}>
+                    No modules installed.
+                </div>
+            ) : (
+                <div style={{ border: '1px solid #ddd', borderRadius: '4px', overflow: 'auto' }}>
+                    <table style={{ width: '100%', borderCollapse: 'collapse' }}>
+                        <thead style={{ backgroundColor: '#f8f9fa' }}>
+                            <tr>
+                                <th style={{ padding: '12px', textAlign: 'left', borderBottom: '1px solid #ddd' }}>Module</th>
+                                <th style={{ padding: '12px', textAlign: 'left', borderBottom: '1px solid #ddd' }}>ID</th>
+                                <th style={{ padding: '12px', textAlign: 'left', borderBottom: '1px solid #ddd' }}>Version</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            {modulesList.map(mod => (
+                                <tr key={mod.id}>
+                                    <td style={{ padding: '12px', borderBottom: '1px solid #eee' }}>{mod.label}</td>
+                                    <td style={{ padding: '12px', borderBottom: '1px solid #eee', color: '#666' }}>{mod.id}</td>
+                                    <td style={{ padding: '12px', borderBottom: '1px solid #eee' }}>{mod.version}</td>
+                                </tr>
+                            ))}
+                        </tbody>
+                    </table>
+                </div>
+            )}
+        </div>
+    );
 
     const canRemoveUser = (field, userId) => {
         // For all notification fields, check if user has developer/admin/facility_manager role
@@ -497,19 +548,32 @@ function PreferencesTab({ userData, accessiblePages = {} }) {
             )}
             {accessiblePages['setup_preferences_features'] !== false && (
                 <div
-                    onClick={() => handleSubTabChange('features')}
+                    onClick={() => handleSubTabChange('pageAccess')}
                     style={{
                         padding: '10px 20px',
                         cursor: 'pointer',
-                        backgroundColor: activeSubTab === 'features' ? '#ffffff' : 'transparent',
-                        fontWeight: activeSubTab === 'features' ? 'bold' : 'normal',
-                        border: activeSubTab === 'features' ? '1px solid #dee2e6' : 'none',
-                        borderBottom: activeSubTab === 'features' ? 'none' : '1px solid #dee2e6'
+                        backgroundColor: activeSubTab === 'pageAccess' ? '#ffffff' : 'transparent',
+                        fontWeight: activeSubTab === 'pageAccess' ? 'bold' : 'normal',
+                        border: activeSubTab === 'pageAccess' ? '1px solid #dee2e6' : 'none',
+                        borderBottom: activeSubTab === 'pageAccess' ? 'none' : '1px solid #dee2e6'
                     }}
                 >
-                    ⚙️ Features
+                    🔐 Page Access
                 </div>
             )}
+            <div
+                onClick={() => handleSubTabChange('modules')}
+                style={{
+                    padding: '10px 20px',
+                    cursor: 'pointer',
+                    backgroundColor: activeSubTab === 'modules' ? '#ffffff' : 'transparent',
+                    fontWeight: activeSubTab === 'modules' ? 'bold' : 'normal',
+                    border: activeSubTab === 'modules' ? '1px solid #dee2e6' : 'none',
+                    borderBottom: activeSubTab === 'modules' ? 'none' : '1px solid #dee2e6'
+                }}
+            >
+                🧩 Modules
+            </div>
             <div
                 onClick={() => handleSubTabChange('security')}
                 style={{
@@ -871,8 +935,8 @@ function PreferencesTab({ userData, accessiblePages = {} }) {
         </div>
     );
 
-    // Render Features subsection
-    const renderFeaturesSection = () => {
+    // Render Page Access subsection
+    const renderPageAccessSection = () => {
         // Build hierarchy
         const rootPages = pages.filter(p => !p.parent_key);
         const childPages = (parentKey) => pages.filter(p => p.parent_key === parentKey);
@@ -1256,7 +1320,8 @@ function PreferencesTab({ userData, accessiblePages = {} }) {
             <div style={{ padding: '20px' }}>
                 {activeSubTab === 'notifications' && accessiblePages['setup_preferences_notifications'] !== false && renderNotificationsSection()}
                 {activeSubTab === 'appearance' && accessiblePages['setup_preferences_appearance'] !== false && renderAppearanceSection()}
-                {activeSubTab === 'features' && accessiblePages['setup_preferences_features'] !== false && renderFeaturesSection()}
+                {activeSubTab === 'pageAccess' && accessiblePages['setup_preferences_features'] !== false && renderPageAccessSection()}
+                {activeSubTab === 'modules' && renderModulesSection()}
                 {activeSubTab === 'security' && renderSecuritySection()}
             </div>
         </div>

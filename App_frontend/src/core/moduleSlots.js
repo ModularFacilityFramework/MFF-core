@@ -18,3 +18,21 @@ export function registerDashboardTab(moduleId, { key, label, component }) {
 export function getDashboardTabs() {
   return dashboardTabs;
 }
+
+// Extension point for modules with their own standalone page, reached via the
+// left-hand menu instead of being embedded as a Dashboard tab (registerDashboardTab
+// above). Registered the same way — a module's own entry file calls this once, no
+// module is ever imported by name here. App.js renders one <Route path> per entry
+// whose moduleId is present in the /api/modules response.
+const menuPages = [];
+
+export function registerMenuPage(moduleId, { key, label, path, component }) {
+  if (!moduleId || !key || !label || !path || !component) {
+    throw new Error('registerMenuPage requires moduleId, key, label, path, and component');
+  }
+  menuPages.push({ moduleId, key, label, path, component });
+}
+
+export function getMenuPages() {
+  return menuPages;
+}

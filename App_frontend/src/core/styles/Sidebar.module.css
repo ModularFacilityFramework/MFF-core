@@ -1,0 +1,38 @@
+.navList {
+  list-style: none;
+  margin: 0 0 20px;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.navButton {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  padding: 10px 14px;
+  border: none;
+  border-radius: 6px;
+  background-color: #e9ecef;
+  color: #212529;
+  font-size: 14px;
+  font-weight: 600;
+  text-align: left;
+  text-decoration: none;
+  cursor: pointer;
+  transition: background-color 0.15s ease, color 0.15s ease;
+}
+
+.navButton:hover {
+  background-color: #dbe4ff;
+}
+
+.navButtonActive,
+.navButtonActive:hover {
+  background-color: #007bff;
+  color: #ffffff;
+  border-left: 4px solid #0056b3;
+  padding-left: 10px;
+}

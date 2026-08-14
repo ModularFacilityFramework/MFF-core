@@ -1,9 +1,11 @@
-import React, { Suspense, lazy, useEffect } from 'react';
+import React, { Suspense, lazy, useEffect, useState } from 'react';
 import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom';
 import ProtectedRoute from './components/ProtectedRoute.js';
 import { AuthProvider, useAuth } from './context/AuthContext';
 import ErrorBoundary from './components/ErrorBoundary';
 import { getConfig } from './config/appConfig';
+import { getModules } from './config/modules';
+import { getMenuPages } from './moduleSlots';
 import styles from './styles/AppLayout.module.css';
 
 // Code-split major route components
@@ -23,6 +25,17 @@ function App() {
             if (config.bannerTitle) document.title = config.bannerTitle;
         });
     }, []);
+
+    // Modules that register a standalone page (registerMenuPage) need their own
+    // <Route>, gated the same way Dashboard.js gates its module tabs — only when
+    // the backend reports the module as active.
+    const [activeModules, setActiveModules] = useState([]);
+    useEffect(() => {
+        getModules().then(setActiveModules);
+    }, []);
+    const menuPageRoutes = getMenuPages().filter(page =>
+        activeModules.some(m => m.id === page.moduleId)
+    );
 
     return (
         <AuthProvider>
@@ -49,6 +62,9 @@ function App() {
                                     <Route path="/search" element={<SearchPage />} />
                                     <Route path="/reports" element={<ReportsPage />} />
                                     <Route path="/collaboration" element={<CollaborationPage />} />
+                                    {menuPageRoutes.map(page => (
+                                        <Route key={page.key} path={page.path} element={<page.component />} />
+                                    ))}
                                 </Route>
 
                                 {/* Default redirect */}

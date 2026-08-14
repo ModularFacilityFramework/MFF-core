@@ -105,6 +105,15 @@ export function AuthProvider({ children }) {
     if (typeof rt !== 'undefined') persistRefreshToken(rt);
   }, [persistAccessToken, persistRefreshToken]);
 
+  // Re-fetch /auth/me and update userData — used after an action that changes the
+  // user's own record server-side but isn't reflected in the cached profile yet
+  // (e.g. completing mandatory MFA enrollment sets totp_enabled).
+  const refreshProfile = useCallback(async () => {
+    const me = await api.get('/auth/me');
+    const roles = Array.isArray(me.data?.roles) ? me.data.roles : [];
+    persistUserData({ user: me.data?.user || null, roles });
+  }, [persistUserData]);
+
   const value = useMemo(() => ({
     accessToken,
     refreshToken,
@@ -116,7 +125,8 @@ export function AuthProvider({ children }) {
     finalizeLogin,
     logout,
     setTokens,
-  }), [accessToken, refreshToken, userData, persistUserData, login, finalizeLogin, logout, setTokens, profileHydrated]);
+    refreshProfile,
+  }), [accessToken, refreshToken, userData, persistUserData, login, finalizeLogin, logout, setTokens, profileHydrated, refreshProfile]);
 
   // Sync hydration flag to window for components that need a non-hook check
   useEffect(() => {

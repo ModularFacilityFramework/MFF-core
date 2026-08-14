@@ -439,7 +439,7 @@ router.get('/me', authenticateToken, async (req, res) => {
     conn = await pool.getConnection();
     // Select only columns guaranteed by baseline schema to avoid 500s on older DBs
     const users = await conn.query(
-      'SELECT id, username, first_name, last_name, email, status FROM setup_users WHERE id = ? LIMIT 1',
+      'SELECT id, username, first_name, last_name, email, status, totp_enabled FROM setup_users WHERE id = ? LIMIT 1',
       [req.user.id]
     );
     if (!users.length) {

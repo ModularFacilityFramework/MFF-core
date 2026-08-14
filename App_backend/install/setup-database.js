@@ -1,5 +1,6 @@
 require('dotenv').config({ path: '../.env' });
-const { execSync } = require('child_process');
+const fs = require('fs');
+const { spawnSync } = require('child_process');
 
 console.log('=========================================');
 console.log('Database Setup');
@@ -27,11 +28,31 @@ FLUSH PRIVILEGES;
 
 try {
   console.log('Creating database and user (requires sudo)...');
-  execSync(`sudo mysql -e "${sql}"`, { stdio: 'inherit' });
+  // Passed as a real argv element via spawnSync, not interpolated into a shell
+  // command string - the mysql binary receives the SQL exactly as written, so
+  // backticks/quotes/$ in it are never parsed as shell syntax (command
+  // substitution, variable expansion, etc.). stdio stays fully inherited so
+  // sudo can still prompt for a password on the real terminal if it needs to.
+  let result = spawnSync('sudo', ['mysql', '-e', sql], { stdio: 'inherit' });
+  if (result.status !== 0) {
+    throw new Error('Failed to create database and user');
+  }
   console.log('\nDatabase and user created successfully!\n');
-  
+
   console.log('Importing schema...');
-  execSync(`mysql -u ${process.env.DB_USER} -p${process.env.DB_PASSWORD} ${process.env.DB_NAME} < schema.sql`, { stdio: 'inherit' });
+  const schemaSql = fs.readFileSync('schema.sql', 'utf8');
+  // -h is required: without it, the client connects via the local unix socket, which
+  // MariaDB authenticates as host "localhost" - a different grant than the
+  // '...'@'${DB_HOST}' user just created above whenever DB_HOST isn't literally
+  // "localhost" (e.g. "127.0.0.1"), causing "Access denied" despite the user existing.
+  result = spawnSync(
+    'mysql',
+    ['-h', process.env.DB_HOST, '-u', process.env.DB_USER, `-p${process.env.DB_PASSWORD}`, process.env.DB_NAME],
+    { input: schemaSql, stdio: ['pipe', 'inherit', 'inherit'] }
+  );
+  if (result.status !== 0) {
+    throw new Error('Failed to import schema');
+  }
   console.log('\nSchema imported successfully!\n');
   console.log('=========================================');
   console.log('Database setup complete!');

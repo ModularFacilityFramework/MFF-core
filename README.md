@@ -181,6 +181,8 @@ sudo systemctl enable --now mff-core-backend.service
 sudo systemctl status mff-core-backend.service
 ```
 
+If `systemctl status` shows `217/USER`, `User=` is still the placeholder (or wrong) — set it to your real username. If it shows `203/EXEC ... No such file or directory`, `ExecStart=/usr/bin/npm` doesn't exist because you installed Node via `nvm` rather than system-wide — systemd doesn't source your shell profile, so `nvm`'s `PATH` never applies here. Find your real path (`nvm use && which npm`) and put that exact path in `ExecStart=` instead — see the comment in the `.service.example` file itself.
+
 ### Step 3 — Build the frontend
 
 The frontend has no server component in production — `npm run build` compiles it into static HTML/CSS/JS that Apache serves directly.
@@ -285,6 +287,8 @@ sudo systemctl daemon-reload
 sudo systemctl enable --now mff-core-backend-dev.service mff-core-frontend-dev.service
 sudo systemctl status mff-core-backend-dev.service mff-core-frontend-dev.service
 ```
+
+Same troubleshooting as the production backend service applies here — `217/USER` means fix `User=`, `203/EXEC ... No such file or directory` means `/usr/bin/npm` doesn't exist because Node was installed via `nvm` (see the comment in the `.service.example` files for how to find your real path).
 
 Logs: `sudo journalctl -u mff-core-backend-dev -n 50 --no-pager` (same pattern for the frontend unit).
 

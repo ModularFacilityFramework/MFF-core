@@ -7,6 +7,13 @@ Type=simple
 User=your_username
 Environment=NODE_ENV=development
 WorkingDirectory=/path/to/mff-core/App_backend
+# /usr/bin/npm assumes a system-wide Node install. If you installed Node via
+# nvm instead (this repo's own documented setup), systemd will fail with
+# "203/EXEC ... No such file or directory" - it doesn't source your shell
+# profile, so nvm's PATH changes never apply here. Find your real path first:
+#   nvm use && which npm
+# then replace the line below with that exact path, e.g.
+# ExecStart=/home/youruser/.nvm/versions/node/v20.20.2/bin/npm start
 ExecStart=/usr/bin/npm start
 Restart=on-failure
 RestartSec=5

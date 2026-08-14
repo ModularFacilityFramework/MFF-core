@@ -187,19 +187,14 @@ If `systemctl status` shows `217/USER`, `User=` is still the placeholder (or wro
 
 The frontend has no server component in production — `npm run build` compiles it into static HTML/CSS/JS that Apache serves directly.
 
-If you're deploying at the domain root (`https://yourdomain.com/`):
 ```bash
 cd App_frontend
 npm run build
 ```
 
-If you're deploying under a subpath (e.g. `https://yourdomain.com/mff-core`), `PUBLIC_URL` and `REACT_APP_BASENAME` must be set **at build time** — CRA bakes them into the compiled output, they can't be changed afterward without rebuilding:
-```bash
-cd App_frontend
-PUBLIC_URL=/mff-core REACT_APP_BASENAME=/mff-core npm run build
-```
-
 Re-run this build (and nothing else on the frontend side) every time you deploy an update — there's no frontend service to restart.
+
+Deploying under a subpath instead of the domain root (e.g. `https://yourdomain.com/mff-core` rather than `https://yourdomain.com/`)? Set `PUBLIC_URL` and `REACT_APP_BASENAME` before the command above — CRA bakes them into the compiled output at build time, so they can't be changed afterward without rebuilding: `PUBLIC_URL=/mff-core REACT_APP_BASENAME=/mff-core npm run build`.
 
 ### Step 4 — Configure the Apache virtual host
 

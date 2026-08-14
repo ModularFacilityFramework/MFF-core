@@ -84,7 +84,7 @@ Production only:
    nano .env
    ```
 
-   Every variable, in detail — the same explanations live as comments in `App_backend/.env.example` too, kept in sync deliberately, so whichever one you're looking at is accurate.
+   Every variable, in detail, grouped the same way as `App_backend/.env.example` — the same explanations live as comments in that file too, kept in sync deliberately, so whichever one you're looking at is accurate.
 
    **Database**
 
@@ -96,7 +96,7 @@ Production only:
    | `DB_NAME` | Database name | Created by `setup-database.js` | pick your own |
    | `DB_CONNECTION_LIMIT` | Max simultaneous DB connections in the pool | Optional | `5` |
 
-   **Email (SMTP)** — used for registration confirmations, password resets, ticket notifications, and MFA email OTP codes.
+   **Email** — SMTP settings, used for registration confirmations, password resets, ticket notifications, and MFA email OTP codes.
 
    | Variable | What it is | Options / notes | Suggested default |
    |---|---|---|---|
@@ -111,7 +111,17 @@ Production only:
    | `SYSTEM_EMAIL` | Contact address shown in some email templates | Optional, defaults to `system@example.com` | your support address |
    | `MAIL_ADMIN_EMAIL` | Receives admin-facing notifications (e.g. new registration alerts) when no other recipients are configured | | an admin's address |
 
-   **Core server**
+   **Frontend** — branding and config handed to the frontend at runtime via `/api/config`. There is no frontend `.env`; this is the only way it gets configured.
+
+   | Variable | What it is | Options / notes | Suggested default |
+   |---|---|---|---|
+   | `APP_NAME` | Application name shown in the UI | | your app's name |
+   | `APP_BANNER_TITLE` | Banner/header title | | your app's title |
+   | `FACILITY_NAME` | Shown in ticket notification emails | Optional, defaults to "Facility Management" | your facility's name |
+   | `REACT_APP_UPLOADS_BASE_PATH` | Frontend default for building upload URLs | Optional, defaults to `${API_BASE_PATH}/files` — only override for unusual proxy setups | leave unset |
+   | `REACT_APP_FILE_DOWNLOAD_PATH` | Frontend default for building download URLs | Optional, defaults to `${API_BASE_PATH}/files` — only override for unusual proxy setups | leave unset |
+
+   **Backend** — server operation, storage, and security.
 
    | Variable | What it is | Options / notes | Suggested default |
    |---|---|---|---|
@@ -122,28 +132,8 @@ Production only:
    | `CORS_ORIGINS` | Comma-separated list of allowed frontend origins for CORS | Empty/unset allows all origins — fine in dev, a real security gap in production | empty in dev, your real frontend origin(s) in prod |
    | `LOG_LEVEL` | Log verbosity | `trace` \| `debug` \| `info` \| `warn` \| `error` \| `fatal`. Optional | `debug` in dev, `info` in prod if unset |
    | `ENABLE_METRICS` | Expose a Prometheus-format `/metrics` endpoint | `true`/`false`. Optional | `false` |
-
-   **Branding** — served to the frontend via `/api/config`.
-
-   | Variable | What it is | Suggested default |
-   |---|---|---|
-   | `APP_NAME` | Application name shown in the UI | your app's name |
-   | `APP_BANNER_TITLE` | Banner/header title | your app's title |
-   | `FACILITY_NAME` | Shown in ticket notification emails. Optional, defaults to "Facility Management" | your facility's name |
-
-   **File uploads**
-
-   | Variable | What it is | Options / notes | Suggested default |
-   |---|---|---|---|
    | `UPLOAD_DIR_NAME` | Directory (under `App_backend/`) for private, authenticated, encrypted-at-rest uploads | Optional, defaults to `uploads` | `uploads` |
    | `PUBLIC_UPLOAD_DIR_NAME` | Directory (under `App_backend/`) for public branding assets (favicon, login logo, faculty logo), served at `/public-files` | Optional, defaults to `public-uploads` | `public-uploads` |
-   | `REACT_APP_UPLOADS_BASE_PATH` | Frontend default for building upload URLs, returned via `/api/config` | Optional, defaults to `${API_BASE_PATH}/files` — only override for unusual proxy setups | leave unset |
-   | `REACT_APP_FILE_DOWNLOAD_PATH` | Frontend default for building download URLs, returned via `/api/config` | Optional, defaults to `${API_BASE_PATH}/files` — only override for unusual proxy setups | leave unset |
-
-   **Security**
-
-   | Variable | What it is | Options / notes | Suggested default |
-   |---|---|---|---|
    | `DATA_ENCRYPTION_KEY` | AES-256-GCM key encrypting MFA secrets and private file contents at rest | Must be exactly 32 bytes, base64 or hex encoded. No fallback — the app refuses to start without a valid key. **Back this up** — losing it makes every already-encrypted file permanently unrecoverable | `openssl rand -base64 32` |
    | `JWT_ACCESS_SECRET` | Access token signing secret | Required — the app refuses to start without it, in every environment | `openssl rand -base64 48` |
    | `JWT_REFRESH_SECRET` | Refresh token signing secret | Required — same as above | `openssl rand -base64 48` |

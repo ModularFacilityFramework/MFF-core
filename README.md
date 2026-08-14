@@ -69,7 +69,15 @@ Production only:
 
 ### Configuration (both modes)
 
-5. **Configure the backend** — there is only one `.env` file in the whole app, in `App_backend/`. The frontend has none; it fetches its runtime config from the backend's `/api/config` at startup.
+5. **Generate your secrets** — do this before opening `.env`, so you can paste these straight in rather than stopping mid-edit. Run each of these and save the output somewhere temporary:
+   ```bash
+   openssl rand -base64 48   # JWT_ACCESS_SECRET
+   openssl rand -base64 48   # JWT_REFRESH_SECRET (run again — do not reuse the access secret)
+   openssl rand -base64 32   # DATA_ENCRYPTION_KEY (must be exactly 32 bytes — always use -base64 32, not 48, for this one)
+   ```
+   All three are required — the backend refuses to start without them. `DATA_ENCRYPTION_KEY` specifically encrypts MFA secrets and private file contents at rest: **back it up somewhere safe**, since losing it makes every already-encrypted file permanently unrecoverable.
+
+6. **Configure the backend** — there is only one `.env` file in the whole app, in `App_backend/`. The frontend has none; it fetches its runtime config from the backend's `/api/config` at startup.
    ```bash
    cd App_backend
    cp .env.example .env
@@ -143,14 +151,14 @@ Production only:
    | `JWT_REFRESH_EXPIRES_IN` | How long a refresh token stays valid before requiring a full re-login | Optional | `7d` |
    | `SUPERUSER_ROLE` | Role name that bypasses every `checkRole()` permission check (break-glass superuser) | Leave empty/unset to disable the bypass entirely | `developer` in dev, empty in production |
 
-6. **Set up the database:**
+7. **Set up the database:**
    ```bash
    cd App_backend/install
    node setup-database.js
    ```
    Reads DB credentials from `../.env`, creates the database/user (requires sudo), and imports `schema.sql`.
 
-7. **Create the first admin user:**
+8. **Create the first admin user:**
    ```bash
    cd App_backend/install
    node create-admin-user.js

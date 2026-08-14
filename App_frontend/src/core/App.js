@@ -1,8 +1,9 @@
-import React, { Suspense, lazy } from 'react';
+import React, { Suspense, lazy, useEffect } from 'react';
 import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom';
 import ProtectedRoute from './components/ProtectedRoute.js';
 import { AuthProvider, useAuth } from './context/AuthContext';
 import ErrorBoundary from './components/ErrorBoundary';
+import { getConfig } from './config/appConfig';
 import styles from './styles/AppLayout.module.css';
 
 // Code-split major route components
@@ -15,6 +16,14 @@ const ReportsPage = lazy(() => import('./ReportsPage.js'));
 const CollaborationPage = lazy(() => import('./CollaborationPage.js'));
 
 function App() {
+    // Browser tab title otherwise stays permanently as CRA's public/index.html
+    // default ("React App") — nothing else in the app ever sets document.title.
+    useEffect(() => {
+        getConfig().then(config => {
+            if (config.bannerTitle) document.title = config.bannerTitle;
+        });
+    }, []);
+
     return (
         <AuthProvider>
             <BrowserRouter

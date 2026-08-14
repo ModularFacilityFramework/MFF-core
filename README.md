@@ -214,12 +214,15 @@ Alias / /path/to/mff-core/App_frontend/build/
     Options -Indexes +FollowSymLinks
     AllowOverride None
     Require all granted
-    # React Router: unmatched paths fall back to index.html
+    # React Router: unmatched paths fall back to index.html. FallbackResource
+    # resolves from the server root, not from the Alias above - it must repeat
+    # the same prefix as Alias, or reloading any in-app route (e.g. /dashboard)
+    # serves Apache's own root index.html instead of the app's.
     FallbackResource /index.html
 </Directory>
 ```
 
-Replace `/api` with your real `API_BASE_PATH` if you changed it from the default, and `BACKEND_PORT` with the value from `.env`. If deploying under a subpath, adjust the `Alias`/`ProxyPass` paths and `<Directory>` to match, and make sure they match what you built with in Step 3.
+Replace `/api` with your real `API_BASE_PATH` if you changed it from the default, and `BACKEND_PORT` with the value from `.env`. If deploying under a subpath (e.g. `/mff-core`), change **both** `Alias /` → `Alias /mff-core` **and** `FallbackResource /index.html` → `FallbackResource /mff-core/index.html` — they have to match each other, and match what you built with in Step 3.
 
 ```bash
 sudo apache2ctl configtest
@@ -304,7 +307,7 @@ sudo journalctl -u mff-core-backend -n 100 --no-pager
 - Check Apache error logs: `sudo tail -f /var/log/apache2/error.log`.
 - Confirm proxy modules are enabled: `apache2ctl -M | grep proxy`.
 
-**Production: routes other than `/` 404 on refresh:** the `FallbackResource /index.html` directive is missing or misplaced in the `<Directory>` block — React Router needs unmatched paths to fall back to `index.html`.
+**Production: routes other than `/` 404 on refresh, or reload lands on Apache's default page instead of the app:** either the `FallbackResource` directive is missing from the `<Directory>` block, or it doesn't match your `Alias` prefix. Deployed under a subpath? `FallbackResource` must repeat it (`/mff-core/index.html`, not `/index.html`) — it resolves from the server root, not from the aliased directory, so a mismatch here silently falls through to whatever's actually at the server root (often Apache's own default welcome page).
 
 **Production: branding images/logos broken:** confirm the `/public-files` `ProxyPass` block is present — it's easy to miss since it's outside `API_BASE_PATH` and wasn't in earlier versions of this doc.
 

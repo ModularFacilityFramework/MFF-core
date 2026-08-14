@@ -14,7 +14,35 @@ const config = require('../../config/app');
 
 // ─── helpers ─────────────────────────────────────────────────────────────────
 
-const totpLabel = (username) => `${config.appName || 'App'} (${username})`;
+// Identifies which deployment this is in an authenticator app (e.g. "MFF-core @
+// facility.example.org") — bare app name alone doesn't distinguish between a facility's
+// dev/prod instances, or between different facilities running MFF-core, if someone
+// has more than one enrolled. Derived from FRONTEND_URL rather than the request's
+// Host header, since that depends on Apache being configured with
+// ProxyPreserveHost On, which isn't guaranteed.
+function totpIssuer() {
+  const appName = config.appName || 'App';
+  try {
+    const host = new URL(config.frontendUrl).hostname;
+    return host ? `${appName} @ ${host}` : appName;
+  } catch (_) {
+    return appName;
+  }
+}
+
+// Builds a proper otpauth:// URL with issuer and account name as distinct fields,
+// same pattern as the other MFF apps' MFA: generateSecret() only for the secret
+// itself (its own otpauth_url generation doesn't support a separate issuer at
+// all), then otpauthURL() directly with issuer passed separately so authenticator
+// apps render a clean bold issuer + account split instead of one combined string.
+function buildOtpauthUrl(secretBase32, username) {
+  return speakeasy.otpauthURL({
+    secret: secretBase32,
+    encoding: 'base32',
+    label: username,
+    issuer: totpIssuer(),
+  });
+}
 
 function signMfaSessionToken(userId, username) {
   return jwt.sign(
@@ -250,7 +278,8 @@ router.post('/mfa/setup/init', authenticateToken, async (req, res) => {
   let conn;
   try {
     conn = await pool.getConnection();
-    const secret = speakeasy.generateSecret({ name: totpLabel(req.user.username), length: 20 });
+    const secret = speakeasy.generateSecret({ length: 20, otpauth_url: false });
+    secret.otpauth_url = buildOtpauthUrl(secret.base32, req.user.username);
     const secretEnc = encrypt(secret.base32);
     const expiresAt = new Date(Date.now() + 30 * 60 * 1000);
     await conn.query(
@@ -383,7 +412,8 @@ router.post('/mfa/setup/register-init',
       const users = await conn.query('SELECT id, username FROM setup_users WHERE id = ?', [payload.sub]);
       if (!users.length) { conn.release(); return res.status(400).json({ success: false, message: 'User not found' }); }
       const user = users[0];
-      const secret = speakeasy.generateSecret({ name: totpLabel(user.username), length: 20 });
+      const secret = speakeasy.generateSecret({ length: 20, otpauth_url: false });
+      secret.otpauth_url = buildOtpauthUrl(secret.base32, user.username);
       const secretEnc = encrypt(secret.base32);
       const expiresAt = new Date(Date.now() + 30 * 60 * 1000);
       await conn.query(

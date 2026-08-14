@@ -76,7 +76,73 @@ Production only:
    nano .env
    ```
 
-   Edit every value in the `.env` file you just created — every option is commented directly in `App_backend/.env.example`, and listed in full, with a suggested default for each, in [Environment Variables Reference](#environment-variables-reference) below. Two settings specifically depend on which mode you're setting up: `NODE_ENV` (`development` vs `production`) and `SUPERUSER_ROLE` (`developer` in dev, empty in prod) — the reference section spells out why for each.
+   Every variable, in detail — the same explanations live as comments in `App_backend/.env.example` too, kept in sync deliberately, so whichever one you're looking at is accurate.
+
+   **Database**
+
+   | Variable | What it is | Options / notes | Suggested default |
+   |---|---|---|---|
+   | `DB_HOST` | Host of the MariaDB server | | `127.0.0.1` |
+   | `DB_USER` | Username for the app's database user | Created by `setup-database.js` — doesn't need to already exist | pick your own |
+   | `DB_PASSWORD` | Password for `DB_USER` | | `openssl rand -base64 24` |
+   | `DB_NAME` | Database name | Created by `setup-database.js` | pick your own |
+   | `DB_CONNECTION_LIMIT` | Max simultaneous DB connections in the pool | Optional | `5` |
+
+   **Email (SMTP)** — used for registration confirmations, password resets, ticket notifications, and MFA email OTP codes.
+
+   | Variable | What it is | Options / notes | Suggested default |
+   |---|---|---|---|
+   | `SMTP_HOST` | SMTP server hostname | | your provider's host |
+   | `SMTP_PORT` | SMTP server port | `587` (STARTTLS, most common) · `465` (implicit TLS) · `25` (unencrypted, rarely usable) | `587` |
+   | `SMTP_SECURE` | Connect using implicit TLS from the start | `true`/`false` — typically pairs with port `465` | `false` |
+   | `SMTP_AUTH` | Authenticate using `SMTP_USER`/`SMTP_PASS` | `true`/`false` — `false` only for unauthenticated internal relays | `true` |
+   | `SMTP_USER` | SMTP auth username | | your provider's credentials |
+   | `SMTP_PASS` | SMTP auth password | | your provider's credentials |
+   | `SMTP_REJECT_UNAUTHORIZED` | Reject SMTP servers with invalid/self-signed TLS certs | `false` only for internal/test relays with self-signed certs — never for a real provider | `false` in dev, `true` (or unset) in production |
+   | `FROM_EMAIL` | "From" address for outbound SMTP mail | | `noreply@your-domain.com` |
+   | `SYSTEM_EMAIL` | Contact address shown in some email templates | Optional, defaults to `system@example.com` | your support address |
+   | `MAIL_ADMIN_EMAIL` | Receives admin-facing notifications (e.g. new registration alerts) when no other recipients are configured | | an admin's address |
+
+   **Core server**
+
+   | Variable | What it is | Options / notes | Suggested default |
+   |---|---|---|---|
+   | `NODE_ENV` | Deployment mode | `development` \| `production` — affects log format (pretty vs JSON) and whether API error responses include internal error details | `development` in dev, `production` in prod |
+   | `BACKEND_PORT` | Port the backend listens on | Not exposed directly — Apache/nginx proxies to it. Pick any free local port | `5000` (matches `App_frontend/package.json`'s dev-server proxy) |
+   | `API_BASE_PATH` | URL path prefix for all API routes | Must match what Apache/nginx proxies to, and what the frontend is built/served with | `/api` |
+   | `FRONTEND_URL` | Absolute URL of the frontend | Used to build links in emails (e.g. password reset links) | `http://localhost:3000` in dev, your real `https://` domain in prod |
+   | `CORS_ORIGINS` | Comma-separated list of allowed frontend origins for CORS | Empty/unset allows all origins — fine in dev, a real security gap in production | empty in dev, your real frontend origin(s) in prod |
+   | `LOG_LEVEL` | Log verbosity | `trace` \| `debug` \| `info` \| `warn` \| `error` \| `fatal`. Optional | `debug` in dev, `info` in prod if unset |
+   | `ENABLE_METRICS` | Expose a Prometheus-format `/metrics` endpoint | `true`/`false`. Optional | `false` |
+
+   **Branding** — served to the frontend via `/api/config`.
+
+   | Variable | What it is | Suggested default |
+   |---|---|---|
+   | `APP_NAME` | Application name shown in the UI | your app's name |
+   | `APP_BANNER_TITLE` | Banner/header title | your app's title |
+   | `FACILITY_NAME` | Shown in ticket notification emails. Optional, defaults to "Facility Management" | your facility's name |
+
+   **File uploads**
+
+   | Variable | What it is | Options / notes | Suggested default |
+   |---|---|---|---|
+   | `UPLOAD_DIR_NAME` | Directory (under `App_backend/`) for private, authenticated, encrypted-at-rest uploads | Optional, defaults to `uploads` | `uploads` |
+   | `PUBLIC_UPLOAD_DIR_NAME` | Directory (under `App_backend/`) for public branding assets (favicon, login logo, faculty logo), served at `/public-files` | Optional, defaults to `public-uploads` | `public-uploads` |
+   | `UPLOADS_BASE_PATH` | Reserved for a future external/CDN URL base for uploads | Not currently read by any code in this repo — safe to leave unset | leave unset |
+   | `REACT_APP_UPLOADS_BASE_PATH` | Frontend default for building upload URLs, returned via `/api/config` | Optional, defaults to `${API_BASE_PATH}/files` — only override for unusual proxy setups | leave unset |
+   | `REACT_APP_FILE_DOWNLOAD_PATH` | Frontend default for building download URLs, returned via `/api/config` | Optional, defaults to `${API_BASE_PATH}/files` — only override for unusual proxy setups | leave unset |
+
+   **Security**
+
+   | Variable | What it is | Options / notes | Suggested default |
+   |---|---|---|---|
+   | `DATA_ENCRYPTION_KEY` | AES-256-GCM key encrypting MFA secrets and private file contents at rest | Must be exactly 32 bytes, base64 or hex encoded. No fallback — the app refuses to start without a valid key. **Back this up** — losing it makes every already-encrypted file permanently unrecoverable | `openssl rand -base64 32` |
+   | `JWT_ACCESS_SECRET` | Access token signing secret | Required — the app refuses to start without it, in every environment | `openssl rand -base64 48` |
+   | `JWT_REFRESH_SECRET` | Refresh token signing secret | Required — same as above | `openssl rand -base64 48` |
+   | `JWT_ACCESS_EXPIRES_IN` | How long an access token stays valid before needing a refresh | Optional | `15m` |
+   | `JWT_REFRESH_EXPIRES_IN` | How long a refresh token stays valid before requiring a full re-login | Optional | `7d` |
+   | `SUPERUSER_ROLE` | Role name that bypasses every `checkRole()` permission check (break-glass superuser) | Leave empty/unset to disable the bypass entirely | `developer` in dev, empty in production |
 
 6. **Set up the database:**
    ```bash
@@ -93,80 +159,6 @@ Production only:
    Prompts for username/name/email/password and a role (`developer`, `administrator`, `facility_manager`, `facility_staff`, `facility_superuser`, `facility_user`) — this is the account you'll log in with first.
 
 Everything above is identical for development and production. What differs is how the two processes are actually run — covered below.
-
-## Environment Variables Reference
-
-Every variable in `App_backend/.env.example`, in detail. The same explanations live as comments in that file too — kept in sync deliberately, so whichever one you're looking at is accurate.
-
-### Database
-
-| Variable | What it is | Options / notes | Suggested default |
-|---|---|---|---|
-| `DB_HOST` | Host of the MariaDB server | | `127.0.0.1` |
-| `DB_USER` | Username for the app's database user | Created by `setup-database.js` — doesn't need to already exist | pick your own |
-| `DB_PASSWORD` | Password for `DB_USER` | | `openssl rand -base64 24` |
-| `DB_NAME` | Database name | Created by `setup-database.js` | pick your own |
-| `DB_CONNECTION_LIMIT` | Max simultaneous DB connections in the pool | Optional | `5` |
-
-### Email (SMTP)
-
-Used for registration confirmations, password resets, ticket notifications, and MFA email OTP codes.
-
-| Variable | What it is | Options / notes | Suggested default |
-|---|---|---|---|
-| `SMTP_HOST` | SMTP server hostname | | your provider's host |
-| `SMTP_PORT` | SMTP server port | `587` (STARTTLS, most common) · `465` (implicit TLS) · `25` (unencrypted, rarely usable) | `587` |
-| `SMTP_SECURE` | Connect using implicit TLS from the start | `true`/`false` — typically pairs with port `465` | `false` |
-| `SMTP_AUTH` | Authenticate using `SMTP_USER`/`SMTP_PASS` | `true`/`false` — `false` only for unauthenticated internal relays | `true` |
-| `SMTP_USER` | SMTP auth username | | your provider's credentials |
-| `SMTP_PASS` | SMTP auth password | | your provider's credentials |
-| `SMTP_REJECT_UNAUTHORIZED` | Reject SMTP servers with invalid/self-signed TLS certs | `false` only for internal/test relays with self-signed certs — never for a real provider | `false` in dev, `true` (or unset) in production |
-| `FROM_EMAIL` | "From" address for outbound SMTP mail | | `noreply@your-domain.com` |
-| `SYSTEM_EMAIL` | Contact address shown in some email templates | Optional, defaults to `system@example.com` | your support address |
-| `MAIL_ADMIN_EMAIL` | Receives admin-facing notifications (e.g. new registration alerts) when no other recipients are configured | | an admin's address |
-
-### Core server
-
-| Variable | What it is | Options / notes | Suggested default |
-|---|---|---|---|
-| `NODE_ENV` | Deployment mode | `development` \| `production` — affects log format (pretty vs JSON) and whether API error responses include internal error details | `development` in dev, `production` in prod |
-| `BACKEND_PORT` | Port the backend listens on | Not exposed directly — Apache/nginx proxies to it. Pick any free local port | `5000` (matches `App_frontend/package.json`'s dev-server proxy) |
-| `API_BASE_PATH` | URL path prefix for all API routes | Must match what Apache/nginx proxies to, and what the frontend is built/served with | `/api` |
-| `FRONTEND_URL` | Absolute URL of the frontend | Used to build links in emails (e.g. password reset links) | `http://localhost:3000` in dev, your real `https://` domain in prod |
-| `CORS_ORIGINS` | Comma-separated list of allowed frontend origins for CORS | Empty/unset allows all origins — fine in dev, a real security gap in production | empty in dev, your real frontend origin(s) in prod |
-| `LOG_LEVEL` | Log verbosity | `trace` \| `debug` \| `info` \| `warn` \| `error` \| `fatal`. Optional | `debug` in dev, `info` in prod if unset |
-| `ENABLE_METRICS` | Expose a Prometheus-format `/metrics` endpoint | `true`/`false`. Optional | `false` |
-
-### Branding
-
-Served to the frontend via `/api/config`.
-
-| Variable | What it is | Suggested default |
-|---|---|---|
-| `APP_NAME` | Application name shown in the UI | your app's name |
-| `APP_BANNER_TITLE` | Banner/header title | your app's title |
-| `FACILITY_NAME` | Shown in ticket notification emails. Optional, defaults to "Facility Management" | your facility's name |
-
-### File uploads
-
-| Variable | What it is | Options / notes | Suggested default |
-|---|---|---|---|
-| `UPLOAD_DIR_NAME` | Directory (under `App_backend/`) for private, authenticated, encrypted-at-rest uploads | Optional, defaults to `uploads` | `uploads` |
-| `PUBLIC_UPLOAD_DIR_NAME` | Directory (under `App_backend/`) for public branding assets (favicon, login logo, faculty logo), served at `/public-files` | Optional, defaults to `public-uploads` | `public-uploads` |
-| `UPLOADS_BASE_PATH` | Reserved for a future external/CDN URL base for uploads | Not currently read by any code in this repo — safe to leave unset | leave unset |
-| `REACT_APP_UPLOADS_BASE_PATH` | Frontend default for building upload URLs, returned via `/api/config` | Optional, defaults to `${API_BASE_PATH}/files` — only override for unusual proxy setups | leave unset |
-| `REACT_APP_FILE_DOWNLOAD_PATH` | Frontend default for building download URLs, returned via `/api/config` | Optional, defaults to `${API_BASE_PATH}/files` — only override for unusual proxy setups | leave unset |
-
-### Security
-
-| Variable | What it is | Options / notes | Suggested default |
-|---|---|---|---|
-| `DATA_ENCRYPTION_KEY` | AES-256-GCM key encrypting MFA secrets and private file contents at rest | Must be exactly 32 bytes, base64 or hex encoded. No fallback — the app refuses to start without a valid key. **Back this up** — losing it makes every already-encrypted file permanently unrecoverable | `openssl rand -base64 32` |
-| `JWT_ACCESS_SECRET` | Access token signing secret | Required — the app refuses to start without it, in every environment | `openssl rand -base64 48` |
-| `JWT_REFRESH_SECRET` | Refresh token signing secret | Required — same as above | `openssl rand -base64 48` |
-| `JWT_ACCESS_EXPIRES_IN` | How long an access token stays valid before needing a refresh | Optional | `15m` |
-| `JWT_REFRESH_EXPIRES_IN` | How long a refresh token stays valid before requiring a full re-login | Optional | `7d` |
-| `SUPERUSER_ROLE` | Role name that bypasses every `checkRole()` permission check (break-glass superuser) | Leave empty/unset to disable the bypass entirely | `developer` in dev, empty in production |
 
 ## Running in Production
 

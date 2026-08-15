@@ -10,6 +10,7 @@
     "lint": "eslint . --ext .js,.jsx,.ts,.tsx --ignore-path .gitignore",
     "format": "prettier --write .",
     "dev:setup": "bash scripts/dev-setup.sh",
+    "build": "node scripts/build.js",
     "lint:backend": "npm --prefix App_backend run lint || true",
     "lint:frontend": "npm --prefix App_frontend run lint || true"
   },

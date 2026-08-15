@@ -185,14 +185,13 @@ If `systemctl status` shows `217/USER`, `User=` is still the placeholder (or wro
 
 ### Step 3 — Build the frontend
 
-The frontend has no server component in production — `npm run build` compiles it into static HTML/CSS/JS that Apache serves directly. `PUBLIC_URL`/`REACT_APP_BASENAME` set your deployment path — use `/` for the domain root, or `/your-subpath` if deploying under one (e.g. `https://yourdomain.com/mff-core`). CRA bakes these into the compiled output at build time, so they can't be changed afterward without rebuilding.
+The frontend has no server component in production — `npm run build` compiles it into static HTML/CSS/JS that Apache serves directly. Deployment path (`/` for the domain root, or `/your-subpath` if deploying under one, e.g. `https://yourdomain.com/mff-core`) is set once via `PUBLIC_URL_PATH` in `App_backend/.env` (see `.env.example`) — CRA bakes it into the compiled output at build time, so it can't be changed afterward without rebuilding, but you never have to type it by hand:
 
 ```bash
-cd App_frontend
-PUBLIC_URL=/ REACT_APP_BASENAME=/ npm run build
+npm run build
 ```
 
-Re-run this build (and nothing else on the frontend side) every time you deploy an update — there's no frontend service to restart.
+Run from the repo root — it reads `PUBLIC_URL_PATH` from `App_backend/.env` automatically and builds the frontend correctly for wherever this checkout is actually configured to deploy. Re-run this (and nothing else on the frontend side) every time you deploy an update — there's no frontend service to restart.
 
 ### Step 4 — Configure the Apache virtual host
 
@@ -245,7 +244,8 @@ Then open the site in a browser and log in with the admin user from step 5 of In
 ```bash
 git pull
 cd App_backend && npm install && cd ..            # only if dependencies changed
-cd App_frontend && npm install && npm run build && cd ..   # only if frontend changed
+cd App_frontend && npm install && cd ..           # only if frontend dependencies changed
+npm run build                                      # only if frontend changed - run from repo root
 sudo systemctl restart mff-core-backend.service    # only if backend changed
 sudo systemctl reload apache2                      # only if the vhost config changed
 ```

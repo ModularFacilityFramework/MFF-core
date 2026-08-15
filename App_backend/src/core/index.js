@@ -124,13 +124,18 @@ app.use(`${config.apiBasePath}/announcements`, announcementsRoutes);
 // Page Access routes
 const pageAccessRoutes = require('./setup/routes/pageAccessRoutes');
 app.use(`${config.apiBasePath}/page-access`, pageAccessRoutes);
+// Modules management routes (install/update — developer/administrator only)
+const modulesManagementRoutes = require('./setup/routes/modulesManagementRoutes');
+app.use(`${config.apiBasePath}/modules-management`, modulesManagementRoutes);
 
 // Auto-discover and mount installed modules (see services/moduleLoader.js). A
-// module is a folder under src/core/ containing module.manifest.json — nothing
-// here needs editing per module, installing one is a pure file copy/symlink
-// operation. coreApi is a deliberately curated subset of what core itself has
-// access to: no JWT secrets, no raw config — a module authenticates only via
-// authenticateToken/checkRole, never by handling tokens itself.
+// module is a folder under App_frontend/src/core/ containing
+// module.manifest.json — nothing here needs editing per module, installing
+// one is a plain `git clone` straight to that path (or via the
+// modules-management endpoints above). coreApi is a deliberately curated
+// subset of what core itself has access to: no JWT secrets, no raw config —
+// a module authenticates only via authenticateToken/checkRole, never by
+// handling tokens itself.
 loadModules(app, {
     authenticateToken,
     authenticateTokenFromHeaderOrQuery,

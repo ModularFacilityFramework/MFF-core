@@ -5,7 +5,7 @@ import { getModules } from '../config/modules';
 import { useRoles } from '../hooks/useRoles';
 
 function PreferencesTab({ userData, accessiblePages = {} }) {
-    const { canManageUsers } = useRoles(userData);
+    const { canManageUsers, hasAnyRole } = useRoles(userData);
     const [error, setError] = useState('');
 
     // Sub-section navigation
@@ -314,18 +314,69 @@ function PreferencesTab({ userData, accessiblePages = {} }) {
         }
     }, [activeSubTab]);
 
-    // ─── Modules (read-only status) ────────────────────────────────────────────
+    // ─── Modules (status + install/update for developer/administrator) ────────
     const [modulesList, setModulesList] = useState([]);
     const [modulesLoading, setModulesLoading] = useState(false);
+    const [availableModules, setAvailableModules] = useState([]);
+    const [availableLoading, setAvailableLoading] = useState(false);
+    const [moduleActionError, setModuleActionError] = useState('');
+    const [moduleActionMessage, setModuleActionMessage] = useState('');
+    const [moduleActionBusy, setModuleActionBusy] = useState('');
+    const canManageModules = hasAnyRole(['developer', 'administrator']);
+
+    const fetchInstalledModules = () => {
+        setModulesLoading(true);
+        getModules()
+            .then(setModulesList)
+            .finally(() => setModulesLoading(false));
+    };
+
+    const fetchAvailableModules = () => {
+        if (!canManageModules) return;
+        setAvailableLoading(true);
+        api.get('/modules-management/available')
+            .then(res => setAvailableModules(res.data?.available || []))
+            .catch(err => setModuleActionError(err.response?.data?.message || err.message))
+            .finally(() => setAvailableLoading(false));
+    };
 
     useEffect(() => {
         if (activeSubTab === 'modules') {
-            setModulesLoading(true);
-            getModules()
-                .then(setModulesList)
-                .finally(() => setModulesLoading(false));
+            fetchInstalledModules();
+            fetchAvailableModules();
         }
+        // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [activeSubTab]);
+
+    const handleModuleInstall = async (moduleId) => {
+        setModuleActionBusy(moduleId);
+        setModuleActionError('');
+        setModuleActionMessage('');
+        try {
+            const res = await api.post(`/modules-management/${moduleId}/install`);
+            setModuleActionMessage(res.data?.message || `Installed '${moduleId}'.`);
+            fetchInstalledModules();
+            fetchAvailableModules();
+        } catch (err) {
+            setModuleActionError(err.response?.data?.message || err.message);
+        } finally {
+            setModuleActionBusy('');
+        }
+    };
+
+    const handleModuleUpdate = async (moduleId) => {
+        setModuleActionBusy(moduleId);
+        setModuleActionError('');
+        setModuleActionMessage('');
+        try {
+            const res = await api.post(`/modules-management/${moduleId}/update`);
+            setModuleActionMessage(res.data?.message || `Updated '${moduleId}'.`);
+        } catch (err) {
+            setModuleActionError(err.response?.data?.message || err.message);
+        } finally {
+            setModuleActionBusy('');
+        }
+    };
 
     const renderModulesSection = () => (
         <div style={{ maxWidth: '800px' }}>
@@ -333,6 +384,20 @@ function PreferencesTab({ userData, accessiblePages = {} }) {
                 Modules currently registered with this MFF-core installation. A module appears here once it is
                 installed and reports itself active — there is no separate activation step.
             </p>
+
+            {canManageModules && (
+                <div style={{ marginBottom: '10px', display: 'flex', gap: '10px', alignItems: 'center' }}>
+                    <button
+                        onClick={() => { fetchInstalledModules(); fetchAvailableModules(); }}
+                        style={{ padding: '6px 14px', backgroundColor: '#6c757d', color: 'white', border: 'none', borderRadius: '4px', cursor: 'pointer', fontSize: '13px' }}
+                    >
+                        🔄 Sync
+                    </button>
+                    {moduleActionMessage && <span style={{ color: '#28a745', fontSize: '13px' }}>{moduleActionMessage}</span>}
+                    {moduleActionError && <span style={{ color: '#dc3545', fontSize: '13px' }}>{moduleActionError}</span>}
+                </div>
+            )}
+
             {modulesLoading ? (
                 <div style={{ textAlign: 'center', padding: '20px' }}>Loading modules...</div>
             ) : modulesList.length === 0 ? (
@@ -347,6 +412,7 @@ function PreferencesTab({ userData, accessiblePages = {} }) {
                                 <th style={{ padding: '12px', textAlign: 'left', borderBottom: '1px solid #ddd' }}>Module</th>
                                 <th style={{ padding: '12px', textAlign: 'left', borderBottom: '1px solid #ddd' }}>ID</th>
                                 <th style={{ padding: '12px', textAlign: 'left', borderBottom: '1px solid #ddd' }}>Version</th>
+                                {canManageModules && <th style={{ padding: '12px', textAlign: 'left', borderBottom: '1px solid #ddd' }}>Actions</th>}
                             </tr>
                         </thead>
                         <tbody>
@@ -355,10 +421,63 @@ function PreferencesTab({ userData, accessiblePages = {} }) {
                                     <td style={{ padding: '12px', borderBottom: '1px solid #eee' }}>{mod.label}</td>
                                     <td style={{ padding: '12px', borderBottom: '1px solid #eee', color: '#666' }}>{mod.id}</td>
                                     <td style={{ padding: '12px', borderBottom: '1px solid #eee' }}>{mod.version}</td>
+                                    {canManageModules && (
+                                        <td style={{ padding: '12px', borderBottom: '1px solid #eee' }}>
+                                            <button
+                                                onClick={() => handleModuleUpdate(mod.id)}
+                                                disabled={moduleActionBusy === mod.id}
+                                                style={{ padding: '4px 10px', backgroundColor: '#007bff', color: 'white', border: 'none', borderRadius: '4px', cursor: 'pointer', fontSize: '12px' }}
+                                            >
+                                                {moduleActionBusy === mod.id ? 'Updating...' : 'Update'}
+                                            </button>
+                                        </td>
+                                    )}
                                 </tr>
                             ))}
                         </tbody>
                     </table>
+                </div>
+            )}
+
+            {canManageModules && (
+                <div style={{ marginTop: '25px' }}>
+                    <h4 style={{ marginBottom: '10px' }}>Available to install</h4>
+                    {availableLoading ? (
+                        <div style={{ textAlign: 'center', padding: '20px' }}>Loading...</div>
+                    ) : availableModules.length === 0 ? (
+                        <div style={{ padding: '20px', color: '#999', fontStyle: 'italic', border: '1px solid #ddd', borderRadius: '4px' }}>
+                            Nothing available — every module in the registry is already installed.
+                        </div>
+                    ) : (
+                        <div style={{ border: '1px solid #ddd', borderRadius: '4px', overflow: 'auto' }}>
+                            <table style={{ width: '100%', borderCollapse: 'collapse' }}>
+                                <thead style={{ backgroundColor: '#f8f9fa' }}>
+                                    <tr>
+                                        <th style={{ padding: '12px', textAlign: 'left', borderBottom: '1px solid #ddd' }}>Module</th>
+                                        <th style={{ padding: '12px', textAlign: 'left', borderBottom: '1px solid #ddd' }}>ID</th>
+                                        <th style={{ padding: '12px', textAlign: 'left', borderBottom: '1px solid #ddd' }}>Actions</th>
+                                    </tr>
+                                </thead>
+                                <tbody>
+                                    {availableModules.map(mod => (
+                                        <tr key={mod.id}>
+                                            <td style={{ padding: '12px', borderBottom: '1px solid #eee' }}>{mod.label}</td>
+                                            <td style={{ padding: '12px', borderBottom: '1px solid #eee', color: '#666' }}>{mod.id}</td>
+                                            <td style={{ padding: '12px', borderBottom: '1px solid #eee' }}>
+                                                <button
+                                                    onClick={() => handleModuleInstall(mod.id)}
+                                                    disabled={moduleActionBusy === mod.id}
+                                                    style={{ padding: '4px 10px', backgroundColor: '#28a745', color: 'white', border: 'none', borderRadius: '4px', cursor: 'pointer', fontSize: '12px' }}
+                                                >
+                                                    {moduleActionBusy === mod.id ? 'Installing...' : 'Install'}
+                                                </button>
+                                            </td>
+                                        </tr>
+                                    ))}
+                                </tbody>
+                            </table>
+                        </div>
+                    )}
                 </div>
             )}
         </div>

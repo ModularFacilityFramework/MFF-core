@@ -1,0 +1,109 @@
+// Install/update actions for the Modules admin page (Preferences -> Modules).
+// Kept separate from the public, no-auth GET /api/modules registry-read
+// endpoint (index.js) - everything here is developer/administrator-only,
+// since it shells out to git against the server's own filesystem.
+//
+// Installing a module means git clone-ing its repo directly to
+// App_frontend/src/core/<id>/ - the module's one and only checkout, see
+// App_backend/src/core/services/moduleLoader.js's file header for why.
+// These endpoints only ever run `git clone`/`git pull` (spawnSync, real
+// argv arrays, never a shell string) - they never rebuild the frontend or
+// restart the backend themselves. A real build takes real time and a
+// restart briefly drops connections; that's a separate, deliberate step
+// the admin runs themselves (see the root `npm run build` CLI), not
+// something to trigger silently from a button click.
+const express = require('express');
+const fs = require('fs');
+const path = require('path');
+const { spawnSync } = require('child_process');
+const router = express.Router();
+const { authenticateToken, checkRole } = require('../../middleware/auth');
+const { modulesDir } = require('../../services/moduleLoader');
+const { getModules } = require('../../services/moduleRegistry');
+
+const MODULE_ID_PATTERN = /^[a-z][a-z0-9_]*$/;
+const registryPath = path.join(__dirname, '..', '..', 'config', 'modulesRegistry.json');
+const repoRoot = path.join(__dirname, '..', '..', '..', '..', '..');
+
+function readRegistry() {
+    if (!fs.existsSync(registryPath)) return [];
+    return JSON.parse(fs.readFileSync(registryPath, 'utf8'));
+}
+
+function appendGitignore(moduleId) {
+    const gitignorePath = path.join(repoRoot, '.gitignore');
+    const line = `App_frontend/src/core/${moduleId}/`;
+    const existing = fs.existsSync(gitignorePath) ? fs.readFileSync(gitignorePath, 'utf8') : '';
+    if (existing.includes(line)) return;
+    fs.appendFileSync(gitignorePath, `${line}\n`);
+}
+
+const staffOnly = [authenticateToken, checkRole(['developer', 'administrator'])];
+
+// GET /modules-management/available - registry entries not yet installed
+router.get('/available', ...staffOnly, (req, res) => {
+    try {
+        const registry = readRegistry();
+        const installedIds = new Set(getModules().map((m) => m.id));
+        const available = registry.filter((m) => !installedIds.has(m.id));
+        res.json({ success: true, available });
+    } catch (err) {
+        res.status(500).json({ success: false, message: 'Failed to read module registry', error: err.message });
+    }
+});
+
+// POST /modules-management/:id/install
+router.post('/:id/install', ...staffOnly, (req, res) => {
+    const { id } = req.params;
+    if (!MODULE_ID_PATTERN.test(id)) {
+        return res.status(400).json({ success: false, message: 'Invalid module id' });
+    }
+
+    const entry = readRegistry().find((m) => m.id === id);
+    if (!entry) {
+        return res.status(404).json({ success: false, message: `'${id}' is not in the module registry` });
+    }
+
+    const targetPath = path.join(modulesDir(), id);
+    if (fs.existsSync(targetPath)) {
+        return res.status(409).json({ success: false, message: `'${id}' is already installed` });
+    }
+
+    const repoUrl = `git@github.com:ModularFacilityFramework/${entry.repo}.git`;
+    const result = spawnSync('git', ['clone', repoUrl, targetPath], { encoding: 'utf8' });
+    if (result.status !== 0) {
+        return res.status(500).json({ success: false, message: 'git clone failed', error: result.stderr });
+    }
+
+    appendGitignore(id);
+    res.json({
+        success: true,
+        message: `Installed '${id}'. Restart the backend to pick it up, and rebuild the frontend to include its UI.`
+    });
+});
+
+// POST /modules-management/:id/update
+router.post('/:id/update', ...staffOnly, (req, res) => {
+    const { id } = req.params;
+    if (!MODULE_ID_PATTERN.test(id)) {
+        return res.status(400).json({ success: false, message: 'Invalid module id' });
+    }
+
+    const targetPath = path.join(modulesDir(), id);
+    if (!fs.existsSync(targetPath)) {
+        return res.status(404).json({ success: false, message: `'${id}' is not installed` });
+    }
+
+    const result = spawnSync('git', ['-C', targetPath, 'pull'], { encoding: 'utf8' });
+    if (result.status !== 0) {
+        return res.status(500).json({ success: false, message: 'git pull failed', error: result.stderr });
+    }
+
+    res.json({
+        success: true,
+        message: `Updated '${id}'. Restart the backend to pick up backend changes, and rebuild the frontend to pick up UI changes.`,
+        output: result.stdout
+    });
+});
+
+module.exports = router;

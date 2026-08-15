@@ -44,15 +44,17 @@ coverage/
 scripts/backup.env
 backups/
 
-# Installed modules (copied or symlinked in by a module repo's own
-# scripts/install-into-core.js, per MFF-Module-template) — never owned by
-# this repo. .gitignore can't express "ignore any directory containing a
-# manifest file", so install-into-core.js appends one explicit line pair per
-# installed module below this comment (App_backend/src/core/<id>/ and
-# App_frontend/src/core/<id>/) as part of installing it — not done by hand.
-# This one always-present pattern is just a defensive fallback so a bare
-# manifest file can never be committed even if that step is ever skipped.
-App_backend/src/core/*/module.manifest.json
+# Installed modules — each one is its own independent git checkout, git
+# clone'd directly to App_frontend/src/core/<id>/ (see
+# App_backend/src/core/setup/routes/modulesManagementRoutes.js) and never
+# owned by this repo. .gitignore can't express "ignore any directory
+# containing a manifest file", so the install endpoint appends one explicit
+# line below this comment (App_frontend/src/core/<id>/) per installed
+# module — not done by hand. This one always-present pattern is just a
+# defensive fallback so a bare manifest file can never be committed even if
+# that step is ever skipped. Modules only ever live under App_frontend — the
+# backend loader requires their backend code straight from that same
+# location, there is no separate App_backend/src/core/<id>/ copy.
 App_frontend/src/core/*/module.manifest.json
 
 # Temporary files

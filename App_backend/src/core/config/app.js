@@ -26,6 +26,7 @@ const config = {
     // Application branding
     appName: process.env.APP_NAME || null,
     bannerTitle: process.env.APP_BANNER_TITLE || null,
+    version: '0.1',
 
     // Upload configuration
     uploadDirName: process.env.UPLOAD_DIR_NAME || 'uploads',

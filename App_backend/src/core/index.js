@@ -2,10 +2,26 @@ const express = require('express');
 const cors = require('cors');
 const helmet = require('helmet');
 const rateLimit = require('express-rate-limit');
+const path = require('path');
+const { execSync } = require('child_process');
 const config = require('./config/app');
 const bigIntSerializer = require('./middleware/bigIntSerializer');
 const { initializeUploadsDirectory, initializePublicUploadsDirectory, getPublicUploadsDir } = require('./services/fileService');
 const { getModules } = require('./services/moduleRegistry');
+
+// Total commit count on this checkout, shown in the UI next to config.version so a
+// deployed build can be traced back to an exact commit. Computed once at startup,
+// not per-request. null (not 0) when the checkout isn't a git repo — the frontend
+// hides the whole version line in that case rather than showing a misleading "#0".
+let gitCommitCount = null;
+try {
+    gitCommitCount = execSync('git rev-list --count HEAD', {
+        cwd: path.join(__dirname, '../../..'),
+        encoding: 'utf8'
+    }).trim();
+} catch (err) {
+    console.warn('Could not determine git commit count (not a git checkout?):', err.message);
+}
 
 // Import routes
 const authRoutes = require('./routes/authRoutes');
@@ -141,6 +157,8 @@ app.get(`${config.apiBasePath}/config`, (req, res) => {
             appName: appName,
             bannerTitle: bannerTitle,
             apiBasePath: apiBasePath,
+            version: config.version,
+            commitCount: gitCommitCount,
             REACT_APP_UPLOADS_BASE_PATH: process.env.REACT_APP_UPLOADS_BASE_PATH || `${apiBasePath}/files`,
             REACT_APP_FILE_DOWNLOAD_PATH: process.env.REACT_APP_FILE_DOWNLOAD_PATH || `${apiBasePath}/files`,
             REACT_APP_API_BASE_PATH: process.env.REACT_APP_API_BASE_PATH || apiBasePath

@@ -409,6 +409,11 @@ function Dashboard({ userData, onLogout }) {
                 )}
 
                 <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+                    {appConfig.version && (
+                        <span style={{ fontSize: '11px', color: '#999' }}>
+                            v{appConfig.version}{appConfig.commitCount ? ` · #${appConfig.commitCount}` : ''}
+                        </span>
+                    )}
                     <button
                         onClick={onLogout}
                         style={{

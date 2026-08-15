@@ -1,1 +1,7 @@
-[]
+[
+  {
+    "id": "example",
+    "repo": "MFF-Module-template",
+    "label": "Example Module"
+  }
+]

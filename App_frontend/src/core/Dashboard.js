@@ -54,6 +54,22 @@ function Dashboard({ userData, onLogout }) {
         activeModules.some(m => m.id === tab.moduleId)
     );
 
+    // Core's own built-in tabs, published as data (not just JSX) so a module can order
+    // itself against them via `position` - WordPress add_menu_page()-style spacing
+    // (5, 10, 15) leaves gaps for a module to land in between. Combined with
+    // moduleTabs and sorted once for the tab bar below; unpositioned tabs default to
+    // Infinity so they keep sorting after every positioned tab, in registration
+    // order - i.e. exactly the old append-only behavior, unchanged for any module
+    // that doesn't opt in.
+    const coreTabs = [
+        accessiblePages['setup'] !== false && { key: 'setup', label: 'Setup', position: 5 },
+        accessiblePages['support'] !== false && { key: 'support', label: 'Support', position: 10 },
+        canManageUsers && accessiblePages['users'] !== false && { key: 'users', label: 'Users & Groups', position: 15 }
+    ].filter(Boolean);
+    const allTabs = [...coreTabs, ...moduleTabs].sort(
+        (a, b) => (a.position ?? Infinity) - (b.position ?? Infinity)
+    );
+
     // Fetch app configuration
     useEffect(() => {
         getConfig()
@@ -464,49 +480,7 @@ function Dashboard({ userData, onLogout }) {
                 <div style={{ flex: 1, padding: '0', display: 'flex', flexDirection: 'column' }}>
                     {/* Tab Navigation */}
                     <div style={{ display: 'flex', borderBottom: '1px solid #ddd' }}>
-                        {accessiblePages['setup'] !== false && (
-                            <div
-                                onClick={() => setActiveTab('setup')}
-                                style={{
-                                    padding: '15px 25px',
-                                    cursor: 'pointer',
-                                    backgroundColor: activeTab === 'setup' ? '#f8f9fa' : 'transparent',
-                                    borderBottom: activeTab === 'setup' ? '2px solid #007bff' : 'none',
-                                    fontWeight: activeTab === 'setup' ? 'bold' : 'normal'
-                                }}
-                            >
-                                Setup
-                            </div>
-                        )}
-                        {accessiblePages['support'] !== false && (
-                            <div
-                                onClick={() => setActiveTab('support')}
-                                style={{
-                                    padding: '15px 25px',
-                                    cursor: 'pointer',
-                                    backgroundColor: activeTab === 'support' ? '#f8f9fa' : 'transparent',
-                                    borderBottom: activeTab === 'support' ? '2px solid #007bff' : 'none',
-                                    fontWeight: activeTab === 'support' ? 'bold' : 'normal'
-                                }}
-                            >
-                                Support
-                            </div>
-                        )}
-                        {canManageUsers && accessiblePages['users'] !== false && (
-                            <div
-                                onClick={() => setActiveTab('users')}
-                                style={{
-                                    padding: '15px 25px',
-                                    cursor: 'pointer',
-                                    backgroundColor: activeTab === 'users' ? '#f8f9fa' : 'transparent',
-                                    borderBottom: activeTab === 'users' ? '2px solid #007bff' : 'none',
-                                    fontWeight: activeTab === 'users' ? 'bold' : 'normal'
-                                }}
-                            >
-                                Users & Groups
-                            </div>
-                        )}
-                        {moduleTabs.map(tab => (
+                        {allTabs.map(tab => (
                             <div
                                 key={tab.key}
                                 onClick={() => setActiveTab(tab.key)}

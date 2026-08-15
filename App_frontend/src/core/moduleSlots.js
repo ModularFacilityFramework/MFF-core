@@ -8,11 +8,19 @@
 // installed and active.
 const dashboardTabs = [];
 
-export function registerDashboardTab(moduleId, { key, label, component }) {
+// `position` is optional, WordPress add_menu_page()-style: lower sorts first, core's
+// own built-in tabs publish 5/10/15 (see Dashboard.js) so modules have gaps to target
+// instead of guessing. Omitted position sorts after every positioned tab, in
+// registration order - matches the old append-only behavior for modules that don't
+// care where they land.
+export function registerDashboardTab(moduleId, { key, label, component, position }) {
   if (!moduleId || !key || !label || !component) {
     throw new Error('registerDashboardTab requires moduleId, key, label, and component');
   }
-  dashboardTabs.push({ moduleId, key, label, component });
+  if (position !== undefined && typeof position !== 'number') {
+    throw new Error('registerDashboardTab position must be a number if provided');
+  }
+  dashboardTabs.push({ moduleId, key, label, component, position });
 }
 
 export function getDashboardTabs() {

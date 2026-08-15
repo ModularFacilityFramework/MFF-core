@@ -2,11 +2,30 @@ import React, { Suspense, lazy, useEffect, useState } from 'react';
 import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom';
 import ProtectedRoute from './components/ProtectedRoute.js';
 import { AuthProvider, useAuth } from './context/AuthContext';
+import { useRoles } from './hooks/useRoles';
 import ErrorBoundary from './components/ErrorBoundary';
 import { getConfig } from './config/appConfig';
 import { getModules } from './config/modules';
-import { getMenuPages } from './moduleSlots';
+import { getMenuPages, registerDashboardTab, registerMenuPage } from './moduleSlots';
+import api, { apiGet, apiPost, apiPut, apiDelete, buildFileUrl, buildPublicAssetUrl } from './api/client';
+import { loadModules } from './moduleLoader';
 import styles from './styles/AppLayout.module.css';
+
+// Auto-registers every installed module's frontend entry point (see
+// moduleLoader.js) by handing each one this curated coreApi bundle — a module
+// never imports any of these files directly, only receives them through this
+// one seam. Runs once at module evaluation time, before App() first renders,
+// so getDashboardTabs()/getMenuPages() are already populated by then.
+// useAuth/useRoles are handed through as plain function references; a
+// module's own component calls coreApi.useAuth() itself during its own
+// render (hooks can only be invoked from within component/hook context, not
+// pre-resolved here).
+loadModules({
+    api, apiGet, apiPost, apiPut, apiDelete,
+    buildFileUrl, buildPublicAssetUrl,
+    useAuth, useRoles,
+    registerDashboardTab, registerMenuPage
+});
 
 // Code-split major route components
 const LoginPage = lazy(() => import('./LoginPage.js'));

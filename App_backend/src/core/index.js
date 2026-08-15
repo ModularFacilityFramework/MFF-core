@@ -8,6 +8,9 @@ const config = require('./config/app');
 const bigIntSerializer = require('./middleware/bigIntSerializer');
 const { initializeUploadsDirectory, initializePublicUploadsDirectory, getPublicUploadsDir } = require('./services/fileService');
 const { getModules } = require('./services/moduleRegistry');
+const { loadModules } = require('./services/moduleLoader');
+const { authenticateToken, authenticateTokenFromHeaderOrQuery, checkRole } = require('./middleware/auth');
+const pool = require('./config/database');
 
 // Total commit count on this checkout, shown in the UI next to config.version so a
 // deployed build can be traced back to an exact commit. Computed once at startup,
@@ -122,9 +125,29 @@ app.use(`${config.apiBasePath}/announcements`, announcementsRoutes);
 const pageAccessRoutes = require('./setup/routes/pageAccessRoutes');
 app.use(`${config.apiBasePath}/page-access`, pageAccessRoutes);
 
+// Auto-discover and mount installed modules (see services/moduleLoader.js). A
+// module is a folder under src/core/ containing module.manifest.json — nothing
+// here needs editing per module, installing one is a pure file copy/symlink
+// operation. coreApi is a deliberately curated subset of what core itself has
+// access to: no JWT secrets, no raw config — a module authenticates only via
+// authenticateToken/checkRole, never by handling tokens itself.
+loadModules(app, {
+    authenticateToken,
+    authenticateTokenFromHeaderOrQuery,
+    checkRole,
+    pool,
+    apiBasePath: config.apiBasePath,
+    config: {
+        apiBasePath: config.apiBasePath,
+        appName: config.appName,
+        bannerTitle: config.bannerTitle,
+        superuserRole: config.superuserRole,
+        nodeEnv: config.nodeEnv
+    }
+});
+
 // Module registry endpoint (no auth required — the frontend needs it before login
-// to know what to render). Returns [] until a module calls registerModule() from
-// its own entry file, required here the same way core's own route files are above.
+// to know what to render). Returns [] until a module is installed under src/core/.
 app.get(`${config.apiBasePath}/modules`, (req, res) => {
     res.json(getModules());
 });

@@ -298,18 +298,18 @@ function Dashboard({ userData, onLogout }) {
         <div className={styles.appRoot}>
             {/* Header */}
             <header className={styles.appHeader}>
-                <div style={{ display: 'flex', alignItems: 'center', gap: '15px' }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
                     {/* Faculty Logo in top left */}
                     {buildPublicAssetUrl(normalizePath(localStorage.getItem('facultyLogo'))) ? (
                         <img
                             src={buildPublicAssetUrl(normalizePath(localStorage.getItem('facultyLogo')))}
                             alt="Faculty Logo"
                             style={{
-                                height: '50px',
+                                height: '24px',
                                 width: 'auto',
-                                maxWidth: '120px',
+                                maxWidth: '70px',
                                 objectFit: 'contain',
-                                marginRight: '15px'
+                                marginRight: '8px'
                             }}
                             onError={(e) => {
                                 console.error('Faculty logo failed to load');
@@ -318,38 +318,38 @@ function Dashboard({ userData, onLogout }) {
                         />
                     ) : (
                         <div style={{
-                            height: '50px',
-                            width: '50px',
+                            height: '24px',
+                            width: '24px',
                             backgroundColor: '#28a745',
-                            borderRadius: '8px',
+                            borderRadius: '5px',
                             display: 'flex',
                             alignItems: 'center',
                             justifyContent: 'center',
                             color: 'white',
-                            fontSize: '14px',
+                            fontSize: '9px',
                             fontWeight: 'bold',
-                            marginRight: '15px'
+                            marginRight: '8px'
                         }}>
                             {appConfig.appName}
                         </div>
                     )}
-                    <h1>{appConfig.bannerTitle}</h1>
+                    <h1 style={{ margin: 0, fontSize: '16px', lineHeight: 1.2 }}>{appConfig.bannerTitle}</h1>
                 </div>
 
                 {/* Announcement Banner in Header */}
                 {announcements.length > 0 && (
                     <div style={{
                         backgroundColor: '#e7f3ff',
-                        border: '2px solid #007bff',
-                        borderRadius: '6px',
-                        padding: '10px 15px',
+                        border: '1px solid #007bff',
+                        borderRadius: '4px',
+                        padding: '4px 10px',
                         display: 'flex',
                         alignItems: 'center',
-                        gap: '15px',
-                        minHeight: '50px',
+                        gap: '10px',
+                        minHeight: '24px',
                         maxWidth: '600px',
                         flex: 1,
-                        margin: '0 20px',
+                        margin: '0 12px',
                         overflow: 'hidden',
                         position: 'relative'
                     }}>
@@ -358,10 +358,10 @@ function Dashboard({ userData, onLogout }) {
                                 src={buildFileUrl(announcements[currentAnnouncementIndex]?.file_name)}
                                 alt="Announcement"
                                 style={{
-                                    maxHeight: '40px',
-                                    maxWidth: '80px',
+                                    maxHeight: '18px',
+                                    maxWidth: '40px',
                                     objectFit: 'contain',
-                                    borderRadius: '4px',
+                                    borderRadius: '3px',
                                     flexShrink: 0
                                 }}
                             />
@@ -371,11 +371,11 @@ function Dashboard({ userData, onLogout }) {
                             minWidth: 0,
                             overflow: 'hidden',
                             position: 'relative',
-                            height: '20px'
+                            height: '14px'
                         }}>
                             <div
                                 style={{
-                                    fontSize: '16px',
+                                    fontSize: '12px',
                                     fontWeight: 'bold',
                                     color: '#333',
                                     whiteSpace: 'nowrap',
@@ -391,7 +391,7 @@ function Dashboard({ userData, onLogout }) {
                             </div>
                         </div>
                         {announcements.length > 1 && (
-                            <div style={{ fontSize: '11px', color: '#666', whiteSpace: 'nowrap', flexShrink: 0 }}>
+                            <div style={{ fontSize: '9px', color: '#666', whiteSpace: 'nowrap', flexShrink: 0 }}>
                                 {currentAnnouncementIndex + 1}/{announcements.length}
                             </div>
                         )}
@@ -412,7 +412,8 @@ function Dashboard({ userData, onLogout }) {
                     <button
                         onClick={onLogout}
                         style={{
-                            padding: '8px 16px',
+                            padding: '5px 10px',
+                            fontSize: '13px',
                             backgroundColor: '#dc3545',
                             color: 'white',
                             border: 'none',

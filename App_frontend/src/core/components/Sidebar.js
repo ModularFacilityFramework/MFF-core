@@ -27,24 +27,24 @@ function Sidebar({ userData, isDeveloper, activeModules, viewAsRole, setViewAsRo
 
     return (
         <div style={{
-            width: '250px',
-            padding: '20px',
+            width: '85px',
+            padding: '8px',
             borderRight: '1px solid #ddd',
             backgroundColor: '#f8f9fa'
         }}>
-            <div style={{ textAlign: 'center', marginBottom: '20px' }}>
+            <div style={{ textAlign: 'center', marginBottom: '10px' }}>
                 {/* User Image */}
                 {buildFileUrl(normalizePath(localStorage.getItem('userImage'))) ? (
                     <img
                         src={buildFileUrl(normalizePath(localStorage.getItem('userImage')))}
                         alt="User Profile"
                         style={{
-                            width: '80px',
-                            height: '80px',
+                            width: '40px',
+                            height: '40px',
                             borderRadius: '50%',
                             objectFit: 'cover',
-                            margin: '0 auto 10px',
-                            border: '3px solid #007bff'
+                            margin: '0 auto 6px',
+                            border: '2px solid #007bff'
                         }}
                         onError={(e) => {
                             console.error('User image failed to load');
@@ -55,22 +55,22 @@ function Sidebar({ userData, isDeveloper, activeModules, viewAsRole, setViewAsRo
                     />
                 ) : null}
                 <div style={{
-                    width: '80px',
-                    height: '80px',
+                    width: '40px',
+                    height: '40px',
                     borderRadius: '50%',
                     backgroundColor: '#007bff',
                     color: 'white',
                     display: localStorage.getItem('userImage') ? 'none' : 'flex',
                     alignItems: 'center',
                     justifyContent: 'center',
-                    fontSize: '24px',
-                    margin: '0 auto 10px'
+                    fontSize: '14px',
+                    margin: '0 auto 6px'
                 }}>
                     {userData?.user?.first_name ? userData.user.first_name.charAt(0) : ''}
                     {userData?.user?.last_name ? userData.user.last_name.charAt(0) : ''}
                 </div>
-                <h3>{userData?.user?.first_name || ''} {userData?.user?.last_name || ''}</h3>
-                <p>{userData?.user?.email || ''}</p>
+                <h3 style={{ fontSize: '11px', margin: '0 0 2px', overflowWrap: 'break-word' }}>{userData?.user?.first_name || ''} {userData?.user?.last_name || ''}</h3>
+                <p style={{ fontSize: '9px', margin: 0, overflowWrap: 'break-word', color: '#666' }}>{userData?.user?.email || ''}</p>
             </div>
 
             <ul className={styles.navList}>
@@ -92,14 +92,16 @@ function Sidebar({ userData, isDeveloper, activeModules, viewAsRole, setViewAsRo
 
             {isDeveloper && (
                 <div>
-                    <h4>Roles:</h4>
-                    <ul style={{ listStyleType: 'none', padding: 0 }}>
+                    <h4 style={{ fontSize: '10px', margin: '0 0 4px' }}>Roles:</h4>
+                    <ul style={{ listStyleType: 'none', padding: 0, margin: 0 }}>
                         {(Array.isArray(userData?.roles) ? userData.roles : []).map((role, index) => (
                             <li key={index} style={{
                                 backgroundColor: '#e9ecef',
-                                padding: '8px 12px',
-                                borderRadius: '4px',
-                                marginBottom: '8px'
+                                padding: '4px 6px',
+                                borderRadius: '3px',
+                                marginBottom: '4px',
+                                fontSize: '10px',
+                                overflowWrap: 'break-word'
                             }}>
                                 {typeof role === 'string' ? role : role.role}
                                 {typeof role !== 'string' && role.facility_name &&
@@ -115,12 +117,12 @@ function Sidebar({ userData, isDeveloper, activeModules, viewAsRole, setViewAsRo
 
             {/* Developer Mode Controls */}
             {isDeveloper && (
-                <div style={{ marginTop: '20px', padding: '15px', backgroundColor: '#fff3cd', borderRadius: '4px', border: '1px solid #ffc107' }}>
-                    <h4 style={{ marginTop: 0, marginBottom: '10px', fontSize: '14px', color: '#856404' }}>👨‍💻 Developer Mode</h4>
+                <div style={{ marginTop: '10px', padding: '6px', backgroundColor: '#fff3cd', borderRadius: '4px', border: '1px solid #ffc107' }}>
+                    <h4 style={{ marginTop: 0, marginBottom: '6px', fontSize: '10px', color: '#856404' }}>👨‍💻 Dev Mode</h4>
 
                     {/* View as Role */}
-                    <div style={{ marginBottom: '15px' }}>
-                        <label style={{ display: 'block', marginBottom: '5px', fontSize: '12px', fontWeight: 'bold', color: '#856404' }}>
+                    <div style={{ marginBottom: '8px' }}>
+                        <label style={{ display: 'block', marginBottom: '4px', fontSize: '9px', fontWeight: 'bold', color: '#856404' }}>
                             View as Role:
                         </label>
                         <select
@@ -128,27 +130,27 @@ function Sidebar({ userData, isDeveloper, activeModules, viewAsRole, setViewAsRo
                             onChange={(e) => setViewAsRole(e.target.value)}
                             style={{
                                 width: '100%',
-                                padding: '6px',
+                                padding: '4px',
                                 borderRadius: '4px',
                                 border: '1px solid #ffc107',
-                                fontSize: '12px'
+                                fontSize: '9px'
                             }}
                         >
-                            <option value="">-- Current User --</option>
+                            <option value="">-- Current --</option>
                             {availableRoles.map(role => (
                                 <option key={role} value={role}>{role}</option>
                             ))}
                         </select>
                         {viewAsRole && (
-                            <div style={{ fontSize: '11px', color: '#856404', marginTop: '5px' }}>
-                                ℹ️ Viewing as: <strong>{viewAsRole}</strong>
+                            <div style={{ fontSize: '9px', color: '#856404', marginTop: '4px', overflowWrap: 'break-word' }}>
+                                ℹ️ <strong>{viewAsRole}</strong>
                             </div>
                         )}
                     </div>
 
                     {/* View as User */}
-                    <div style={{ marginBottom: '10px' }}>
-                        <label style={{ display: 'block', marginBottom: '5px', fontSize: '12px', fontWeight: 'bold', color: '#856404' }}>
+                    <div style={{ marginBottom: '6px' }}>
+                        <label style={{ display: 'block', marginBottom: '4px', fontSize: '9px', fontWeight: 'bold', color: '#856404' }}>
                             View as User:
                         </label>
                         <select
@@ -156,13 +158,13 @@ function Sidebar({ userData, isDeveloper, activeModules, viewAsRole, setViewAsRo
                             onChange={(e) => setViewAsUser(e.target.value)}
                             style={{
                                 width: '100%',
-                                padding: '6px',
+                                padding: '4px',
                                 borderRadius: '4px',
                                 border: '1px solid #ffc107',
-                                fontSize: '12px'
+                                fontSize: '9px'
                             }}
                         >
-                            <option value="">-- Current User --</option>
+                            <option value="">-- Current --</option>
                             {Array.isArray(allUsers) && allUsers.map(user => (
                                 <option key={user.id} value={user.id}>
                                     {user.first_name} {user.last_name} ({user.email})
@@ -170,8 +172,8 @@ function Sidebar({ userData, isDeveloper, activeModules, viewAsRole, setViewAsRo
                             ))}
                         </select>
                         {viewAsUser && Array.isArray(allUsers) && (
-                            <div style={{ fontSize: '11px', color: '#856404', marginTop: '5px' }}>
-                                ℹ️ Viewing as: <strong>{allUsers.find(u => u.id === parseInt(viewAsUser))?.email}</strong>
+                            <div style={{ fontSize: '9px', color: '#856404', marginTop: '4px', overflowWrap: 'break-word' }}>
+                                ℹ️ <strong>{allUsers.find(u => u.id === parseInt(viewAsUser))?.email}</strong>
                             </div>
                         )}
                     </div>
@@ -184,14 +186,14 @@ function Sidebar({ userData, isDeveloper, activeModules, viewAsRole, setViewAsRo
                             }}
                             style={{
                                 width: '100%',
-                                padding: '6px',
+                                padding: '4px',
                                 backgroundColor: '#dc3545',
                                 color: 'white',
                                 border: 'none',
                                 borderRadius: '4px',
                                 cursor: 'pointer',
-                                fontSize: '11px',
-                                marginTop: '5px'
+                                fontSize: '9px',
+                                marginTop: '4px'
                             }}
                         >
                             Reset View

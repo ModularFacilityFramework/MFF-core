@@ -27,8 +27,8 @@ function Sidebar({ userData, isDeveloper, activeModules, viewAsRole, setViewAsRo
 
     return (
         <div style={{
-            width: '85px',
-            padding: '8px',
+            width: '130px',
+            padding: '10px',
             borderRight: '1px solid #ddd',
             backgroundColor: '#f8f9fa'
         }}>

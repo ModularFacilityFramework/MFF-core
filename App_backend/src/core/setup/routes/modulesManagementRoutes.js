@@ -20,6 +20,7 @@ const router = express.Router();
 const { authenticateToken, checkRole } = require('../../middleware/auth');
 const { modulesDir } = require('../../services/moduleLoader');
 const { getModules } = require('../../services/moduleRegistry');
+const { ensureModuleDatabase } = require('../../services/moduleDatabaseProvisioner');
 
 const MODULE_ID_PATTERN = /^[a-z][a-z0-9_]*$/;
 const registryPath = path.join(__dirname, '..', '..', 'config', 'modulesRegistry.json');
@@ -53,7 +54,7 @@ router.get('/available', ...staffOnly, (req, res) => {
 });
 
 // POST /modules-management/:id/install
-router.post('/:id/install', ...staffOnly, (req, res) => {
+router.post('/:id/install', ...staffOnly, async (req, res) => {
     const { id } = req.params;
     if (!MODULE_ID_PATTERN.test(id)) {
         return res.status(400).json({ success: false, message: 'Invalid module id' });
@@ -76,14 +77,25 @@ router.post('/:id/install', ...staffOnly, (req, res) => {
     }
 
     appendGitignore(id);
+
+    try {
+        await ensureModuleDatabase(id, targetPath);
+    } catch (err) {
+        return res.status(500).json({
+            success: false,
+            message: `Cloned '${id}' but its database could not be provisioned: ${err.message}. ` +
+                `The clone is in place - fix the issue (see docs/module-database-provisioning.md) and retry via Update, no need to re-clone.`
+        });
+    }
+
     res.json({
         success: true,
-        message: `Installed '${id}'. Restart the backend to pick it up, and rebuild the frontend to include its UI.`
+        message: `Installed '${id}' and provisioned its database. Restart the backend to pick it up, and rebuild the frontend to include its UI.`
     });
 });
 
 // POST /modules-management/:id/update
-router.post('/:id/update', ...staffOnly, (req, res) => {
+router.post('/:id/update', ...staffOnly, async (req, res) => {
     const { id } = req.params;
     if (!MODULE_ID_PATTERN.test(id)) {
         return res.status(400).json({ success: false, message: 'Invalid module id' });
@@ -99,9 +111,24 @@ router.post('/:id/update', ...staffOnly, (req, res) => {
         return res.status(500).json({ success: false, message: 'git pull failed', error: result.stderr });
     }
 
+    let dbMessage;
+    try {
+        const dbResult = await ensureModuleDatabase(id, targetPath);
+        dbMessage = dbResult.provisioned
+            ? 'Database provisioned.'
+            : `Database backed up to ${dbResult.backupFile} before re-applying schema.`;
+    } catch (err) {
+        return res.status(500).json({
+            success: false,
+            message: `Pulled '${id}' but its database could not be updated: ${err.message}. ` +
+                `See docs/module-database-provisioning.md.`,
+            output: result.stdout
+        });
+    }
+
     res.json({
         success: true,
-        message: `Updated '${id}'. Restart the backend to pick up backend changes, and rebuild the frontend to pick up UI changes.`,
+        message: `Updated '${id}'. ${dbMessage} Restart the backend to pick up backend changes, and rebuild the frontend to pick up UI changes.`,
         output: result.stdout
     });
 });

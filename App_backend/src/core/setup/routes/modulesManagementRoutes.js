@@ -40,22 +40,35 @@ function appendGitignore(moduleId) {
 }
 
 // A module's own package.json lists real runtime deps (mariadb, dotenv, ...)
-// under "dependencies" and its standalone-dev-harness-only tooling
+// under "dependencies", its standalone-dev-harness-only tooling
 // (react-scripts, eslint, eslint-config-react-app, ...) under
-// "devDependencies" - a plain `npm install` pulls both, which silently
-// breaks two different things: the dev-only eslint packages get physically
-// installed inside App_frontend/src, where CRA's own build-time eslint pass
-// finds a second, conflicting copy of eslint-config-react-app ("Plugin react
-// was conflicted", failing the build outright); and if this step is ever
-// skipped entirely, the module's own require()s (e.g. mariadb in its own
-// backend/config/database.js) fail at backend startup instead. `--omit=dev`
-// installs exactly the deps the module actually needs once it's running
-// inside mff-core, and neither problem exists because the devDependencies
-// package never gets installed at all.
+// "devDependencies", and react/react-dom/react-router-dom under
+// "peerDependencies" - a plain `npm install` pulls all three, which
+// silently breaks three different things:
+//   - the dev-only eslint packages get physically installed inside
+//     App_frontend/src, where CRA's own build-time eslint pass finds a
+//     second, conflicting copy of eslint-config-react-app ("Plugin react
+//     was conflicted", failing the build outright);
+//   - react/react-dom/react-router-dom get a second, physical copy inside
+//     the module's own node_modules; CRA's webpack resolves a module
+//     component's `import React from 'react'` to the *nearest*
+//     node_modules, not the app's, so the module ends up rendering with a
+//     different React instance than the one actually running the app -
+//     hooks then fail with a null dispatcher ("Cannot read properties of
+//     null (reading 'useState')"), since only the instance that's actually
+//     rendering has an active dispatcher;
+//   - and if this step is ever skipped entirely, the module's own
+//     require()s (e.g. mariadb in its own backend/config/database.js) fail
+//     at backend startup instead.
+// `--omit=dev --omit=peer` installs exactly the runtime deps the module
+// actually needs once it's embedded inside mff-core: devDependencies never
+// get installed, and peerDependencies are left for Node's module resolution
+// to find one directory up, in App_frontend's own node_modules, where the
+// single shared React instance the whole app renders with already lives.
 function npmInstallModule(targetPath) {
-    const result = spawnSync('npm', ['install', '--omit=dev'], { cwd: targetPath, encoding: 'utf8' });
+    const result = spawnSync('npm', ['install', '--omit=dev', '--omit=peer'], { cwd: targetPath, encoding: 'utf8' });
     if (result.status !== 0) {
-        throw new Error(`npm install --omit=dev failed: ${result.stderr}`);
+        throw new Error(`npm install --omit=dev --omit=peer failed: ${result.stderr}`);
     }
 }
 

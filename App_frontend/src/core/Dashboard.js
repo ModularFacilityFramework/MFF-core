@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from 'react';
-import api, { buildFileUrl, buildPublicAssetUrl } from './api/client';
-import Sidebar from './components/Sidebar.js';
+import { useOutletContext } from 'react-router-dom';
+import api from './api/client';
 import UserTab from './setup/UserTab.js';
 import PreferencesTab from './setup/PreferencesTab.js';
 import FileUploadTab from './FileUploadTab.js';
@@ -8,12 +8,16 @@ import Tickets from './Tickets.js';
 import Feedback from './Feedback.js';
 import AnnouncementsTab from './AnnouncementsTab.js';
 import { useRoles } from './hooks/useRoles';
-import styles from './styles/AppLayout.module.css';
-import { getConfig } from './config/appConfig';
-import { getModules } from './config/modules';
 import { getDashboardTabs } from './moduleSlots';
 
-function Dashboard({ userData, onLogout }) {
+// Tab bar + tab content only - the persistent shell (header, sidebar) lives in
+// components/Layout.js, rendered once by App.js around every protected route.
+// userData/activeModules/accessiblePages come from Layout via Outlet context
+// rather than props, since Layout is this component's parent route now, not
+// its caller.
+function Dashboard() {
+    const { userData, activeModules, accessiblePages } = useOutletContext();
+
     // All hooks must be called before any early returns
     const [activeTab, setActiveTab] = useState(() => {
         return localStorage.getItem('dashboardActiveTab') || 'setup';
@@ -27,26 +31,8 @@ function Dashboard({ userData, onLogout }) {
     const [users, setUsers] = useState([]);
     const [loading, setLoading] = useState(false);
     const [error, setError] = useState('');
-    const [appConfig, setAppConfig] = useState({ appName: '[LOADING]', bannerTitle: '[LOADING]' });
-    const [configError, setConfigError] = useState(false);
-    const [announcements, setAnnouncements] = useState([]);
-    const [currentAnnouncementIndex, setCurrentAnnouncementIndex] = useState(0);
-    const [accessiblePages, setAccessiblePages] = useState({});
-    const [activeModules, setActiveModules] = useState([]);
 
-    // Developer mode states
-    const [viewAsRole, setViewAsRole] = useState('');
-    const [viewAsUser, setViewAsUser] = useState('');
-    const [allUsers, setAllUsers] = useState([]);
-    const [availableRoles, setAvailableRoles] = useState([]);
-
-    // Use role helper (userData might be null initially, but that's ok for useRoles)
     const { canManageUsers } = useRoles(userData);
-
-    // Check if user is developer
-    const isDeveloper = userData?.roles?.some(role =>
-        (typeof role === 'string' ? role : role.role) === 'developer'
-    );
 
     // Module-provided dashboard tabs, filtered to modules the backend reports as active.
     // Empty (no tab bar entries, no crash) when no modules are installed.
@@ -59,8 +45,8 @@ function Dashboard({ userData, onLogout }) {
     // (5, 10, 15) leaves gaps for a module to land in between. Combined with
     // moduleTabs and sorted once for the tab bar below; unpositioned tabs default to
     // Infinity so they keep sorting after every positioned tab, in registration
-    // order - i.e. exactly the old append-only behavior, unchanged for any module
-    // that doesn't opt in.
+    // order - i.e. exactly the old append-only behavior, unchanged unless a module
+    // opts in.
     const coreTabs = [
         accessiblePages['setup'] !== false && { key: 'setup', label: 'Setup', position: 5 },
         accessiblePages['support'] !== false && { key: 'support', label: 'Support', position: 10 },
@@ -70,177 +56,6 @@ function Dashboard({ userData, onLogout }) {
         (a, b) => (a.position ?? Infinity) - (b.position ?? Infinity)
     );
 
-    // Fetch app configuration
-    useEffect(() => {
-        getConfig()
-            .then(config => {
-                setAppConfig(config);
-                // Check if config has error values
-                if (config.appName === '[CONFIG ERROR]' || config.bannerTitle === '[CONFIG ERROR]') {
-                    setConfigError(true);
-                }
-            })
-            .catch(err => {
-                console.error('Failed to load config:', err);
-                setConfigError(true);
-                // Set error config
-                setAppConfig({ appName: '[CONFIG ERROR]', bannerTitle: '[CONFIG ERROR]' });
-            });
-    }, []);
-
-    // Load custom favicon if saved
-    useEffect(() => {
-        const updateFavicon = (url) => {
-            // Remove existing favicon links
-            const existingLinks = document.querySelectorAll('link[rel*="icon"]');
-            existingLinks.forEach(link => link.remove());
-
-            // Create new favicon link
-            const link = document.createElement('link');
-            link.rel = 'icon';
-            link.href = url;
-            document.head.appendChild(link);
-
-            // Also update apple-touch-icon
-            const appleLink = document.createElement('link');
-            appleLink.rel = 'apple-touch-icon';
-            appleLink.href = url;
-            document.head.appendChild(appleLink);
-        };
-
-        const loadFavicon = async () => {
-            try {
-                // Check localStorage first for performance
-                const cachedFavicon = localStorage.getItem('faviconUrl');
-                if (cachedFavicon) {
-                    updateFavicon(cachedFavicon);
-                }
-
-                // Fetch latest preferences to ensure sync
-                const response = await api.get('/user-preferences');
-                if (response.data?.favicon_path) {
-                    const url = buildPublicAssetUrl(response.data.favicon_path);
-
-                    if (url !== cachedFavicon) {
-                        localStorage.setItem('faviconUrl', url);
-                        updateFavicon(url);
-                    }
-                }
-            } catch (err) {
-                console.error('Error loading favicon:', err);
-            }
-        };
-
-        loadFavicon();
-    }, []);
-
-    // Fetch active modules (module registry) — [] when none are installed
-    useEffect(() => {
-        getModules()
-            .then(setActiveModules)
-            .catch(err => console.error('Failed to load modules:', err));
-    }, []);
-
-    // Fetch announcements
-    useEffect(() => {
-        const fetchAnnouncements = async () => {
-            try {
-                const res = await api.get('/announcements');
-                const activeAnnouncements = res.data || [];
-                setAnnouncements(activeAnnouncements);
-            } catch (err) {
-                console.error('Error fetching announcements:', err);
-            }
-        };
-        fetchAnnouncements();
-    }, []);
-
-    // Fetch accessible pages (re-fetch when developer mode changes)
-    useEffect(() => {
-        const fetchAccessiblePages = async () => {
-            try {
-                // Get all pages
-                const res = await api.get('/page-access');
-                if (res.data.success) {
-                    const allPages = res.data.pages || [];
-
-                    // Determine which roles to check
-                    let rolesToCheck = [];
-
-                    if (viewAsUser && isDeveloper) {
-                        // View as specific user - get their roles
-                        const selectedUser = allUsers.find(u => u.id === parseInt(viewAsUser));
-                        if (selectedUser && selectedUser.roles) {
-                            rolesToCheck = selectedUser.roles.map(r => typeof r === 'string' ? r : r.role);
-                        }
-                    } else if (viewAsRole && isDeveloper) {
-                        // View as specific role
-                        rolesToCheck = [viewAsRole];
-                    } else {
-                        // Normal mode - use current user roles
-                        rolesToCheck = (userData?.roles || []).map(r => typeof r === 'string' ? r : r.role);
-                    }
-
-                    // Developer always sees everything unless explicitly testing
-                    const isDev = rolesToCheck.includes('developer');
-
-                    // Filter pages based on roles
-                    const pageMap = {};
-                    allPages.forEach(page => {
-                        if (!page.is_enabled) {
-                            pageMap[page.page_key] = false;
-                        } else if (isDev && !viewAsRole && !viewAsUser) {
-                            // Developer in normal mode sees everything
-                            pageMap[page.page_key] = true;
-                        } else if (!page.allowed_roles) {
-                            // No restrictions - all users can see
-                            pageMap[page.page_key] = true;
-                        } else {
-                            // Check if user has any of the allowed roles
-                            const allowedRoles = page.allowed_roles.split(',').map(r => r.trim());
-                            pageMap[page.page_key] = rolesToCheck.some(role => allowedRoles.includes(role));
-                        }
-                    });
-
-                    setAccessiblePages(pageMap);
-                }
-            } catch (err) {
-                console.error('Error fetching accessible pages:', err);
-            }
-        };
-        fetchAccessiblePages();
-    }, [viewAsRole, viewAsUser, userData, isDeveloper, allUsers]);
-
-    // Fetch all users and roles for developer mode
-    useEffect(() => {
-        if (isDeveloper) {
-            const fetchUsersAndRoles = async () => {
-                try {
-                    const usersRes = await api.get('/users');
-                    setAllUsers(usersRes.data || []);
-
-                    const rolesRes = await api.get('/files/available-roles');
-                    if (rolesRes.data.success) {
-                        setAvailableRoles(rolesRes.data.roles || []);
-                    }
-                } catch (err) {
-                    console.error('Error fetching users and roles:', err);
-                }
-            };
-            fetchUsersAndRoles();
-        }
-    }, [isDeveloper]);
-
-    // Switch to next announcement when animation completes
-    const handleAnnouncementAnimationEnd = () => {
-        if (announcements.length > 1) {
-            setCurrentAnnouncementIndex((prevIndex) => {
-                return (prevIndex + 1) % announcements.length;
-            });
-        }
-    };
-
-
     useEffect(() => {
         const fetchData = async () => {
             try {
@@ -249,32 +64,22 @@ function Dashboard({ userData, onLogout }) {
 
                 // Check if user can manage users (inline to avoid dependency issues)
                 const rolesArr = Array.isArray(userData?.roles) ? userData.roles : [];
-                // Support roles as strings or objects with { role }
                 const roleName = (r) => (typeof r === 'string' ? r : r?.role);
                 const userCanManageUsers = rolesArr.some(r =>
                     ['developer', 'administrator', 'facility_manager', 'facility_staff'].includes(roleName(r))
                 );
 
-                // Fetch users if the current user can manage users
                 if (userCanManageUsers) {
                     try {
                         const usersRes = await api.get('/users', { cache: true, ttl: 30000 });
-                        // Expecting shape { success: true, users: [...] }
                         setUsers(usersRes.data?.users || []);
                     } catch (userError) {
                         console.error('Failed to fetch users:', userError);
                         // Don't set a general error for users - they might not have permission
-                        if (userError.response && userError.response.status === 401) {
-                            onLogout();
-                        }
                     }
                 }
             } catch (error) {
                 setError('Failed to load data. Please try again.');
-                // If unauthorized, logout
-                if (error.response && error.response.status === 401) {
-                    onLogout();
-                }
             } finally {
                 setLoading(false);
             }
@@ -296,14 +101,6 @@ function Dashboard({ userData, onLogout }) {
         localStorage.setItem('dashboardActiveSupportTab', activeSupportTab);
     }, [activeSupportTab]);
 
-    // Guard against 'undefined'/'null' string values stored in localStorage
-    const normalizePath = (val) => {
-        if (!val) return '';
-        const s = String(val).trim();
-        if (!s || s.toLowerCase() === 'undefined' || s.toLowerCase() === 'null') return '';
-        return s;
-    };
-
     // Defensive: if userData is not yet available, show a lightweight loader.
     // Kept after all hooks above so hook call order stays constant across renders.
     if (!userData) {
@@ -311,344 +108,176 @@ function Dashboard({ userData, onLogout }) {
     }
 
     return (
-        <div className={styles.appRoot}>
-            {/* Header */}
-            <header className={styles.appHeader}>
-                <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-                    {/* Faculty Logo in top left */}
-                    {buildPublicAssetUrl(normalizePath(localStorage.getItem('facultyLogo'))) ? (
-                        <img
-                            src={buildPublicAssetUrl(normalizePath(localStorage.getItem('facultyLogo')))}
-                            alt="Faculty Logo"
-                            style={{
-                                height: '24px',
-                                width: 'auto',
-                                maxWidth: '70px',
-                                objectFit: 'contain',
-                                marginRight: '8px'
-                            }}
-                            onError={(e) => {
-                                console.error('Faculty logo failed to load');
-                                e.target.style.display = 'none';
-                            }}
-                        />
-                    ) : (
-                        <div style={{
-                            height: '24px',
-                            width: '24px',
-                            backgroundColor: '#28a745',
-                            borderRadius: '5px',
-                            display: 'flex',
-                            alignItems: 'center',
-                            justifyContent: 'center',
-                            color: 'white',
-                            fontSize: '9px',
-                            fontWeight: 'bold',
-                            marginRight: '8px'
-                        }}>
-                            {appConfig.appName}
-                        </div>
-                    )}
-                    <h1 style={{ margin: 0, fontSize: '16px', lineHeight: 1.2 }}>{appConfig.bannerTitle}</h1>
-                </div>
+        <div style={{ flex: 1, padding: '0', display: 'flex', flexDirection: 'column' }}>
+            {/* Tab Navigation */}
+            <div style={{ display: 'flex', borderBottom: '1px solid #ddd' }}>
+                {allTabs.map(tab => (
+                    <div
+                        key={tab.key}
+                        onClick={() => setActiveTab(tab.key)}
+                        style={{
+                            padding: '15px 25px',
+                            cursor: 'pointer',
+                            backgroundColor: activeTab === tab.key ? '#f8f9fa' : 'transparent',
+                            borderBottom: activeTab === tab.key ? '2px solid #007bff' : 'none',
+                            fontWeight: activeTab === tab.key ? 'bold' : 'normal'
+                        }}
+                    >
+                        {tab.label}
+                    </div>
+                ))}
+            </div>
 
-                {/* Announcement Banner in Header */}
-                {announcements.length > 0 && (
-                    <div style={{
-                        backgroundColor: '#e7f3ff',
-                        border: '1px solid #007bff',
-                        borderRadius: '4px',
-                        padding: '4px 10px',
-                        display: 'flex',
-                        alignItems: 'center',
-                        gap: '10px',
-                        minHeight: '24px',
-                        maxWidth: '600px',
-                        flex: 1,
-                        margin: '0 12px',
-                        overflow: 'hidden',
-                        position: 'relative'
-                    }}>
-                        {announcements[currentAnnouncementIndex]?.image_file_id && announcements[currentAnnouncementIndex]?.file_name && (
-                            <img
-                                src={buildFileUrl(announcements[currentAnnouncementIndex]?.file_name)}
-                                alt="Announcement"
-                                style={{
-                                    maxHeight: '18px',
-                                    maxWidth: '40px',
-                                    objectFit: 'contain',
-                                    borderRadius: '3px',
-                                    flexShrink: 0
-                                }}
-                            />
-                        )}
-                        <div style={{
-                            flex: 1,
-                            minWidth: 0,
-                            overflow: 'hidden',
-                            position: 'relative',
-                            height: '14px'
-                        }}>
-                            <div
-                                style={{
-                                    fontSize: '12px',
-                                    fontWeight: 'bold',
-                                    color: '#333',
-                                    whiteSpace: 'nowrap',
-                                    position: 'absolute',
-                                    top: 0,
-                                    animation: 'scroll-text 15s linear',
-                                    willChange: 'transform'
-                                }}
-                                onAnimationEnd={handleAnnouncementAnimationEnd}
-                                key={currentAnnouncementIndex}
-                            >
-                                {announcements[currentAnnouncementIndex]?.content}
-                            </div>
-                        </div>
-                        {announcements.length > 1 && (
-                            <div style={{ fontSize: '9px', color: '#666', whiteSpace: 'nowrap', flexShrink: 0 }}>
-                                {currentAnnouncementIndex + 1}/{announcements.length}
-                            </div>
-                        )}
-                        <style>{`
-                            @keyframes scroll-text {
-                                from {
-                                    transform: translateX(600px);
-                                }
-                                to {
-                                    transform: translateX(-100%);
-                                }
-                            }
-                        `}</style>
+            {/* Tab Content */}
+            <div style={{ padding: '20px', flex: 1, overflowY: 'auto' }}>
+                {loading && (
+                    <div style={{ textAlign: 'center', padding: '20px' }}>
+                        <p>Loading data...</p>
                     </div>
                 )}
 
-                <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-                    {appConfig.version && (
-                        <span style={{ fontSize: '11px', color: '#999' }}>
-                            v{appConfig.version}{appConfig.commitCount ? `.${appConfig.commitCount}` : ''}
-                        </span>
-                    )}
-                    <button
-                        onClick={onLogout}
-                        style={{
-                            padding: '5px 10px',
-                            fontSize: '13px',
-                            backgroundColor: '#dc3545',
-                            color: 'white',
-                            border: 'none',
-                            borderRadius: '4px',
-                            cursor: 'pointer'
-                        }}
-                    >
-                        Log Out
-                    </button>
-                </div>
-            </header>
-
-            {/* Config Error Warning */}
-            {configError && (
-                <div style={{
-                    backgroundColor: '#fff3cd',
-                    borderBottom: '2px solid #ffc107',
-                    padding: '12px 20px',
-                    color: '#856404',
-                    fontWeight: 'bold',
-                    textAlign: 'center'
-                }}>
-                    ⚠ Configuration Error: APP_NAME or APP_BANNER_TITLE not set in backend .env file. Please configure these values.
-                </div>
-            )}
-
-            {/* Main Content */}
-            <div style={{ display: 'flex', flex: 1 }}>
-                {/* User Panel - Left Side */}
-                <Sidebar
-                    userData={userData}
-                    isDeveloper={isDeveloper}
-                    activeModules={activeModules}
-                    viewAsRole={viewAsRole}
-                    setViewAsRole={setViewAsRole}
-                    viewAsUser={viewAsUser}
-                    setViewAsUser={setViewAsUser}
-                    availableRoles={availableRoles}
-                    allUsers={allUsers}
-                />
-
-                {/* Tab Content - Right Side */}
-                <div style={{ flex: 1, padding: '0', display: 'flex', flexDirection: 'column' }}>
-                    {/* Tab Navigation */}
-                    <div style={{ display: 'flex', borderBottom: '1px solid #ddd' }}>
-                        {allTabs.map(tab => (
-                            <div
-                                key={tab.key}
-                                onClick={() => setActiveTab(tab.key)}
-                                style={{
-                                    padding: '15px 25px',
-                                    cursor: 'pointer',
-                                    backgroundColor: activeTab === tab.key ? '#f8f9fa' : 'transparent',
-                                    borderBottom: activeTab === tab.key ? '2px solid #007bff' : 'none',
-                                    fontWeight: activeTab === tab.key ? 'bold' : 'normal'
-                                }}
-                            >
-                                {tab.label}
-                            </div>
-                        ))}
-                    </div>
-
-                    {/* Tab Content */}
-                    <div style={{ padding: '20px', flex: 1, overflowY: 'auto' }}>
-                        {loading && (
-                            <div style={{ textAlign: 'center', padding: '20px' }}>
-                                <p>Loading data...</p>
-                            </div>
-                        )}
-
-                        {error && (
-                            <div style={{
-                                textAlign: 'center',
-                                padding: '20px',
-                                color: 'red',
-                                backgroundColor: '#ffeeee',
+                {error && (
+                    <div style={{
+                        textAlign: 'center',
+                        padding: '20px',
+                        color: 'red',
+                        backgroundColor: '#ffeeee',
+                        borderRadius: '4px',
+                        margin: '10px 0'
+                    }}>
+                        <p>{error}</p>
+                        <button
+                            onClick={() => window.location.reload()}
+                            style={{
+                                padding: '5px 10px',
+                                marginTop: '10px',
+                                backgroundColor: '#f8f9fa',
+                                border: '1px solid #ddd',
                                 borderRadius: '4px',
-                                margin: '10px 0'
-                            }}>
-                                <p>{error}</p>
-                                <button
-                                    onClick={() => window.location.reload()}
+                                cursor: 'pointer'
+                            }}
+                        >
+                            Retry
+                        </button>
+                    </div>
+                )}
+
+
+                {!loading && !error && activeTab === 'users' && canManageUsers && (
+                    <UserTab userData={userData} users={users} />
+                )}
+
+                {!loading && !error && moduleTabs.map(tab => activeTab === tab.key && (
+                    <tab.component key={tab.key} userData={userData} />
+                ))}
+
+                {!loading && !error && activeTab === 'setup' && accessiblePages['setup'] !== false && (
+                    <div>
+                        <div style={{ display: 'flex', borderBottom: '1px solid #dee2e6', marginBottom: '20px', backgroundColor: '#f8f9fa' }}>
+                            {accessiblePages['setup_preferences'] !== false && (
+                                <div
+                                    onClick={() => setActiveSetupTab('preferences')}
                                     style={{
-                                        padding: '5px 10px',
-                                        marginTop: '10px',
-                                        backgroundColor: '#f8f9fa',
-                                        border: '1px solid #ddd',
-                                        borderRadius: '4px',
-                                        cursor: 'pointer'
+                                        padding: '10px 20px',
+                                        cursor: 'pointer',
+                                        backgroundColor: activeSetupTab === 'preferences' ? '#ffffff' : 'transparent',
+                                        borderBottom: activeSetupTab === 'preferences' ? '2px solid #007bff' : 'none',
+                                        fontWeight: activeSetupTab === 'preferences' ? 'bold' : 'normal',
+                                        border: activeSetupTab === 'preferences' ? '1px solid #dee2e6' : 'none'
                                     }}
                                 >
-                                    Retry
-                                </button>
-                            </div>
-                        )}
-
-
-                        {!loading && !error && activeTab === 'users' && canManageUsers && (
-                            <UserTab userData={userData} users={users} />
-                        )}
-
-                        {!loading && !error && moduleTabs.map(tab => activeTab === tab.key && (
-                            <tab.component key={tab.key} userData={userData} />
-                        ))}
-
-                        {!loading && !error && activeTab === 'setup' && accessiblePages['setup'] !== false && (
-                            <div>
-                                <div style={{ display: 'flex', borderBottom: '1px solid #dee2e6', marginBottom: '20px', backgroundColor: '#f8f9fa' }}>
-                                    {accessiblePages['setup_preferences'] !== false && (
-                                        <div
-                                            onClick={() => setActiveSetupTab('preferences')}
-                                            style={{
-                                                padding: '10px 20px',
-                                                cursor: 'pointer',
-                                                backgroundColor: activeSetupTab === 'preferences' ? '#ffffff' : 'transparent',
-                                                borderBottom: activeSetupTab === 'preferences' ? '2px solid #007bff' : 'none',
-                                                fontWeight: activeSetupTab === 'preferences' ? 'bold' : 'normal',
-                                                border: activeSetupTab === 'preferences' ? '1px solid #dee2e6' : 'none'
-                                            }}
-                                        >
-                                            Preferences
-                                        </div>
-                                    )}
-                                    {accessiblePages['setup_file_upload'] !== false && (
-                                        <div
-                                            onClick={() => setActiveSetupTab('file-upload')}
-                                            style={{
-                                                padding: '10px 20px',
-                                                cursor: 'pointer',
-                                                backgroundColor: activeSetupTab === 'file-upload' ? '#ffffff' : 'transparent',
-                                                borderBottom: activeSetupTab === 'file-upload' ? '2px solid #007bff' : 'none',
-                                                fontWeight: activeSetupTab === 'file-upload' ? 'bold' : 'normal',
-                                                border: activeSetupTab === 'file-upload' ? '1px solid #dee2e6' : 'none'
-                                            }}
-                                        >
-                                            File Upload
-                                        </div>
-                                    )}
+                                    Preferences
                                 </div>
-                                <div style={{ backgroundColor: '#ffffff', padding: '20px', border: '1px solid #dee2e6', borderRadius: '0 0 4px 4px' }}>
-                                    {activeSetupTab === 'preferences' && accessiblePages['setup_preferences'] !== false && (
-                                        <PreferencesTab userData={userData} accessiblePages={accessiblePages} />
-                                    )}
-                                    {activeSetupTab === 'file-upload' && accessiblePages['setup_file_upload'] !== false && (
-                                        <FileUploadTab />
-                                    )}
+                            )}
+                            {accessiblePages['setup_file_upload'] !== false && (
+                                <div
+                                    onClick={() => setActiveSetupTab('file-upload')}
+                                    style={{
+                                        padding: '10px 20px',
+                                        cursor: 'pointer',
+                                        backgroundColor: activeSetupTab === 'file-upload' ? '#ffffff' : 'transparent',
+                                        borderBottom: activeSetupTab === 'file-upload' ? '2px solid #007bff' : 'none',
+                                        fontWeight: activeSetupTab === 'file-upload' ? 'bold' : 'normal',
+                                        border: activeSetupTab === 'file-upload' ? '1px solid #dee2e6' : 'none'
+                                    }}
+                                >
+                                    File Upload
                                 </div>
-                            </div>
-                        )}
-
-                        {!loading && !error && activeTab === 'support' && accessiblePages['support'] !== false && (
-                            <div>
-                                <div style={{ display: 'flex', borderBottom: '1px solid #dee2e6', marginBottom: '20px', backgroundColor: '#f8f9fa' }}>
-                                    {accessiblePages['support_tickets'] !== false && (
-                                        <div
-                                            onClick={() => setActiveSupportTab('tickets')}
-                                            style={{
-                                                padding: '10px 20px',
-                                                cursor: 'pointer',
-                                                backgroundColor: activeSupportTab === 'tickets' ? '#ffffff' : 'transparent',
-                                                borderBottom: activeSupportTab === 'tickets' ? '2px solid #007bff' : 'none',
-                                                fontWeight: activeSupportTab === 'tickets' ? 'bold' : 'normal',
-                                                border: activeSupportTab === 'tickets' ? '1px solid #dee2e6' : 'none'
-                                            }}
-                                        >
-                                            Tickets
-                                        </div>
-                                    )}
-                                    {accessiblePages['support_feedback'] !== false && (
-                                        <div
-                                            onClick={() => setActiveSupportTab('feedback')}
-                                            style={{
-                                                padding: '10px 20px',
-                                                cursor: 'pointer',
-                                                backgroundColor: activeSupportTab === 'feedback' ? '#ffffff' : 'transparent',
-                                                borderBottom: activeSupportTab === 'feedback' ? '2px solid #007bff' : 'none',
-                                                fontWeight: activeSupportTab === 'feedback' ? 'bold' : 'normal',
-                                                border: activeSupportTab === 'feedback' ? '1px solid #dee2e6' : 'none'
-                                            }}
-                                        >
-                                            Feedback
-                                        </div>
-                                    )}
-                                    {canManageUsers && accessiblePages['support_announcements'] !== false && (
-                                        <div
-                                            onClick={() => setActiveSupportTab('announcements')}
-                                            style={{
-                                                padding: '10px 20px',
-                                                cursor: 'pointer',
-                                                backgroundColor: activeSupportTab === 'announcements' ? '#ffffff' : 'transparent',
-                                                borderBottom: activeSupportTab === 'announcements' ? '2px solid #007bff' : 'none',
-                                                fontWeight: activeSupportTab === 'announcements' ? 'bold' : 'normal',
-                                                border: activeSupportTab === 'announcements' ? '1px solid #dee2e6' : 'none'
-                                            }}
-                                        >
-                                            Announcements
-                                        </div>
-                                    )}
-                                </div>
-                                <div style={{ backgroundColor: '#ffffff', padding: '20px', border: '1px solid #dee2e6', borderRadius: '0 0 4px 4px' }}>
-                                    {activeSupportTab === 'tickets' && accessiblePages['support_tickets'] !== false && (
-                                        <Tickets userData={userData} />
-                                    )}
-                                    {activeSupportTab === 'feedback' && accessiblePages['support_feedback'] !== false && (
-                                        <Feedback userData={userData} />
-                                    )}
-                                    {activeSupportTab === 'announcements' && canManageUsers && accessiblePages['support_announcements'] !== false && (
-                                        <AnnouncementsTab userData={userData} />
-                                    )}
-                                </div>
-                            </div>
-                        )}
+                            )}
+                        </div>
+                        <div style={{ backgroundColor: '#ffffff', padding: '20px', border: '1px solid #dee2e6', borderRadius: '0 0 4px 4px' }}>
+                            {activeSetupTab === 'preferences' && accessiblePages['setup_preferences'] !== false && (
+                                <PreferencesTab userData={userData} accessiblePages={accessiblePages} />
+                            )}
+                            {activeSetupTab === 'file-upload' && accessiblePages['setup_file_upload'] !== false && (
+                                <FileUploadTab />
+                            )}
+                        </div>
                     </div>
-                </div>
+                )}
+
+                {!loading && !error && activeTab === 'support' && accessiblePages['support'] !== false && (
+                    <div>
+                        <div style={{ display: 'flex', borderBottom: '1px solid #dee2e6', marginBottom: '20px', backgroundColor: '#f8f9fa' }}>
+                            {accessiblePages['support_tickets'] !== false && (
+                                <div
+                                    onClick={() => setActiveSupportTab('tickets')}
+                                    style={{
+                                        padding: '10px 20px',
+                                        cursor: 'pointer',
+                                        backgroundColor: activeSupportTab === 'tickets' ? '#ffffff' : 'transparent',
+                                        borderBottom: activeSupportTab === 'tickets' ? '2px solid #007bff' : 'none',
+                                        fontWeight: activeSupportTab === 'tickets' ? 'bold' : 'normal',
+                                        border: activeSupportTab === 'tickets' ? '1px solid #dee2e6' : 'none'
+                                    }}
+                                >
+                                    Tickets
+                                </div>
+                            )}
+                            {accessiblePages['support_feedback'] !== false && (
+                                <div
+                                    onClick={() => setActiveSupportTab('feedback')}
+                                    style={{
+                                        padding: '10px 20px',
+                                        cursor: 'pointer',
+                                        backgroundColor: activeSupportTab === 'feedback' ? '#ffffff' : 'transparent',
+                                        borderBottom: activeSupportTab === 'feedback' ? '2px solid #007bff' : 'none',
+                                        fontWeight: activeSupportTab === 'feedback' ? 'bold' : 'normal',
+                                        border: activeSupportTab === 'feedback' ? '1px solid #dee2e6' : 'none'
+                                    }}
+                                >
+                                    Feedback
+                                </div>
+                            )}
+                            {canManageUsers && accessiblePages['support_announcements'] !== false && (
+                                <div
+                                    onClick={() => setActiveSupportTab('announcements')}
+                                    style={{
+                                        padding: '10px 20px',
+                                        cursor: 'pointer',
+                                        backgroundColor: activeSupportTab === 'announcements' ? '#ffffff' : 'transparent',
+                                        borderBottom: activeSupportTab === 'announcements' ? '2px solid #007bff' : 'none',
+                                        fontWeight: activeSupportTab === 'announcements' ? 'bold' : 'normal',
+                                        border: activeSupportTab === 'announcements' ? '1px solid #dee2e6' : 'none'
+                                    }}
+                                >
+                                    Announcements
+                                </div>
+                            )}
+                        </div>
+                        <div style={{ backgroundColor: '#ffffff', padding: '20px', border: '1px solid #dee2e6', borderRadius: '0 0 4px 4px' }}>
+                            {activeSupportTab === 'tickets' && accessiblePages['support_tickets'] !== false && (
+                                <Tickets userData={userData} />
+                            )}
+                            {activeSupportTab === 'feedback' && accessiblePages['support_feedback'] !== false && (
+                                <Feedback userData={userData} />
+                            )}
+                            {activeSupportTab === 'announcements' && canManageUsers && accessiblePages['support_announcements'] !== false && (
+                                <AnnouncementsTab userData={userData} />
+                            )}
+                        </div>
+                    </div>
+                )}
             </div>
         </div>
     );

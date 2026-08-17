@@ -34,11 +34,16 @@ export function getDashboardTabs() {
 // whose moduleId is present in the /api/modules response.
 const menuPages = [];
 
-export function registerMenuPage(moduleId, { key, label, path, component }) {
+// `fullscreen` is optional, default false: a page opts out of the app's
+// persistent shell (header + sidebar) only if it explicitly sets this true -
+// e.g. a module that genuinely needs a full-screen view with no chrome.
+// Every other page (the default) renders nested inside the shell, which
+// never unmounts between routes - see App.js/Layout.js.
+export function registerMenuPage(moduleId, { key, label, path, component, fullscreen }) {
   if (!moduleId || !key || !label || !path || !component) {
     throw new Error('registerMenuPage requires moduleId, key, label, path, and component');
   }
-  menuPages.push({ moduleId, key, label, path, component });
+  menuPages.push({ moduleId, key, label, path, component, fullscreen: !!fullscreen });
 }
 
 export function getMenuPages() {

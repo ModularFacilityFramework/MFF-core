@@ -1,6 +1,7 @@
 import React, { Suspense, lazy, useEffect, useState } from 'react';
 import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom';
 import ProtectedRoute from './components/ProtectedRoute.js';
+import Layout from './components/Layout.js';
 import { AuthProvider, useAuth } from './context/AuthContext';
 import { useRoles } from './hooks/useRoles';
 import ErrorBoundary from './components/ErrorBoundary';
@@ -47,7 +48,10 @@ function App() {
 
     // Modules that register a standalone page (registerMenuPage) need their own
     // <Route>, gated the same way Dashboard.js gates its module tabs — only when
-    // the backend reports the module as active.
+    // the backend reports the module as active. Split by `fullscreen`: the
+    // default (false/absent) nests inside the persistent shell (Layout) like
+    // every core page; `fullscreen: true` opts out and renders bare, same as
+    // the public routes below.
     const [activeModules, setActiveModules] = useState([]);
     useEffect(() => {
         getModules().then(setActiveModules);
@@ -55,6 +59,8 @@ function App() {
     const menuPageRoutes = getMenuPages().filter(page =>
         activeModules.some(m => m.id === page.moduleId)
     );
+    const shellMenuPageRoutes = menuPageRoutes.filter(page => !page.fullscreen);
+    const fullscreenMenuPageRoutes = menuPageRoutes.filter(page => page.fullscreen);
 
     return (
         <AuthProvider>
@@ -77,11 +83,19 @@ function App() {
 
                                 {/* Protected routes */}
                                 <Route element={<ProtectedRoute />}>
-                                    <Route path="/dashboard" element={<DashboardWrapper />} />
-                                    <Route path="/search" element={<SearchPage />} />
-                                    <Route path="/reports" element={<ReportsPage />} />
-                                    <Route path="/collaboration" element={<CollaborationPage />} />
-                                    {menuPageRoutes.map(page => (
+                                    {/* Persistent shell (banner + sidebar) - nested routes render inside
+                                        it via Outlet, so the shell never unmounts between them. */}
+                                    <Route element={<LayoutWrapper />}>
+                                        <Route path="/dashboard" element={<Dashboard />} />
+                                        <Route path="/search" element={<SearchPage />} />
+                                        <Route path="/reports" element={<ReportsPage />} />
+                                        <Route path="/collaboration" element={<CollaborationPage />} />
+                                        {shellMenuPageRoutes.map(page => (
+                                            <Route key={page.key} path={page.path} element={<page.component />} />
+                                        ))}
+                                    </Route>
+                                    {/* fullscreen: true pages opt out of the shell entirely */}
+                                    {fullscreenMenuPageRoutes.map(page => (
                                         <Route key={page.key} path={page.path} element={<page.component />} />
                                     ))}
                                 </Route>
@@ -99,8 +113,12 @@ function App() {
     );
 }
 
-// Wrapper to pass userData and logout to Dashboard using AuthContext
-function DashboardWrapper() {
+// Wrapper to pass userData and logout to Layout using AuthContext - Layout
+// renders the persistent shell (header + sidebar) and an <Outlet/> for
+// whichever nested route (Dashboard, Search, a module's menu page, ...) is
+// current, so this wrapper is now the parent for all of them, not just
+// Dashboard specifically.
+function LayoutWrapper() {
     const { userData, logout, isAuthenticated } = useAuth();
     const navigate = require('react-router-dom').useNavigate();
 
@@ -119,7 +137,7 @@ function DashboardWrapper() {
         );
     }
 
-    return <Dashboard userData={userData} onLogout={handleLogout} />;
+    return <Layout userData={userData} onLogout={handleLogout} />;
 }
 
 export default App;

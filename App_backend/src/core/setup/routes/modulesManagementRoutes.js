@@ -39,18 +39,24 @@ function appendGitignore(moduleId) {
     fs.appendFileSync(gitignorePath, `${line}\n`);
 }
 
-// A module can ship its own .eslintrc.json for its own standalone dev harness
-// - CRA's build-time eslint pass picks it up too, since it's physically
-// inside App_frontend/src, and resolves a second, conflicting copy of
-// eslint-config-react-app ("Plugin react was conflicted"). Same fix pattern
-// as appendGitignore - see App_frontend/.eslintignore's own header comment
-// for why there's no safe static fallback for this one.
-function appendEslintIgnore(moduleId) {
-    const eslintIgnorePath = path.join(repoRoot, 'App_frontend', '.eslintignore');
-    const line = `src/core/${moduleId}/`;
-    const existing = fs.existsSync(eslintIgnorePath) ? fs.readFileSync(eslintIgnorePath, 'utf8') : '';
-    if (existing.includes(line)) return;
-    fs.appendFileSync(eslintIgnorePath, `${line}\n`);
+// A module's own package.json lists real runtime deps (mariadb, dotenv, ...)
+// under "dependencies" and its standalone-dev-harness-only tooling
+// (react-scripts, eslint, eslint-config-react-app, ...) under
+// "devDependencies" - a plain `npm install` pulls both, which silently
+// breaks two different things: the dev-only eslint packages get physically
+// installed inside App_frontend/src, where CRA's own build-time eslint pass
+// finds a second, conflicting copy of eslint-config-react-app ("Plugin react
+// was conflicted", failing the build outright); and if this step is ever
+// skipped entirely, the module's own require()s (e.g. mariadb in its own
+// backend/config/database.js) fail at backend startup instead. `--omit=dev`
+// installs exactly the deps the module actually needs once it's running
+// inside mff-core, and neither problem exists because the devDependencies
+// package never gets installed at all.
+function npmInstallModule(targetPath) {
+    const result = spawnSync('npm', ['install', '--omit=dev'], { cwd: targetPath, encoding: 'utf8' });
+    if (result.status !== 0) {
+        throw new Error(`npm install --omit=dev failed: ${result.stderr}`);
+    }
 }
 
 const staffOnly = [authenticateToken, checkRole(['developer', 'administrator'])];
@@ -91,7 +97,16 @@ router.post('/:id/install', ...staffOnly, async (req, res) => {
     }
 
     appendGitignore(id);
-    appendEslintIgnore(id);
+
+    try {
+        npmInstallModule(targetPath);
+    } catch (err) {
+        return res.status(500).json({
+            success: false,
+            message: `Cloned '${id}' but its dependencies could not be installed: ${err.message}. ` +
+                `The clone is in place - fix the issue and retry via Update, no need to re-clone.`
+        });
+    }
 
     try {
         await ensureModuleDatabase(id, targetPath);
@@ -105,7 +120,7 @@ router.post('/:id/install', ...staffOnly, async (req, res) => {
 
     res.json({
         success: true,
-        message: `Installed '${id}' and provisioned its database. Restart the backend to pick it up, and rebuild the frontend to include its UI.`
+        message: `Installed '${id}', its dependencies, and provisioned its database. Restart the backend to pick it up, and rebuild the frontend to include its UI.`
     });
 });
 
@@ -124,6 +139,16 @@ router.post('/:id/update', ...staffOnly, async (req, res) => {
     const result = spawnSync('git', ['-C', targetPath, 'pull'], { encoding: 'utf8' });
     if (result.status !== 0) {
         return res.status(500).json({ success: false, message: 'git pull failed', error: result.stderr });
+    }
+
+    try {
+        npmInstallModule(targetPath);
+    } catch (err) {
+        return res.status(500).json({
+            success: false,
+            message: `Pulled '${id}' but its dependencies could not be installed: ${err.message}.`,
+            output: result.stdout
+        });
     }
 
     let dbMessage;

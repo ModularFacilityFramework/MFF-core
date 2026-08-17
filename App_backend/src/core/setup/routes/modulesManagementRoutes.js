@@ -39,6 +39,20 @@ function appendGitignore(moduleId) {
     fs.appendFileSync(gitignorePath, `${line}\n`);
 }
 
+// A module can ship its own .eslintrc.json for its own standalone dev harness
+// - CRA's build-time eslint pass picks it up too, since it's physically
+// inside App_frontend/src, and resolves a second, conflicting copy of
+// eslint-config-react-app ("Plugin react was conflicted"). Same fix pattern
+// as appendGitignore - see App_frontend/.eslintignore's own header comment
+// for why there's no safe static fallback for this one.
+function appendEslintIgnore(moduleId) {
+    const eslintIgnorePath = path.join(repoRoot, 'App_frontend', '.eslintignore');
+    const line = `src/core/${moduleId}/`;
+    const existing = fs.existsSync(eslintIgnorePath) ? fs.readFileSync(eslintIgnorePath, 'utf8') : '';
+    if (existing.includes(line)) return;
+    fs.appendFileSync(eslintIgnorePath, `${line}\n`);
+}
+
 const staffOnly = [authenticateToken, checkRole(['developer', 'administrator'])];
 
 // GET /modules-management/available - registry entries not yet installed
@@ -77,6 +91,7 @@ router.post('/:id/install', ...staffOnly, async (req, res) => {
     }
 
     appendGitignore(id);
+    appendEslintIgnore(id);
 
     try {
         await ensureModuleDatabase(id, targetPath);

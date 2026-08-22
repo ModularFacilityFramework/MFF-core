@@ -3,5 +3,35 @@
     "id": "example",
     "repo": "MFF-Module-template",
     "label": "Example Module"
+  },
+  {
+    "id": "doppio",
+    "repo": "MFF-Module-DOPPIO",
+    "label": "DOPPIO"
+  },
+  {
+    "id": "platehotel",
+    "repo": "MFF-Module-PlateHotel",
+    "label": "Plate Hotel"
+  },
+  {
+    "id": "ccp4cloud",
+    "repo": "MFF-Module-CCP4Cloud",
+    "label": "CCP4Cloud"
+  },
+  {
+    "id": "munin",
+    "repo": "MFF-Module-Munin",
+    "label": "Munin"
+  },
+  {
+    "id": "slurm",
+    "repo": "MFF-Module-SLURM",
+    "label": "SLURM"
+  },
+  {
+    "id": "abcfold",
+    "repo": "MMF-Module_ABCFold",
+    "label": "ABCFold"
   }
 ]

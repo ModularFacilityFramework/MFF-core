@@ -74,12 +74,23 @@ function npmInstallModule(targetPath) {
 
 const staffOnly = [authenticateToken, checkRole(['developer', 'administrator'])];
 
-// GET /modules-management/available - registry entries not yet installed
+// GET /modules-management/available - registry entries not yet installed.
+// "Not yet installed" means not yet registered (not in getModules()) - that's
+// not the same as "no folder exists for it". Install's own git-clone step is
+// the very first thing it does, so a module that failed partway through
+// (npm install failure, database provisioning failure, or a bad manifest
+// that moduleLoader.js now skips at startup - see that file) leaves a real
+// folder behind with nothing registered for it. Clicking Install again just
+// 409s ("already installed") forever, since that check is fs.existsSync, not
+// "did this actually finish". alreadyCloned tells the frontend to offer
+// Update instead of Install for exactly that stuck state.
 router.get('/available', ...staffOnly, (req, res) => {
     try {
         const registry = readRegistry();
         const installedIds = new Set(getModules().map((m) => m.id));
-        const available = registry.filter((m) => !installedIds.has(m.id));
+        const available = registry
+            .filter((m) => !installedIds.has(m.id))
+            .map((m) => ({ ...m, alreadyCloned: fs.existsSync(path.join(modulesDir(), m.id)) }));
         res.json({ success: true, available });
     } catch (err) {
         res.status(500).json({ success: false, message: 'Failed to read module registry', error: err.message });

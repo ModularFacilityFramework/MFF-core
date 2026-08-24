@@ -371,6 +371,8 @@ function PreferencesTab({ userData, accessiblePages = {} }) {
         try {
             const res = await api.post(`/modules-management/${moduleId}/update`);
             setModuleActionMessage(res.data?.message || `Updated '${moduleId}'.`);
+            fetchInstalledModules();
+            fetchAvailableModules();
         } catch (err) {
             setModuleActionError(err.response?.data?.message || err.message);
         } finally {
@@ -455,6 +457,7 @@ function PreferencesTab({ userData, accessiblePages = {} }) {
                                     <tr>
                                         <th style={{ padding: '12px', textAlign: 'left', borderBottom: '1px solid #ddd' }}>Module</th>
                                         <th style={{ padding: '12px', textAlign: 'left', borderBottom: '1px solid #ddd' }}>ID</th>
+                                        <th style={{ padding: '12px', textAlign: 'left', borderBottom: '1px solid #ddd' }}>Status</th>
                                         <th style={{ padding: '12px', textAlign: 'left', borderBottom: '1px solid #ddd' }}>Actions</th>
                                     </tr>
                                 </thead>
@@ -463,14 +466,28 @@ function PreferencesTab({ userData, accessiblePages = {} }) {
                                         <tr key={mod.id}>
                                             <td style={{ padding: '12px', borderBottom: '1px solid #eee' }}>{mod.label}</td>
                                             <td style={{ padding: '12px', borderBottom: '1px solid #eee', color: '#666' }}>{mod.id}</td>
+                                            <td style={{ padding: '12px', borderBottom: '1px solid #eee', color: mod.alreadyCloned ? '#c0392b' : '#999' }}>
+                                                {mod.alreadyCloned ? 'Cloned, not registered' : 'Not installed'}
+                                            </td>
                                             <td style={{ padding: '12px', borderBottom: '1px solid #eee' }}>
-                                                <button
-                                                    onClick={() => handleModuleInstall(mod.id)}
-                                                    disabled={moduleActionBusy === mod.id}
-                                                    style={{ padding: '4px 10px', backgroundColor: '#28a745', color: 'white', border: 'none', borderRadius: '4px', cursor: 'pointer', fontSize: '12px' }}
-                                                >
-                                                    {moduleActionBusy === mod.id ? 'Installing...' : 'Install'}
-                                                </button>
+                                                {mod.alreadyCloned ? (
+                                                    <button
+                                                        onClick={() => handleModuleUpdate(mod.id)}
+                                                        disabled={moduleActionBusy === mod.id}
+                                                        style={{ padding: '4px 10px', backgroundColor: '#007bff', color: 'white', border: 'none', borderRadius: '4px', cursor: 'pointer', fontSize: '12px' }}
+                                                        title="This module's folder already exists (from an earlier failed/partial attempt) - retry via Update, not Install"
+                                                    >
+                                                        {moduleActionBusy === mod.id ? 'Updating...' : 'Retry (Update)'}
+                                                    </button>
+                                                ) : (
+                                                    <button
+                                                        onClick={() => handleModuleInstall(mod.id)}
+                                                        disabled={moduleActionBusy === mod.id}
+                                                        style={{ padding: '4px 10px', backgroundColor: '#28a745', color: 'white', border: 'none', borderRadius: '4px', cursor: 'pointer', fontSize: '12px' }}
+                                                    >
+                                                        {moduleActionBusy === mod.id ? 'Installing...' : 'Install'}
+                                                    </button>
+                                                )}
                                             </td>
                                         </tr>
                                     ))}

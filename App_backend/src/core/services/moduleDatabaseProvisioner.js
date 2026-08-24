@@ -143,7 +143,13 @@ async function provisionFresh({ dbName, dbUser, dbHost, schemaPath, moduleDir })
         await adminConn.query(`CREATE DATABASE \`${dbName}\``);
         await adminConn.query(`CREATE USER '${dbUser}'@'${dbHost}' IDENTIFIED BY '${password}'`);
         await adminConn.query(`GRANT ALL PRIVILEGES ON \`${dbName}\`.* TO '${dbUser}'@'${dbHost}'`);
-        await adminConn.query('FLUSH PRIVILEGES');
+        // No FLUSH PRIVILEGES: CREATE USER/GRANT apply immediately on their
+        // own - it's only needed after directly editing the grant tables,
+        // which this never does. Calling it here just means the provisioning
+        // account also needs RELOAD, a broad, unrelated privilege, for no
+        // actual benefit - and docs/module-database-provisioning.md's setup
+        // SQL never granted it, so this failed for every deployment that
+        // followed those docs exactly.
 
         const creds = { host: dbHost, user: dbUser, password, name: dbName };
         importSchema(creds, schemaPath);

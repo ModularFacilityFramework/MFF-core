@@ -12,7 +12,7 @@ const os = require('os');
 const path = require('path');
 const dotenv = require('dotenv');
 const mariadb = require('mariadb');
-const { ensureModuleDatabase } = require('../src/core/services/moduleDatabaseProvisioner');
+const { ensureModuleDatabase, resetModuleDatabase } = require('../src/core/services/moduleDatabaseProvisioner');
 
 const testId = `td${Date.now().toString().slice(-8)}`;
 const dbName = `mff_module_${testId}`;
@@ -102,4 +102,30 @@ test('refuses to auto-recover an orphaned database (exists, but .env is gone)', 
   if (!reachable) return;
   fs.rmSync(path.join(moduleDir, '.env'));
   await expect(ensureModuleDatabase(testId, moduleDir)).rejects.toThrow(/already exists/);
+}, 20000);
+
+test('reset drops an orphaned database with no .env, producing no backup', async () => {
+  if (!reachable) return;
+  const result = await resetModuleDatabase(testId, moduleDir);
+  expect(result.backupFile).toBeNull();
+
+  const rows = await adminConn.query(
+    'SELECT SCHEMA_NAME FROM information_schema.SCHEMATA WHERE SCHEMA_NAME = ?', [dbName]
+  );
+  expect(rows.length).toBe(0);
+}, 20000);
+
+test('reset backs up a reachable database before dropping it', async () => {
+  if (!reachable) return;
+  const provision = await ensureModuleDatabase(testId, moduleDir);
+  expect(provision.provisioned).toBe(true);
+
+  const result = await resetModuleDatabase(testId, moduleDir);
+  expect(result.backupFile).not.toBeNull();
+  expect(fs.existsSync(result.backupFile)).toBe(true);
+
+  const rows = await adminConn.query(
+    'SELECT SCHEMA_NAME FROM information_schema.SCHEMATA WHERE SCHEMA_NAME = ?', [dbName]
+  );
+  expect(rows.length).toBe(0);
 }, 20000);

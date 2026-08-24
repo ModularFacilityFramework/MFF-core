@@ -20,7 +20,7 @@ const router = express.Router();
 const { authenticateToken, checkRole } = require('../../middleware/auth');
 const { modulesDir } = require('../../services/moduleLoader');
 const { getModules } = require('../../services/moduleRegistry');
-const { ensureModuleDatabase } = require('../../services/moduleDatabaseProvisioner');
+const { ensureModuleDatabase, resetModuleDatabase, backupsDir } = require('../../services/moduleDatabaseProvisioner');
 
 const MODULE_ID_PATTERN = /^[a-z][a-z0-9_]*$/;
 const registryPath = path.join(__dirname, '..', '..', 'config', 'modulesRegistry.json');
@@ -90,7 +90,17 @@ router.get('/available', ...staffOnly, (req, res) => {
         const installedIds = new Set(getModules().map((m) => m.id));
         const available = registry
             .filter((m) => !installedIds.has(m.id))
-            .map((m) => ({ ...m, alreadyCloned: fs.existsSync(path.join(modulesDir(), m.id)) }));
+            .map((m) => {
+                const alreadyCloned = fs.existsSync(path.join(modulesDir(), m.id));
+                // A working .env means database provisioning already finished -
+                // a decent proxy for "install actually completed, just needs a
+                // restart" rather than "stuck partway through". Presence-only,
+                // not a connectivity check - a stale .env would still read as
+                // pending, which is an acceptable cosmetic false positive since
+                // both Update and Reset stay available either way.
+                const pendingRestart = alreadyCloned && fs.existsSync(path.join(modulesDir(), m.id, '.env'));
+                return { ...m, alreadyCloned, pendingRestart };
+            });
         res.json({ success: true, available });
     } catch (err) {
         res.status(500).json({ success: false, message: 'Failed to read module registry', error: err.message });
@@ -104,7 +114,12 @@ router.post('/:id/install', ...staffOnly, async (req, res) => {
         return res.status(400).json({ success: false, message: 'Invalid module id' });
     }
 
-    const entry = readRegistry().find((m) => m.id === id);
+    let entry;
+    try {
+        entry = readRegistry().find((m) => m.id === id);
+    } catch (err) {
+        return res.status(500).json({ success: false, message: `Failed to read module registry: ${err.message}` });
+    }
     if (!entry) {
         return res.status(404).json({ success: false, message: `'${id}' is not in the module registry` });
     }
@@ -120,7 +135,15 @@ router.post('/:id/install', ...staffOnly, async (req, res) => {
         return res.status(500).json({ success: false, message: 'git clone failed', error: result.stderr });
     }
 
-    appendGitignore(id);
+    try {
+        appendGitignore(id);
+    } catch (err) {
+        return res.status(500).json({
+            success: false,
+            message: `Cloned '${id}' but could not update .gitignore: ${err.message}. ` +
+                `The clone is in place - fix the issue and retry via Update, no need to re-clone.`
+        });
+    }
 
     try {
         npmInstallModule(targetPath);
@@ -195,6 +218,61 @@ router.post('/:id/update', ...staffOnly, async (req, res) => {
         message: `Updated '${id}'. ${dbMessage} Restart the backend to pick up backend changes, and rebuild the frontend to pick up UI changes.`,
         output: result.stdout
     });
+});
+
+// POST /modules-management/:id/reset - recovers a module stuck partway
+// through Install (folder exists, nothing registered). Refuses for a
+// currently-active module: this repo has no uninstall flow, and Reset must
+// never become an accidental one for a module with real data in use.
+router.post('/:id/reset', ...staffOnly, async (req, res) => {
+    const { id } = req.params;
+    if (!MODULE_ID_PATTERN.test(id)) {
+        return res.status(400).json({ success: false, message: 'Invalid module id' });
+    }
+    if (getModules().some((m) => m.id === id)) {
+        return res.status(409).json({
+            success: false,
+            message: `'${id}' is currently registered and active - Reset is only for a stuck, unregistered ` +
+                `clone (see /available). There is no uninstall flow for an active module.`
+        });
+    }
+    const targetPath = path.join(modulesDir(), id);
+    if (!fs.existsSync(targetPath)) {
+        return res.status(404).json({ success: false, message: `'${id}' is not installed - nothing to reset` });
+    }
+
+    let backupFile;
+    try {
+        ({ backupFile } = await resetModuleDatabase(id, targetPath));
+    } catch (err) {
+        return res.status(500).json({ success: false, message: `Could not reset '${id}': ${err.message}` });
+    }
+
+    fs.rmSync(targetPath, { recursive: true, force: true });
+
+    res.json({
+        success: true,
+        message: `Reset '${id}' - its database, user, and cloned folder were removed. It can now be installed fresh.` +
+            (backupFile ? ' A backup was saved before removal - download it below if you need it.' : ''),
+        backupFile: backupFile ? path.basename(backupFile) : null
+    });
+});
+
+// GET /modules-management/:id/download-backup/:filename
+router.get('/:id/download-backup/:filename', ...staffOnly, (req, res) => {
+    const { id, filename } = req.params;
+    if (!MODULE_ID_PATTERN.test(id)) {
+        return res.status(400).json({ success: false, message: 'Invalid module id' });
+    }
+    const dir = backupsDir(id);
+    const filePath = path.resolve(dir, filename);
+    // filename is client-supplied (echoing what /reset returned, but never
+    // trusted as such) - confirm it resolves to directly inside this
+    // module's own backup dir before touching the filesystem with it.
+    if (path.dirname(filePath) !== path.resolve(dir) || !fs.existsSync(filePath)) {
+        return res.status(404).json({ success: false, message: 'Backup not found' });
+    }
+    res.download(filePath, filename);
 });
 
 module.exports = router;

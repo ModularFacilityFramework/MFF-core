@@ -17,7 +17,11 @@ export function loadModules(coreApi) {
     const moduleDir = manifestKey.replace('/module.manifest.json', '');
     const folderName = moduleDir.replace(/^\.\//, '');
     const entryKey = `${moduleDir}/frontend/index.js`;
-    if (!entryContext.keys().includes(entryKey)) return; // manifest with no matching frontend entry
+    if (!entryContext.keys().includes(entryKey)) {
+      // eslint-disable-next-line no-console
+      console.error(`Skipped module frontend at src/core/${folderName}: no matching frontend/index.js`);
+      return;
+    }
 
     // Mirrors App_backend/src/core/services/moduleLoader.js's per-module try/
     // catch and id checks: a manifest copied from MFF-Module-template and

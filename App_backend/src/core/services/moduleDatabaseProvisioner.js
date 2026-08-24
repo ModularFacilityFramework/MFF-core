@@ -76,10 +76,10 @@ function importSchema({ host, user, password, name }, schemaPath) {
     const result = spawnSync(
         'mysql',
         ['-h', host, '-u', user, `-p${password}`, name],
-        { input: schemaSql, stdio: ['pipe', 'inherit', 'inherit'] }
+        { input: schemaSql, encoding: 'utf8', stdio: ['pipe', 'inherit', 'pipe'] }
     );
     if (result.status !== 0) {
-        throw new Error(`Failed to import schema for database '${name}'`);
+        throw new Error(`Failed to import schema for database '${name}': ${result.stderr}`);
     }
 }
 
@@ -160,6 +160,57 @@ async function provisionFresh({ dbName, dbUser, dbHost, schemaPath, moduleDir })
     }
 }
 
+// Used by POST /:id/reset (modulesManagementRoutes.js) to recover a module
+// stuck partway through install (clone succeeded, npm install or database
+// provisioning then failed) - drops whatever database/user exist for this
+// module id so a plain Install can start clean. Backs up first if the
+// module's own stored credentials still connect; skips the backup (nothing
+// else can read an orphaned/never-provisioned database) rather than failing.
+// DROP DATABASE/USER IF EXISTS make the three possible starting states
+// (backed up, orphaned, never existed) safe to handle with one code path.
+async function resetModuleDatabase(moduleId, moduleDir) {
+    const { dbName, dbUser } = deriveNames(moduleId);
+    const dbHost = process.env.DB_HOST || '127.0.0.1';
+    const adminUser = process.env.DB_PROVISION_USER;
+    const adminPassword = process.env.DB_PROVISION_PASSWORD;
+    if (!adminUser || !adminPassword) {
+        throw new Error(
+            'DB_PROVISION_USER/DB_PROVISION_PASSWORD are not set in App_backend/.env - required to reset a ' +
+            'module database. See docs/module-database-provisioning.md.'
+        );
+    }
+
+    let backupFile = null;
+    const existingEnv = readModuleEnv(moduleDir);
+    if (existingEnv) {
+        const creds = {
+            host: existingEnv.MODULE_DB_HOST,
+            user: existingEnv.MODULE_DB_USER,
+            password: existingEnv.MODULE_DB_PASSWORD,
+            name: existingEnv.MODULE_DB_NAME
+        };
+        try {
+            const conn = await mariadb.createConnection({
+                host: creds.host, user: creds.user, password: creds.password, database: creds.name
+            });
+            await conn.end();
+            backupFile = backupDatabase(creds, moduleId);
+        } catch (err) {
+            // unreachable/orphaned - nothing to back up, fall through to drop
+        }
+    }
+
+    const adminConn = await mariadb.createConnection({ host: dbHost, user: adminUser, password: adminPassword });
+    try {
+        await adminConn.query(`DROP DATABASE IF EXISTS \`${dbName}\``);
+        await adminConn.query(`DROP USER IF EXISTS '${dbUser}'@'${dbHost}'`);
+    } finally {
+        await adminConn.end();
+    }
+
+    return { backupFile };
+}
+
 async function ensureModuleDatabase(moduleId, moduleDir) {
     const { dbName, dbUser } = deriveNames(moduleId);
     const dbHost = process.env.DB_HOST || '127.0.0.1';
@@ -197,4 +248,4 @@ async function ensureModuleDatabase(moduleId, moduleDir) {
     return provisionFresh({ dbName, dbUser, dbHost, schemaPath, moduleDir });
 }
 
-module.exports = { ensureModuleDatabase };
+module.exports = { ensureModuleDatabase, resetModuleDatabase, backupsDir };

@@ -13,14 +13,16 @@ CREATE USER 'mff_provisioner'@'127.0.0.1' IDENTIFIED BY '<generate one: openssl 
 GRANT CREATE ON `mff\_module\_%`.* TO 'mff_provisioner'@'127.0.0.1';
 GRANT ALL PRIVILEGES ON `mff\_module\_%`.* TO 'mff_provisioner'@'127.0.0.1' WITH GRANT OPTION;
 GRANT CREATE USER ON *.* TO 'mff_provisioner'@'127.0.0.1';
-FLUSH PRIVILEGES;
+GRANT GRANT OPTION ON *.* TO 'mff_provisioner'@'127.0.0.1';
 ```
 
-Replace `127.0.0.1` with whatever `DB_HOST` in `App_backend/.env` actually is, on both lines — the grant's host must match the address the backend connects *from*, same as core's own `DB_USER` grant.
+Replace `127.0.0.1` with whatever `DB_HOST` in `App_backend/.env` actually is, on every line — the grant's host must match the address the backend connects *from*, same as core's own `DB_USER` grant.
 
 The escaped underscores (`\_`) matter — unescaped, `_` is a single-character SQL wildcard, so `mff_module_%` unescaped could also match unrelated names. Escaped, this account's `CREATE`/`GRANT` privileges are structurally confined to databases named `mff_module_*` — it cannot create, drop, read, or write to core's own database or any other database already on the server (including any unrelated databases this MariaDB server might also host).
 
 The one exception is `CREATE USER ON *.*` — MariaDB has no way to scope `CREATE USER` by username pattern, so this grant is global. It lets this account create/alter/drop *any* MariaDB user, not just `mff_module_*` ones. That's a real, unavoidable trade-off of this approach, not an oversight — worth knowing before deciding this account's password deserves the same handling as any other production secret.
+
+`GRANT GRANT OPTION ON *.*` is also global, for a different reason: confirmed live that a wildcard-pattern `WITH GRANT OPTION` (the line above it) is not honored by MariaDB when this account tries to re-grant privileges to a *new* module's own user — only `CREATE DATABASE`/ordinary privilege checks respect the wildcard, not the "can this account grant to someone else" check. A global, non-pattern grant option sidesteps that without granting any new underlying privilege — this account still only ever holds real data/schema access on `mff_module_*` databases, it can just now hand off what it already has.
 
 Confirm the server is MariaDB ≥ 10.4.3 (`SELECT VERSION();`) before relying on this — see "Naming and length limits" below.
 
@@ -42,6 +44,16 @@ Both routes (`App_backend/src/core/setup/routes/modulesManagementRoutes.js`) cal
      - **Already exists** (orphaned — see below) → refuse, with an error explaining why.
 
 This is why Install can safely be retried via Update after a database-provisioning failure (see the error message it returns) — there's no re-clone needed, and the check-first logic is identical either way.
+
+## What Reset does
+
+`POST /modules-management/:id/reset` (same routes file, `resetModuleDatabase()` in `moduleDatabaseProvisioner.js`) recovers a module that's stuck partway through Install — cloned, but `npm install` or database provisioning then failed, leaving a folder (and sometimes a half-provisioned database) behind with nothing registered for it. It's only offered in the UI for a module in exactly that state (`alreadyCloned` but not in `/api/modules`) — refused outright (409) for a currently active, registered module, since this repo has no uninstall flow and Reset must never become an accidental one for a module with real data in use.
+
+1. **Does the module have a working `.env`?** Yes → back it up the same way Update does, then continue. No (orphaned, or never got that far) → nothing to back up, continue anyway.
+2. `DROP DATABASE IF EXISTS` / `DROP USER IF EXISTS` via the `DB_PROVISION_USER` admin account — safe no-ops if either never existed.
+3. Delete the module's cloned folder entirely.
+
+The module id is now fully back to "never installed" — a plain Install works cleanly afterward, no special-cased recovery path needed. If a backup was made, it's offered as a download from the same response; nothing is deleted from `backups/modules/<id>/` automatically (same as Update's own backups — see "Backup retention" below).
 
 ## Naming and length limits
 

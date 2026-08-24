@@ -322,6 +322,7 @@ function PreferencesTab({ userData, accessiblePages = {} }) {
     const [moduleActionError, setModuleActionError] = useState('');
     const [moduleActionMessage, setModuleActionMessage] = useState('');
     const [moduleActionBusy, setModuleActionBusy] = useState('');
+    const [moduleResetBackup, setModuleResetBackup] = useState(null);
     const canManageModules = hasAnyRole(['developer', 'administrator']);
 
     const fetchInstalledModules = () => {
@@ -380,6 +381,39 @@ function PreferencesTab({ userData, accessiblePages = {} }) {
         }
     };
 
+    const handleModuleReset = async (moduleId) => {
+        if (!window.confirm(
+            `Reset '${moduleId}'? This permanently drops its database and user (a backup is attempted first, ` +
+            `if possible) and deletes its cloned folder. This cannot be undone from here.`
+        )) return;
+        setModuleActionBusy(moduleId);
+        setModuleActionError('');
+        setModuleActionMessage('');
+        setModuleResetBackup(null);
+        try {
+            const res = await api.post(`/modules-management/${moduleId}/reset`);
+            setModuleActionMessage(res.data?.message || `Reset '${moduleId}'.`);
+            if (res.data?.backupFile) setModuleResetBackup({ moduleId, filename: res.data.backupFile });
+            fetchAvailableModules();
+        } catch (err) {
+            setModuleActionError(err.response?.data?.message || err.message);
+        } finally {
+            setModuleActionBusy('');
+        }
+    };
+
+    const handleDownloadBackup = async (moduleId, filename) => {
+        try {
+            const res = await api.get(`/modules-management/${moduleId}/download-backup/${filename}`, { responseType: 'blob' });
+            const url = URL.createObjectURL(new Blob([res.data]));
+            const a = document.createElement('a');
+            a.href = url; a.download = filename; a.click();
+            URL.revokeObjectURL(url);
+        } catch (_) {
+            alert('Download failed');
+        }
+    };
+
     const renderModulesSection = () => (
         <div style={{ maxWidth: '800px' }}>
             <p style={{ color: '#666', fontSize: '14px', marginBottom: '15px' }}>
@@ -397,6 +431,14 @@ function PreferencesTab({ userData, accessiblePages = {} }) {
                     </button>
                     {moduleActionMessage && <span style={{ color: '#28a745', fontSize: '13px' }}>{moduleActionMessage}</span>}
                     {moduleActionError && <span style={{ color: '#dc3545', fontSize: '13px' }}>{moduleActionError}</span>}
+                    {moduleResetBackup && (
+                        <button
+                            onClick={() => handleDownloadBackup(moduleResetBackup.moduleId, moduleResetBackup.filename)}
+                            style={{ padding: '4px 10px', backgroundColor: '#17a2b8', color: 'white', border: 'none', borderRadius: '4px', cursor: 'pointer', fontSize: '12px' }}
+                        >
+                            Download backup ({moduleResetBackup.filename})
+                        </button>
+                    )}
                 </div>
             )}
 
@@ -466,11 +508,12 @@ function PreferencesTab({ userData, accessiblePages = {} }) {
                                         <tr key={mod.id}>
                                             <td style={{ padding: '12px', borderBottom: '1px solid #eee' }}>{mod.label}</td>
                                             <td style={{ padding: '12px', borderBottom: '1px solid #eee', color: '#666' }}>{mod.id}</td>
-                                            <td style={{ padding: '12px', borderBottom: '1px solid #eee', color: mod.alreadyCloned ? '#c0392b' : '#999' }}>
-                                                {mod.alreadyCloned ? 'Cloned, not registered' : 'Not installed'}
+                                            <td style={{ padding: '12px', borderBottom: '1px solid #eee', color: !mod.alreadyCloned ? '#999' : mod.pendingRestart ? '#856404' : '#c0392b' }}>
+                                                {!mod.alreadyCloned ? 'Not installed' : mod.pendingRestart ? 'Cloned & provisioned — restart backend to register' : 'Cloned, not registered'}
                                             </td>
                                             <td style={{ padding: '12px', borderBottom: '1px solid #eee' }}>
                                                 {mod.alreadyCloned ? (
+                                                    <>
                                                     <button
                                                         onClick={() => handleModuleUpdate(mod.id)}
                                                         disabled={moduleActionBusy === mod.id}
@@ -479,6 +522,15 @@ function PreferencesTab({ userData, accessiblePages = {} }) {
                                                     >
                                                         {moduleActionBusy === mod.id ? 'Updating...' : 'Retry (Update)'}
                                                     </button>
+                                                    <button
+                                                        onClick={() => handleModuleReset(mod.id)}
+                                                        disabled={moduleActionBusy === mod.id}
+                                                        style={{ padding: '4px 10px', marginLeft: '6px', backgroundColor: '#dc3545', color: 'white', border: 'none', borderRadius: '4px', cursor: 'pointer', fontSize: '12px' }}
+                                                        title="Drop this module's database/user and delete its cloned folder, so Install can start clean"
+                                                    >
+                                                        {moduleActionBusy === mod.id ? 'Resetting...' : 'Reset'}
+                                                    </button>
+                                                    </>
                                                 ) : (
                                                     <button
                                                         onClick={() => handleModuleInstall(mod.id)}

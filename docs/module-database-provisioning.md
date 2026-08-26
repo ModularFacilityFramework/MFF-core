@@ -13,7 +13,6 @@ CREATE USER 'mff_provisioner'@'127.0.0.1' IDENTIFIED BY '<generate one: openssl 
 GRANT CREATE ON `mff\_module\_%`.* TO 'mff_provisioner'@'127.0.0.1';
 GRANT ALL PRIVILEGES ON `mff\_module\_%`.* TO 'mff_provisioner'@'127.0.0.1' WITH GRANT OPTION;
 GRANT CREATE USER ON *.* TO 'mff_provisioner'@'127.0.0.1';
-GRANT GRANT OPTION ON *.* TO 'mff_provisioner'@'127.0.0.1';
 ```
 
 Replace `127.0.0.1` with whatever `DB_HOST` in `App_backend/.env` actually is, on every line — the grant's host must match the address the backend connects *from*, same as core's own `DB_USER` grant.
@@ -22,7 +21,17 @@ The escaped underscores (`\_`) matter — unescaped, `_` is a single-character S
 
 The one exception is `CREATE USER ON *.*` — MariaDB has no way to scope `CREATE USER` by username pattern, so this grant is global. It lets this account create/alter/drop *any* MariaDB user, not just `mff_module_*` ones. That's a real, unavoidable trade-off of this approach, not an oversight — worth knowing before deciding this account's password deserves the same handling as any other production secret.
 
-`GRANT GRANT OPTION ON *.*` is also global, for a different reason: confirmed live that a wildcard-pattern `WITH GRANT OPTION` (the line above it) is not honored by MariaDB when this account tries to re-grant privileges to a *new* module's own user — only `CREATE DATABASE`/ordinary privilege checks respect the wildcard, not the "can this account grant to someone else" check. A global, non-pattern grant option sidesteps that without granting any new underlying privilege — this account still only ever holds real data/schema access on `mff_module_*` databases, it can just now hand off what it already has.
+### The wildcard `WITH GRANT OPTION` above does not actually work for granting to a new module's user
+
+Confirmed live, twice, on MariaDB 11.8.6: when `provisionFresh()` (`moduleDatabaseProvisioner.js`) tries to `GRANT ALL PRIVILEGES ON <literal db>.* TO '<new module user>'@'<host>'`, it fails with `Access denied ... to database`, even though the wildcard grant above already has `WITH GRANT OPTION`. `CREATE DATABASE` and ordinary privilege checks respect the wildcard correctly — only the "is this account authorized to re-grant to someone else" check does not. A previously-documented fix here (adding a bare `GRANT GRANT OPTION ON *.*`) was tried and **does not work either** — MariaDB merges it into whatever privileges the account already holds at the exact global (`*.*`) level, which is only `CREATE USER`, not the wildcard-scoped database privileges (a separate row entirely). It does not make wildcard-scoped grants re-grantable.
+
+**The only thing that has actually worked is an explicit, literal (non-wildcard) grant per module database**, run once by an admin via `sudo mysql` — this needs to happen once for every module id before its very first successful Install/Update, in addition to the one-time setup above:
+
+```sql
+GRANT ALL PRIVILEGES ON `mff_module_<id>`.* TO 'mff_provisioner'@'<host>' WITH GRANT OPTION;
+```
+
+A convenient way to close this out for every module currently known: run this once for every `id` already in `App_backend/src/core/config/modulesRegistry.json`. A genuinely new module added to the registry later still needs its own one-off line the first time it's installed — Install's error message on failure points back to this section.
 
 Confirm the server is MariaDB ≥ 10.4.3 (`SELECT VERSION();`) before relying on this — see "Naming and length limits" below.
 

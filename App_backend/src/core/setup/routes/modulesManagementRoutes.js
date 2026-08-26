@@ -74,6 +74,15 @@ function npmInstallModule(targetPath) {
 
 const staffOnly = [authenticateToken, checkRole(['developer', 'administrator'])];
 
+// Shown after any action that changes what's on disk but needs a restart/
+// rebuild to actually take effect in the running app - spelled out as real,
+// copy-pasteable commands rather than "restart the backend" prose, since
+// that's what an admin actually needs from this message. mff-core-backend
+// is this repo's own documented default systemd unit name (see README.md);
+// a deployment that renamed its unit substitutes its own name.
+const RESTART_REBUILD_HINT =
+    'On the server, in the repo root, run: sudo systemctl restart mff-core-backend.service && npm run build';
+
 // GET /modules-management/available - registry entries not yet installed.
 // "Not yet installed" means not yet registered (not in getModules()) - that's
 // not the same as "no folder exists for it". Install's own git-clone step is
@@ -167,7 +176,7 @@ router.post('/:id/install', ...staffOnly, async (req, res) => {
 
     res.json({
         success: true,
-        message: `Installed '${id}', its dependencies, and provisioned its database. Restart the backend to pick it up, and rebuild the frontend to include its UI.`
+        message: `Installed '${id}', its dependencies, and provisioned its database. ${RESTART_REBUILD_HINT}`
     });
 });
 
@@ -215,7 +224,7 @@ router.post('/:id/update', ...staffOnly, async (req, res) => {
 
     res.json({
         success: true,
-        message: `Updated '${id}'. ${dbMessage} Restart the backend to pick up backend changes, and rebuild the frontend to pick up UI changes.`,
+        message: `Updated '${id}'. ${dbMessage} ${RESTART_REBUILD_HINT}`,
         output: result.stdout
     });
 });
@@ -290,7 +299,7 @@ router.post('/:id/remove', ...staffOnly, async (req, res) => {
     res.json({
         success: true,
         message: `Removed '${id}' - its database, user, and cloned folder were deleted. ` +
-            `Restart the backend and rebuild the frontend to fully remove it from the running app.` +
+            `It's still mounted in the currently-running app until you do this: ${RESTART_REBUILD_HINT}` +
             (backupFile ? ' A backup was saved before removal - download it below if you need it.' : ''),
         backupFile: backupFile ? path.basename(backupFile) : null
     });

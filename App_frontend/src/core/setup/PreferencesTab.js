@@ -402,6 +402,29 @@ function PreferencesTab({ userData, accessiblePages = {} }) {
         }
     };
 
+    const handleModuleRemove = async (moduleId) => {
+        if (!window.confirm(
+            `Remove '${moduleId}'? This is currently active - removing it permanently drops its database and ` +
+            `user (a backup is attempted first, if possible) and deletes its cloned folder. It will need a ` +
+            `full fresh Install to come back. This cannot be undone from here.`
+        )) return;
+        setModuleActionBusy(moduleId);
+        setModuleActionError('');
+        setModuleActionMessage('');
+        setModuleResetBackup(null);
+        try {
+            const res = await api.post(`/modules-management/${moduleId}/remove`);
+            setModuleActionMessage(res.data?.message || `Removed '${moduleId}'.`);
+            if (res.data?.backupFile) setModuleResetBackup({ moduleId, filename: res.data.backupFile });
+            fetchInstalledModules();
+            fetchAvailableModules();
+        } catch (err) {
+            setModuleActionError(err.response?.data?.message || err.message);
+        } finally {
+            setModuleActionBusy('');
+        }
+    };
+
     const handleDownloadBackup = async (moduleId, filename) => {
         try {
             const res = await api.get(`/modules-management/${moduleId}/download-backup/${filename}`, { responseType: 'blob' });
@@ -473,6 +496,14 @@ function PreferencesTab({ userData, accessiblePages = {} }) {
                                                 style={{ padding: '4px 10px', backgroundColor: '#007bff', color: 'white', border: 'none', borderRadius: '4px', cursor: 'pointer', fontSize: '12px' }}
                                             >
                                                 {moduleActionBusy === mod.id ? 'Updating...' : 'Update'}
+                                            </button>
+                                            <button
+                                                onClick={() => handleModuleRemove(mod.id)}
+                                                disabled={moduleActionBusy === mod.id}
+                                                style={{ padding: '4px 10px', marginLeft: '6px', backgroundColor: '#dc3545', color: 'white', border: 'none', borderRadius: '4px', cursor: 'pointer', fontSize: '12px' }}
+                                                title="Uninstall this module: drops its database/user and deletes its cloned folder"
+                                            >
+                                                {moduleActionBusy === mod.id ? 'Removing...' : 'Remove'}
                                             </button>
                                         </td>
                                     )}

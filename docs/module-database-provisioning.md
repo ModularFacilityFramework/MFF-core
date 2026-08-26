@@ -47,13 +47,17 @@ This is why Install can safely be retried via Update after a database-provisioni
 
 ## What Reset does
 
-`POST /modules-management/:id/reset` (same routes file, `resetModuleDatabase()` in `moduleDatabaseProvisioner.js`) recovers a module that's stuck partway through Install — cloned, but `npm install` or database provisioning then failed, leaving a folder (and sometimes a half-provisioned database) behind with nothing registered for it. It's only offered in the UI for a module in exactly that state (`alreadyCloned` but not in `/api/modules`) — refused outright (409) for a currently active, registered module, since this repo has no uninstall flow and Reset must never become an accidental one for a module with real data in use.
+`POST /modules-management/:id/reset` (same routes file, `resetModuleDatabase()` in `moduleDatabaseProvisioner.js`) recovers a module that's stuck partway through Install — cloned, but `npm install` or database provisioning then failed, leaving a folder (and sometimes a half-provisioned database) behind with nothing registered for it. It's only offered in the UI for a module in exactly that state (`alreadyCloned` but not in `/api/modules`) — refused outright (409) for a currently active, registered module, since that's what Remove (below) is for instead.
 
 1. **Does the module have a working `.env`?** Yes → back it up the same way Update does, then continue. No (orphaned, or never got that far) → nothing to back up, continue anyway.
 2. `DROP DATABASE IF EXISTS` / `DROP USER IF EXISTS` via the `DB_PROVISION_USER` admin account — safe no-ops if either never existed.
 3. Delete the module's cloned folder entirely.
 
 The module id is now fully back to "never installed" — a plain Install works cleanly afterward, no special-cased recovery path needed. If a backup was made, it's offered as a download from the same response; nothing is deleted from `backups/modules/<id>/` automatically (same as Update's own backups — see "Backup retention" below).
+
+## What Remove does
+
+`POST /modules-management/:id/remove` is the mirror image of Reset: it only ever acts on a module that IS currently active/registered (404 otherwise), and is the actual uninstall flow. Same three steps as Reset — back up the database if reachable, `DROP DATABASE`/`DROP USER IF EXISTS`, delete the cloned folder — reusing `resetModuleDatabase()` directly. Same backup-download response shape as Reset. Doesn't restart the backend or rebuild the frontend itself (same reasoning as every other route here): the module stays mounted and its dashboard tab/page stays visible in the currently-running process and built frontend bundle until an admin does both of those themselves. Once removed, the module id reappears under "Available to install", same as one that was never installed at all.
 
 ## Naming and length limits
 
@@ -77,5 +81,4 @@ To recover manually:
 ## Not built (deliberately out of scope)
 
 - **No real migration system.** Updating a module's schema only ever adds new tables (`IF NOT EXISTS`) — the same limitation core's own `schema.sql` already has. A column added to an existing table, or any other structural change to an already-installed module's data, needs a manual `ALTER TABLE` by an admin.
-- **No module uninstall / database-drop flow.** Nothing removes a module's database automatically. Dropping one, if ever needed, is a manual admin action.
 - **Update blocks the whole app while it runs.** `mysqldump`/schema-apply run synchronously in the request handler (same trade-off `git clone`/`git pull` already made) — for a module with a lot of data, this can take long enough to hit a reverse proxy's default timeout even though the backend keeps working to completion server-side. Prefer doing large-module updates during low-traffic windows.

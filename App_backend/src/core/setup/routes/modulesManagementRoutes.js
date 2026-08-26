@@ -222,8 +222,8 @@ router.post('/:id/update', ...staffOnly, async (req, res) => {
 
 // POST /modules-management/:id/reset - recovers a module stuck partway
 // through Install (folder exists, nothing registered). Refuses for a
-// currently-active module: this repo has no uninstall flow, and Reset must
-// never become an accidental one for a module with real data in use.
+// currently-active module - that's what /remove below is for instead, kept
+// as a separate, more deliberate action rather than one route doing both.
 router.post('/:id/reset', ...staffOnly, async (req, res) => {
     const { id } = req.params;
     if (!MODULE_ID_PATTERN.test(id)) {
@@ -253,6 +253,44 @@ router.post('/:id/reset', ...staffOnly, async (req, res) => {
     res.json({
         success: true,
         message: `Reset '${id}' - its database, user, and cloned folder were removed. It can now be installed fresh.` +
+            (backupFile ? ' A backup was saved before removal - download it below if you need it.' : ''),
+        backupFile: backupFile ? path.basename(backupFile) : null
+    });
+});
+
+// POST /modules-management/:id/remove - uninstalls a currently-active
+// module: backs up its database if reachable (reuses the same
+// resetModuleDatabase() helper /reset uses), drops the database/user, and
+// deletes its cloned folder. Only ever acts on a module that IS currently
+// registered - the mirror image of /reset's guard. Leaves the module out of
+// getModules() and its folder gone, so it reappears under /available for a
+// clean reinstall later, same as a module that was never installed at all.
+// Does not restart the backend or rebuild the frontend itself, same
+// reasoning as every other route here - the module stays mounted in the
+// currently-running process/bundle until the admin does that themselves.
+router.post('/:id/remove', ...staffOnly, async (req, res) => {
+    const { id } = req.params;
+    if (!MODULE_ID_PATTERN.test(id)) {
+        return res.status(400).json({ success: false, message: 'Invalid module id' });
+    }
+    if (!getModules().some((m) => m.id === id)) {
+        return res.status(404).json({ success: false, message: `'${id}' is not currently installed/active - nothing to remove` });
+    }
+
+    const targetPath = path.join(modulesDir(), id);
+    let backupFile;
+    try {
+        ({ backupFile } = await resetModuleDatabase(id, targetPath));
+    } catch (err) {
+        return res.status(500).json({ success: false, message: `Could not remove '${id}': ${err.message}` });
+    }
+
+    fs.rmSync(targetPath, { recursive: true, force: true });
+
+    res.json({
+        success: true,
+        message: `Removed '${id}' - its database, user, and cloned folder were deleted. ` +
+            `Restart the backend and rebuild the frontend to fully remove it from the running app.` +
             (backupFile ? ' A backup was saved before removal - download it below if you need it.' : ''),
         backupFile: backupFile ? path.basename(backupFile) : null
     });

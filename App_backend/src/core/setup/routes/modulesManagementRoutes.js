@@ -74,14 +74,13 @@ function npmInstallModule(targetPath) {
 
 const staffOnly = [authenticateToken, checkRole(['developer', 'administrator'])];
 
-// Shown after any action that changes what's on disk but needs a restart/
-// rebuild to actually take effect in the running app - spelled out as real,
-// copy-pasteable commands rather than "restart the backend" prose, since
-// that's what an admin actually needs from this message. mff-core-backend
-// is this repo's own documented default systemd unit name (see README.md);
-// a deployment that renamed its unit substitutes its own name.
-const RESTART_REBUILD_HINT =
-    'On the server, in the repo root, run: sudo systemctl restart mff-core-backend.service && npm run build';
+// Returned alongside any action that changes what's on disk but needs a
+// restart/rebuild to actually take effect in the running app - as a
+// standalone `command` field (PreferencesTab.js renders it in a real
+// copy-to-clipboard box), not just folded into the prose message. mff-core-
+// backend is this repo's own documented default systemd unit name (see
+// README.md); a deployment that renamed its unit substitutes its own name.
+const RESTART_REBUILD_COMMAND = 'sudo systemctl restart mff-core-backend.service && npm run build';
 
 // GET /modules-management/available - registry entries not yet installed.
 // "Not yet installed" means not yet registered (not in getModules()) - that's
@@ -176,7 +175,8 @@ router.post('/:id/install', ...staffOnly, async (req, res) => {
 
     res.json({
         success: true,
-        message: `Installed '${id}', its dependencies, and provisioned its database. ${RESTART_REBUILD_HINT}`
+        message: `Installed '${id}', its dependencies, and provisioned its database. Restart the backend and rebuild the frontend to pick it up:`,
+        command: RESTART_REBUILD_COMMAND
     });
 });
 
@@ -224,7 +224,8 @@ router.post('/:id/update', ...staffOnly, async (req, res) => {
 
     res.json({
         success: true,
-        message: `Updated '${id}'. ${dbMessage} ${RESTART_REBUILD_HINT}`,
+        message: `Updated '${id}'. ${dbMessage} Restart the backend and rebuild the frontend to pick it up:`,
+        command: RESTART_REBUILD_COMMAND,
         output: result.stdout
     });
 });
@@ -298,9 +299,10 @@ router.post('/:id/remove', ...staffOnly, async (req, res) => {
 
     res.json({
         success: true,
-        message: `Removed '${id}' - its database, user, and cloned folder were deleted. ` +
-            `It's still mounted in the currently-running app until you do this: ${RESTART_REBUILD_HINT}` +
-            (backupFile ? ' A backup was saved before removal - download it below if you need it.' : ''),
+        message: `Removed '${id}' - its database, user, and cloned folder were deleted.` +
+            (backupFile ? ' A backup was saved before removal - download it below if you need it.' : '') +
+            ` It's still mounted in the currently-running app until you run this:`,
+        command: RESTART_REBUILD_COMMAND,
         backupFile: backupFile ? path.basename(backupFile) : null
     });
 });

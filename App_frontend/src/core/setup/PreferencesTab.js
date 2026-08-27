@@ -323,6 +323,8 @@ function PreferencesTab({ userData, accessiblePages = {} }) {
     const [moduleActionMessage, setModuleActionMessage] = useState('');
     const [moduleActionBusy, setModuleActionBusy] = useState('');
     const [moduleResetBackup, setModuleResetBackup] = useState(null);
+    const [moduleActionCommand, setModuleActionCommand] = useState('');
+    const [commandCopied, setCommandCopied] = useState(false);
     const canManageModules = hasAnyRole(['developer', 'administrator']);
 
     const fetchInstalledModules = () => {
@@ -369,9 +371,11 @@ function PreferencesTab({ userData, accessiblePages = {} }) {
         setModuleActionBusy(moduleId);
         setModuleActionError('');
         setModuleActionMessage('');
+        setModuleActionCommand('');
         try {
             const res = await api.post(`/modules-management/${moduleId}/install`);
             setModuleActionMessage(res.data?.message || `Installed '${moduleId}'.`);
+            setModuleActionCommand(res.data?.command || '');
             fetchInstalledModules();
             fetchAvailableModules();
         } catch (err) {
@@ -385,9 +389,11 @@ function PreferencesTab({ userData, accessiblePages = {} }) {
         setModuleActionBusy(moduleId);
         setModuleActionError('');
         setModuleActionMessage('');
+        setModuleActionCommand('');
         try {
             const res = await api.post(`/modules-management/${moduleId}/update`);
             setModuleActionMessage(res.data?.message || `Updated '${moduleId}'.`);
+            setModuleActionCommand(res.data?.command || '');
             fetchInstalledModules();
             fetchAvailableModules();
         } catch (err) {
@@ -405,6 +411,7 @@ function PreferencesTab({ userData, accessiblePages = {} }) {
         setModuleActionBusy(moduleId);
         setModuleActionError('');
         setModuleActionMessage('');
+        setModuleActionCommand('');
         setModuleResetBackup(null);
         try {
             const res = await api.post(`/modules-management/${moduleId}/reset`);
@@ -427,10 +434,12 @@ function PreferencesTab({ userData, accessiblePages = {} }) {
         setModuleActionBusy(moduleId);
         setModuleActionError('');
         setModuleActionMessage('');
+        setModuleActionCommand('');
         setModuleResetBackup(null);
         try {
             const res = await api.post(`/modules-management/${moduleId}/remove`);
             setModuleActionMessage(res.data?.message || `Removed '${moduleId}'.`);
+            setModuleActionCommand(res.data?.command || '');
             if (res.data?.backupFile) setModuleResetBackup({ moduleId, filename: res.data.backupFile });
             fetchInstalledModules();
             fetchAvailableModules();
@@ -438,6 +447,16 @@ function PreferencesTab({ userData, accessiblePages = {} }) {
             setModuleActionError(formatActionError(err));
         } finally {
             setModuleActionBusy('');
+        }
+    };
+
+    const handleCopyCommand = async () => {
+        try {
+            await navigator.clipboard.writeText(moduleActionCommand);
+            setCommandCopied(true);
+            setTimeout(() => setCommandCopied(false), 2000);
+        } catch (_) {
+            alert('Copy failed - select the command text and copy it manually');
         }
     };
 
@@ -478,6 +497,27 @@ function PreferencesTab({ userData, accessiblePages = {} }) {
                             Download backup ({moduleResetBackup.filename})
                         </button>
                     )}
+                </div>
+            )}
+
+            {moduleActionCommand && (
+                <div style={{
+                    marginBottom: '15px', display: 'flex', alignItems: 'center', gap: '8px',
+                    backgroundColor: '#1e1e1e', color: '#d4d4d4', borderRadius: '6px', padding: '10px 12px'
+                }}>
+                    <code style={{ flex: 1, fontFamily: 'monospace', fontSize: '13px', whiteSpace: 'pre-wrap', wordBreak: 'break-all' }}>
+                        {moduleActionCommand}
+                    </code>
+                    <button
+                        onClick={handleCopyCommand}
+                        title="Copy command"
+                        style={{
+                            padding: '5px 10px', backgroundColor: commandCopied ? '#28a745' : '#3a3a3a', color: 'white',
+                            border: 'none', borderRadius: '4px', cursor: 'pointer', fontSize: '12px', flexShrink: 0
+                        }}
+                    >
+                        {commandCopied ? '✓ Copied' : '📋 Copy'}
+                    </button>
                 </div>
             )}
 

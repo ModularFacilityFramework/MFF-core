@@ -21,6 +21,7 @@ const { authenticateToken, checkRole } = require('../../middleware/auth');
 const { modulesDir } = require('../../services/moduleLoader');
 const { getModules } = require('../../services/moduleRegistry');
 const { ensureModuleDatabase, resetModuleDatabase, backupsDir } = require('../../services/moduleDatabaseProvisioner');
+const { normalizeRequires, getRequirementsFor } = require('../../services/moduleManifestFetcher');
 
 const MODULE_ID_PATTERN = /^[a-z][a-z0-9_]*$/;
 const registryPath = path.join(__dirname, '..', '..', 'config', 'modulesRegistry.json');
@@ -107,7 +108,9 @@ router.get('/available', ...staffOnly, (req, res) => {
                 // pending, which is an acceptable cosmetic false positive since
                 // both Update and Reset stay available either way.
                 const pendingRestart = alreadyCloned && fs.existsSync(path.join(modulesDir(), m.id, '.env'));
-                return { ...m, alreadyCloned, pendingRestart };
+                const { requires, error: requirementsError } = getRequirementsFor(m);
+                const missingRequirements = requires ? requires.filter((r) => !installedIds.has(r)) : [];
+                return { ...m, alreadyCloned, pendingRestart, requires, requirementsError, missingRequirements };
             });
         res.json({ success: true, available });
     } catch (err) {
@@ -130,6 +133,29 @@ router.post('/:id/install', ...staffOnly, async (req, res) => {
     }
     if (!entry) {
         return res.status(404).json({ success: false, message: `'${id}' is not in the module registry` });
+    }
+
+    // Bypasses the cache (forceRefresh) - Install is a rarer, consequential
+    // action (clone + npm install + database provisioning), so trusting data
+    // that could be up to 10 minutes stale to gate it is a worse trade-off
+    // than one extra fresh shallow clone. Runs before anything touches disk,
+    // so a refusal here leaves nothing to clean up.
+    const { requires, error: requirementsError } = getRequirementsFor(entry, { forceRefresh: true });
+    if (requirementsError) {
+        return res.status(409).json({
+            success: false,
+            message: `'${id}''s requirements could not be verified: ${requirementsError}. Try again, ` +
+                `or check the module's repo and manifest.`
+        });
+    }
+    const installedIds = new Set(getModules().map((m) => m.id));
+    const missing = requires.filter((r) => !installedIds.has(r));
+    if (missing.length > 0) {
+        return res.status(409).json({
+            success: false,
+            message: `'${id}' cannot be installed - it requires the following module(s), which are not ` +
+                `currently installed: ${missing.join(', ')}. Install those first, then retry.`
+        });
     }
 
     const targetPath = path.join(modulesDir(), id);
@@ -195,6 +221,33 @@ router.post('/:id/update', ...staffOnly, async (req, res) => {
     const result = spawnSync('git', ['-C', targetPath, 'pull'], { encoding: 'utf8' });
     if (result.status !== 0) {
         return res.status(500).json({ success: false, message: 'git pull failed', error: result.stderr });
+    }
+
+    // Re-validates against the manifest just pulled (already on disk, no
+    // remote fetch needed) - the upstream module may have added a new
+    // requirement since it was last installed. The pulled code stays on
+    // disk either way, same as the npm-install/DB-provision failures below -
+    // this route never rolls back a successful pull, only reports what's
+    // still needed.
+    try {
+        const manifest = JSON.parse(fs.readFileSync(path.join(targetPath, 'module.manifest.json'), 'utf8'));
+        const requires = normalizeRequires(manifest.requires, { selfId: id });
+        const installedIds = new Set(getModules().map((m) => m.id));
+        const missing = requires.filter((r) => !installedIds.has(r));
+        if (missing.length > 0) {
+            return res.status(409).json({
+                success: false,
+                message: `Pulled '${id}' but it now requires the following module(s), which are not ` +
+                    `currently installed: ${missing.join(', ')}. Install those first, then retry via Update.`,
+                output: result.stdout
+            });
+        }
+    } catch (err) {
+        return res.status(409).json({
+            success: false,
+            message: `Pulled '${id}' but its requirements could not be checked: ${err.message}.`,
+            output: result.stdout
+        });
     }
 
     try {
@@ -283,8 +336,22 @@ router.post('/:id/remove', ...staffOnly, async (req, res) => {
     if (!MODULE_ID_PATTERN.test(id)) {
         return res.status(400).json({ success: false, message: 'Invalid module id' });
     }
-    if (!getModules().some((m) => m.id === id)) {
+    const active = getModules();
+    if (!active.some((m) => m.id === id)) {
         return res.status(404).json({ success: false, message: `'${id}' is not currently installed/active - nothing to remove` });
+    }
+
+    // A pure scan over each installed module's own declared "requires" -
+    // core never stores or hardcodes which module needs which, it only ever
+    // asks each module what it itself declared, edge by edge, on demand.
+    const dependents = active.filter((m) => m.id !== id && Array.isArray(m.requires) && m.requires.includes(id));
+    if (dependents.length > 0) {
+        return res.status(409).json({
+            success: false,
+            message: `'${id}' cannot be removed - the following installed module(s) depend on it: ` +
+                `${dependents.map((d) => `'${d.id}' (${d.label})`).join(', ')}. ` +
+                `Remove those first, one at a time, then retry removing '${id}'.`
+        });
     }
 
     const targetPath = path.join(modulesDir(), id);

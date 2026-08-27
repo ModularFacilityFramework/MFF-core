@@ -21,6 +21,7 @@
 const fs = require('fs');
 const path = require('path');
 const { registerModule } = require('./moduleRegistry');
+const { normalizeRequires } = require('./moduleManifestFetcher');
 
 // The one true location a module's code lives at - see file header comment.
 function modulesDir() {
@@ -82,7 +83,11 @@ function loadModules(app, coreApi) {
       }
 
       const version = manifest.version || '0.0.0';
-      registerModule({ id: moduleId, label, version });
+      // Throws the same way the checks above do (caught by the catch block
+      // below) if "requires" is present but not an array - a single bad
+      // module still can't take down the whole backend or the others.
+      const requires = normalizeRequires(manifest.requires, { selfId: moduleId });
+      registerModule({ id: moduleId, label, version, requires });
       app.use(`${coreApi.apiBasePath}${manifest.mountPath}`, router);
       loadedIds.set(moduleId, entry.name);
       console.log(`Loaded module '${moduleId}' v${version} -> ${coreApi.apiBasePath}${manifest.mountPath}`);

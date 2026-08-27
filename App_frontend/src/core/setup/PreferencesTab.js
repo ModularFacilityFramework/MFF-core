@@ -472,6 +472,11 @@ function PreferencesTab({ userData, accessiblePages = {} }) {
         }
     };
 
+    // Defense-in-depth only - the backend's own refusal on Install stays
+    // authoritative. This just avoids a pointless click-and-fail round trip
+    // by disabling the button when the same check would fail server-side.
+    const hasUnmetRequirements = (mod) => Boolean(mod.requirementsError) || (mod.missingRequirements?.length > 0);
+
     const renderModulesSection = () => (
         <div style={{ maxWidth: '800px' }}>
             <p style={{ color: '#666', fontSize: '14px', marginBottom: '15px' }}>
@@ -535,6 +540,7 @@ function PreferencesTab({ userData, accessiblePages = {} }) {
                                 <th style={{ padding: '12px', textAlign: 'left', borderBottom: '1px solid #ddd' }}>Module</th>
                                 <th style={{ padding: '12px', textAlign: 'left', borderBottom: '1px solid #ddd' }}>ID</th>
                                 <th style={{ padding: '12px', textAlign: 'left', borderBottom: '1px solid #ddd' }}>Version</th>
+                                <th style={{ padding: '12px', textAlign: 'left', borderBottom: '1px solid #ddd' }}>Requirements</th>
                                 {canManageModules && <th style={{ padding: '12px', textAlign: 'left', borderBottom: '1px solid #ddd' }}>Actions</th>}
                             </tr>
                         </thead>
@@ -544,6 +550,9 @@ function PreferencesTab({ userData, accessiblePages = {} }) {
                                     <td style={{ padding: '12px', borderBottom: '1px solid #eee' }}>{mod.label}</td>
                                     <td style={{ padding: '12px', borderBottom: '1px solid #eee', color: '#666' }}>{mod.id}</td>
                                     <td style={{ padding: '12px', borderBottom: '1px solid #eee' }}>{mod.version}</td>
+                                    <td style={{ padding: '12px', borderBottom: '1px solid #eee', color: '#666' }}>
+                                        {mod.requires && mod.requires.length > 0 ? mod.requires.join(', ') : '—'}
+                                    </td>
                                     {canManageModules && (
                                         <td style={{ padding: '12px', borderBottom: '1px solid #eee' }}>
                                             <button
@@ -587,6 +596,7 @@ function PreferencesTab({ userData, accessiblePages = {} }) {
                                         <th style={{ padding: '12px', textAlign: 'left', borderBottom: '1px solid #ddd' }}>Module</th>
                                         <th style={{ padding: '12px', textAlign: 'left', borderBottom: '1px solid #ddd' }}>ID</th>
                                         <th style={{ padding: '12px', textAlign: 'left', borderBottom: '1px solid #ddd' }}>Status</th>
+                                        <th style={{ padding: '12px', textAlign: 'left', borderBottom: '1px solid #ddd' }}>Requirements</th>
                                         <th style={{ padding: '12px', textAlign: 'left', borderBottom: '1px solid #ddd' }}>Actions</th>
                                     </tr>
                                 </thead>
@@ -597,6 +607,31 @@ function PreferencesTab({ userData, accessiblePages = {} }) {
                                             <td style={{ padding: '12px', borderBottom: '1px solid #eee', color: '#666' }}>{mod.id}</td>
                                             <td style={{ padding: '12px', borderBottom: '1px solid #eee', color: !mod.alreadyCloned ? '#999' : mod.pendingRestart ? '#856404' : '#c0392b' }}>
                                                 {!mod.alreadyCloned ? 'Not installed' : mod.pendingRestart ? 'Cloned & provisioned — restart backend to register' : 'Cloned, not registered'}
+                                            </td>
+                                            <td style={{ padding: '12px', borderBottom: '1px solid #eee' }}>
+                                                {mod.requirementsError ? (
+                                                    <span style={{ padding: '2px 6px', borderRadius: '3px', fontSize: '11px', backgroundColor: '#fff3cd', color: '#856404' }}>
+                                                        Requirements unknown
+                                                    </span>
+                                                ) : !mod.requires || mod.requires.length === 0 ? (
+                                                    '—'
+                                                ) : (
+                                                    mod.requires.map((r) => {
+                                                        const satisfied = !mod.missingRequirements?.includes(r);
+                                                        return (
+                                                            <span
+                                                                key={r}
+                                                                style={{
+                                                                    display: 'inline-block', padding: '2px 6px', margin: '1px 3px 1px 0',
+                                                                    borderRadius: '3px', fontSize: '11px', color: 'white',
+                                                                    backgroundColor: satisfied ? '#28a745' : '#dc3545'
+                                                                }}
+                                                            >
+                                                                {r}
+                                                            </span>
+                                                        );
+                                                    })
+                                                )}
                                             </td>
                                             <td style={{ padding: '12px', borderBottom: '1px solid #eee' }}>
                                                 {mod.alreadyCloned ? (
@@ -621,8 +656,13 @@ function PreferencesTab({ userData, accessiblePages = {} }) {
                                                 ) : (
                                                     <button
                                                         onClick={() => handleModuleInstall(mod.id)}
-                                                        disabled={moduleActionBusy === mod.id}
+                                                        disabled={moduleActionBusy === mod.id || hasUnmetRequirements(mod)}
                                                         style={{ padding: '4px 10px', backgroundColor: '#28a745', color: 'white', border: 'none', borderRadius: '4px', cursor: 'pointer', fontSize: '12px' }}
+                                                        title={
+                                                            mod.requirementsError ? `Requirements could not be checked: ${mod.requirementsError}`
+                                                                : mod.missingRequirements?.length > 0 ? `Missing: ${mod.missingRequirements.join(', ')}`
+                                                                : undefined
+                                                        }
                                                     >
                                                         {moduleActionBusy === mod.id ? 'Installing...' : 'Install'}
                                                     </button>

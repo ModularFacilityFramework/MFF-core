@@ -6,11 +6,11 @@
 // registry stays empty and /api/modules returns [].
 const modules = new Map();
 
-function registerModule({ id, label, version }) {
+function registerModule({ id, label, version, requires }) {
   if (!id || typeof id !== 'string') {
     throw new Error('registerModule requires a string "id"');
   }
-  modules.set(id, { id, label: label || id, version: version || '0.0.0' });
+  modules.set(id, { id, label: label || id, version: version || '0.0.0', requires: requires || [] });
 }
 
 function getModules() {

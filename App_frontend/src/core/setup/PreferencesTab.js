@@ -349,6 +349,17 @@ function PreferencesTab({ userData, accessiblePages = {} }) {
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [activeSubTab]);
 
+    // Install/Update's git-failure responses put the real reason in a
+    // separate `error` field (e.g. { message: 'git pull failed', error:
+    // <git stderr> }) alongside the generic `message` - without this, only
+    // the generic message ever reached the user, hiding the actual git
+    // output the backend already had.
+    const formatActionError = (err) => {
+        const data = err.response?.data;
+        if (!data) return err.message;
+        return data.error ? `${data.message}: ${data.error}` : (data.message || err.message);
+    };
+
     const handleModuleInstall = async (moduleId) => {
         setModuleActionBusy(moduleId);
         setModuleActionError('');
@@ -359,7 +370,7 @@ function PreferencesTab({ userData, accessiblePages = {} }) {
             fetchInstalledModules();
             fetchAvailableModules();
         } catch (err) {
-            setModuleActionError(err.response?.data?.message || err.message);
+            setModuleActionError(formatActionError(err));
         } finally {
             setModuleActionBusy('');
         }
@@ -375,7 +386,7 @@ function PreferencesTab({ userData, accessiblePages = {} }) {
             fetchInstalledModules();
             fetchAvailableModules();
         } catch (err) {
-            setModuleActionError(err.response?.data?.message || err.message);
+            setModuleActionError(formatActionError(err));
         } finally {
             setModuleActionBusy('');
         }
@@ -396,7 +407,7 @@ function PreferencesTab({ userData, accessiblePages = {} }) {
             if (res.data?.backupFile) setModuleResetBackup({ moduleId, filename: res.data.backupFile });
             fetchAvailableModules();
         } catch (err) {
-            setModuleActionError(err.response?.data?.message || err.message);
+            setModuleActionError(formatActionError(err));
         } finally {
             setModuleActionBusy('');
         }
@@ -419,7 +430,7 @@ function PreferencesTab({ userData, accessiblePages = {} }) {
             fetchInstalledModules();
             fetchAvailableModules();
         } catch (err) {
-            setModuleActionError(err.response?.data?.message || err.message);
+            setModuleActionError(formatActionError(err));
         } finally {
             setModuleActionBusy('');
         }

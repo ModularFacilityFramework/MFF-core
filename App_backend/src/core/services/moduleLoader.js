@@ -20,28 +20,11 @@
 // module.
 const fs = require('fs');
 const path = require('path');
-const { execSync } = require('child_process');
 const { registerModule } = require('./moduleRegistry');
 
 // The one true location a module's code lives at - see file header comment.
 function modulesDir() {
   return path.join(__dirname, '..', '..', '..', '..', 'App_frontend', 'src', 'core');
-}
-
-// Combines module.manifest.json's free-form "version" with that module's own
-// commit count, the same shape as core's own v0.1.<commitCount> scheme
-// (App_backend/src/core/index.js's gitCommitCount). manifest.version's first
-// two dot-separated segments become the base (e.g. "0.1.0" -> "0.1"); falls
-// back to the raw manifest version if the module folder isn't a git checkout
-// (e.g. mid-development, before it's ever been cloned as its own repo).
-function computeModuleVersion(manifestVersion, moduleDir) {
-  const base = String(manifestVersion || '0.0').split('.').slice(0, 2).join('.');
-  try {
-    const commitCount = execSync('git rev-list --count HEAD', { cwd: moduleDir, encoding: 'utf8' }).trim();
-    return `${base}.${commitCount}`;
-  } catch (err) {
-    return manifestVersion;
-  }
 }
 
 function loadModules(app, coreApi) {
@@ -98,7 +81,7 @@ function loadModules(app, coreApi) {
         );
       }
 
-      const version = computeModuleVersion(manifest.version, moduleDir);
+      const version = manifest.version || '0.0.0';
       registerModule({ id: moduleId, label, version });
       app.use(`${coreApi.apiBasePath}${manifest.mountPath}`, router);
       loadedIds.set(moduleId, entry.name);

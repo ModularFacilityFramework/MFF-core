@@ -6,8 +6,8 @@ import { getConfigSync } from './appConfig';
 let modulesCache = null;
 let modulesPromise = null;
 
-export async function getModules() {
-  if (modulesCache) return modulesCache;
+export async function getModules(forceRefresh = false) {
+  if (modulesCache && !forceRefresh) return modulesCache;
   if (modulesPromise) return modulesPromise;
 
   const apiBasePath = getConfigSync().apiBasePath || '/api';

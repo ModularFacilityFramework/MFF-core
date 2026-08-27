@@ -327,7 +327,12 @@ function PreferencesTab({ userData, accessiblePages = {} }) {
 
     const fetchInstalledModules = () => {
         setModulesLoading(true);
-        getModules()
+        // Always bypasses config/modules.js's page-load cache: Layout.js/App.js
+        // may have already populated it earlier in this page load (before this
+        // tab was ever opened), and the whole point of this admin tab - and
+        // especially the Sync button - is showing current server state, not
+        // whatever was true when the page first loaded.
+        getModules(true)
             .then(setModulesList)
             .finally(() => setModulesLoading(false));
     };

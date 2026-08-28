@@ -46,4 +46,4 @@ After login, you are redirected to the dashboard.
 - 401 Unauthorized: Your session may have expired; log in again
 - File upload fails: Ensure file type and size are allowed
 - Preferences not updating: Try saving again or reloading the page
-- For more, see Troubleshooting guide (docs/troubleshooting.md)
+- For more, see Troubleshooting guide (docs/MFF-Core_troubleshooting.md)

@@ -1,5 +1,5 @@
 // Provisions and maintains a module's own dedicated MariaDB database - see
-// docs/module-database-provisioning.md. Used by both POST /:id/install and
+// docs/MFF-Core_module-database-provisioning.md. Used by both POST /:id/install and
 // POST /:id/update in modulesManagementRoutes.js, so both endpoints share one
 // idempotent check-first flow: does this module's database already exist?
 //
@@ -14,7 +14,7 @@
 //     automatically.
 //   - The database exists but .env is missing/unusable ("orphaned") -> refuse
 //     to auto-recover. The provisioning account deliberately has no SELECT
-//     anywhere (see docs/module-database-provisioning.md), so it cannot back
+//     anywhere (see docs/MFF-Core_module-database-provisioning.md), so it cannot back
 //     this data up before resetting credentials - silently generating a new
 //     password here could permanently orphan real data instead of protecting
 //     it. This is a manual-recovery case, not a bug to route around.
@@ -29,7 +29,7 @@ const dotenv = require('dotenv');
 const MODULE_ID_PATTERN = /^[a-z][a-z0-9_]*$/;
 // mff_module_ is 11 chars; 32 total keeps the derived name safe even on
 // pre-10.4 MariaDB, which capped usernames at 32 characters (MariaDB only
-// widened this to 80 in 10.4.3). See docs/module-database-provisioning.md.
+// widened this to 80 in 10.4.3). See docs/MFF-Core_module-database-provisioning.md.
 const MAX_DERIVED_NAME_LENGTH = 32;
 
 function deriveNames(moduleId) {
@@ -116,7 +116,7 @@ async function provisionFresh({ dbName, dbUser, dbHost, schemaPath, moduleDir })
     if (!adminUser || !adminPassword) {
         throw new Error(
             'DB_PROVISION_USER/DB_PROVISION_PASSWORD are not set in App_backend/.env - required to provision a ' +
-            'module database. See docs/module-database-provisioning.md.'
+            'module database. See docs/MFF-Core_module-database-provisioning.md.'
         );
     }
 
@@ -130,7 +130,7 @@ async function provisionFresh({ dbName, dbUser, dbHost, schemaPath, moduleDir })
             throw new Error(
                 `Database '${dbName}' already exists but '${path.join(moduleDir, '.env')}' is missing or invalid. ` +
                 `Refusing to automatically reset its credentials - this could silently orphan real data. ` +
-                `See the manual-recovery runbook in docs/module-database-provisioning.md.`
+                `See the manual-recovery runbook in docs/MFF-Core_module-database-provisioning.md.`
             );
         }
 
@@ -147,7 +147,7 @@ async function provisionFresh({ dbName, dbUser, dbHost, schemaPath, moduleDir })
         // own - it's only needed after directly editing the grant tables,
         // which this never does. Calling it here just means the provisioning
         // account also needs RELOAD, a broad, unrelated privilege, for no
-        // actual benefit - and docs/module-database-provisioning.md's setup
+        // actual benefit - and docs/MFF-Core_module-database-provisioning.md's setup
         // SQL never granted it, so this failed for every deployment that
         // followed those docs exactly.
 
@@ -176,7 +176,7 @@ async function resetModuleDatabase(moduleId, moduleDir) {
     if (!adminUser || !adminPassword) {
         throw new Error(
             'DB_PROVISION_USER/DB_PROVISION_PASSWORD are not set in App_backend/.env - required to reset a ' +
-            'module database. See docs/module-database-provisioning.md.'
+            'module database. See docs/MFF-Core_module-database-provisioning.md.'
         );
     }
 

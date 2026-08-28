@@ -75,6 +75,6 @@ sudo systemctl enable --now your-app-frontend-dev.service
 
 ## Further Documentation
 
-- [User Guide](../docs/user-guide.md)
-- [Developer Setup](../docs/dev-setup.md)
-- [Troubleshooting](../docs/troubleshooting.md)
+- [User Guide](../docs/MFF-Core_user-guide.md)
+- [Developer Setup](../docs/MFF-Core_dev-setup.md)
+- [Troubleshooting](../docs/MFF-Core_troubleshooting.md)

@@ -72,11 +72,11 @@ App_backend/
 
 One MariaDB database, shared by core and every installed module. `install/schema.sql` is the single source of truth for every table — there are no migrations; changing the schema means editing `schema.sql` directly.
 
-Every core table is prefixed `core_` or `setup_`, matching the same domain split as the route files above (`setup_users`, `setup_roles`, `core_tickets`, `core_file_uploads`, etc.). A module prefixes its own tables with its module ID (e.g. `chem_`, `slurm_`) and ships its own one-time setup script. See [Database Schema](../docs/db-schema.md) for the full table list, columns, and relationships.
+Every core table is prefixed `core_` or `setup_`, matching the same domain split as the route files above (`setup_users`, `setup_roles`, `core_tickets`, `core_file_uploads`, etc.). A module prefixes its own tables with its module ID (e.g. `chem_`, `slurm_`) and ships its own one-time setup script. See [Database Schema](../docs/MFF-Core_db-schema.md) for the full table list, columns, and relationships.
 
 ## API Endpoints
 
-All endpoints are prefixed by `API_BASE_PATH` (default `/api`). See [docs/api.md](../docs/api.md) for the complete reference. Summary by area:
+All endpoints are prefixed by `API_BASE_PATH` (default `/api`). See [docs/MFF-Core_api.md](../docs/MFF-Core_api.md) for the complete reference. Summary by area:
 
 - **Auth**: register, login (with MFA challenge), refresh, logout, password reset, `/auth/me`
 - **MFA**: TOTP setup/enrollment, recovery codes, email OTP, disable
@@ -137,11 +137,11 @@ Use `mff-backend-dev.service.example` for development (`NODE_ENV=development`) o
 
 ## Further Documentation
 
-- [API Reference](../docs/api.md)
-- [Database Schema](../docs/db-schema.md)
-- [User Guide](../docs/user-guide.md)
-- [Administrator Guide](../docs/admin-guide.md)
-- [Troubleshooting](../docs/troubleshooting.md)
-- [Release Process](../docs/release-process.md)
-- [Backup & Recovery](../docs/backup-recovery.md)
-- [Developer Setup](../docs/dev-setup.md)
+- [API Reference](../docs/MFF-Core_api.md)
+- [Database Schema](../docs/MFF-Core_db-schema.md)
+- [User Guide](../docs/MFF-Core_user-guide.md)
+- [Administrator Guide](../docs/MFF-Core_admin-guide.md)
+- [Troubleshooting](../docs/MFF-Core_troubleshooting.md)
+- [Release Process](../docs/MFF-Core_release-process.md)
+- [Backup & Recovery](../docs/MFF-Core_backup-recovery.md)
+- [Developer Setup](../docs/MFF-Core_dev-setup.md)

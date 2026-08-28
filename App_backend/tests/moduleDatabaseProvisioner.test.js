@@ -1,7 +1,7 @@
 // Integration test for module database provisioning
 // (App_backend/src/core/services/moduleDatabaseProvisioner.js). Requires a
 // real, reachable MariaDB with a DB_PROVISION_USER/DB_PROVISION_PASSWORD
-// account already set up per docs/module-database-provisioning.md. Skips
+// account already set up per docs/MFF-Core_module-database-provisioning.md. Skips
 // gracefully (with a warning) if either isn't configured or unreachable, so
 // `npm test` still passes in an environment with no such account.
 const { ensureTestEnv } = require('./testEnv');
@@ -25,7 +25,7 @@ beforeAll(async () => {
     // eslint-disable-next-line no-console
     console.warn(
       '[moduleDatabaseProvisioner.test.js] Skipping — DB_PROVISION_USER/DB_PROVISION_PASSWORD ' +
-      'not set. See docs/module-database-provisioning.md to create a test provisioning account.'
+      'not set. See docs/MFF-Core_module-database-provisioning.md to create a test provisioning account.'
     );
     return;
   }

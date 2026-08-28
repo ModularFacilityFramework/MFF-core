@@ -331,15 +331,15 @@ sudo journalctl -u mff-core-backend -n 100 --no-pager
 
 - [Backend README](App_backend/README.md) - Backend API documentation and setup
 - [Frontend README](App_frontend/README.md) - Frontend development guide
-- [API Documentation](docs/api.md) - Complete API reference
-- [Database Schema](docs/db-schema.md) - Database tables, naming convention, and relationships
-- [Configuration Reference](docs/configuration.md) - Every environment variable, in detail
-- [Developer Setup](docs/dev-setup.md) - Local dev environment, linting, tests
-- [Administrator Guide](docs/admin-guide.md) - Managing users, roles, and day-to-day operation
-- [User Guide](docs/user-guide.md) - End-user walkthrough
-- [Backup & Recovery](docs/backup-recovery.md) - Database and file backup scripts
-- [Troubleshooting](docs/troubleshooting.md) - Common issues and fixes
-- [Release Process](docs/release-process.md) - Versioning and release steps
+- [API Documentation](docs/MFF-Core_api.md) - Complete API reference
+- [Database Schema](docs/MFF-Core_db-schema.md) - Database tables, naming convention, and relationships
+- [Configuration Reference](docs/MFF-Core_configuration.md) - Every environment variable, in detail
+- [Developer Setup](docs/MFF-Core_dev-setup.md) - Local dev environment, linting, tests
+- [Administrator Guide](docs/MFF-Core_admin-guide.md) - Managing users, roles, and day-to-day operation
+- [User Guide](docs/MFF-Core_user-guide.md) - End-user walkthrough
+- [Backup & Recovery](docs/MFF-Core_backup-recovery.md) - Database and file backup scripts
+- [Troubleshooting](docs/MFF-Core_troubleshooting.md) - Common issues and fixes
+- [Release Process](docs/MFF-Core_release-process.md) - Versioning and release steps
 
 ## Changelog
 

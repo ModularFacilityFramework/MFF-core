@@ -195,7 +195,7 @@ router.post('/:id/install', ...staffOnly, async (req, res) => {
         return res.status(500).json({
             success: false,
             message: `Cloned '${id}' but its database could not be provisioned: ${err.message}. ` +
-                `The clone is in place - fix the issue (see docs/module-database-provisioning.md) and retry via Update, no need to re-clone.`
+                `The clone is in place - fix the issue (see docs/MFF-Core_module-database-provisioning.md) and retry via Update, no need to re-clone.`
         });
     }
 
@@ -270,7 +270,7 @@ router.post('/:id/update', ...staffOnly, async (req, res) => {
         return res.status(500).json({
             success: false,
             message: `Pulled '${id}' but its database could not be updated: ${err.message}. ` +
-                `See docs/module-database-provisioning.md.`,
+                `See docs/MFF-Core_module-database-provisioning.md.`,
             output: result.stdout
         });
     }

@@ -48,4 +48,4 @@ There is no CI pipeline defined in this repo yet — run tests and lint locally 
 
 - Tag names follow `v<version>` (e.g., `v1.0.0`).
 - This repo has no migrations — `App_backend/install/schema.sql` is the single source of truth for the schema. If a release changes it, note the change in the release, since operators apply it by re-running the install/upgrade process, not an incremental migration.
-- Ensure any new or changed environment variables are documented in `App_backend/.env.example` and `docs/configuration.md` alongside the release notes.
+- Ensure any new or changed environment variables are documented in `App_backend/.env.example` and `docs/MFF-Core_configuration.md` alongside the release notes.

@@ -2,7 +2,7 @@
 
 Every installed module gets its own dedicated MariaDB database and MariaDB user, provisioned automatically by the Install/Update buttons on Preferences → Modules. A module's data is never stored in core's own database, and never shared with any other module's database — one module's schema, bug, or bad update can't touch core's data or another module's data.
 
-This is separate from core's own database setup (`App_backend/install/setup-database.js`, see `docs/configuration.md`). That creates core's one database, once, interactively, via `sudo`. This document covers the account that lets the *running backend* provision a *new* database per module, non-interactively, from a button click.
+This is separate from core's own database setup (`App_backend/install/setup-database.js`, see `docs/MFF-Core_configuration.md`). That creates core's one database, once, interactively, via `sudo`. This document covers the account that lets the *running backend* provision a *new* database per module, non-interactively, from a button click.
 
 ## One-time setup
 

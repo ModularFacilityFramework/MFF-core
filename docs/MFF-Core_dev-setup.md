@@ -20,7 +20,7 @@ This guide describes how to set up a development environment for the application
    - Initialize the Husky pre-commit hook (runs lint-staged)
    - Copy `App_backend/.env.example` to `App_backend/.env` if it doesn't already exist
 
-3. Edit `App_backend/.env` with real values (database, JWT secrets, encryption key — see `App_backend/README.md` / `docs/configuration.md`). There is only one `.env` in the whole app; the frontend has none — it fetches its runtime config from the backend's `GET /api/config` at startup.
+3. Edit `App_backend/.env` with real values (database, JWT secrets, encryption key — see `App_backend/README.md` / `docs/MFF-Core_configuration.md`). There is only one `.env` in the whole app; the frontend has none — it fetches its runtime config from the backend's `GET /api/config` at startup.
 
 4. Set up the database and first admin user:
    ```bash

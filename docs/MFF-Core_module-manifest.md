@@ -1,0 +1,31 @@
+# module.manifest.json schema
+
+The one file that makes a folder under `App_frontend/src/core/` a module: `App_backend/src/core/services/moduleLoader.js` (backend) and `App_frontend/src/core/moduleLoader.js` (frontend) both require it to exist at the module's root before doing anything else. This documents exactly what's actually read and enforced by that code today — not an aspirational schema, the real one.
+
+```json
+{
+  "id": "yourmodule",
+  "label": "Your Module",
+  "version": "1.4.2",
+  "tablePrefix": "yourmodule_",
+  "mountPath": "/yourmodule",
+  "backendEntry": "backend/index.js",
+  "frontendEntry": "frontend/index.js",
+  "requires": ["otherModuleId"]
+}
+```
+
+| Field | Enforced how | Notes |
+|---|---|---|
+| `id` | **Backend, hard requirement.** Must exactly match the folder name it's cloned into (`App_frontend/src/core/<id>/`) — a mismatch, a duplicate id across two folders, or the literal value `"example"` in a non-`example` folder (the template-never-customized case) all cause that module to be skipped, logged, and never registered. Also the id space `requires` and `modulesRegistry.json` use. | Must match `^[a-z][a-z0-9_]*$` (same pattern the Install/Update routes validate). |
+| `label` | **Not read from this file at all**, on either side. | The backend's actual registered `label` comes from what your own `register(coreApi)` function returns (`{ router, moduleId, label }`), not from this JSON field. Including it here is for human readers/consistency only — it has no functional effect today. (Don't confuse this with the *different*, separate `label` field in mff-core's own `modulesRegistry.json` catalog entry, which *is* what shows in the "Available to install" table before your module is ever cloned.) |
+| `version` | **Backend, read verbatim.** `manifest.version \|\| '0.0.0'` — shown to admins exactly as written, no truncation, no combining with commit counts (that scheme existed once and was removed). | Bump it yourself, in a real commit, whenever you want the displayed version to change — core does nothing to it. |
+| `backendEntry` | **Backend, read and used.** `require(path.join(moduleDir, manifest.backendEntry))` — this path is genuinely configurable. | Its `register(coreApi)` export must return `{ router, moduleId, label }`, and `moduleId` must equal `manifest.id` exactly, or the module is skipped. |
+| `frontendEntry` | **Not read at all, on the frontend side.** The frontend loader hardcodes the path via a webpack `require.context` regex matching exactly `<folder>/frontend/index.js` — whatever this field says is ignored. | Your actual frontend entry point **must** physically be at `frontend/index.js`, regardless of what you put here. This is a real asymmetry with `backendEntry` (which *is* configurable) — worth knowing rather than assuming symmetry. |
+| `mountPath` | **Backend, read and used.** `app.use(\`${apiBasePath}${manifest.mountPath}\`, router)`. | Your own routes are reachable at `<apiBasePath><mountPath>/...`. |
+| `tablePrefix` | **Not read/enforced anywhere in code.** Only ever appears inside one error-message *string* (the stale-template-copy check), never as `manifest.tablePrefix` in actual logic. | Pure convention (see mff-core's own `CLAUDE.md`, "MFF architecture rules") — collisions are already structurally impossible since every module gets its own dedicated database. Follow it for your own internal consistency, not because core checks it. |
+| `requires` | **Backend, read and enforced.** Optional array of other modules' `id`s. Validated and normalized (`normalizeRequires()` in `moduleManifestFetcher.js`) the same way for an already-installed module (read from the local manifest at backend startup) and a not-yet-installed one (read via a shallow clone of the candidate repo, cached 10 minutes). | Must be a JSON array of non-empty strings if present at all (omit entirely if you have none — the common case). `"core"` and self-references are silently filtered, not errors — every module depends on core implicitly, and self-reference is meaningless. Enforced at Install (refused if any entry isn't already installed), Update (re-checked against the just-pulled manifest), and Remove (refused while any *other* installed module still declares you as a requirement — core determines this purely by reading every installed module's own declared list, never a hardcoded relationship). |
+
+## Validation failure behavior
+
+A manifest that fails any of the *enforced* checks above (bad `id`, `requires` present but not an array, etc.) does not crash the backend or block any other module — `moduleLoader.js` catches the error per-module, logs `Skipped module at App_frontend/src/core/<folder>: <reason>`, and moves on. "A broken module must never break core" applies to a broken manifest the same as anything else.

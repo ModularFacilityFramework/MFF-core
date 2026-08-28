@@ -44,6 +44,8 @@ Leave both unset if you don't plan to install modules — Install/Update will re
 
 ## What Install and Update actually do
 
+`App_frontend/src/core/<id>/` is the module's **one and only checkout** — Install's `git clone` writes it there once, and every later Update is a plain `git pull` in that same directory, never a re-clone. There is no separate build/deploy copy anywhere else: this is the exact tree CRA compiles the frontend half from and the exact tree the backend `require()`s the backend half from directly (see `moduleLoader.js`'s own file-header comment for why there's deliberately no second copy).
+
 Both routes (`App_backend/src/core/setup/routes/modulesManagementRoutes.js`) call the same shared helper, `ensureModuleDatabase()` (`App_backend/src/core/services/moduleDatabaseProvisioner.js`), after their existing git step (`git clone` for Install, `git pull` for Update):
 
 1. **Does the module already have a working `.env`** at `App_frontend/src/core/<id>/.env` (its own credentials, written the first time it was provisioned)?

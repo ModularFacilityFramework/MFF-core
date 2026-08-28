@@ -11,6 +11,8 @@ const { getModules } = require('./services/moduleRegistry');
 const { loadModules } = require('./services/moduleLoader');
 const { authenticateToken, authenticateTokenFromHeaderOrQuery, checkRole } = require('./middleware/auth');
 const pool = require('./config/database');
+const { getAllRoles } = require('./services/rolesService');
+const { getAllUsers } = require('./services/usersService');
 
 // Total commit count on this checkout, shown in the UI next to config.version so a
 // deployed build can be traced back to an exact commit. Computed once at startup,
@@ -135,12 +137,17 @@ app.use(`${config.apiBasePath}/modules-management`, modulesManagementRoutes);
 // modules-management endpoints above). coreApi is a deliberately curated
 // subset of what core itself has access to: no JWT secrets, no raw config —
 // a module authenticates only via authenticateToken/checkRole, never by
-// handling tokens itself.
+// handling tokens itself. A module's own request handler already gets the
+// *current* user for free from authenticateToken (req.user = {id, username,
+// roles}) - listRoles/listUsers below are for the different case of asking
+// what roles/users exist system-wide, not tied to one request.
 loadModules(app, {
     authenticateToken,
     authenticateTokenFromHeaderOrQuery,
     checkRole,
     pool,
+    listRoles: () => getAllRoles(pool),
+    listUsers: () => getAllUsers(pool),
     apiBasePath: config.apiBasePath,
     config: {
         apiBasePath: config.apiBasePath,

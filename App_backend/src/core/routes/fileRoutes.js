@@ -7,6 +7,7 @@ const { upload, deleteFile, getFilePath, saveEncryptedUpload, readEncryptedUploa
 const config = require('../config/app');
 const pool = require('../config/database');
 const cache = require('../services/cache');
+const { getAllRoles } = require('../services/rolesService');
 
 // Upload handler used by both POST /upload and POST /
 async function handleUpload(req, res) {
@@ -191,14 +192,8 @@ router.get('/', authenticateToken, async (req, res) => {
 // GET /available-roles - Get all available roles in the system (MUST be before /:filename route)
 router.get('/available-roles', authenticateToken, async (req, res) => {
     try {
-        const conn = await pool.getConnection();
-        const roles = await conn.query('SELECT role FROM setup_roles ORDER BY role');
-        conn.release();
-
-        res.json({
-            success: true,
-            roles: roles.map(r => r.role)
-        });
+        const roles = await getAllRoles(pool);
+        res.json({ success: true, roles });
     } catch (err) {
         console.error('Error fetching available roles:', err);
         res.status(500).json({

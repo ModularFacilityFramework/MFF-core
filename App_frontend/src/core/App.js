@@ -20,12 +20,21 @@ import styles from './styles/AppLayout.module.css';
 // useAuth/useRoles are handed through as plain function references; a
 // module's own component calls coreApi.useAuth() itself during its own
 // render (hooks can only be invoked from within component/hook context, not
-// pre-resolved here).
+// pre-resolved here). The *current* user is therefore already available with
+// no separate function - coreApi.useAuth().userData - so there's
+// deliberately no getCurrentUser() here, that would just be a second,
+// divergence-prone source for the exact same thing. getAllRoles/getAllUsers
+// below are thin wrappers over endpoints a module could already reach via
+// apiGet - named here for discoverability, not new capability. getAllUsers
+// forwards straight through to GET /users, so it's still administrator-only
+// and inherits whatever the current user is actually allowed to see.
 loadModules({
     api, apiGet, apiPost, apiPut, apiDelete,
     buildFileUrl, buildPublicAssetUrl,
     useAuth, useRoles,
-    registerDashboardTab, registerMenuPage
+    registerDashboardTab, registerMenuPage,
+    getAllRoles: () => apiGet('/files/available-roles').then((res) => res.data.roles),
+    getAllUsers: (params) => apiGet('/users', { params }).then((res) => res.data)
 });
 
 // Code-split major route components

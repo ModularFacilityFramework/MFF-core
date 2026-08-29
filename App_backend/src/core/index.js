@@ -149,8 +149,10 @@ app.use(`${config.apiBasePath}/modules-management`, modulesManagementRoutes);
 // and its own caller's token, and gets back { ok, status, data, error },
 // never a thrown exception. getUserWorkspacePath(user) hands back a per-user,
 // on-disk directory a module can read/write job data into - core never looks
-// inside it, and never throws (feature disabled/unconfigured/role-forbidden
-// all come back as { active: false, reason }, same convention as callModule).
+// inside it, and never throws (unconfigured/this-user-not-permitted both come
+// back as { active: false, reason }, same convention as callModule). Access is
+// per-individual-user (setup_users.workspace_storage_enabled, toggled in Users
+// & Groups admin management), not role-based.
 loadModules(app, {
     authenticateToken,
     authenticateTokenFromHeaderOrQuery,

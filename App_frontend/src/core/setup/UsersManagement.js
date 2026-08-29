@@ -142,6 +142,16 @@ function UsersManagement({ userData }) {
         }
     };
 
+    const handleToggleWorkspaceStorage = async (userId, currentValue) => {
+        try {
+            await api.put(`/users/${userId}/workspace-storage`, { enabled: !currentValue });
+            fetchUsers();
+        } catch (err) {
+            setError('Failed to update workspace storage access. Please try again.');
+            console.error('Error updating workspace storage access:', err);
+        }
+    };
+
     const handleDeleteUser = async (userId, username) => {
         if (!window.confirm(`Are you sure you want to delete user ${username}? This action cannot be undone.`)) {
             return;
@@ -435,13 +445,14 @@ function UsersManagement({ userData }) {
                             <th style={{ textAlign: 'left', padding: '8px', borderBottom: '1px solid #ddd' }}>Group</th>
                             <th style={{ textAlign: 'left', padding: '8px', borderBottom: '1px solid #ddd' }}>Requested Role</th>
                             <th style={{ textAlign: 'left', padding: '8px', borderBottom: '1px solid #ddd' }}>Date Registered</th>
+                            <th style={{ textAlign: 'center', padding: '8px', borderBottom: '1px solid #ddd' }}>Server Storage</th>
                             <th style={{ textAlign: 'left', padding: '8px', borderBottom: '1px solid #ddd' }}>Actions</th>
                         </tr>
                     </thead>
                     <tbody>
                         {pendingUsers.length === 0 ? (
                             <tr>
-                                <td colSpan="7" style={{ textAlign: 'center', padding: '8px' }}>No pending users</td>
+                                <td colSpan="8" style={{ textAlign: 'center', padding: '8px' }}>No pending users</td>
                             </tr>
                         ) : (
                             pendingUsers.map(user => (
@@ -452,6 +463,14 @@ function UsersManagement({ userData }) {
                                     <td style={{ padding: '8px', borderBottom: '1px solid #ddd' }}>{user.group_name || 'N/A'}</td>
                                     <td style={{ padding: '8px', borderBottom: '1px solid #ddd' }}>{user.roles?.[0]?.role || 'N/A'}</td>
                                     <td style={{ padding: '8px', borderBottom: '1px solid #ddd' }}>{new Date(user.created_at).toLocaleDateString()}</td>
+                                    <td style={{ padding: '8px', borderBottom: '1px solid #ddd', textAlign: 'center' }}>
+                                        <input
+                                            type="checkbox"
+                                            checked={!!user.workspace_storage_enabled}
+                                            disabled={!canEditUsers}
+                                            onChange={() => handleToggleWorkspaceStorage(user.id, user.workspace_storage_enabled)}
+                                        />
+                                    </td>
                                     <td style={{ padding: '8px', borderBottom: '1px solid #ddd' }}>
                                         {canEditUsers && (
                                             <>
@@ -496,13 +515,14 @@ function UsersManagement({ userData }) {
                             <th style={{ textAlign: 'left', padding: '8px', borderBottom: '1px solid #ddd' }}>Group</th>
                             <th style={{ textAlign: 'left', padding: '8px', borderBottom: '1px solid #ddd' }}>Role</th>
                             <th style={{ textAlign: 'left', padding: '8px', borderBottom: '1px solid #ddd' }}>Last Login</th>
+                            <th style={{ textAlign: 'center', padding: '8px', borderBottom: '1px solid #ddd' }}>Server Storage</th>
                             <th style={{ textAlign: 'left', padding: '8px', borderBottom: '1px solid #ddd' }}>Actions</th>
                         </tr>
                     </thead>
                     <tbody>
                         {activeUsers.length === 0 ? (
                             <tr>
-                                <td colSpan="7" style={{ textAlign: 'center', padding: '8px' }}>No active users</td>
+                                <td colSpan="8" style={{ textAlign: 'center', padding: '8px' }}>No active users</td>
                             </tr>
                         ) : (
                             activeUsers.map(user => (
@@ -513,6 +533,14 @@ function UsersManagement({ userData }) {
                                     <td style={{ padding: '8px', borderBottom: '1px solid #ddd' }}>{user.group_name || 'N/A'}</td>
                                     <td style={{ padding: '8px', borderBottom: '1px solid #ddd' }}>{user.roles?.[0]?.role || 'N/A'}</td>
                                     <td style={{ padding: '8px', borderBottom: '1px solid #ddd' }}>{user.last_login ? new Date(user.last_login).toLocaleDateString() : 'Never'}</td>
+                                    <td style={{ padding: '8px', borderBottom: '1px solid #ddd', textAlign: 'center' }}>
+                                        <input
+                                            type="checkbox"
+                                            checked={!!user.workspace_storage_enabled}
+                                            disabled={!canEditUsers}
+                                            onChange={() => handleToggleWorkspaceStorage(user.id, user.workspace_storage_enabled)}
+                                        />
+                                    </td>
                                     <td style={{ padding: '8px', borderBottom: '1px solid #ddd' }}>
                                         {canEditUsers && (
                                             <>
@@ -557,13 +585,14 @@ function UsersManagement({ userData }) {
                             <th style={{ textAlign: 'left', padding: '8px', borderBottom: '1px solid #ddd' }}>Group</th>
                             <th style={{ textAlign: 'left', padding: '8px', borderBottom: '1px solid #ddd' }}>Role</th>
                             <th style={{ textAlign: 'left', padding: '8px', borderBottom: '1px solid #ddd' }}>Last Login</th>
+                            <th style={{ textAlign: 'center', padding: '8px', borderBottom: '1px solid #ddd' }}>Server Storage</th>
                             <th style={{ textAlign: 'left', padding: '8px', borderBottom: '1px solid #ddd' }}>Actions</th>
                         </tr>
                     </thead>
                     <tbody>
                         {archivedUsers.length === 0 ? (
                             <tr>
-                                <td colSpan="7" style={{ textAlign: 'center', padding: '8px' }}>No archived users</td>
+                                <td colSpan="8" style={{ textAlign: 'center', padding: '8px' }}>No archived users</td>
                             </tr>
                         ) : (
                             archivedUsers.map(user => (
@@ -574,6 +603,14 @@ function UsersManagement({ userData }) {
                                     <td style={{ padding: '8px', borderBottom: '1px solid #ddd' }}>{user.group_name || 'N/A'}</td>
                                     <td style={{ padding: '8px', borderBottom: '1px solid #ddd' }}>{user.roles?.[0]?.role || 'N/A'}</td>
                                     <td style={{ padding: '8px', borderBottom: '1px solid #ddd' }}>{user.last_login ? new Date(user.last_login).toLocaleDateString() : 'Never'}</td>
+                                    <td style={{ padding: '8px', borderBottom: '1px solid #ddd', textAlign: 'center' }}>
+                                        <input
+                                            type="checkbox"
+                                            checked={!!user.workspace_storage_enabled}
+                                            disabled={!canEditUsers}
+                                            onChange={() => handleToggleWorkspaceStorage(user.id, user.workspace_storage_enabled)}
+                                        />
+                                    </td>
                                     <td style={{ padding: '8px', borderBottom: '1px solid #ddd' }}>
                                         {canEditUsers && (
                                             <>

@@ -153,21 +153,26 @@ Submits a job on the calling user's behalf. Body:
 
 ```json
 {
-  "userWorkspacePath": "/abs/path/to/this/users/own/workspace",
   "scriptContent": "#!/bin/bash\n...",
   "inputFiles": [{ "filename": "input.pdb", "content": "..." }],
   "jobName": "optional label"
 }
 ```
 
-**`userWorkspacePath` is the calling user's own workspace, provisioned by
-core** - this module never provisions or assumes a default for it, same
-"requires, never provisions" boundary as `SLURM_SSH_KEY_PATH` above. It
-must already exist and be writable by this backend, and readable by every
-compute node (the job's script/input files need to exist wherever it
-actually runs). This module creates its own `abcfold/<uuid>/` subfolder
-inside it per job, so its job directories stay separate from anything else
-already living in that user's space.
+**The calling user's own workspace is resolved by this route itself**, via
+`coreApi.getUserWorkspacePath(req.user)` -> `{ active: boolean, path?:
+string }` - never something a caller passes in, and never something this
+module provisions or assumes a default for, same "requires, never
+provisions" boundary as `SLURM_SSH_KEY_PATH` above. `active: false` (for
+any reason - account never provisioned, storage backend down, etc.) gets a
+flat `503 { error: 'Workspace storage is not available for this user.' }`
+before anything else runs - a caller of this module's own API doesn't need
+core's internal reason vocabulary, just "not available right now". When
+active, this module creates its own `abcfold/<uuid>/` subfolder inside
+`path` per job, so its job directories stay separate from anything else
+already living in that user's space. That path must be readable by every
+compute node too (the job's script/input files need to exist wherever it
+actually runs) - core's responsibility, not this module's.
 
 The job's stdout/stderr are always written as fixed filenames -
 `slurm.out` / `slurm.err` - inside that per-job directory (via `sbatch

@@ -53,6 +53,7 @@ router.get('/', authenticateToken, checkRole(['administrator']), async (req, res
                    u.building, u.room, u.phone_number, u.profile_link,
                    u.photo_link, u.linkedin_link, u.group_website,
                    u.status, u.created_at, u.last_login, u.notes, u.group_id,
+                   u.workspace_storage_enabled,
                    g.group_name
             FROM setup_users u
             LEFT JOIN setup_groups g ON u.group_id = g.id
@@ -124,6 +125,7 @@ router.get('/:id', authenticateToken, async (req, res) => {
                    u.building, u.room, u.phone_number, u.profile_link,
                    u.photo_link, u.linkedin_link, u.group_website,
                    u.status, u.created_at, u.last_login, u.notes, u.group_id,
+                   u.workspace_storage_enabled,
                    g.group_name
             FROM setup_users u
             LEFT JOIN setup_groups g ON u.group_id = g.id
@@ -286,6 +288,52 @@ router.put('/:id/status', authenticateToken, checkRole(['administrator']), async
 });
 
 // DELETE /users/:id - Delete user (admin, developer, administrator only)
+// PUT /users/:id/workspace-storage - Toggle a user's own coreApi.getUserWorkspacePath
+// access on/off (admin only). Per-individual-user, not role-based - see workspaceService.js.
+router.put('/:id/workspace-storage', authenticateToken, checkRole(['administrator']), async (req, res) => {
+    const userId = parseInt(req.params.id);
+    const { enabled } = req.body;
+
+    if (typeof enabled !== 'boolean') {
+        return res.status(400).json({
+            success: false,
+            message: '"enabled" must be a boolean'
+        });
+    }
+
+    try {
+        const conn = await pool.getConnection();
+
+        const result = await conn.query(
+            'UPDATE setup_users SET workspace_storage_enabled = ? WHERE id = ?',
+            [enabled ? 1 : 0, userId]
+        );
+
+        conn.release();
+
+        if (Number(result.affectedRows) === 0) {
+            return res.status(404).json({
+                success: false,
+                message: 'User not found'
+            });
+        }
+
+        try { cache.del('users:all:default'); } catch (_) {}
+
+        res.json({
+            success: true,
+            message: `Workspace storage access ${enabled ? 'enabled' : 'disabled'} for user ${userId}`
+        });
+    } catch (err) {
+        console.error(`Error updating workspace storage access for user ${userId}:`, err);
+        res.status(500).json({
+            success: false,
+            message: 'Failed to update workspace storage access',
+            error: err.message
+        });
+    }
+});
+
 router.delete('/:id', authenticateToken, checkRole(['developer', 'administrator']), async (req, res) => {
     const userId = parseInt(req.params.id);
 

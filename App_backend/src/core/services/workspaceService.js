@@ -17,23 +17,24 @@ require('dotenv').config();
 const WORKSPACE_BASE_DIR = process.env.WORKSPACE_BASE_DIR || null;
 
 /**
- * Never throws — "not configured", "disabled by admin", "role not permitted", and
- * a real mkdir failure are all reported back as { active: false, reason, path: null }
- * instead of an exception, so a module's own route handler can turn this straight
- * into a clean response to ITS caller with no try/catch of its own (same convention
- * as coreApi.callModule).
+ * Never throws — "not configured" and "this user isn't allowed one" both come back
+ * as { active: false, reason, path: null } instead of an exception, so a module's
+ * own route handler can turn this straight into a clean response to ITS caller with
+ * no try/catch of its own (same convention as coreApi.callModule).
+ *
+ * Access is per-individual-user, not role-derived — an administrator ticks a
+ * checkbox for each user in Users & Groups management (setup_users.workspace_storage_enabled),
+ * the same way they toggle a user's status.
  *
  * @param {import('mariadb').Pool} pool
- * @param {{ id: number, roles: string[] }} user — typically req.user, as populated by
+ * @param {{ id: number }} user — typically req.user, as populated by
  *   authenticateToken. Core has no notion of "current request" outside a request
  *   handler, so the calling module must pass its own req.user explicitly.
  * @returns {Promise<{ active: boolean, path: string|null, reason: string|null }>}
  *   reason, when active is false, is one of:
  *     'not_configured' — WORKSPACE_BASE_DIR is unset in this deployment's .env
- *     'disabled'       — the workspace_storage row in setup_page_access has
- *                         is_enabled=0 (or the row is missing entirely)
- *     'forbidden'      — the row is enabled, but this user's roles aren't in
- *                         allowed_roles
+ *     'forbidden'       — this user's workspace_storage_enabled flag is off (or
+ *                         the user doesn't exist, or a filesystem error occurred)
  */
 async function getUserWorkspacePath(pool, user) {
     if (!WORKSPACE_BASE_DIR) {
@@ -47,20 +48,11 @@ async function getUserWorkspacePath(pool, user) {
     try {
         conn = await pool.getConnection();
         const rows = await conn.query(
-            'SELECT is_enabled, allowed_roles FROM setup_page_access WHERE page_key = ? LIMIT 1',
-            ['workspace_storage']
+            'SELECT workspace_storage_enabled FROM setup_users WHERE id = ? LIMIT 1',
+            [user.id]
         );
-        if (rows.length === 0 || !rows[0].is_enabled) {
-            return { active: false, path: null, reason: 'disabled' };
-        }
-
-        const { allowed_roles } = rows[0];
-        const userRoles = user.roles || [];
-        if (!userRoles.includes('developer') && allowed_roles) {
-            const allowed = allowed_roles.split(',').map((r) => r.trim());
-            if (!userRoles.some((r) => allowed.includes(r))) {
-                return { active: false, path: null, reason: 'forbidden' };
-            }
+        if (rows.length === 0 || !rows[0].workspace_storage_enabled) {
+            return { active: false, path: null, reason: 'forbidden' };
         }
 
         const userDir = path.join(WORKSPACE_BASE_DIR, String(user.id));
@@ -68,7 +60,7 @@ async function getUserWorkspacePath(pool, user) {
         return { active: true, path: userDir, reason: null };
     } catch (err) {
         console.error('Error resolving user workspace path:', err);
-        return { active: false, path: null, reason: 'disabled' };
+        return { active: false, path: null, reason: 'forbidden' };
     } finally {
         if (conn) conn.release();
     }

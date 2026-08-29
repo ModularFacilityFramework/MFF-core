@@ -22,7 +22,7 @@ This is the exhaustive, current `coreApi` object a module receives — not a sum
 
 ### Current user (backend)
 
-There is no `getCurrentUser()` — you don't need one. Once a request has passed through `authenticateToken` (yours or core's, same middleware), Express already has it: `req.user = { id, username, roles }`. That *is* the current user, for that request. `listRoles`/`listUsers` below are for a different question — "what exists system-wide" — not "who is making this request."
+There is no `getCurrentUser()` — you don't need one. Once a request has passed through `authenticateToken` (yours or core's, same middleware), Express already has it: `req.user = { id, username, email, roles }`. That *is* the current user, for that request — no extra lookup needed for any of those four fields. `listRoles`/`listUsers` below are for a different question — "what exists system-wide" — not "who is making this request."
 
 ### `listRoles()`
 

@@ -3,9 +3,11 @@ const { verifyAccessToken } = require('../services/jwtService');
 const config = require('../config/app');
 
 /**
- * Verifies an access token and attaches req.user = { id, username, roles }.
- * `roles` is the single source of truth for the requesting user's roles for the
- * rest of the request — no other code should re-query user_roles for req.user.id.
+ * Verifies an access token and attaches req.user = { id, username, email, roles }.
+ * This is the single source of truth for the requesting user's identity/roles for
+ * the rest of the request — no other code should re-query setup_users/user_roles
+ * for req.user.id. Every module gets this for free via coreApi.authenticateToken,
+ * so a module never needs its own lookup just to know who's calling.
  */
 async function authenticateWithToken(token, req, res, next) {
     if (!token) {
@@ -17,11 +19,20 @@ async function authenticateWithToken(token, req, res, next) {
         let conn;
         try {
             conn = await pool.getConnection();
-            const roles = await conn.query(
-                'SELECT r.role FROM setup_user_roles ur JOIN setup_roles r ON ur.role_id = r.id WHERE ur.user_id = ?',
+            const rows = await conn.query(
+                `SELECT u.email, r.role
+                 FROM setup_users u
+                 LEFT JOIN setup_user_roles ur ON ur.user_id = u.id
+                 LEFT JOIN setup_roles r ON r.id = ur.role_id
+                 WHERE u.id = ?`,
                 [payload.sub]
             );
-            req.user = { id: payload.sub, username: payload.username, roles: roles.map(r => r.role) };
+            req.user = {
+                id: payload.sub,
+                username: payload.username,
+                email: rows[0] ? rows[0].email : null,
+                roles: rows.filter(r => r.role).map(r => r.role)
+            };
         } finally {
             if (conn) conn.release();
         }

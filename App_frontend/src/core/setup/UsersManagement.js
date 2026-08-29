@@ -22,10 +22,10 @@ function UsersManagement({ userData }) {
         fetchGroups();
     }, []);
 
-    const fetchUsers = async () => {
+    const fetchUsers = async (forceRefresh = false) => {
         setLoading(true);
         try {
-            const res = await api.get('/users', { cache: true, ttl: 30000 });
+            const res = await api.get('/users', forceRefresh ? { cache: false } : { cache: true, ttl: 30000 });
             const users = res.data?.users || res.data?.items || res.data || [];
 
             const pending = [];
@@ -103,7 +103,7 @@ function UsersManagement({ userData }) {
     const handleSaveUser = async () => {
         try {
             await api.put(`/users/${editForm.id}`, editForm);
-            fetchUsers();
+            fetchUsers(true);
             setEditingUser(null);
             setEditForm({});
         } catch (err) {
@@ -115,7 +115,7 @@ function UsersManagement({ userData }) {
     const handleApproveUser = async (userId) => {
         try {
             await api.post(`/users/${userId}/approve`, {});
-            fetchUsers();
+            fetchUsers(true);
         } catch (err) {
             setError('Failed to approve user. Please try again.');
             console.error('Error approving user:', err);
@@ -125,7 +125,7 @@ function UsersManagement({ userData }) {
     const handleArchiveUser = async (userId) => {
         try {
             await api.post(`/users/${userId}/archive`, {});
-            fetchUsers();
+            fetchUsers(true);
         } catch (err) {
             setError('Failed to archive user. Please try again.');
             console.error('Error archiving user:', err);
@@ -135,7 +135,7 @@ function UsersManagement({ userData }) {
     const handleActivateUser = async (userId) => {
         try {
             await api.post(`/users/${userId}/activate`, {});
-            fetchUsers();
+            fetchUsers(true);
         } catch (err) {
             setError('Failed to activate user. Please try again.');
             console.error('Error activating user:', err);
@@ -145,7 +145,7 @@ function UsersManagement({ userData }) {
     const handleToggleWorkspaceStorage = async (userId, currentValue) => {
         try {
             await api.put(`/users/${userId}/workspace-storage`, { enabled: !currentValue });
-            fetchUsers();
+            fetchUsers(true);
         } catch (err) {
             setError('Failed to update workspace storage access. Please try again.');
             console.error('Error updating workspace storage access:', err);

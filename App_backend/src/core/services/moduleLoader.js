@@ -87,7 +87,7 @@ function loadModules(app, coreApi) {
       // below) if "requires" is present but not an array - a single bad
       // module still can't take down the whole backend or the others.
       const requires = normalizeRequires(manifest.requires, { selfId: moduleId });
-      registerModule({ id: moduleId, label, version, requires });
+      registerModule({ id: moduleId, label, version, requires, mountPath: manifest.mountPath });
       app.use(`${coreApi.apiBasePath}${manifest.mountPath}`, router);
       loadedIds.set(moduleId, entry.name);
       console.log(`Loaded module '${moduleId}' v${version} -> ${coreApi.apiBasePath}${manifest.mountPath}`);

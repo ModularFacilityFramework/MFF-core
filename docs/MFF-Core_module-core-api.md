@@ -12,6 +12,7 @@ This is the exhaustive, current `coreApi` object a module receives — not a sum
     pool,                                 // core's own MariaDB connection pool (see caveat below)
     listRoles,                            // () => Promise<string[]> - every role name that exists in this installation
     listUsers,                            // () => Promise<Array<{id, username, email, first_name, last_name, status, roles: string[]}>>
+    callModule,                           // (token, moduleId, method, path, opts) => Promise<{ok, status, data, error}> - see below
     apiBasePath,                          // e.g. "/mff-api" - the prefix your own routes are mounted under
     config: {
         apiBasePath, appName, bannerTitle, superuserRole, nodeEnv
@@ -37,6 +38,27 @@ const users = await coreApi.listUsers();
 // [{ id, username, email, first_name, last_name, status, roles: ['administrator'] }, ...]
 ```
 Deliberately simple — full list, no pagination/search/sort (that complexity lives only in `GET /users`, the admin UI's own endpoint, and isn't duplicated here). If a real need for paginated backend-side access ever comes up, this is the function to extend, not a new one to add.
+
+### `callModule(token, moduleId, method, path, opts)` — the "reach another module" primitive
+
+```js
+const result = await coreApi.callModule(
+    req.headers.authorization,      // the CALLING user's own token - never a service/admin identity
+    'slurm',                        // moduleId, exactly as it appears in modulesRegistry.json / getModules()
+    'GET',
+    '/external/resource-profile',   // relative to that module's own mountPath
+    { params: { gpuCount: 2 } }     // optional: { params, body, timeoutMs }
+);
+// result = { ok: boolean, status: number, data: any, error: string | null }
+```
+
+This is what "Modules never import directly from each other — all cross-module communication goes through core" actually means in code. Core resolves `moduleId`'s real `mountPath` from its own registry and makes a real HTTP request to it — the same request any other authenticated client would make — over a loopback connection. It **never** hardcodes which modules exist or what their APIs look like; there is no `coreApi.slurm`, `coreApi.abcfold`, or any other module-named function anywhere in core, on principle (see `CLAUDE.md`'s "MFF architecture rules" — core must stay generic, domain-specific code is a module's job, not core's).
+
+Behavior worth knowing:
+- **Never throws.** Module-not-installed, network errors, timeouts (default 15s, override via `timeoutMs`), and non-2xx responses all come back as `{ ok: false, ... }` instead of an exception — always safe to call with no `try/catch` of your own.
+- **Response body is content-type aware, not forced to text.** `application/json` is parsed for you (`data` is the parsed object), `text/*` comes back as a string, anything else (a raw file download, for example) comes back as a plain `Buffer` — untouched, not corrupted by an unconditional `.text()`.
+- **`token` is yours to extract and pass through** — typically just `req.headers.authorization` from the request your own route handler is already inside. The target module's own `authenticateToken`/`checkRole` and any per-user ownership logic apply exactly as if that user had called it directly — `callModule` grants no elevated access of its own.
+- **A named, convenient wrapper around a specific module's API (e.g. `slurm.getResourceProfile()`) is not something core provides** — that naming and interpretation of that module's specific status codes/error messages belongs to whichever module wants to call it, built in that module's own repo on top of this primitive. See `docs/MFF-Core_module-core-api.md`'s companion handoff spec (given separately) for a worked example.
 
 ### `pool` caveat
 

@@ -13,6 +13,7 @@ const { authenticateToken, authenticateTokenFromHeaderOrQuery, checkRole } = req
 const pool = require('./config/database');
 const { getAllRoles } = require('./services/rolesService');
 const { getAllUsers } = require('./services/usersService');
+const { callModule } = require('./services/moduleBridge');
 
 // Total commit count on this checkout, shown in the UI next to config.version so a
 // deployed build can be traced back to an exact commit. Computed once at startup,
@@ -140,7 +141,12 @@ app.use(`${config.apiBasePath}/modules-management`, modulesManagementRoutes);
 // handling tokens itself. A module's own request handler already gets the
 // *current* user for free from authenticateToken (req.user = {id, username,
 // roles}) - listRoles/listUsers below are for the different case of asking
-// what roles/users exist system-wide, not tied to one request.
+// what roles/users exist system-wide, not tied to one request. callModule
+// is the generic "reach another installed module" primitive for the "all
+// cross-module communication goes through core" rule - it never hardcodes
+// which modules exist; a module passes whatever moduleId it wants to reach
+// and its own caller's token, and gets back { ok, status, data, error },
+// never a thrown exception.
 loadModules(app, {
     authenticateToken,
     authenticateTokenFromHeaderOrQuery,
@@ -148,6 +154,7 @@ loadModules(app, {
     pool,
     listRoles: () => getAllRoles(pool),
     listUsers: () => getAllUsers(pool),
+    callModule,
     apiBasePath: config.apiBasePath,
     config: {
         apiBasePath: config.apiBasePath,

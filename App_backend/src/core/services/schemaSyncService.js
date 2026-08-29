@@ -44,9 +44,15 @@ async function applySchema({ dbConfig, schemaPath, refDbNamePrefix }) {
     dbOps.importSchema(dbConfig, schemaPath);
 
     // Steps 2-5: reference-database diff for new columns on already-existing tables.
+    // targetConn must select dbConfig.name as its default database - the later
+    // ALTER TABLE `table` ADD COLUMN ... statements are unqualified (no db prefix),
+    // so without this MariaDB has no database context to run them against and
+    // fails with "No database selected" even though the diff step itself (pure
+    // information_schema queries, which are schema-qualified by their own WHERE
+    // clause) works fine without one.
     const refDbName = refDbNameFor(refDbNamePrefix);
     const targetConn = await mariadb.createConnection({
-        host: dbConfig.host, user: dbConfig.user, password: dbConfig.password
+        host: dbConfig.host, user: dbConfig.user, password: dbConfig.password, database: dbConfig.name
     });
     let refConn;
     const summary = { columnsAdded: [], columnsSkipped: [], errors: [] };

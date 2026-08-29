@@ -13,6 +13,7 @@ const { authenticateToken, authenticateTokenFromHeaderOrQuery, checkRole } = req
 const pool = require('./config/database');
 const { getAllRoles } = require('./services/rolesService');
 const { getAllUsers } = require('./services/usersService');
+const { getUserWorkspacePath } = require('./services/workspaceService');
 const { callModule } = require('./services/moduleBridge');
 
 // Total commit count on this checkout, shown in the UI next to config.version so a
@@ -146,7 +147,10 @@ app.use(`${config.apiBasePath}/modules-management`, modulesManagementRoutes);
 // cross-module communication goes through core" rule - it never hardcodes
 // which modules exist; a module passes whatever moduleId it wants to reach
 // and its own caller's token, and gets back { ok, status, data, error },
-// never a thrown exception.
+// never a thrown exception. getUserWorkspacePath(user) hands back a per-user,
+// on-disk directory a module can read/write job data into - core never looks
+// inside it, and never throws (feature disabled/unconfigured/role-forbidden
+// all come back as { active: false, reason }, same convention as callModule).
 loadModules(app, {
     authenticateToken,
     authenticateTokenFromHeaderOrQuery,
@@ -154,6 +158,7 @@ loadModules(app, {
     pool,
     listRoles: () => getAllRoles(pool),
     listUsers: () => getAllUsers(pool),
+    getUserWorkspacePath: (user) => getUserWorkspacePath(pool, user),
     callModule,
     apiBasePath: config.apiBasePath,
     config: {

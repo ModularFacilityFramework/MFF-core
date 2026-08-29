@@ -298,6 +298,10 @@ INSERT IGNORE INTO setup_roles (role, description) VALUES
 -- (Dashboard.js / PreferencesTab.js). allowed_roles NULL = all users, matching
 -- the default-open behavior already implemented when a page_key has no row at
 -- all. Without this seed, the Page Access admin UI has nothing to manage.
+-- Exception: 'workspace_storage' has no frontend accessiblePages check at all —
+-- it reuses this table's allowed_roles/is_enabled purely to gate a backend
+-- capability (coreApi.getUserWorkspacePath), not a UI page. It's still edited
+-- through the same Page Access admin screen, just never read by the sidebar/nav.
 INSERT IGNORE INTO setup_page_access (page_key, page_name, parent_key, page_order, allowed_roles, is_enabled) VALUES
   ('setup', 'Setup', NULL, 1, NULL, 1),
   ('setup_preferences', 'Preferences', 'setup', 1, NULL, 1),
@@ -306,6 +310,7 @@ INSERT IGNORE INTO setup_page_access (page_key, page_name, parent_key, page_orde
   ('setup_preferences_features', 'Preferences: Page Access', 'setup_preferences', 3, 'developer,administrator,facility_manager', 1),
   ('setup_file_upload', 'File Upload', 'setup', 2, NULL, 1),
   ('users', 'Users Management', 'setup', 3, 'developer,administrator,facility_manager', 1),
+  ('workspace_storage', 'Workspace Storage (module job data)', NULL, 4, 'developer,administrator,facility_manager', 1),
   ('support', 'Support', NULL, 2, NULL, 1),
   ('support_tickets', 'Tickets', 'support', 1, NULL, 1),
   ('support_feedback', 'Feedback', 'support', 2, NULL, 1),

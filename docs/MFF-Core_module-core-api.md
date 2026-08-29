@@ -12,6 +12,7 @@ This is the exhaustive, current `coreApi` object a module receives — not a sum
     pool,                                 // core's own MariaDB connection pool (see caveat below)
     listRoles,                            // () => Promise<string[]> - every role name that exists in this installation
     listUsers,                            // () => Promise<Array<{id, username, email, first_name, last_name, status, roles: string[]}>>
+    getUserWorkspacePath,                 // (user) => Promise<{active, path, reason}> - see below
     callModule,                           // (token, moduleId, method, path, opts) => Promise<{ok, status, data, error}> - see below
     apiBasePath,                          // e.g. "/mff-api" - the prefix your own routes are mounted under
     config: {
@@ -38,6 +39,24 @@ const users = await coreApi.listUsers();
 // [{ id, username, email, first_name, last_name, status, roles: ['administrator'] }, ...]
 ```
 Deliberately simple — full list, no pagination/search/sort (that complexity lives only in `GET /users`, the admin UI's own endpoint, and isn't duplicated here). If a real need for paginated backend-side access ever comes up, this is the function to extend, not a new one to add.
+
+### `getUserWorkspacePath(user)`
+
+```js
+const workspace = await coreApi.getUserWorkspacePath(req.user);
+// workspace = { active: boolean, path: string | null, reason: string | null }
+```
+
+Provisions (if needed) and returns one absolute, on-disk directory belonging to `user` — the calling module's own responsibility for what goes inside it (its own subfolders, file formats, retention). Core never looks inside this directory and never assumes anything about its contents — "core must stay generic" applies here exactly as everywhere else. The directory is created (`mkdir -p`, idempotent) on first request for that user, keyed by their numeric `id` (stable — never username, which can change).
+
+`user` must be the calling request's own `req.user` (as populated by `authenticateToken`/`authenticateTokenFromHeaderOrQuery`) — core has no notion of "the current user" outside of a request context, the same reason `callModule` requires its caller to pass its own token explicitly rather than inferring one.
+
+Behavior worth knowing:
+- **Never throws.** Feature not configured, disabled by an admin, the requesting user's role not permitted, or a real filesystem error (permission denied, missing mount, disk full) all come back as `{ active: false, path: null, reason: '...' }` instead of an exception — always safe to call with no `try/catch` of your own.
+- **`active: false` is the only thing your own logic needs to branch on.** `reason` exists for logging/debugging on your side, not for different handling per value — treat every `active: false` the same way (a clean error to your own caller, e.g. a 503).
+- `reason` values: `'not_configured'` (this deployment's `.env` has no `WORKSPACE_BASE_DIR` set — a sysadmin-level setting, not something an admin UI toggles), `'disabled'` (an administrator turned the "Workspace Storage" feature off, or removed its row, via Setup → Preferences → Page Access), `'forbidden'` (the feature is on, but this user's roles aren't in that feature's allowed-roles list — same admin UI).
+- This reuses `setup_page_access` (`page_key = 'workspace_storage'`) purely for its existing role-allow-list + on/off-toggle mechanics — an administrator manages who can use this exactly like they manage page visibility, via the same existing Page Access editor. No separate admin UI exists for this feature.
+- The base directory itself (`WORKSPACE_BASE_DIR`) is deliberately **not** exposed anywhere in `coreApi` — only the already-resolved, already-created per-user path is. A module never learns the shared base path, only its own caller's slice of it.
 
 ### `callModule(token, moduleId, method, path, opts)` — the "reach another module" primitive
 

@@ -10,7 +10,9 @@
 // generic "reach another installed module" mechanism.
 const { getModules } = require('./moduleRegistry');
 const config = require('../config/app');
+const { getLogger } = require('./logger');
 
+const log = getLogger('moduleBridge');
 const DEFAULT_TIMEOUT_MS = 15000;
 
 // Never throws - module-not-installed, network errors, timeouts, and
@@ -21,12 +23,22 @@ const DEFAULT_TIMEOUT_MS = 15000;
 // explicitly) - never a service/admin identity, so the target module's own
 // authenticateToken/checkRole and any per-user ownership checks apply
 // exactly as if that user had called it directly.
+//
+// Every non-ok outcome is also logged server-side (journalctl -u
+// mff-core-backend.service), not just returned to the caller - a module's
+// own settings/debug endpoint may not always surface { status, error } back
+// to whoever's looking, and asking someone to extract a live browser token
+// just to see a failure reason is a worse debugging path than reading the
+// backend's own log of exactly what it tried and what came back.
 async function callModule(token, moduleId, method, path, { params, body, timeoutMs = DEFAULT_TIMEOUT_MS } = {}) {
     const target = getModules().find((m) => m.id === moduleId);
     if (!target || !target.mountPath) {
-        return { ok: false, status: 0, data: null, error: `Module '${moduleId}' is not installed/active` };
+        const error = `Module '${moduleId}' is not installed/active`;
+        log.warn({ moduleId, method, path }, `callModule failed: ${error}`);
+        return { ok: false, status: 0, data: null, error };
     }
     if (!token) {
+        log.warn({ moduleId, method, path }, 'callModule failed: no token provided to forward');
         return { ok: false, status: 0, data: null, error: 'No token provided to forward' };
     }
 
@@ -71,18 +83,19 @@ async function callModule(token, moduleId, method, path, { params, body, timeout
             data = raw;
         }
 
-        return {
-            ok: res.ok,
-            status: res.status,
-            data,
-            error: res.ok ? null : ((data && (data.message || data.error)) || `HTTP ${res.status}`)
-        };
+        const error = res.ok ? null : ((data && (data.message || data.error)) || `HTTP ${res.status}`);
+        if (!res.ok) {
+            log.warn({ moduleId, method, path: url.pathname, status: res.status }, `callModule non-2xx: ${error}`);
+        }
+        return { ok: res.ok, status: res.status, data, error };
     } catch (err) {
+        const error = err.name === 'AbortError' ? 'Request timed out' : err.message;
+        log.error({ moduleId, method, path: url.pathname, err }, `callModule request failed: ${error}`);
         return {
             ok: false,
             status: 0,
             data: null,
-            error: err.name === 'AbortError' ? 'Request timed out' : err.message
+            error
         };
     } finally {
         clearTimeout(timeoutId);

@@ -263,9 +263,13 @@ router.post('/:id/update', ...staffOnly, async (req, res) => {
     let dbMessage;
     try {
         const dbResult = await ensureModuleDatabase(id, targetPath);
-        dbMessage = dbResult.provisioned
-            ? 'Database provisioned.'
-            : `Database backed up to ${dbResult.backupFile} before re-applying schema.`;
+        if (dbResult.provisioned) {
+            dbMessage = 'Database provisioned.';
+        } else {
+            const columnsAdded = dbResult.schemaSummary ? dbResult.schemaSummary.columnsAdded.length : 0;
+            dbMessage = `Database backed up to ${dbResult.backupFile} before re-applying schema` +
+                (columnsAdded > 0 ? `, and added ${columnsAdded} new column(s).` : '.');
+        }
     } catch (err) {
         return res.status(500).json({
             success: false,

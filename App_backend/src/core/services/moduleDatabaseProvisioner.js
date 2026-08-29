@@ -21,10 +21,10 @@
 const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
-const zlib = require('zlib');
-const { spawnSync } = require('child_process');
 const mariadb = require('mariadb');
 const dotenv = require('dotenv');
+const dbOps = require('./dbOpsService');
+const schemaSyncService = require('./schemaSyncService');
 
 const MODULE_ID_PATTERN = /^[a-z][a-z0-9_]*$/;
 // mff_module_ is 11 chars; 32 total keeps the derived name safe even on
@@ -66,48 +66,6 @@ function writeModuleEnv(moduleDir, { host, user, password, name }) {
     const envPath = path.join(moduleDir, '.env');
     const contents = `MODULE_DB_HOST=${host}\nMODULE_DB_USER=${user}\nMODULE_DB_PASSWORD=${password}\nMODULE_DB_NAME=${name}\n`;
     fs.writeFileSync(envPath, contents, { mode: 0o600 });
-}
-
-// Same CLI shape as App_backend/install/setup-database.js - real argv array,
-// no shell string, -h forces TCP auth as '<user>'@'<host>' rather than a
-// local-socket "localhost" grant.
-function importSchema({ host, user, password, name }, schemaPath) {
-    const schemaSql = fs.readFileSync(schemaPath, 'utf8');
-    const result = spawnSync(
-        'mysql',
-        ['-h', host, '-u', user, `-p${password}`, name],
-        { input: schemaSql, encoding: 'utf8', stdio: ['pipe', 'inherit', 'pipe'] }
-    );
-    if (result.status !== 0) {
-        throw new Error(`Failed to import schema for database '${name}': ${result.stderr}`);
-    }
-}
-
-// mysqldump via spawnSync (argv array, no shell), gzipped with Node's own
-// zlib rather than piping to a `gzip` binary - avoids a shell string entirely
-// (the password is a single argv element, never shell-interpolated) and
-// avoids depending on `gzip` being installed. Sidecar checksum format matches
-// `sha256sum`'s own output, same as scripts/db_backup.sh.
-function backupDatabase({ host, user, password, name }, moduleId) {
-    const dir = backupsDir(moduleId);
-    const timestamp = new Date().toISOString().replace(/[:.]/g, '-');
-    const dumpFile = path.join(dir, `${moduleId}_${timestamp}.sql.gz`);
-
-    const result = spawnSync(
-        'mysqldump',
-        ['-h', host, '-u', user, `-p${password}`, '--single-transaction', '--routines', '--triggers', '--events', name],
-        { maxBuffer: 1024 * 1024 * 1024 }
-    );
-    if (result.status !== 0) {
-        throw new Error(`Failed to back up database '${name}': ${result.stderr}`);
-    }
-
-    const gzipped = zlib.gzipSync(result.stdout);
-    fs.writeFileSync(dumpFile, gzipped);
-    const checksum = crypto.createHash('sha256').update(gzipped).digest('hex');
-    fs.writeFileSync(`${dumpFile}.sha256`, `${checksum}  ${path.basename(dumpFile)}\n`);
-
-    return dumpFile;
 }
 
 async function provisionFresh({ dbName, dbUser, dbHost, schemaPath, moduleDir }) {
@@ -152,7 +110,7 @@ async function provisionFresh({ dbName, dbUser, dbHost, schemaPath, moduleDir })
         // followed those docs exactly.
 
         const creds = { host: dbHost, user: dbUser, password, name: dbName };
-        importSchema(creds, schemaPath);
+        dbOps.importSchema(creds, schemaPath);
         writeModuleEnv(moduleDir, creds);
         return { provisioned: true, backupFile: null };
     } finally {
@@ -194,7 +152,7 @@ async function resetModuleDatabase(moduleId, moduleDir) {
                 host: creds.host, user: creds.user, password: creds.password, database: creds.name
             });
             await conn.end();
-            backupFile = backupDatabase(creds, moduleId);
+            backupFile = dbOps.backupDatabase(creds, backupsDir(moduleId), moduleId);
         } catch (err) {
             // unreachable/orphaned - nothing to back up, fall through to drop
         }
@@ -236,9 +194,15 @@ async function ensureModuleDatabase(moduleId, moduleDir) {
         }
 
         if (reachable) {
-            const backupFile = backupDatabase(creds, moduleId);
-            importSchema(creds, schemaPath);
-            return { provisioned: false, backupFile };
+            const backupFile = dbOps.backupDatabase(creds, backupsDir(moduleId), moduleId);
+            // applySchema() re-runs schema.sql (new tables, unchanged behavior) AND
+            // now also diffs+adds any new columns on already-existing tables - see
+            // schemaSyncService.js. This is what gives the existing Update button
+            // column-diffing "for free", with no module-specific code here.
+            const schemaSummary = await schemaSyncService.applySchema({
+                dbConfig: creds, schemaPath, refDbNamePrefix: moduleId
+            });
+            return { provisioned: false, backupFile, schemaSummary };
         }
         // Stored .env exists but doesn't work (stale/corrupt) - fall through
         // to the admin path below, which will correctly refuse if the
@@ -248,4 +212,4 @@ async function ensureModuleDatabase(moduleId, moduleDir) {
     return provisionFresh({ dbName, dbUser, dbHost, schemaPath, moduleDir });
 }
 
-module.exports = { ensureModuleDatabase, resetModuleDatabase, backupsDir };
+module.exports = { ensureModuleDatabase, resetModuleDatabase, backupsDir, readModuleEnv };

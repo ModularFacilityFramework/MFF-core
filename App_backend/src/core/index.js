@@ -131,6 +131,9 @@ app.use(`${config.apiBasePath}/page-access`, pageAccessRoutes);
 // Modules management routes (install/update — developer/administrator only)
 const modulesManagementRoutes = require('./setup/routes/modulesManagementRoutes');
 app.use(`${config.apiBasePath}/modules-management`, modulesManagementRoutes);
+// Database management routes (apply schema / backup, core + every module — developer/administrator only)
+const databaseManagementRoutes = require('./setup/routes/databaseManagementRoutes');
+app.use(`${config.apiBasePath}/database-management`, databaseManagementRoutes);
 
 // Auto-discover and mount installed modules (see services/moduleLoader.js). A
 // module is a folder under App_frontend/src/core/ containing

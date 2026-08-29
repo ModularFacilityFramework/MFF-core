@@ -327,6 +327,28 @@ function PreferencesTab({ userData, accessiblePages = {} }) {
     const [commandCopied, setCommandCopied] = useState(false);
     const canManageModules = hasAnyRole(['developer', 'administrator']);
 
+    const [dbStatus, setDbStatus] = useState(null);
+    const [dbStatusLoading, setDbStatusLoading] = useState(false);
+    const [dbActionBusy, setDbActionBusy] = useState('');
+    const [dbActionError, setDbActionError] = useState('');
+    const [dbActionResult, setDbActionResult] = useState(null);
+
+    const fetchDbStatus = () => {
+        if (!canManageModules) return;
+        setDbStatusLoading(true);
+        api.get('/database-management/status')
+            .then(res => setDbStatus(res.data))
+            .catch(err => setDbActionError(err.response?.data?.message || err.message))
+            .finally(() => setDbStatusLoading(false));
+    };
+
+    useEffect(() => {
+        if (activeSubTab === 'database') {
+            fetchDbStatus();
+        }
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [activeSubTab]);
+
     const fetchInstalledModules = () => {
         setModulesLoading(true);
         // Always bypasses config/modules.js's page-load cache: Layout.js/App.js
@@ -476,6 +498,146 @@ function PreferencesTab({ userData, accessiblePages = {} }) {
     // authoritative. This just avoids a pointless click-and-fail round trip
     // by disabling the button when the same check would fail server-side.
     const hasUnmetRequirements = (mod) => Boolean(mod.requirementsError) || (mod.missingRequirements?.length > 0);
+
+    // target is 'core' or a module id.
+    const handleApplySchema = async (target) => {
+        if (!window.confirm(
+            `Apply schema.sql to ${target === 'core' ? "core's" : `'${target}'s`} database now? This creates any ` +
+            `new tables and adds any new columns. It never drops or modifies existing data or columns.`
+        )) return;
+        setDbActionBusy(target);
+        setDbActionError('');
+        setDbActionResult(null);
+        try {
+            const url = target === 'core'
+                ? '/database-management/core/apply-schema'
+                : `/database-management/modules/${target}/apply-schema`;
+            const res = await api.post(url);
+            setDbActionResult({ target, ...res.data });
+            fetchDbStatus();
+        } catch (err) {
+            setDbActionError(formatActionError(err));
+        } finally {
+            setDbActionBusy('');
+        }
+    };
+
+    const handleDbBackup = async (target) => {
+        setDbActionBusy(target);
+        setDbActionError('');
+        setDbActionResult(null);
+        try {
+            const url = target === 'core'
+                ? '/database-management/core/backup'
+                : `/database-management/modules/${target}/backup`;
+            const res = await api.post(url);
+            setDbActionResult({ target, ...res.data });
+            fetchDbStatus();
+        } catch (err) {
+            setDbActionError(formatActionError(err));
+        } finally {
+            setDbActionBusy('');
+        }
+    };
+
+    const handleDownloadDbBackup = async (target, filename) => {
+        try {
+            const url = target === 'core'
+                ? `/database-management/core/download-backup/${filename}`
+                : `/modules-management/${target}/download-backup/${filename}`;
+            const res = await api.get(url, { responseType: 'blob' });
+            const blobUrl = URL.createObjectURL(new Blob([res.data]));
+            const a = document.createElement('a');
+            a.href = blobUrl; a.download = filename; a.click();
+            URL.revokeObjectURL(blobUrl);
+        } catch (_) {
+            alert('Download failed');
+        }
+    };
+
+    const renderDbActionResult = () => {
+        if (!dbActionResult) return null;
+        const { columnsAdded = [], columnsSkipped = [], errors = [] } = dbActionResult;
+        return (
+            <div style={{ marginTop: '10px', padding: '10px 12px', border: '1px solid #ddd', borderRadius: '4px', backgroundColor: '#f9f9f9', fontSize: '13px' }}>
+                <div style={{ marginBottom: '6px' }}>{dbActionResult.message}</div>
+                {columnsAdded.length > 0 && (
+                    <div style={{ color: '#28a745' }}>
+                        Columns added: {columnsAdded.map(c => `${c.table}.${c.column}`).join(', ')}
+                    </div>
+                )}
+                {columnsSkipped.length > 0 && (
+                    <div style={{ color: '#856404' }}>
+                        {columnsSkipped.map((c, i) => (
+                            <div key={i}>Skipped {c.table}.{c.column}: {c.reason}</div>
+                        ))}
+                    </div>
+                )}
+                {errors.length > 0 && (
+                    <div style={{ color: '#dc3545' }}>
+                        {errors.map((e, i) => (
+                            <div key={i}>Error on {e.table}.{e.column}: {e.error}</div>
+                        ))}
+                    </div>
+                )}
+            </div>
+        );
+    };
+
+    const renderDatabaseCard = (target, label, status) => (
+        <div key={target} style={{ border: '1px solid #ddd', borderRadius: '4px', padding: '15px', marginBottom: '15px' }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '8px' }}>
+                <h4 style={{ margin: 0 }}>{label}</h4>
+                <span style={{ fontSize: '13px', color: status.reachable ? '#28a745' : '#dc3545' }}>
+                    {status.reachable ? `Reachable — ${status.tableCount} table(s)` : `Unreachable${status.error ? `: ${status.error}` : ''}`}
+                </span>
+            </div>
+            <div style={{ fontSize: '13px', color: '#666', marginBottom: '10px' }}>
+                Last backup: {status.lastBackup || 'never'}
+                {status.lastBackup && (
+                    <button
+                        onClick={() => handleDownloadDbBackup(target, status.lastBackup)}
+                        style={{ marginLeft: '8px', padding: '2px 8px', backgroundColor: '#17a2b8', color: 'white', border: 'none', borderRadius: '4px', cursor: 'pointer', fontSize: '11px' }}
+                    >
+                        Download
+                    </button>
+                )}
+            </div>
+            <button
+                onClick={() => handleApplySchema(target)}
+                disabled={dbActionBusy === target || !status.reachable}
+                style={{ padding: '4px 10px', backgroundColor: '#007bff', color: 'white', border: 'none', borderRadius: '4px', cursor: 'pointer', fontSize: '12px' }}
+            >
+                {dbActionBusy === target ? 'Applying...' : 'Apply Schema'}
+            </button>
+            <button
+                onClick={() => handleDbBackup(target)}
+                disabled={dbActionBusy === target || !status.reachable}
+                style={{ padding: '4px 10px', marginLeft: '6px', backgroundColor: '#6c757d', color: 'white', border: 'none', borderRadius: '4px', cursor: 'pointer', fontSize: '12px' }}
+            >
+                {dbActionBusy === target ? 'Backing up...' : 'Backup'}
+            </button>
+            {dbActionResult?.target === target && renderDbActionResult()}
+        </div>
+    );
+
+    const renderDatabaseSection = () => (
+        <div style={{ maxWidth: '800px' }}>
+            <p style={{ color: '#666', fontSize: '14px', marginBottom: '15px' }}>
+                Apply schema.sql (new tables and new columns — never drops or modifies existing data) and take
+                backups for core's own database and every installed module's own database.
+            </p>
+            {dbActionError && <div style={{ color: '#dc3545', fontSize: '13px', marginBottom: '10px' }}>{dbActionError}</div>}
+            {dbStatusLoading || !dbStatus ? (
+                <div style={{ textAlign: 'center', padding: '20px' }}>Loading database status...</div>
+            ) : (
+                <>
+                    {renderDatabaseCard('core', 'Core', dbStatus.core)}
+                    {dbStatus.modules.map(mod => renderDatabaseCard(mod.id, mod.label, mod))}
+                </>
+            )}
+        </div>
+    );
 
     const renderModulesSection = () => (
         <div style={{ maxWidth: '800px' }}>
@@ -889,6 +1051,21 @@ function PreferencesTab({ userData, accessiblePages = {} }) {
             >
                 🧩 Modules
             </div>
+            {canManageModules && (
+                <div
+                    onClick={() => handleSubTabChange('database')}
+                    style={{
+                        padding: '10px 20px',
+                        cursor: 'pointer',
+                        backgroundColor: activeSubTab === 'database' ? '#ffffff' : 'transparent',
+                        fontWeight: activeSubTab === 'database' ? 'bold' : 'normal',
+                        border: activeSubTab === 'database' ? '1px solid #dee2e6' : 'none',
+                        borderBottom: activeSubTab === 'database' ? 'none' : '1px solid #dee2e6'
+                    }}
+                >
+                    🗄️ Database
+                </div>
+            )}
             <div
                 onClick={() => handleSubTabChange('security')}
                 style={{
@@ -1637,6 +1814,7 @@ function PreferencesTab({ userData, accessiblePages = {} }) {
                 {activeSubTab === 'appearance' && accessiblePages['setup_preferences_appearance'] !== false && renderAppearanceSection()}
                 {activeSubTab === 'pageAccess' && accessiblePages['setup_preferences_features'] !== false && renderPageAccessSection()}
                 {activeSubTab === 'modules' && renderModulesSection()}
+                {activeSubTab === 'database' && canManageModules && renderDatabaseSection()}
                 {activeSubTab === 'security' && renderSecuritySection()}
             </div>
         </div>

@@ -1,0 +1,199 @@
+// Low-level, generic database operations shared by moduleDatabaseProvisioner.js
+// (per-module databases) and schemaSyncService.js (the core-or-module column-diff
+// engine). Nothing in this file knows about "core" or "modules" - it only ever
+// takes connection info and paths, so it's usable identically by both callers.
+// See docs/MFF-Core_module-database-provisioning.md for the full design.
+const fs = require('fs');
+const path = require('path');
+const crypto = require('crypto');
+const zlib = require('zlib');
+const { spawnSync } = require('child_process');
+const mariadb = require('mariadb');
+
+// Same CLI shape as App_backend/install/setup-database.js - real argv array, no
+// shell string, -h forces TCP auth as '<user>'@'<host>' rather than a local-socket
+// "localhost" grant. CREATE TABLE IF NOT EXISTS only (whatever schema.sql itself
+// contains) - never destructive, safe to re-run against a database that already
+// has data.
+function importSchema({ host, user, password, name }, schemaPath) {
+    const schemaSql = fs.readFileSync(schemaPath, 'utf8');
+    const result = spawnSync(
+        'mysql',
+        ['-h', host, '-u', user, `-p${password}`, name],
+        { input: schemaSql, encoding: 'utf8', stdio: ['pipe', 'inherit', 'pipe'] }
+    );
+    if (result.status !== 0) {
+        throw new Error(`Failed to import schema for database '${name}': ${result.stderr}`);
+    }
+}
+
+// mysqldump via spawnSync (argv array, no shell), gzipped with Node's own zlib
+// rather than piping to a `gzip` binary - avoids a shell string entirely (the
+// password is a single argv element, never shell-interpolated) and avoids
+// depending on `gzip` being installed. Sidecar checksum format matches
+// `sha256sum`'s own output, same as scripts/db_backup.sh. dir/filePrefix are the
+// caller's own choice (e.g. backups/modules/<id>/<id>_... or backups/core/core_...)
+// so this function makes no assumption about what's being backed up.
+function backupDatabase({ host, user, password, name }, dir, filePrefix) {
+    fs.mkdirSync(dir, { recursive: true });
+    const timestamp = new Date().toISOString().replace(/[:.]/g, '-');
+    const dumpFile = path.join(dir, `${filePrefix}_${timestamp}.sql.gz`);
+
+    const result = spawnSync(
+        'mysqldump',
+        ['-h', host, '-u', user, `-p${password}`, '--single-transaction', '--routines', '--triggers', '--events', name],
+        { maxBuffer: 1024 * 1024 * 1024 }
+    );
+    if (result.status !== 0) {
+        throw new Error(`Failed to back up database '${name}': ${result.stderr}`);
+    }
+
+    const gzipped = zlib.gzipSync(result.stdout);
+    fs.writeFileSync(dumpFile, gzipped);
+    const checksum = crypto.createHash('sha256').update(gzipped).digest('hex');
+    fs.writeFileSync(`${dumpFile}.sha256`, `${checksum}  ${path.basename(dumpFile)}\n`);
+
+    return dumpFile;
+}
+
+// Creates a throwaway database under the DB_PROVISION_USER account and imports
+// schemaPath into it fresh - lets MariaDB itself resolve every column's real,
+// fully-qualified type/default/etc, instead of this codebase trying to regex-parse
+// schema.sql's SQL text. refDbName must already be caller-derived to match the
+// `mff_module_%` wildcard DB_PROVISION_USER is already granted on (see
+// schemaSyncService.js) - this function does not enforce that itself, it just
+// creates whatever name it's given.
+async function createReferenceDatabase({ host, user, password }, refDbName, schemaPath) {
+    const conn = await mariadb.createConnection({ host, user, password });
+    try {
+        await conn.query(`CREATE DATABASE \`${refDbName}\``);
+    } finally {
+        await conn.end();
+    }
+    importSchema({ host, user, password, name: refDbName }, schemaPath);
+}
+
+async function dropReferenceDatabase({ host, user, password }, refDbName) {
+    const conn = await mariadb.createConnection({ host, user, password });
+    try {
+        await conn.query(`DROP DATABASE IF EXISTS \`${refDbName}\``);
+    } finally {
+        await conn.end();
+    }
+}
+
+const COLUMNS_QUERY = `
+    SELECT TABLE_NAME, COLUMN_NAME, COLUMN_TYPE, DATA_TYPE, IS_NULLABLE,
+           COLUMN_DEFAULT, EXTRA, COLUMN_KEY, COLUMN_COMMENT
+    FROM information_schema.COLUMNS
+    WHERE TABLE_SCHEMA = ?`;
+
+async function loadColumns(conn, schemaName) {
+    const rows = await conn.query(COLUMNS_QUERY, [schemaName]);
+    const byTable = new Map();
+    for (const row of rows) {
+        if (!byTable.has(row.TABLE_NAME)) byTable.set(row.TABLE_NAME, new Map());
+        byTable.get(row.TABLE_NAME).set(row.COLUMN_NAME, row);
+    }
+    return byTable;
+}
+
+// A column that MariaDB's own information_schema says the reference database has,
+// but that ADD COLUMN cannot safely apply to a live table that may already hold
+// rows - returns a human-readable reason, or null if it's safe to auto-add.
+function isUnsafeToAutoAdd(row) {
+    if (/auto_increment/i.test(row.EXTRA)) {
+        return 'auto_increment columns cannot be safely added via ALTER TABLE ADD COLUMN - this needs a deliberate manual migration';
+    }
+    if (row.COLUMN_KEY === 'PRI') {
+        return 'primary-key columns cannot be safely added via ALTER TABLE ADD COLUMN - this needs a deliberate manual migration';
+    }
+    if (row.IS_NULLABLE === 'NO' && row.COLUMN_DEFAULT === null) {
+        return 'NOT NULL column with no DEFAULT would fail on a non-empty table - add a DEFAULT in schema.sql, or add this column manually';
+    }
+    return null;
+}
+
+function quoteDefault(row) {
+    if (row.COLUMN_DEFAULT === null) {
+        return row.IS_NULLABLE === 'YES' ? 'DEFAULT NULL' : '';
+    }
+    if (['timestamp', 'datetime'].includes(row.DATA_TYPE) && /^current_timestamp(\(\d*\))?$/i.test(row.COLUMN_DEFAULT)) {
+        return 'DEFAULT CURRENT_TIMESTAMP';
+    }
+    const NUMERIC_TYPES = ['int', 'bigint', 'smallint', 'mediumint', 'tinyint', 'decimal', 'float', 'double', 'year'];
+    if (NUMERIC_TYPES.includes(row.DATA_TYPE)) {
+        return `DEFAULT ${row.COLUMN_DEFAULT}`;
+    }
+    const escaped = String(row.COLUMN_DEFAULT).replace(/\\/g, '\\\\').replace(/'/g, "''");
+    return `DEFAULT '${escaped}'`;
+}
+
+function buildAddColumnClause(row) {
+    const nullClause = row.IS_NULLABLE === 'YES' ? 'NULL' : 'NOT NULL';
+    const onUpdate = /on update/i.test(row.EXTRA) ? 'ON UPDATE CURRENT_TIMESTAMP' : '';
+    const comment = row.COLUMN_COMMENT
+        ? `COMMENT '${row.COLUMN_COMMENT.replace(/\\/g, '\\\\').replace(/'/g, "''")}'`
+        : '';
+    return [`\`${row.COLUMN_NAME}\``, row.COLUMN_TYPE, nullClause, quoteDefault(row), onUpdate, comment]
+        .filter(Boolean)
+        .join(' ');
+}
+
+// Diffs every table that exists in BOTH the live target and the freshly-imported
+// reference database. A table present only in the reference is left alone here -
+// importSchema() against the live target (already run before this, by the caller)
+// is what creates genuinely new tables; this function only ever looks at columns
+// on tables that already exist in both. Never diffs a column that exists in both
+// (i.e. never proposes changing an existing column's type/default) - additive-only.
+async function diffColumns(targetConn, refConn, targetSchema, refSchema) {
+    const [targetCols, refCols] = await Promise.all([
+        loadColumns(targetConn, targetSchema),
+        loadColumns(refConn, refSchema)
+    ]);
+    const toAdd = [];
+    const skipped = [];
+    for (const [table, refTableCols] of refCols) {
+        const liveTableCols = targetCols.get(table);
+        if (!liveTableCols) continue;
+        for (const [colName, row] of refTableCols) {
+            if (liveTableCols.has(colName)) continue;
+            const reason = isUnsafeToAutoAdd(row);
+            if (reason) {
+                skipped.push({ table, column: colName, reason });
+                continue;
+            }
+            toAdd.push({ table, column: colName, definition: buildAddColumnClause(row) });
+        }
+    }
+    return { toAdd, skipped };
+}
+
+// Runs each ALTER TABLE ADD COLUMN individually - one bad statement doesn't abort
+// the rest, and the caller gets a precise per-column record of what actually
+// happened. table/column names here always come from information_schema of a
+// database this same process just created by importing schema.sql - same trust
+// level as the dbName/dbUser this codebase already backtick-interpolates elsewhere
+// (moduleDatabaseProvisioner.js), never user-supplied input.
+async function applyColumnAdditions(targetConn, toAdd) {
+    const applied = [];
+    const errors = [];
+    for (const item of toAdd) {
+        try {
+            await targetConn.query(`ALTER TABLE \`${item.table}\` ADD COLUMN ${item.definition}`);
+            applied.push(item);
+        } catch (err) {
+            errors.push({ table: item.table, column: item.column, error: err.message });
+        }
+    }
+    return { applied, errors };
+}
+
+module.exports = {
+    importSchema,
+    backupDatabase,
+    createReferenceDatabase,
+    dropReferenceDatabase,
+    diffColumns,
+    applyColumnAdditions
+};

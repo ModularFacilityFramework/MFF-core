@@ -439,6 +439,7 @@ function UsersManagement({ userData }) {
                 <table style={{ width: '100%', borderCollapse: 'collapse' }}>
                     <thead>
                         <tr>
+                            <th style={{ textAlign: 'left', padding: '8px', borderBottom: '1px solid #ddd' }}>ID</th>
                             <th style={{ textAlign: 'left', padding: '8px', borderBottom: '1px solid #ddd' }}>Username</th>
                             <th style={{ textAlign: 'left', padding: '8px', borderBottom: '1px solid #ddd' }}>Name</th>
                             <th style={{ textAlign: 'left', padding: '8px', borderBottom: '1px solid #ddd' }}>Email</th>
@@ -452,11 +453,12 @@ function UsersManagement({ userData }) {
                     <tbody>
                         {pendingUsers.length === 0 ? (
                             <tr>
-                                <td colSpan="8" style={{ textAlign: 'center', padding: '8px' }}>No pending users</td>
+                                <td colSpan="9" style={{ textAlign: 'center', padding: '8px' }}>No pending users</td>
                             </tr>
                         ) : (
                             pendingUsers.map(user => (
                                 <tr key={user.id}>
+                                    <td style={{ padding: '8px', borderBottom: '1px solid #ddd', color: '#666' }}>{user.id}</td>
                                     <td style={{ padding: '8px', borderBottom: '1px solid #ddd' }}>{user.username}</td>
                                     <td style={{ padding: '8px', borderBottom: '1px solid #ddd' }}>{user.first_name} {user.last_name}</td>
                                     <td style={{ padding: '8px', borderBottom: '1px solid #ddd' }}>{user.email}</td>
@@ -509,6 +511,7 @@ function UsersManagement({ userData }) {
                 <table style={{ width: '100%', borderCollapse: 'collapse' }}>
                     <thead>
                         <tr>
+                            <th style={{ textAlign: 'left', padding: '8px', borderBottom: '1px solid #ddd' }}>ID</th>
                             <th style={{ textAlign: 'left', padding: '8px', borderBottom: '1px solid #ddd' }}>Username</th>
                             <th style={{ textAlign: 'left', padding: '8px', borderBottom: '1px solid #ddd' }}>Name</th>
                             <th style={{ textAlign: 'left', padding: '8px', borderBottom: '1px solid #ddd' }}>Email</th>
@@ -522,11 +525,12 @@ function UsersManagement({ userData }) {
                     <tbody>
                         {activeUsers.length === 0 ? (
                             <tr>
-                                <td colSpan="8" style={{ textAlign: 'center', padding: '8px' }}>No active users</td>
+                                <td colSpan="9" style={{ textAlign: 'center', padding: '8px' }}>No active users</td>
                             </tr>
                         ) : (
                             activeUsers.map(user => (
                                 <tr key={user.id}>
+                                    <td style={{ padding: '8px', borderBottom: '1px solid #ddd', color: '#666' }}>{user.id}</td>
                                     <td style={{ padding: '8px', borderBottom: '1px solid #ddd' }}>{user.username}</td>
                                     <td style={{ padding: '8px', borderBottom: '1px solid #ddd' }}>{user.first_name} {user.last_name}</td>
                                     <td style={{ padding: '8px', borderBottom: '1px solid #ddd' }}>{user.email}</td>
@@ -579,6 +583,7 @@ function UsersManagement({ userData }) {
                 <table style={{ width: '100%', borderCollapse: 'collapse' }}>
                     <thead>
                         <tr>
+                            <th style={{ textAlign: 'left', padding: '8px', borderBottom: '1px solid #ddd' }}>ID</th>
                             <th style={{ textAlign: 'left', padding: '8px', borderBottom: '1px solid #ddd' }}>Username</th>
                             <th style={{ textAlign: 'left', padding: '8px', borderBottom: '1px solid #ddd' }}>Name</th>
                             <th style={{ textAlign: 'left', padding: '8px', borderBottom: '1px solid #ddd' }}>Email</th>
@@ -592,11 +597,12 @@ function UsersManagement({ userData }) {
                     <tbody>
                         {archivedUsers.length === 0 ? (
                             <tr>
-                                <td colSpan="8" style={{ textAlign: 'center', padding: '8px' }}>No archived users</td>
+                                <td colSpan="9" style={{ textAlign: 'center', padding: '8px' }}>No archived users</td>
                             </tr>
                         ) : (
                             archivedUsers.map(user => (
                                 <tr key={user.id}>
+                                    <td style={{ padding: '8px', borderBottom: '1px solid #ddd', color: '#666' }}>{user.id}</td>
                                     <td style={{ padding: '8px', borderBottom: '1px solid #ddd' }}>{user.username}</td>
                                     <td style={{ padding: '8px', borderBottom: '1px solid #ddd' }}>{user.first_name} {user.last_name}</td>
                                     <td style={{ padding: '8px', borderBottom: '1px solid #ddd' }}>{user.email}</td>

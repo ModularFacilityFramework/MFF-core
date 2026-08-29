@@ -26,8 +26,9 @@ router.get('/', authenticateToken, checkRole(['administrator']), async (req, res
         if (cached) return res.json(cached);
     }
 
+    let conn;
     try {
-        const conn = await pool.getConnection();
+        conn = await pool.getConnection();
 
         // Build WHERE for search
         const whereClauses = [];
@@ -84,8 +85,6 @@ router.get('/', authenticateToken, checkRole(['administrator']), async (req, res
             user.roles = rolesByUser[user.id] || [];
         }
 
-        conn.release();
-
         if (page) {
             const pages = Math.ceil(total / limit) || 1;
             return res.json({ success: true, items: users, total, page, pages, limit });
@@ -98,6 +97,8 @@ router.get('/', authenticateToken, checkRole(['administrator']), async (req, res
     } catch (err) {
         console.error('Error fetching users:', err);
         res.status(500).json({ success: false, message: 'Failed to fetch users', error: err.message });
+    } finally {
+        if (conn) conn.release();
     }
 });
 
@@ -117,8 +118,9 @@ router.get('/:id', authenticateToken, async (req, res) => {
         }
     }
 
+    let conn;
     try {
-        const conn = await pool.getConnection();
+        conn = await pool.getConnection();
         const users = await conn.query(`
             SELECT u.id, u.username, u.first_name, u.last_name, u.email,
                    u.university, u.company, u.faculty, u.institute,
@@ -133,7 +135,6 @@ router.get('/:id', authenticateToken, async (req, res) => {
         `, [userId]);
 
         if (users.length === 0) {
-            conn.release();
             return res.status(404).json({
                 success: false,
                 message: 'User not found'
@@ -146,10 +147,9 @@ router.get('/:id', authenticateToken, async (req, res) => {
         const roles = await conn.query(`
             SELECT r.role FROM setup_user_roles ur JOIN setup_roles r ON ur.role_id = r.id WHERE ur.user_id = ?
         `, [userId]);
-        
+
         user.roles = roles.map(r => r.role);
 
-        conn.release();
         res.json({
             success: true,
             user
@@ -161,6 +161,8 @@ router.get('/:id', authenticateToken, async (req, res) => {
             message: 'Failed to fetch user',
             error: err.message
         });
+    } finally {
+        if (conn) conn.release();
     }
 });
 
@@ -171,8 +173,9 @@ router.put('/:id', authenticateToken, checkRole(['developer', 'administrator']),
             building, room, phone_number, profile_link, photo_link, linkedin_link,
             group_website, group_id, status } = req.body;
 
+    let conn;
     try {
-        const conn = await pool.getConnection();
+        conn = await pool.getConnection();
 
         // Build update query dynamically based on provided fields
         const updates = [];
@@ -196,19 +199,19 @@ router.put('/:id', authenticateToken, checkRole(['developer', 'administrator']),
         if (status !== undefined) { updates.push('status = ?'); params.push(status); }
 
         if (updates.length === 0) {
-            conn.release();
             return res.status(400).json({ success: false, message: 'No fields to update' });
         }
 
         params.push(userId);
         await conn.query(`UPDATE setup_users SET ${updates.join(', ')} WHERE id = ?`, params);
-        conn.release();
 
         cache.del('users:all:default');
         res.json({ success: true, message: 'User updated successfully' });
     } catch (err) {
         console.error('Error updating user:', err);
         res.status(500).json({ success: false, message: 'Failed to update user' });
+    } finally {
+        if (conn) conn.release();
     }
 });
 
@@ -224,9 +227,10 @@ router.put('/:id/status', authenticateToken, checkRole(['administrator']), async
         });
     }
 
+    let conn;
     try {
-        const conn = await pool.getConnection();
-        
+        conn = await pool.getConnection();
+
         // Get user info for email notification
         const users = await conn.query(
             'SELECT email, first_name, last_name FROM setup_users WHERE id = ?',
@@ -234,7 +238,6 @@ router.put('/:id/status', authenticateToken, checkRole(['administrator']), async
         );
 
         if (users.length === 0) {
-            conn.release();
             return res.status(404).json({
                 success: false,
                 message: 'User not found'
@@ -248,8 +251,6 @@ router.put('/:id/status', authenticateToken, checkRole(['administrator']), async
             'UPDATE setup_users SET status = ? WHERE id = ?',
             [status, userId]
         );
-
-        conn.release();
 
         // Send email notification to user
         try {
@@ -284,10 +285,11 @@ router.put('/:id/status', authenticateToken, checkRole(['administrator']), async
             message: 'Failed to update user status',
             error: err.message
         });
+    } finally {
+        if (conn) conn.release();
     }
 });
 
-// DELETE /users/:id - Delete user (admin, developer, administrator only)
 // PUT /users/:id/workspace-storage - Toggle a user's own coreApi.getUserWorkspacePath
 // access on/off (admin only). Per-individual-user, not role-based - see workspaceService.js.
 router.put('/:id/workspace-storage', authenticateToken, checkRole(['administrator']), async (req, res) => {
@@ -301,15 +303,14 @@ router.put('/:id/workspace-storage', authenticateToken, checkRole(['administrato
         });
     }
 
+    let conn;
     try {
-        const conn = await pool.getConnection();
+        conn = await pool.getConnection();
 
         const result = await conn.query(
             'UPDATE setup_users SET workspace_storage_enabled = ? WHERE id = ?',
             [enabled ? 1 : 0, userId]
         );
-
-        conn.release();
 
         if (Number(result.affectedRows) === 0) {
             return res.status(404).json({
@@ -331,19 +332,22 @@ router.put('/:id/workspace-storage', authenticateToken, checkRole(['administrato
             message: 'Failed to update workspace storage access',
             error: err.message
         });
+    } finally {
+        if (conn) conn.release();
     }
 });
 
+// DELETE /users/:id - Delete user (admin, developer, administrator only)
 router.delete('/:id', authenticateToken, checkRole(['developer', 'administrator']), async (req, res) => {
     const userId = parseInt(req.params.id);
 
+    let conn;
     try {
-        const conn = await pool.getConnection();
+        conn = await pool.getConnection();
 
         // Check if user exists
         const users = await conn.query('SELECT id FROM setup_users WHERE id = ?', [userId]);
         if (users.length === 0) {
-            conn.release();
             return res.status(404).json({
                 success: false,
                 message: 'User not found'
@@ -352,8 +356,6 @@ router.delete('/:id', authenticateToken, checkRole(['developer', 'administrator'
 
         // Delete user (cascade will delete roles and other related data)
         await conn.query('DELETE FROM setup_users WHERE id = ?', [userId]);
-
-        conn.release();
 
         // Invalidate users cache
         try { cache.del('users:all:default'); } catch (_) {}
@@ -369,6 +371,8 @@ router.delete('/:id', authenticateToken, checkRole(['developer', 'administrator'
             message: 'Failed to delete user',
             error: err.message
         });
+    } finally {
+        if (conn) conn.release();
     }
 });
 

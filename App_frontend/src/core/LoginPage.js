@@ -177,6 +177,9 @@ function LoginPage() {
     const [appTitle, setAppTitle] = useState('');
     const [mfaRequired, setMfaRequired] = useState(false);
     const [mfaSessionToken, setMfaSessionToken] = useState('');
+    // Default 'standard' reproduces today's exact behavior (Register button shown)
+    // until the fetch resolves - see docs/MFF-Core_predetermined-mode.md.
+    const [deploymentMode, setDeploymentMode] = useState('standard');
 
     const navigate = useNavigate();
     const auth = useAuth();
@@ -188,6 +191,7 @@ function LoginPage() {
                 // Get app title from config
                 const config = await getConfig();
                 setAppTitle(config.bannerTitle || config.appName || 'Application');
+                setDeploymentMode(config.deploymentMode || 'standard');
 
                 // Fetch login logo
                 const logoResponse = await api.get('/login-logo');
@@ -402,20 +406,22 @@ const handleResetPassword = async () => {
                     >
                         {resetLoading ? 'Processing...' : 'Forgot password?'}
                     </button>
-                    <button
-                        type="button"
-                        onClick={() => navigate('/register')}
-                        style={{
-                            color: '#0066cc',
-                            background: 'transparent',
-                            border: 'none',
-                            textDecoration: 'underline',
-                            fontSize: '14px',
-                            cursor: 'pointer'
-                        }}
-                    >
-                        Register
-                    </button>
+                    {deploymentMode !== 'predetermined' && (
+                        <button
+                            type="button"
+                            onClick={() => navigate('/register')}
+                            style={{
+                                color: '#0066cc',
+                                background: 'transparent',
+                                border: 'none',
+                                textDecoration: 'underline',
+                                fontSize: '14px',
+                                cursor: 'pointer'
+                            }}
+                        >
+                            Register
+                        </button>
+                    )}
                 </div>
             </form>
             </>

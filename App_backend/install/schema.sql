@@ -155,6 +155,19 @@ CREATE TABLE IF NOT EXISTS setup_mfa_email_otp (
   CONSTRAINT fk_mfa_email_otp_user FOREIGN KEY (user_id) REFERENCES setup_users(id) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 
+-- ── core domain: server/deployment infrastructure ───────────────────────────
+
+-- Records, once, which deployment mode this database was installed for (see
+-- install/setup-database.js and docs/MFF-Core_predetermined-mode.md). Exactly
+-- one row, id fixed at 1 — the app checks this against DEPLOYMENT_MODE in
+-- .env at every startup and refuses to run on a mismatch. There is no UPDATE
+-- path: switching modes means wiping the database and reinstalling.
+CREATE TABLE IF NOT EXISTS core_deployment_mode (
+  id TINYINT NOT NULL PRIMARY KEY DEFAULT 1,
+  mode ENUM('standard','predetermined') NOT NULL,
+  set_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
 -- ── core domain: files, announcements, tickets, notifications, comments, shares ──
 
 CREATE TABLE IF NOT EXISTS core_refresh_tokens (

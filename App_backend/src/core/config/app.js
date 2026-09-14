@@ -17,6 +17,19 @@ function normalizeBasePath(p) {
     return p;
 }
 
+// Decided ONCE at install time (see install/setup-database.js and
+// docs/MFF-Core_predetermined-mode.md) - never meant to change on a running
+// deployment. This value alone is never trusted: index.js checks it against
+// what's actually recorded in the core_deployment_mode table at every
+// startup and refuses to run on a mismatch.
+function resolveDeploymentMode() {
+    const mode = process.env.DEPLOYMENT_MODE || 'standard';
+    if (!['standard', 'predetermined'].includes(mode)) {
+        throw new Error(`DEPLOYMENT_MODE must be "standard" or "predetermined" (got "${mode}")`);
+    }
+    return mode;
+}
+
 // Application configuration with sane defaults and light validation
 const config = {
     // Server configuration
@@ -52,7 +65,10 @@ const config = {
     jwtRefreshExpiresIn: process.env.JWT_REFRESH_EXPIRES_IN || '7d',
 
     // Role name that bypasses checkRole permission checks (break-glass superuser). Empty/unset disables the bypass.
-    superuserRole: process.env.SUPERUSER_ROLE || ''
+    superuserRole: process.env.SUPERUSER_ROLE || '',
+
+    // 'standard' (default) or 'predetermined' - see resolveDeploymentMode() above.
+    deploymentMode: resolveDeploymentMode()
 };
 
 module.exports = config;

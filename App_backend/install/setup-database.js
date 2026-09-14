@@ -54,6 +54,29 @@ try {
     throw new Error('Failed to import schema');
   }
   console.log('\nSchema imported successfully!\n');
+
+  // Records this deployment's mode ONCE - see docs/MFF-Core_predetermined-mode.md.
+  // 'standard' (default) if DEPLOYMENT_MODE isn't set, so a .env that predates this
+  // feature behaves exactly as it always has. index.js checks this row against
+  // DEPLOYMENT_MODE at every startup and refuses to run on a mismatch - this is
+  // what makes switching modes actually require a fresh install, not an .env edit.
+  const deploymentMode = (process.env.DEPLOYMENT_MODE || 'standard').trim();
+  if (!['standard', 'predetermined'].includes(deploymentMode)) {
+    console.error(`Error: DEPLOYMENT_MODE must be "standard" or "predetermined" (got "${deploymentMode}").`);
+    process.exit(1);
+  }
+  console.log(`Recording deployment mode: ${deploymentMode}...`);
+  const modeSql = `INSERT INTO core_deployment_mode (id, mode) VALUES (1, '${deploymentMode}');`;
+  result = spawnSync(
+    'mysql',
+    ['-h', process.env.DB_HOST, '-u', process.env.DB_USER, `-p${process.env.DB_PASSWORD}`, process.env.DB_NAME],
+    { input: modeSql, stdio: ['pipe', 'inherit', 'inherit'] }
+  );
+  if (result.status !== 0) {
+    throw new Error('Failed to record deployment mode');
+  }
+  console.log('Deployment mode recorded.\n');
+
   console.log('=========================================');
   console.log('Database setup complete!');
   console.log('=========================================');

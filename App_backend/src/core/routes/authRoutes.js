@@ -10,12 +10,24 @@ const { signAccessToken, signRefreshToken, verifyRefreshToken } = require('../se
 const { authenticateToken } = require('../middleware/auth');
 const { signMfaSetupToken } = require('../setup/routes/mfaRoutes');
 
+// Self-registration doesn't exist in predetermined-mode deployments - accounts
+// there come only from install/generate-predetermined-users.js. Checked first,
+// before any validation/DB work, on both registration routes below. See
+// docs/MFF-Core_predetermined-mode.md.
+function blockRegistrationIfPredetermined(req, res, next) {
+    if (config.deploymentMode === 'predetermined') {
+        return res.status(403).json({ success: false, message: 'Self-registration is disabled on this deployment.' });
+    }
+    next();
+}
+
 /**
  * @route POST /register-smtp
  * @desc Register a new user with SMTP email notification
  * @access Public
  */
 router.post('/register-smtp',
+    blockRegistrationIfPredetermined,
     body('username').isString().trim().isLength({ min: 3 }),
     body('password').isString().isLength({ min: 8 }).matches(/[A-Z]/).matches(/[a-z]/).matches(/[0-9]/),
     body('first_name').isString().trim().notEmpty(),
@@ -151,6 +163,7 @@ router.post('/register-smtp',
  * @access Public
  */
 router.post('/register-mail',
+    blockRegistrationIfPredetermined,
     body('username').isString().trim().isLength({ min: 3 }),
     body('password').isString().isLength({ min: 8 }).matches(/[A-Z]/).matches(/[a-z]/).matches(/[0-9]/),
     body('first_name').isString().trim().notEmpty(),

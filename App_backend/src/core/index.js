@@ -211,6 +211,7 @@ app.get(`${config.apiBasePath}/config`, (req, res) => {
             apiBasePath: apiBasePath,
             version: config.version,
             commitCount: gitCommitCount,
+            deploymentMode: config.deploymentMode,
             REACT_APP_UPLOADS_BASE_PATH: process.env.REACT_APP_UPLOADS_BASE_PATH || `${apiBasePath}/files`,
             REACT_APP_FILE_DOWNLOAD_PATH: process.env.REACT_APP_FILE_DOWNLOAD_PATH || `${apiBasePath}/files`,
             REACT_APP_API_BASE_PATH: process.env.REACT_APP_API_BASE_PATH || apiBasePath
@@ -252,10 +253,58 @@ app.use((err, req, res, next) => {
 // the process — and test runners like Jest — from ever exiting cleanly.
 if (require.main === module) {
     const PORT = config.port || 3000;
-    app.listen(PORT, () => {
-        const { logger } = require('./services/logger');
-        logger.info({ port: PORT, basePath: config.apiBasePath }, 'Server started');
-    });
+    const { logger } = require('./services/logger');
+
+    // Verifies config.deploymentMode (DEPLOYMENT_MODE in .env) against what's
+    // actually recorded in core_deployment_mode before accepting any traffic -
+    // see docs/MFF-Core_predetermined-mode.md. This is what makes "switching
+    // modes requires a fresh install" a real, enforced fact instead of just a
+    // documented convention: an .env edit alone can never flip a live
+    // deployment's mode, since the database's own recorded value always wins.
+    (async () => {
+        let conn;
+        try {
+            conn = await pool.getConnection();
+            const rows = await conn.query('SELECT mode FROM core_deployment_mode WHERE id = 1');
+
+            if (rows.length === 0) {
+                // No row at all - either a predetermined install whose
+                // setup-database.js run somehow skipped the insert (shouldn't
+                // happen), or, the real case this guards: a deployment that
+                // predates this feature (including current production),
+                // whose schema.sql re-application picked up the new table but
+                // was never re-run through install/setup-database.js. Every
+                // such deployment already IS a standard deployment - config.
+                // deploymentMode already defaults to 'standard' with no .env
+                // change needed, so recording that now requires zero action
+                // and changes no behavior.
+                await conn.query('INSERT INTO core_deployment_mode (id, mode) VALUES (1, ?)', [config.deploymentMode]);
+                logger.warn(
+                    { mode: config.deploymentMode },
+                    'core_deployment_mode had no row (pre-existing deployment) - recorded current DEPLOYMENT_MODE as this database\'s permanent mode'
+                );
+            } else if (rows[0].mode !== config.deploymentMode) {
+                logger.fatal(
+                    { recordedMode: rows[0].mode, configuredMode: config.deploymentMode },
+                    'DEPLOYMENT_MODE in .env does not match the mode this database was installed with. Switching deployment mode requires a fresh install (new database), not an .env edit. Refusing to start.'
+                );
+                process.exitCode = 1;
+                process.exit(1);
+                return;
+            }
+        } catch (err) {
+            logger.fatal({ err }, 'Failed to verify deployment mode at startup');
+            process.exitCode = 1;
+            process.exit(1);
+            return;
+        } finally {
+            if (conn) conn.release();
+        }
+
+        app.listen(PORT, () => {
+            logger.info({ port: PORT, basePath: config.apiBasePath }, 'Server started');
+        });
+    })();
 }
 
 module.exports = app;

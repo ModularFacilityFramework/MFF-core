@@ -44,6 +44,9 @@ coverage/
 scripts/backup.env
 backups/
 
+# Bulk-generated predetermined-mode test accounts (real plaintext passwords + QR codes)
+App_backend/install/predetermined-users-output/
+
 # Installed modules — each one is its own independent git checkout, git
 # clone'd directly to App_frontend/src/core/<id>/ (see
 # App_backend/src/core/setup/routes/modulesManagementRoutes.js) and never

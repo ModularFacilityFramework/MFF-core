@@ -93,24 +93,26 @@ local sudo rights above instead.
 Downloads the tail of `SLURM_CTLD_LOG_PATH` from `SLURM_CONTROLLER_HOST`
 over SSH - same SSH configuration requirement as restarts.
 
-## External API for other modules (coreApi.slurm bridge)
+## External API for other modules
 
-Other modules (e.g. ABCFold) reach this module's Slurm capabilities only
-through a `coreApi.slurm.*` wrapper core builds on its own side - modules
-never call each other directly, same pattern as `coreApi.listRoles()`. This
-section documents the actual HTTP routes that wrapper calls into
-(`backend/routes/slurmApiRoutes.js`, mounted at `/api/slurm/external/*`, a
-router deliberately separate from this module's own UI-facing routes in
-`backend/routes/slurmRoutes.js`), for whoever builds that wrapper.
+Other modules (e.g. ABCFold) reach this module's Slurm capabilities via
+core's generic module-to-module bridge -
+`coreApi.callModule(token, 'slurm', method, path, opts)` (see
+`docs/MFF-Core_module-core-api.md`) - never a Slurm-specific named wrapper.
+Core deliberately doesn't build per-module wrapper functions; `callModule`
+is the one proxy every module uses to reach every other module. This
+section documents the actual HTTP routes that proxy calls into
+(`backend/routes/slurmApiRoutes.js`, mounted at `/api/slurm/external/*` -
+i.e. `path` above is `/external/...` - a router deliberately separate from
+this module's own UI-facing routes in `backend/routes/slurmRoutes.js`).
 
-**Forward the calling user's bearer token** on every request, so
-`authenticateToken`/`requireSlurmAccess` see the real originating user, not
-a service identity - access below is scoped per that specific person, both
-for the Slurm-registration gate and for job ownership. Per ABCFold's
-"never throws" requirement, treat any non-2xx or network error as `null`
-(for the two `GET` lookups) or an empty/failed result (for job routes) -
-never let a failure here propagate as an unhandled exception into the
-caller.
+`callModule` forwards the calling user's own bearer token on every
+request, so `authenticateToken`/`requireSlurmAccess` see the real
+originating user, not a service identity - access below is scoped per that
+specific person, both for the Slurm-registration gate and for job
+ownership. Per `callModule`'s own "never throws" contract, it always
+resolves to `{ ok, status, error }` - a caller should check `ok`/`status`
+rather than assume a thrown exception ever happens on their end.
 
 ### Access gate
 
@@ -141,10 +143,10 @@ policy is genuinely undefined at that point, not an error.
 Array of `{ name, nodes, gpusPerNode, gpuModel, gres, gpuMemoryGB }` - which
 partitions actually have GPUs, and what they are. `nodes` is this
 partition's GPU node count (this route already only returns partitions
-that have GPU nodes at all) - named to match ABCFold's
-`coreApi.slurm.listPartitions()` contract exactly, so core's wrapper can
-pass this straight through with no reshaping. `gpuMemoryGB` is `null` until
-an admin enters that model's memory size on the Job Profiles tab (table
+that have GPU nodes at all) - named to match ABCFold's own expected
+partition-listing shape exactly, so it needs no reshaping on ABCFold's
+side. `gpuMemoryGB` is `null` until an admin enters that model's memory
+size on the Job Profiles tab (table
 `slurm_gpu_model`) - Slurm itself never reports GPU memory size anywhere.
 
 ### `POST /jobs`
@@ -153,35 +155,34 @@ Submits a job on the calling user's behalf. Body:
 
 ```json
 {
-  "scriptContent": "#!/bin/bash\n...",
-  "inputFiles": [{ "filename": "input.pdb", "content": "..." }],
+  "workDir": "/abs/path/to/an/already-prepared/job/directory",
   "jobName": "optional label"
 }
 ```
 
-**The calling user's own workspace is resolved by this route itself**, via
-`coreApi.getUserWorkspacePath(req.user)` -> `{ active: boolean, path?:
-string }` - never something a caller passes in, and never something this
-module provisions or assumes a default for, same "requires, never
-provisions" boundary as `SLURM_SSH_KEY_PATH` above. `active: false` (for
-any reason - account never provisioned, storage backend down, etc.) gets a
-flat `503 { error: 'Workspace storage is not available for this user.' }`
-before anything else runs - a caller of this module's own API doesn't need
-core's internal reason vocabulary, just "not available right now". When
-active, this module creates its own `abcfold/<uuid>/` subfolder inside
-`path` per job, so its job directories stay separate from anything else
-already living in that user's space. That path must be readable by every
-compute node too (the job's script/input files need to exist wherever it
-actually runs) - core's responsibility, not this module's.
+**This module never creates, writes into, or reads any file or directory
+itself.** `workDir` must already exist and already contain a `submit.sh`
+script (`backend/services/slurmJobs.js`'s `SCRIPT_FILENAME`) plus any input
+files the job needs - written there by the caller (ultimately core's
+responsibility, same "requires, never provisions" boundary as
+`SLURM_SSH_KEY_PATH` above) *before* calling this route. This module treats
+`workDir` as an opaque string, passed straight through to `sbatch --chdir`
+- exactly like a node name or job ID, never composed, created, or read by
+this module. `workDir` must be readable by every compute node too (the
+job's script/input files need to exist wherever it actually runs).
 
-The job's stdout/stderr are always written as fixed filenames -
-`slurm.out` / `slurm.err` - inside that per-job directory (via `sbatch
---output=... --error=...`), regardless of what the submitted script itself
-does or doesn't set, so this module always knows exactly where to find
-them for the download routes below. Response: `{ "jobId": 12345 }`. Every
-submission is recorded in `slurm_submitted_job` (who submitted it, its
-working directory) - this is what lets the routes below scope access to
-"your own jobs only".
+The job's stdout/stderr are always written as fixed filenames - `slurm.out`
+/ `slurm.err` - inside `workDir` (via `sbatch --output=... --error=...`),
+regardless of what the submitted script itself does or doesn't set, so
+whoever owns `workDir` always knows exactly where to find them. Response:
+`{ "jobId": 12345 }`. Every submission is recorded in `slurm_submitted_job`
+(who submitted it, the `workDir` string it was given) - audit/ownership
+metadata only, never read back off disk by this module.
+
+**This module provides no file-listing/download routes** - it never reads
+`workDir`'s contents, so it can't serve them back either. Whoever
+provisions `workDir` (core) owns serving its contents to a caller, if
+that's needed.
 
 ### `GET /jobs/:jobId`
 
@@ -191,19 +192,3 @@ completed/failed jobs, unlike `squeue`). Scoped to that job's original
 submitter or an mff-core admin - `403 { error: 'Not your job', ... }`
 otherwise, `404 { error: 'Unknown job', ... }` if `jobId` was never
 submitted through this API at all.
-
-### `GET /jobs/:jobId/files`
-
-Array of filenames actually present in that job's working directory right
-now (always includes `slurm.out`/`slurm.err` once the job has produced any
-output, plus whatever else the job itself wrote) - lets a caller present a
-picklist of what's actually downloadable before the user decides what they
-want. Same ownership scoping as the status route above.
-
-### `GET /jobs/:jobId/files/:filename`
-
-Downloads one specific file the user picked from the list above (raw
-bytes, `Content-Disposition: attachment`). `filename` must be a plain
-single path segment (letters/digits/`.`/`_`/`-` only) - anything else,
-including any path-traversal attempt, is rejected with `400`. Same
-ownership scoping as the status route above.

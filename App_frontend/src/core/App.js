@@ -49,9 +49,13 @@ const CollaborationPage = lazy(() => import('./CollaborationPage.js'));
 function App() {
     // Browser tab title otherwise stays permanently as CRA's public/index.html
     // default ("React App") — nothing else in the app ever sets document.title.
+    // Default 'standard' reproduces today's exact behavior (register route shown)
+    // until the fetch resolves - see docs/MFF-Core_predetermined-mode.md.
+    const [deploymentMode, setDeploymentMode] = useState('standard');
     useEffect(() => {
         getConfig().then(config => {
             if (config.bannerTitle) document.title = config.bannerTitle;
+            setDeploymentMode(config.deploymentMode || 'standard');
         });
     }, []);
 
@@ -87,7 +91,11 @@ function App() {
                             <Routes>
                                 {/* Public routes */}
                                 <Route path="/login" element={<LoginPage />} />
-                                <Route path="/register" element={<RegisterWrapper />} />
+                                {/* Self-registration doesn't exist in predetermined-mode deployments -
+                                    accounts come only from install/generate-predetermined-users.js. */}
+                                {deploymentMode !== 'predetermined' && (
+                                    <Route path="/register" element={<RegisterWrapper />} />
+                                )}
                                 <Route path="/reset" element={<ResetWrapper />} />
 
                                 {/* Protected routes */}

@@ -47,6 +47,7 @@ Auth & Security
 - `JWT_REFRESH_EXPIRES_IN` (default `7d`)
 - `DATA_ENCRYPTION_KEY` (secret) — must be exactly 32 bytes, base64 or hex encoded (`openssl rand -base64 32`); used to encrypt MFA secrets and file contents at rest. The app throws at startup if this isn't a conforming 32-byte key — there is no silent hash-fallback.
 - `SUPERUSER_ROLE` — role name that bypasses all `checkRole()` permission checks (break-glass superuser). Leave unset/empty to disable this bypass entirely.
+- `DEPLOYMENT_MODE` (default `standard`) — `standard` or `predetermined`, decided once at install time, enforced against the database afterward (changing it on an existing deployment makes the backend refuse to start). See `docs/MFF-Core_predetermined-mode.md`.
 - `CORS_ORIGINS` — see above
 - `ENABLE_METRICS` (`true`/`false`) — expose `/api/metrics`
 - `LOG_LEVEL` — defaults to `debug` in development, `info` in production

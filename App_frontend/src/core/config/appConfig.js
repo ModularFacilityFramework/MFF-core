@@ -8,7 +8,8 @@ let configPromise = null;
 const DEFAULT_CONFIG = {
   appName: process.env.REACT_APP_NAME || 'Loading...',
   bannerTitle: process.env.REACT_APP_BANNER_TITLE || 'Loading...',
-  apiBasePath: process.env.REACT_APP_API_BASE_PATH || '/api'
+  apiBasePath: process.env.REACT_APP_API_BASE_PATH || '/api',
+  deploymentMode: 'standard'
 };
 
 /**

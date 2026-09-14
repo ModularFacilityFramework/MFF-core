@@ -113,6 +113,13 @@ Normalized many-to-many between users and roles — `role_id` is a foreign key, 
 
 ## Core domain
 
+### core_deployment_mode
+- id TINYINT PK, fixed at 1 (single row only)
+- mode ENUM('standard','predetermined') NOT NULL
+- set_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+
+Written once by `install/setup-database.js`, never updated afterward. See `docs/MFF-Core_predetermined-mode.md`.
+
 ### core_file_uploads
 - id BIGINT PK
 - file_name VARCHAR(255) NOT NULL (stored filename on disk)

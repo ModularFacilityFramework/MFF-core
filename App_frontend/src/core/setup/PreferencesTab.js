@@ -11,7 +11,7 @@ function PreferencesTab({ userData, accessiblePages = {} }) {
 
     // Sub-section navigation
     const [activeSubTab, setActiveSubTab] = useState(() => {
-        return localStorage.getItem(nsKey(nsKey('preferencesActiveSubTab'))) || 'notifications';
+        return localStorage.getItem(nsKey('preferencesActiveSubTab')) || 'notifications';
     });
 
     const [preferences, setPreferences] = useState({

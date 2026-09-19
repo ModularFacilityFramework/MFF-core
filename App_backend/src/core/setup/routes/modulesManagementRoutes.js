@@ -18,6 +18,7 @@ const path = require('path');
 const { spawnSync } = require('child_process');
 const router = express.Router();
 const { authenticateToken, checkRole } = require('../../middleware/auth');
+const config = require('../../config/app');
 const { modulesDir } = require('../../services/moduleLoader');
 const { getModules } = require('../../services/moduleRegistry');
 const { ensureModuleDatabase, resetModuleDatabase, backupsDir } = require('../../services/moduleDatabaseProvisioner');
@@ -73,10 +74,18 @@ const staffOnly = [authenticateToken, checkRole(['developer', 'administrator'])]
 // Returned alongside any action that changes what's on disk but needs a
 // restart/rebuild to actually take effect in the running app - as a
 // standalone `command` field (PreferencesTab.js renders it in a real
-// copy-to-clipboard box), not just folded into the prose message. mff-core-
-// backend is this repo's own documented default systemd unit name (see
-// README.md); a deployment that renamed its unit substitutes its own name.
-const RESTART_REBUILD_COMMAND = 'sudo systemctl restart mff-core-backend.service && npm run build';
+// copy-to-clipboard box), not just folded into the prose message.
+// config.systemdServiceName (SYSTEMD_SERVICE_NAME in this deployment's own
+// .env, see config/app.js) is what makes this correct on a host running more
+// than one mff-core deployment - each has its own systemd unit, and there's
+// no way to detect which one this process actually is at runtime, so it has
+// to be configured, not hardcoded. Confirmed as a real bug on the production
+// pandda2-inspect deployment: the previous hardcoded 'mff-core-backend.service'
+// pointed at a completely different deployment's unit on the same host, so
+// following the shown command silently restarted the wrong backend.
+function restartRebuildCommand() {
+    return `sudo systemctl restart ${config.systemdServiceName} && npm run build`;
+}
 
 // GET /modules-management/available - registry entries not yet installed.
 // "Not yet installed" means not yet registered (not in getModules()) - that's
@@ -209,7 +218,7 @@ router.post('/:id/install', ...staffOnly, async (req, res) => {
     res.json({
         success: true,
         message: `Installed '${id}', its dependencies, and provisioned its database. Restart the backend and rebuild the frontend to pick it up:`,
-        command: RESTART_REBUILD_COMMAND
+        command: restartRebuildCommand()
     });
 });
 
@@ -289,7 +298,7 @@ router.post('/:id/update', ...staffOnly, async (req, res) => {
     res.json({
         success: true,
         message: `Updated '${id}'. ${dbMessage} Restart the backend and rebuild the frontend to pick it up:`,
-        command: RESTART_REBUILD_COMMAND,
+        command: restartRebuildCommand(),
         output: result.stdout
     });
 });
@@ -380,7 +389,7 @@ router.post('/:id/remove', ...staffOnly, async (req, res) => {
         message: `Removed '${id}' - its database, user, and cloned folder were deleted.` +
             (backupFile ? ' A backup was saved before removal - download it below if you need it.' : '') +
             ` It's still mounted in the currently-running app until you run this:`,
-        command: RESTART_REBUILD_COMMAND,
+        command: restartRebuildCommand(),
         backupFile: backupFile ? path.basename(backupFile) : null
     });
 });

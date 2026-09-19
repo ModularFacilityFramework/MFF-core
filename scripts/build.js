@@ -24,13 +24,20 @@ const { spawnSync } = require('child_process');
 const repoRoot = path.join(__dirname, '..');
 const envPath = path.join(repoRoot, 'App_backend', '.env');
 
+// Matches dotenv's own last-value-wins behavior for a duplicate key (dotenv is
+// what App_backend/src/core/config/app.js actually uses to read this same file)
+// - this function used to return on the first match, which silently disagreed
+// with the backend whenever a key appeared twice in .env (e.g. edited by
+// appending a corrected line instead of replacing the original one), with no
+// error or warning either side.
 function readEnvVar(name, fallback) {
     if (!fs.existsSync(envPath)) return fallback;
+    let value;
     for (const line of fs.readFileSync(envPath, 'utf8').split('\n')) {
         const match = line.match(new RegExp(`^${name}=(.*)$`));
-        if (match) return match[1].trim() || fallback;
+        if (match) value = match[1].trim();
     }
-    return fallback;
+    return value || fallback;
 }
 
 const publicUrlPath = readEnvVar('PUBLIC_URL_PATH', '/');

@@ -68,6 +68,10 @@ function writeModuleEnv(moduleDir, { host, user, password, name }) {
     fs.writeFileSync(envPath, contents, { mode: 0o600 });
 }
 
+// connectAsProvisioner - shared with dbOpsService.js's own admin-account
+// connections (createReferenceDatabase/dropReferenceDatabase), see that
+// file for what it does and why.
+
 async function provisionFresh({ dbName, dbUser, dbHost, schemaPath, moduleDir }) {
     const adminUser = process.env.DB_PROVISION_USER;
     const adminPassword = process.env.DB_PROVISION_PASSWORD;
@@ -78,7 +82,7 @@ async function provisionFresh({ dbName, dbUser, dbHost, schemaPath, moduleDir })
         );
     }
 
-    const adminConn = await mariadb.createConnection({ host: dbHost, user: adminUser, password: adminPassword });
+    const adminConn = await dbOps.connectAsProvisioner(dbHost, adminUser, adminPassword);
     try {
         const rows = await adminConn.query(
             'SELECT SCHEMA_NAME FROM information_schema.SCHEMATA WHERE SCHEMA_NAME = ?',
@@ -158,7 +162,7 @@ async function resetModuleDatabase(moduleId, moduleDir) {
         }
     }
 
-    const adminConn = await mariadb.createConnection({ host: dbHost, user: adminUser, password: adminPassword });
+    const adminConn = await dbOps.connectAsProvisioner(dbHost, adminUser, adminPassword);
     try {
         await adminConn.query(`DROP DATABASE IF EXISTS \`${dbName}\``);
         await adminConn.query(`DROP USER IF EXISTS '${dbUser}'@'${dbHost}'`);

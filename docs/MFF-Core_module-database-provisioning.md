@@ -4,18 +4,36 @@ Every installed module gets its own dedicated MariaDB database and MariaDB user,
 
 This is separate from core's own database setup (`App_backend/install/setup-database.js`, see `docs/MFF-Core_configuration.md`). That creates core's one database, once, interactively, via `sudo`. This document covers the account that lets the *running backend* provision a *new* database per module, non-interactively, from a button click.
 
-## One-time setup
+## What a module needs to provide (module-developer contract)
+
+Everything below "One-time setup" is ops/admin setup, done once per deployment by whoever runs the server — none of it is something a module's own code does or needs to know about. From a module's own point of view, the entire database contract is one file:
+
+**`backend/db/schema.sql`** — plain `CREATE TABLE IF NOT EXISTS` statements for your module's own tables, conventionally prefixed with your module `id` (matching `tablePrefix` in `module.manifest.json` — see `docs/MFF-Core_module-manifest.md`; not enforced by code, just convention). Never `DROP`, never `ALTER`/`MODIFY` an existing column — see "Schema diffing" below for why that's a hard rule, not a style preference.
+
+That's it. You do not write an install script, a migration runner, or any database-connection code of your own for setup:
+
+- **First Install**: core provisions your module's dedicated database and user automatically, then imports `backend/db/schema.sql` as-is. Your module's `backend/config/database.js` just connects using the `MODULE_DB_*` credentials core writes to your own `.env` (see `docs/MFF-Core_module-core-api.md` for the `dotenv.parse()` requirement there) — you never see or handle the provisioning account, grants, or any of the ops-level detail further down this doc.
+- **Every later Update, or a manual "Apply Schema" click** (Preferences → 🗄️ Database, the Database Management admin page): `backend/db/schema.sql` is re-applied automatically. A genuinely new `CREATE TABLE IF NOT EXISTS` picks up on its own. For a *new column on a table that already exists*, core diffs your live database against a throwaway reference import of your current `schema.sql` and runs the `ALTER TABLE ... ADD COLUMN` for you (see "Schema diffing" below for exactly what it will and won't do automatically).
+
+So: add a table, or add a column to an existing table, by editing `backend/db/schema.sql` and pushing — the next Update (or an admin clicking Apply Schema) picks it up with zero other code. Nothing about accounts, grants, hosts, or `DB_PROVISION_USER` below is a module's concern; it's included here for whoever operates the deployment.
+
+## One-time setup (ops/admin only — not a module concern)
 
 Before the Modules page can install anything, create a dedicated MariaDB account for provisioning. Do this once per deployment (dev sandbox and production separately), via `sudo mysql`:
 
 ```sql
 CREATE USER 'mff_provisioner'@'127.0.0.1' IDENTIFIED BY '<generate one: openssl rand -base64 24>';
-GRANT CREATE ON `mff\_module\_%`.* TO 'mff_provisioner'@'127.0.0.1';
-GRANT ALL PRIVILEGES ON `mff\_module\_%`.* TO 'mff_provisioner'@'127.0.0.1' WITH GRANT OPTION;
-GRANT CREATE USER ON *.* TO 'mff_provisioner'@'127.0.0.1';
+CREATE USER 'mff_provisioner'@'localhost' IDENTIFIED BY '<same password as above>';
+GRANT CREATE ON `mff\_module\_%`.* TO 'mff_provisioner'@'127.0.0.1', 'mff_provisioner'@'localhost';
+GRANT ALL PRIVILEGES ON `mff\_module\_%`.* TO 'mff_provisioner'@'127.0.0.1', 'mff_provisioner'@'localhost' WITH GRANT OPTION;
+GRANT CREATE USER ON *.* TO 'mff_provisioner'@'127.0.0.1', 'mff_provisioner'@'localhost';
 ```
 
 Replace `127.0.0.1` with whatever `DB_HOST` in `App_backend/.env` actually is, on every line — the grant's host must match the address the backend connects *from*, same as core's own `DB_USER` grant.
+
+**Grant both `127.0.0.1` and `localhost`, even if `DB_HOST` is only ever one of them.** MariaDB does grant-matching against the *resolved* hostname of the connecting peer, not necessarily the literal string the client dialed — unless the server has `skip-name-resolve` enabled, a TCP connection to `127.0.0.1` commonly gets reverse-resolved to `localhost` for ACL-matching purposes (via `/etc/hosts`), so `moduleDatabaseProvisioner.js` connecting with `host: '127.0.0.1'` can still be rejected as `Access denied for user '...'@'localhost'`. Granting both hosts up front avoids chasing this live.
+
+**If this MariaDB server already hosts another MFF-core deployment, use a deployment-distinct username, not `mff_provisioner` again.** Two independent deployments sharing one physical MariaDB server and both using the literal username `mff_provisioner` collide the moment the same instance is created for both — `'mff_provisioner'@'localhost'` (or `@'127.0.0.1'`) can only ever be one account with one password, so the second deployment's `CREATE USER` fails with "already exists" against the first deployment's account and password. Name it after the deployment instead, e.g. `mff_provisioner_<deployment>` (`mff_provisioner_pandda2inspect`, `mff_provisioner_maincore`), and use that same name consistently in that deployment's own `App_backend/.env`.
 
 The escaped underscores (`\_`) matter — unescaped, `_` is a single-character SQL wildcard, so `mff_module_%` unescaped could also match unrelated names. Escaped, this account's `CREATE`/`GRANT` privileges are structurally confined to databases named `mff_module_*` — it cannot create, drop, read, or write to core's own database or any other database already on the server (including any unrelated databases this MariaDB server might also host).
 

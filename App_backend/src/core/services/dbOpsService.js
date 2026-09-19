@@ -56,6 +56,40 @@ function backupDatabase({ host, user, password, name }, dir, filePrefix) {
     return dumpFile;
 }
 
+// Wraps mariadb.createConnection for the DB_PROVISION_USER admin account -
+// used by every caller that connects as that account (moduleDatabaseProvisioner.js,
+// and this file's own createReferenceDatabase/dropReferenceDatabase below). An
+// access-denied error here is almost always one of two root causes, not a
+// mystery each time - see "One-time setup" in
+// docs/MFF-Core_module-database-provisioning.md:
+//   1. MariaDB grant-matches a TCP connection against the *resolved* peer
+//      hostname, not necessarily the literal string the driver dialed -
+//      connecting to '127.0.0.1' commonly resolves to 'localhost' for
+//      ACL-matching purposes (via /etc/hosts), so an account only ever
+//      granted for one of the two hosts gets rejected even though DB_HOST
+//      and the grant "look" correct.
+//   2. On a MariaDB server already hosting another MFF-core deployment, a
+//      literal 'mff_provisioner' collides with that other deployment's own
+//      account/password.
+// Rewritten once, here, instead of every caller hitting a bare "Access
+// denied" and having to come ask what it means.
+async function connectAsProvisioner(host, user, password) {
+    try {
+        return await mariadb.createConnection({ host, user, password });
+    } catch (err) {
+        if (err.code === 'ER_ACCESS_DENIED_ERROR' || err.errno === 1045) {
+            throw new Error(
+                `Access denied connecting as DB_PROVISION_USER ('${user}') to host '${host}'. This is almost ` +
+                `always MariaDB grant-matching the connection against a different resolved hostname than DB_HOST ` +
+                `says (commonly 'localhost' even when DB_HOST is '127.0.0.1'), or a username collision with ` +
+                `another MFF-core deployment's own provisioning account on the same MariaDB server. See ` +
+                `"One-time setup" in docs/MFF-Core_module-database-provisioning.md. Original error: ${err.message}`
+            );
+        }
+        throw err;
+    }
+}
+
 // Creates a throwaway database under the DB_PROVISION_USER account and imports
 // schemaPath into it fresh - lets MariaDB itself resolve every column's real,
 // fully-qualified type/default/etc, instead of this codebase trying to regex-parse
@@ -64,7 +98,7 @@ function backupDatabase({ host, user, password, name }, dir, filePrefix) {
 // schemaSyncService.js) - this function does not enforce that itself, it just
 // creates whatever name it's given.
 async function createReferenceDatabase({ host, user, password }, refDbName, schemaPath) {
-    const conn = await mariadb.createConnection({ host, user, password });
+    const conn = await connectAsProvisioner(host, user, password);
     try {
         await conn.query(`CREATE DATABASE \`${refDbName}\``);
     } finally {
@@ -74,7 +108,7 @@ async function createReferenceDatabase({ host, user, password }, refDbName, sche
 }
 
 async function dropReferenceDatabase({ host, user, password }, refDbName) {
-    const conn = await mariadb.createConnection({ host, user, password });
+    const conn = await connectAsProvisioner(host, user, password);
     try {
         await conn.query(`DROP DATABASE IF EXISTS \`${refDbName}\``);
     } finally {
@@ -192,6 +226,7 @@ async function applyColumnAdditions(targetConn, toAdd) {
 module.exports = {
     importSchema,
     backupDatabase,
+    connectAsProvisioner,
     createReferenceDatabase,
     dropReferenceDatabase,
     diffColumns,

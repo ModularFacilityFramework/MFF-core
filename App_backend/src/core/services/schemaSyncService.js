@@ -58,9 +58,9 @@ async function applySchema({ dbConfig, schemaPath, refDbNamePrefix }) {
     const summary = { columnsAdded: [], columnsSkipped: [], errors: [] };
     try {
         await dbOps.createReferenceDatabase(provisionerCreds, refDbName, schemaPath);
-        refConn = await mariadb.createConnection({
-            host: provisionerCreds.host, user: provisionerCreds.user, password: provisionerCreds.password
-        });
+        refConn = await dbOps.connectAsProvisioner(
+            provisionerCreds.host, provisionerCreds.user, provisionerCreds.password
+        );
         const { toAdd, skipped } = await dbOps.diffColumns(targetConn, refConn, dbConfig.name, refDbName);
         summary.columnsSkipped = skipped;
         const { applied, errors } = await dbOps.applyColumnAdditions(targetConn, toAdd);

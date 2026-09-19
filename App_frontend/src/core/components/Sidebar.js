@@ -2,6 +2,7 @@ import React from 'react';
 import { useNavigate, useLocation } from 'react-router-dom';
 import { buildFileUrl } from '../api/client';
 import { getMenuPages } from '../moduleSlots';
+import { nsKey } from '../config/storageKeys';
 import styles from '../styles/Sidebar.module.css';
 
 // Guard against 'undefined'/'null' string values stored in localStorage
@@ -34,9 +35,9 @@ function Sidebar({ userData, isDeveloper, activeModules, viewAsRole, setViewAsRo
         }}>
             <div style={{ textAlign: 'center', marginBottom: '10px' }}>
                 {/* User Image */}
-                {buildFileUrl(normalizePath(localStorage.getItem('userImage'))) ? (
+                {buildFileUrl(normalizePath(localStorage.getItem(nsKey('userImage')))) ? (
                     <img
-                        src={buildFileUrl(normalizePath(localStorage.getItem('userImage')))}
+                        src={buildFileUrl(normalizePath(localStorage.getItem(nsKey('userImage'))))}
                         alt="User Profile"
                         style={{
                             width: '40px',
@@ -60,7 +61,7 @@ function Sidebar({ userData, isDeveloper, activeModules, viewAsRole, setViewAsRo
                     borderRadius: '50%',
                     backgroundColor: '#007bff',
                     color: 'white',
-                    display: localStorage.getItem('userImage') ? 'none' : 'flex',
+                    display: localStorage.getItem(nsKey('userImage')) ? 'none' : 'flex',
                     alignItems: 'center',
                     justifyContent: 'center',
                     fontSize: '14px',

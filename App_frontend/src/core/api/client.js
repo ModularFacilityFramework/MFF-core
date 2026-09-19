@@ -1,4 +1,5 @@
 import axios from 'axios';
+import { ACCESS_TOKEN_KEY, REFRESH_TOKEN_KEY } from '../config/storageKeys';
 
 /**
  * Axios API client configured for the frontend application.
@@ -67,7 +68,7 @@ api.interceptors.request.use((config) => {
   config.baseURL = baseURL;
 
   // Attach Authorization header from localStorage
-  const token = localStorage.getItem('accessToken');
+  const token = localStorage.getItem(ACCESS_TOKEN_KEY);
   if (token) {
     config.headers = config.headers || {};
     config.headers.Authorization = `Bearer ${token}`;
@@ -106,11 +107,11 @@ api.interceptors.response.use(
 
     // If 401, attempt refresh once
     if (response.status === 401 && !config.__isRetry) {
-      const refreshToken = localStorage.getItem('refreshToken');
+      const refreshToken = localStorage.getItem(REFRESH_TOKEN_KEY);
       if (!refreshToken) {
         // No refresh token available: clear any stale tokens and notify app to redirect to /login
-        localStorage.removeItem('accessToken');
-        localStorage.removeItem('refreshToken');
+        localStorage.removeItem(ACCESS_TOKEN_KEY);
+        localStorage.removeItem(REFRESH_TOKEN_KEY);
         try {
           const evt = new Event('app:auth:cleared');
           window.dispatchEvent(evt);
@@ -133,9 +134,9 @@ api.interceptors.response.use(
         const refreshRes = await axios.post(`${baseURL}/auth/refresh`, { refreshToken });
         const { accessToken, refreshToken: newRt } = refreshRes.data || {};
         if (accessToken) {
-          localStorage.setItem('accessToken', accessToken);
+          localStorage.setItem(ACCESS_TOKEN_KEY, accessToken);
         }
-        if (newRt) localStorage.setItem('refreshToken', newRt);
+        if (newRt) localStorage.setItem(REFRESH_TOKEN_KEY, newRt);
         flushQueue(null, accessToken);
         const retry = { ...config, __isRetry: true };
         retry.headers = retry.headers || {};
@@ -144,8 +145,8 @@ api.interceptors.response.use(
       } catch (e) {
         flushQueue(e);
         // Cleanup tokens on hard auth failure
-        localStorage.removeItem('accessToken');
-        localStorage.removeItem('refreshToken');
+        localStorage.removeItem(ACCESS_TOKEN_KEY);
+        localStorage.removeItem(REFRESH_TOKEN_KEY);
         // Notify app that auth has been cleared so UI can redirect to /login
         try {
           const evt = new Event('app:auth:cleared');
@@ -179,7 +180,7 @@ export function buildFileUrl(pathOrFilename) {
   const s = String(pathOrFilename).trim();
   if (!s || /^https?:\/\//i.test(s)) return s;
   const filename = s.split('/').pop();
-  const token = localStorage.getItem('accessToken');
+  const token = localStorage.getItem(ACCESS_TOKEN_KEY);
   const base = getBaseURL();
   return `${base}/files/${filename}${token ? `?token=${encodeURIComponent(token)}` : ''}`;
 }

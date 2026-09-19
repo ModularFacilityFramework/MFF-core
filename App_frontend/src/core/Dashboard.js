@@ -9,6 +9,7 @@ import Feedback from './Feedback.js';
 import AnnouncementsTab from './AnnouncementsTab.js';
 import { useRoles } from './hooks/useRoles';
 import { getDashboardTabs } from './moduleSlots';
+import { nsKey } from './config/storageKeys';
 
 // Tab bar + tab content only - the persistent shell (header, sidebar) lives in
 // components/Layout.js, rendered once by App.js around every protected route.
@@ -20,13 +21,13 @@ function Dashboard() {
 
     // All hooks must be called before any early returns
     const [activeTab, setActiveTab] = useState(() => {
-        return localStorage.getItem('dashboardActiveTab') || 'setup';
+        return localStorage.getItem(nsKey('dashboardActiveTab')) || 'setup';
     });
     const [activeSetupTab, setActiveSetupTab] = useState(() => {
-        return localStorage.getItem('dashboardActiveSetupTab') || 'preferences';
+        return localStorage.getItem(nsKey('dashboardActiveSetupTab')) || 'preferences';
     });
     const [activeSupportTab, setActiveSupportTab] = useState(() => {
-        return localStorage.getItem('dashboardActiveSupportTab') || 'tickets';
+        return localStorage.getItem(nsKey('dashboardActiveSupportTab')) || 'tickets';
     });
     const [users, setUsers] = useState([]);
     const [loading, setLoading] = useState(false);
@@ -90,15 +91,15 @@ function Dashboard() {
 
     // Save active tab to localStorage when it changes
     useEffect(() => {
-        localStorage.setItem('dashboardActiveTab', activeTab);
+        localStorage.setItem(nsKey('dashboardActiveTab'), activeTab);
     }, [activeTab]);
 
     useEffect(() => {
-        localStorage.setItem('dashboardActiveSetupTab', activeSetupTab);
+        localStorage.setItem(nsKey('dashboardActiveSetupTab'), activeSetupTab);
     }, [activeSetupTab]);
 
     useEffect(() => {
-        localStorage.setItem('dashboardActiveSupportTab', activeSupportTab);
+        localStorage.setItem(nsKey('dashboardActiveSupportTab'), activeSupportTab);
     }, [activeSupportTab]);
 
     // Defensive: if userData is not yet available, show a lightweight loader.

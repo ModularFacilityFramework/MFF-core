@@ -4,6 +4,7 @@ import api, { buildFileUrl, buildPublicAssetUrl } from '../api/client';
 import Sidebar from './Sidebar.js';
 import { getConfig } from '../config/appConfig';
 import { getModules } from '../config/modules';
+import { nsKey } from '../config/storageKeys';
 import styles from '../styles/AppLayout.module.css';
 
 // Guard against 'undefined'/'null' string values stored in localStorage
@@ -77,7 +78,7 @@ function Layout({ userData, onLogout }) {
 
         const loadFavicon = async () => {
             try {
-                const cachedFavicon = localStorage.getItem('faviconUrl');
+                const cachedFavicon = localStorage.getItem(nsKey('faviconUrl'));
                 if (cachedFavicon) {
                     updateFavicon(cachedFavicon);
                 }
@@ -87,7 +88,7 @@ function Layout({ userData, onLogout }) {
                     const url = buildPublicAssetUrl(response.data.favicon_path);
 
                     if (url !== cachedFavicon) {
-                        localStorage.setItem('faviconUrl', url);
+                        localStorage.setItem(nsKey('faviconUrl'), url);
                         updateFavicon(url);
                     }
                 }
@@ -196,9 +197,9 @@ function Layout({ userData, onLogout }) {
             <header className={styles.appHeader}>
                 <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
                     {/* Faculty Logo in top left */}
-                    {buildPublicAssetUrl(normalizePath(localStorage.getItem('facultyLogo'))) ? (
+                    {buildPublicAssetUrl(normalizePath(localStorage.getItem(nsKey('facultyLogo')))) ? (
                         <img
-                            src={buildPublicAssetUrl(normalizePath(localStorage.getItem('facultyLogo')))}
+                            src={buildPublicAssetUrl(normalizePath(localStorage.getItem(nsKey('facultyLogo'))))}
                             alt="Faculty Logo"
                             style={{
                                 height: '24px',

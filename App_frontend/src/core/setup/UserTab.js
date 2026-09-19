@@ -1,15 +1,16 @@
 import React, { useState, useEffect } from 'react';
 import UsersManagement from './UsersManagement';
 import GroupsTab from './GroupsTab';
+import { nsKey } from '../config/storageKeys';
 
 function UserTab({ userData }) {
     const [activeUserTab, setActiveUserTab] = useState(() => {
-        return localStorage.getItem('dashboardActiveUserTab') || 'users';
+        return localStorage.getItem(nsKey('dashboardActiveUserTab')) || 'users';
     });
 
     // Save active user tab to localStorage when it changes
     useEffect(() => {
-        localStorage.setItem('dashboardActiveUserTab', activeUserTab);
+        localStorage.setItem(nsKey('dashboardActiveUserTab'), activeUserTab);
     }, [activeUserTab]);
 
     return (

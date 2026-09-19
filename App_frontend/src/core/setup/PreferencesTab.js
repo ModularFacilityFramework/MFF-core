@@ -3,6 +3,7 @@ import api, { buildFileUrl, buildPublicAssetUrl } from '../api/client';
 import { getConfigSync } from '../config/appConfig';
 import { getModules } from '../config/modules';
 import { useRoles } from '../hooks/useRoles';
+import { nsKey } from '../config/storageKeys';
 
 function PreferencesTab({ userData, accessiblePages = {} }) {
     const { canManageUsers, hasAnyRole } = useRoles(userData);
@@ -10,7 +11,7 @@ function PreferencesTab({ userData, accessiblePages = {} }) {
 
     // Sub-section navigation
     const [activeSubTab, setActiveSubTab] = useState(() => {
-        return localStorage.getItem('preferencesActiveSubTab') || 'notifications';
+        return localStorage.getItem(nsKey(nsKey('preferencesActiveSubTab'))) || 'notifications';
     });
 
     const [preferences, setPreferences] = useState({
@@ -49,7 +50,7 @@ function PreferencesTab({ userData, accessiblePages = {} }) {
     // Handle sub-tab changes
     const handleSubTabChange = (subTab) => {
         setActiveSubTab(subTab);
-        localStorage.setItem('preferencesActiveSubTab', subTab);
+        localStorage.setItem(nsKey('preferencesActiveSubTab'), subTab);
     };
 
     const fetchAllUsers = async () => {
@@ -112,11 +113,11 @@ function PreferencesTab({ userData, accessiblePages = {} }) {
                 user_management_user_ids: prefs.user_management_user_ids || ''
             });
 
-            localStorage.removeItem('facultyLogo');
-            localStorage.removeItem('facilityLogo');
-            localStorage.removeItem('userImage');
-            localStorage.removeItem('faviconUrl');
-            localStorage.removeItem('loginLogoUrl');
+            localStorage.removeItem(nsKey('facultyLogo'));
+            localStorage.removeItem(nsKey('facilityLogo'));
+            localStorage.removeItem(nsKey('userImage'));
+            localStorage.removeItem(nsKey('faviconUrl'));
+            localStorage.removeItem(nsKey('loginLogoUrl'));
             setFacultyLogo('');
             setUserImage('');
             setFavicon('');
@@ -125,26 +126,26 @@ function PreferencesTab({ userData, accessiblePages = {} }) {
             if (prefs.faculty_logo_path) {
                 const url = buildPublicAssetUrl(prefs.faculty_logo_path);
                 setFacultyLogo(url);
-                localStorage.setItem('facultyLogo', url);
+                localStorage.setItem(nsKey('facultyLogo'), url);
             }
 
             if (prefs.user_image_path) {
                 const url = buildFileUrl(prefs.user_image_path);
                 setUserImage(url);
-                localStorage.setItem('userImage', url);
+                localStorage.setItem(nsKey('userImage'), url);
             }
 
             if (prefs.favicon_path) {
                 const url = buildPublicAssetUrl(prefs.favicon_path);
                 setFavicon(url);
-                localStorage.setItem('faviconUrl', url);
+                localStorage.setItem(nsKey('faviconUrl'), url);
                 updateFavicon(url);
             }
 
             if (prefs.login_logo_path) {
                 const url = buildPublicAssetUrl(prefs.login_logo_path);
                 setLoginLogo(url);
-                localStorage.setItem('loginLogoUrl', url);
+                localStorage.setItem(nsKey('loginLogoUrl'), url);
             }
 
             setError('');
@@ -181,23 +182,23 @@ function PreferencesTab({ userData, accessiblePages = {} }) {
                 updatedPreferences.faculty_logo_file_id = parseInt(fileId);
                 const url = buildPublicAssetUrl(selectedFile.file_name || selectedFile.file_path);
                 setFacultyLogo(url);
-                localStorage.setItem('facultyLogo', url);
+                localStorage.setItem(nsKey('facultyLogo'), url);
             } else if (type === 'user') {
                 updatedPreferences.user_image_file_id = parseInt(fileId);
                 const url = buildFileUrl(selectedFile.file_name || selectedFile.file_path);
                 setUserImage(url);
-                localStorage.setItem('userImage', url);
+                localStorage.setItem(nsKey('userImage'), url);
             } else if (type === 'favicon') {
                 updatedPreferences.favicon_file_id = parseInt(fileId);
                 const url = buildPublicAssetUrl(selectedFile.file_name || selectedFile.file_path);
                 setFavicon(url);
-                localStorage.setItem('faviconUrl', url);
+                localStorage.setItem(nsKey('faviconUrl'), url);
                 updateFavicon(url);
             } else if (type === 'login') {
                 updatedPreferences.login_logo_file_id = parseInt(fileId);
                 const url = buildPublicAssetUrl(selectedFile.file_name || selectedFile.file_path);
                 setLoginLogo(url);
-                localStorage.setItem('loginLogoUrl', url);
+                localStorage.setItem(nsKey('loginLogoUrl'), url);
             }
 
             setPreferences(updatedPreferences);
@@ -218,15 +219,15 @@ function PreferencesTab({ userData, accessiblePages = {} }) {
         if (type === 'faculty') {
             updatedPreferences.faculty_logo_file_id = null;
             setFacultyLogo('');
-            localStorage.removeItem('facultyLogo');
+            localStorage.removeItem(nsKey('facultyLogo'));
         } else if (type === 'user') {
             updatedPreferences.user_image_file_id = null;
             setUserImage('');
-            localStorage.removeItem('userImage');
+            localStorage.removeItem(nsKey('userImage'));
         } else if (type === 'favicon') {
             updatedPreferences.favicon_file_id = null;
             setFavicon('');
-            localStorage.removeItem('faviconUrl');
+            localStorage.removeItem(nsKey('faviconUrl'));
             // Reset to default favicon
             const { apiBasePath } = getConfigSync();
             const defaultFavicon = `${window.location.origin}${apiBasePath || ''}/favicon.ico`;
@@ -234,7 +235,7 @@ function PreferencesTab({ userData, accessiblePages = {} }) {
         } else if (type === 'login') {
             updatedPreferences.login_logo_file_id = null;
             setLoginLogo('');
-            localStorage.removeItem('loginLogoUrl');
+            localStorage.removeItem(nsKey('loginLogoUrl'));
         }
 
         setPreferences(updatedPreferences);

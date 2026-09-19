@@ -22,15 +22,10 @@ const { modulesDir } = require('../../services/moduleLoader');
 const { getModules } = require('../../services/moduleRegistry');
 const { ensureModuleDatabase, resetModuleDatabase, backupsDir } = require('../../services/moduleDatabaseProvisioner');
 const { normalizeRequires, getRequirementsFor } = require('../../services/moduleManifestFetcher');
+const { discoverModules } = require('../../services/moduleDiscovery');
 
 const MODULE_ID_PATTERN = /^[a-z][a-z0-9_]*$/;
-const registryPath = path.join(__dirname, '..', '..', 'config', 'modulesRegistry.json');
 const repoRoot = path.join(__dirname, '..', '..', '..', '..', '..');
-
-function readRegistry() {
-    if (!fs.existsSync(registryPath)) return [];
-    return JSON.parse(fs.readFileSync(registryPath, 'utf8'));
-}
 
 function appendGitignore(moduleId) {
     const gitignorePath = path.join(repoRoot, '.gitignore');
@@ -93,9 +88,9 @@ const RESTART_REBUILD_COMMAND = 'sudo systemctl restart mff-core-backend.service
 // 409s ("already installed") forever, since that check is fs.existsSync, not
 // "did this actually finish". alreadyCloned tells the frontend to offer
 // Update instead of Install for exactly that stuck state.
-router.get('/available', ...staffOnly, (req, res) => {
+router.get('/available', ...staffOnly, async (req, res) => {
     try {
-        const registry = readRegistry();
+        const { modules: registry, error: discoveryError } = await discoverModules();
         const installedIds = new Set(getModules().map((m) => m.id));
         const available = registry
             .filter((m) => !installedIds.has(m.id))
@@ -112,9 +107,13 @@ router.get('/available', ...staffOnly, (req, res) => {
                 const missingRequirements = requires ? requires.filter((r) => !installedIds.has(r)) : [];
                 return { ...m, alreadyCloned, pendingRestart, requires, requirementsError, missingRequirements };
             });
-        res.json({ success: true, available });
+        // discoveryError means the org-level GitHub listing itself failed (e.g.
+        // no GITHUB_TOKEN) - the list served is whatever was last cached (maybe
+        // empty), and the frontend needs to know it may be stale/incomplete
+        // rather than assume it's a genuinely empty "nothing available".
+        res.json({ success: true, available, discoveryError });
     } catch (err) {
-        res.status(500).json({ success: false, message: 'Failed to read module registry', error: err.message });
+        res.status(500).json({ success: false, message: 'Failed to discover available modules', error: err.message });
     }
 });
 
@@ -127,12 +126,20 @@ router.post('/:id/install', ...staffOnly, async (req, res) => {
 
     let entry;
     try {
-        entry = readRegistry().find((m) => m.id === id);
+        // forceRefresh: Install is rare/consequential enough that trusting up
+        // to 10 minutes of staleness on "does this module still exist on
+        // GitHub" isn't worth it - same reasoning already applied to the
+        // requirements check just below.
+        const { modules, error: discoveryError } = await discoverModules({ forceRefresh: true });
+        if (discoveryError) {
+            return res.status(500).json({ success: false, message: `Failed to discover modules from GitHub: ${discoveryError}` });
+        }
+        entry = modules.find((m) => m.id === id);
     } catch (err) {
-        return res.status(500).json({ success: false, message: `Failed to read module registry: ${err.message}` });
+        return res.status(500).json({ success: false, message: `Failed to discover modules from GitHub: ${err.message}` });
     }
     if (!entry) {
-        return res.status(404).json({ success: false, message: `'${id}' is not in the module registry` });
+        return res.status(404).json({ success: false, message: `'${id}' was not found among this org's module repos on GitHub` });
     }
 
     // Bypasses the cache (forceRefresh) - Install is a rarer, consequential

@@ -31,7 +31,7 @@ Confirmed live, twice, on MariaDB 11.8.6: when `provisionFresh()` (`moduleDataba
 GRANT ALL PRIVILEGES ON `mff_module_<id>`.* TO 'mff_provisioner'@'<host>' WITH GRANT OPTION;
 ```
 
-A convenient way to close this out for every module currently known: run this once for every `id` already in `App_backend/src/core/config/modulesRegistry.json`. A genuinely new module added to the registry later still needs its own one-off line the first time it's installed — Install's error message on failure points back to this section.
+A convenient way to close this out for every module currently known: check the "Available to install" table on Preferences → Modules (or the `ModularFacilityFramework` GitHub org directly) for the current list of module repo ids, and run this once for each. A genuinely new module repo added to the org later still needs its own one-off line the first time it's installed — Install's error message on failure points back to this section.
 
 Confirm the server is MariaDB ≥ 10.4.3 (`SELECT VERSION();`) before relying on this — see "Naming and length limits" below.
 

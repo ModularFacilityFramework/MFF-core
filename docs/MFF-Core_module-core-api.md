@@ -63,7 +63,7 @@ Behavior worth knowing:
 ```js
 const result = await coreApi.callModule(
     req.headers.authorization,      // the CALLING user's own token - never a service/admin identity
-    'slurm',                        // moduleId, exactly as it appears in modulesRegistry.json / getModules()
+    'slurm',                        // moduleId, exactly as it appears in getModules() / the module's own manifest "id"
     'GET',
     '/external/resource-profile',   // relative to that module's own mountPath
     { params: { gpuCount: 2 } }     // optional: { params, body, timeoutMs }

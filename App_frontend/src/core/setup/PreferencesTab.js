@@ -319,6 +319,7 @@ function PreferencesTab({ userData, accessiblePages = {} }) {
     const [modulesLoading, setModulesLoading] = useState(false);
     const [availableModules, setAvailableModules] = useState([]);
     const [availableLoading, setAvailableLoading] = useState(false);
+    const [discoveryError, setDiscoveryError] = useState('');
     const [moduleActionError, setModuleActionError] = useState('');
     const [moduleActionMessage, setModuleActionMessage] = useState('');
     const [moduleActionBusy, setModuleActionBusy] = useState('');
@@ -365,7 +366,10 @@ function PreferencesTab({ userData, accessiblePages = {} }) {
         if (!canManageModules) return;
         setAvailableLoading(true);
         api.get('/modules-management/available')
-            .then(res => setAvailableModules(res.data?.available || []))
+            .then(res => {
+                setAvailableModules(res.data?.available || []);
+                setDiscoveryError(res.data?.discoveryError || '');
+            })
             .catch(err => setModuleActionError(err.response?.data?.message || err.message))
             .finally(() => setAvailableLoading(false));
     };
@@ -744,11 +748,19 @@ function PreferencesTab({ userData, accessiblePages = {} }) {
             {canManageModules && (
                 <div style={{ marginTop: '25px' }}>
                     <h4 style={{ marginBottom: '10px' }}>Available to install</h4>
+                    <p style={{ color: '#666', fontSize: '13px', marginBottom: '10px' }}>
+                        Read live from the ModularFacilityFramework GitHub org — a repo removed there stops showing up here automatically.
+                    </p>
+                    {discoveryError && (
+                        <div style={{ padding: '12px', marginBottom: '10px', color: '#856404', backgroundColor: '#fff3cd', border: '1px solid #ffeeba', borderRadius: '4px', fontSize: '13px' }}>
+                            Could not list modules from GitHub: {discoveryError}
+                        </div>
+                    )}
                     {availableLoading ? (
                         <div style={{ textAlign: 'center', padding: '20px' }}>Loading...</div>
                     ) : availableModules.length === 0 ? (
                         <div style={{ padding: '20px', color: '#999', fontStyle: 'italic', border: '1px solid #ddd', borderRadius: '4px' }}>
-                            Nothing available — every module in the registry is already installed.
+                            {discoveryError ? 'Nothing to show — see the error above.' : 'Nothing available — every module repo on GitHub is already installed.'}
                         </div>
                     ) : (
                         <div style={{ border: '1px solid #ddd', borderRadius: '4px', overflow: 'auto' }}>

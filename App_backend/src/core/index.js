@@ -265,16 +265,35 @@ if (require.main === module) {
         let conn;
         try {
             conn = await pool.getConnection();
+
+            // A deployment that predates this feature (including current
+            // production) never gets core_deployment_mode created just by a
+            // plain `git pull` + rebuild - schema.sql is only actually
+            // re-applied via install/setup-database.js or the Database
+            // Management "Apply Schema" button, neither of which a normal
+            // code deploy runs automatically. Confirmed live: a real
+            // production restart hit ER_NO_SUCH_TABLE here and crash-looped
+            // instead of self-healing, because this used to assume the table
+            // already existed. CREATE TABLE IF NOT EXISTS makes this self-
+            // heal step fully self-contained - it never depends on schema.sql
+            // having been separately applied first.
+            await conn.query(`
+                CREATE TABLE IF NOT EXISTS core_deployment_mode (
+                    id TINYINT NOT NULL PRIMARY KEY DEFAULT 1,
+                    mode ENUM('standard','predetermined') NOT NULL,
+                    set_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+                ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4
+            `);
+
             const rows = await conn.query('SELECT mode FROM core_deployment_mode WHERE id = 1');
 
             if (rows.length === 0) {
                 // No row at all - either a predetermined install whose
                 // setup-database.js run somehow skipped the insert (shouldn't
-                // happen), or, the real case this guards: a deployment that
-                // predates this feature (including current production),
-                // whose schema.sql re-application picked up the new table but
-                // was never re-run through install/setup-database.js. Every
-                // such deployment already IS a standard deployment - config.
+                // happen), or the far more common case: the table above was
+                // just created fresh (or existed but was empty) on a
+                // deployment that predates this feature. Every such
+                // deployment already IS a standard deployment - config.
                 // deploymentMode already defaults to 'standard' with no .env
                 // change needed, so recording that now requires zero action
                 // and changes no behavior.

@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { useOutletContext } from 'react-router-dom';
+import { useOutletContext, useSearchParams } from 'react-router-dom';
 import api from './api/client';
 import UserTab from './setup/UserTab.js';
 import PreferencesTab from './setup/PreferencesTab.js';
@@ -20,8 +20,13 @@ function Dashboard() {
     const { userData, activeModules, accessiblePages } = useOutletContext();
 
     // All hooks must be called before any early returns
+    const [searchParams, setSearchParams] = useSearchParams();
+    // ?tab=<key> (e.g. from a Sidebar dashboard-tab shortcut, see moduleSlots.js's
+    // registerDashboardTab sidebarEntry option) wins over the remembered tab on
+    // first render - the whole point is landing on a SPECIFIC tab on request, not
+    // wherever the user happened to leave off.
     const [activeTab, setActiveTab] = useState(() => {
-        return localStorage.getItem(nsKey('dashboardActiveTab')) || 'setup';
+        return searchParams.get('tab') || localStorage.getItem(nsKey('dashboardActiveTab')) || 'setup';
     });
     const [activeSetupTab, setActiveSetupTab] = useState(() => {
         return localStorage.getItem(nsKey('dashboardActiveSetupTab')) || 'preferences';
@@ -93,6 +98,25 @@ function Dashboard() {
     useEffect(() => {
         localStorage.setItem(nsKey('dashboardActiveTab'), activeTab);
     }, [activeTab]);
+
+    // Handles navigating here via ?tab=<key> while Dashboard is already mounted (a
+    // Sidebar dashboard-tab shortcut clicked from one tab to another never
+    // unmounts/remounts Dashboard, just changes the query string) - the useState
+    // initializer above only runs once, so this is what a *second* ?tab= navigation
+    // actually applies. The param is consumed immediately (stripped from the URL)
+    // so it behaves as a one-shot "land on this tab" instruction: manual tab clicks
+    // keep working exactly as before, persisted via localStorage only, and the URL
+    // doesn't stay permanently tied to whichever tab is active.
+    useEffect(() => {
+        const tabParam = searchParams.get('tab');
+        if (!tabParam) return;
+        setActiveTab(tabParam);
+        setSearchParams((prev) => {
+            const next = new URLSearchParams(prev);
+            next.delete('tab');
+            return next;
+        }, { replace: true });
+    }, [searchParams, setSearchParams]);
 
     useEffect(() => {
         localStorage.setItem(nsKey('dashboardActiveSetupTab'), activeSetupTab);

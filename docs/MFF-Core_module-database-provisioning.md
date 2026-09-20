@@ -12,7 +12,8 @@ Everything below "One-time setup" is ops/admin setup, done once per deployment b
 
 That's it. You do not write an install script, a migration runner, or any database-connection code of your own for setup:
 
-- **First Install**: core provisions your module's dedicated database and user automatically, then imports `backend/db/schema.sql` as-is. Your module's `backend/config/database.js` just connects using the `MODULE_DB_*` credentials core writes to your own `.env` (see `docs/MFF-Core_module-core-api.md` for the `dotenv.parse()` requirement there) — you never see or handle the provisioning account, grants, or any of the ops-level detail further down this doc.
+- **First Install**: core provisions your module's dedicated database and user automatically, then imports `backend/db/schema.sql` as-is. Your module's `backend/config/database.js` gets those credentials from core by asking for them — **a module never holds its own `.env`, database credentials included; there is exactly one `.env` in the whole system, `App_backend/.env`, owned by core** (see "MFF architecture rules" in the root `CLAUDE.md`). You never see or handle the provisioning account, grants, or any of the ops-level detail further down this doc.
+  - **Target architecture, not yet implemented — flagged rather than glossed over.** Today, `moduleDatabaseProvisioner.js` still writes those credentials to a module-local `App_frontend/src/core/<id>/.env` (`MODULE_DB_*`), and a module's `database.js` still parses that file directly with `dotenv.parse()`. That mechanism is being replaced with a route core exposes for a module to request its own config values on demand, at which point this section's description above becomes literally true instead of aspirational. Until that lands, follow the "What Install and Update actually do" section below, which describes what the code does today.
 - **Every later Update, or a manual "Apply Schema" click** (Preferences → 🗄️ Database, the Database Management admin page): `backend/db/schema.sql` is re-applied automatically. A genuinely new `CREATE TABLE IF NOT EXISTS` picks up on its own. For a *new column on a table that already exists*, core diffs your live database against a throwaway reference import of your current `schema.sql` and runs the `ALTER TABLE ... ADD COLUMN` for you (see "Schema diffing" below for exactly what it will and won't do automatically).
 
 So: add a table, or add a column to an existing table, by editing `backend/db/schema.sql` and pushing — the next Update (or an admin clicking Apply Schema) picks it up with zero other code. Nothing about accounts, grants, hosts, or `DB_PROVISION_USER` below is a module's concern; it's included here for whoever operates the deployment.
@@ -61,6 +62,8 @@ DB_PROVISION_PASSWORD=<the password you generated above>
 Leave both unset if you don't plan to install modules — Install/Update will return a clear error instead of a cryptic MariaDB failure.
 
 ## What Install and Update actually do
+
+**This section describes what the code does today — the module-local `.env` it writes is the legacy mechanism being replaced (see "What a module needs to provide" above); it is not the target architecture, and it's documented here only because it's still what actually runs.**
 
 `App_frontend/src/core/<id>/` is the module's **one and only checkout** — Install's `git clone` writes it there once, and every later Update is a plain `git pull` in that same directory, never a re-clone. There is no separate build/deploy copy anywhere else: this is the exact tree CRA compiles the frontend half from and the exact tree the backend `require()`s the backend half from directly (see `moduleLoader.js`'s own file-header comment for why there's deliberately no second copy).
 

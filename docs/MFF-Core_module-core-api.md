@@ -121,6 +121,12 @@ const { items, total } = await coreApi.getAllUsers({ search: 'smith', sortBy: 'u
 ```
 Thin, full pass-through to `GET /users` — same admin-only role gate, same pagination/search/sort query params that endpoint already supports (`page`, `limit`, `sortBy`, `sortDir`, `search`). It is **not** a new capability — a module could already reach this exact endpoint via `coreApi.apiGet('/users', { params })`; this is purely a named, documented shortcut. It inherits whatever the *current* logged-in user is actually allowed to see — a non-administrator calling this gets the same 403 core's own UI would get.
 
+## Planned, not yet implemented: module-specific config
+
+Per `CLAUDE.md`'s "MFF architecture rules" (`- There is exactly one .env file in the entire system: App_backend/.env`), a module is not meant to hold any `.env` of its own — including its own database credentials. The intended replacement is a `coreApi` function (backend) that lets a module ask core for its own config values on request, backed by core's single `App_backend/.env` (module-specific keys namespaced there somehow, e.g. `MODULE_<ID>_<KEY>`), rather than a module reading a local file with `dotenv.parse()`.
+
+This is **not in the `coreApi` shape above** because that section is the literal, current object — this one is a placeholder for the next piece of work, not something a module can call today. `moduleDatabaseProvisioner.js` still writes `MODULE_DB_*` to a module-local `.env`, and SLURM/ABCFold still read their own module-local `.env` for other config (see `docs/MFF-Core_module-database-provisioning.md` and `docs/MFF-Module-SLURM_slurm-config.md`) — both legacy, both pending migration once this lands.
+
 ## Why nothing here is duplicated
 
 `listRoles`/`getAllRoles` are two different functions (backend vs. frontend) but both ultimately resolve to the exact same query (`SELECT role FROM setup_roles`) via `App_backend/src/core/services/rolesService.js` — the backend one calls it directly, the frontend one calls the one HTTP endpoint that also calls it. There is exactly one place this query is written, `GET /files/available-roles` and `coreApi.listRoles()` both use it — this was true before this feature existed for `/files/available-roles`, and stays true now.

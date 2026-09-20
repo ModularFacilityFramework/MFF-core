@@ -22,6 +22,7 @@ const fs = require('fs');
 const path = require('path');
 const { registerModule } = require('./moduleRegistry');
 const { normalizeRequires } = require('./moduleManifestFetcher');
+const { getModuleConfig } = require('./moduleConfigService');
 
 // The one true location a module's code lives at - see file header comment.
 function modulesDir() {
@@ -73,8 +74,15 @@ function loadModules(app, coreApi) {
         );
       }
 
+      // getModuleConfig bound to this exact module's own id, before register()
+      // ever runs - a module can only ever see its own MODULE_<ID>_* namespace
+      // in App_backend/.env, never another module's or core's own secrets. See
+      // moduleConfigService.js for why this exists.
       const register = require(path.join(moduleDir, manifest.backendEntry));
-      const { router, moduleId, label } = register(coreApi);
+      const { router, moduleId, label } = register({
+        ...coreApi,
+        getModuleConfig: () => getModuleConfig(manifest.id)
+      });
 
       if (moduleId !== manifest.id) {
         throw new Error(

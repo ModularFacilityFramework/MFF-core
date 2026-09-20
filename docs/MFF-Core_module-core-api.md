@@ -14,6 +14,7 @@ This is the exhaustive, current `coreApi` object a module receives — not a sum
     listUsers,                            // () => Promise<Array<{id, username, email, first_name, last_name, status, roles: string[]}>>
     getUserWorkspacePath,                 // (user) => Promise<{active, path, reason}> - see below
     callModule,                           // (token, moduleId, method, path, opts) => Promise<{ok, status, data, error}> - see below
+    getModuleConfig,                      // () => Record<string, string> - see below
     apiBasePath,                          // e.g. "/mff-api" - the prefix your own routes are mounted under
     config: {
         apiBasePath, appName, bannerTitle, superuserRole, nodeEnv
@@ -79,6 +80,23 @@ Behavior worth knowing:
 - **`token` is yours to extract and pass through** — typically just `req.headers.authorization` from the request your own route handler is already inside. The target module's own `authenticateToken`/`checkRole` and any per-user ownership logic apply exactly as if that user had called it directly — `callModule` grants no elevated access of its own.
 - **A named, convenient wrapper around a specific module's API (e.g. `slurm.getResourceProfile()`) is not something core provides** — that naming and interpretation of that module's specific status codes/error messages belongs to whichever module wants to call it, built in that module's own repo on top of this primitive. See `docs/MFF-Core_module-core-api.md`'s companion handoff spec (given separately) for a worked example.
 
+### `getModuleConfig()` — your own non-database config, from core's one `.env`
+
+```js
+const cfg = coreApi.getModuleConfig();
+// e.g. for module id "pandda2inspect", reads MODULE_PANDDA2INSPECT_* from
+// App_backend/.env and hands back { APP_URL: '...', APP_DIR: '...', ... }
+// with the MODULE_PANDDA2INSPECT_ prefix already stripped
+```
+
+Per `CLAUDE.md`'s "MFF architecture rules" — exactly one `.env` in the entire system, `App_backend/.env`, owned by core — this is how a module gets any config value that isn't a database credential (its own database credentials are a separate, still-legacy mechanism, see `docs/MFF-Core_module-database-provisioning.md`). An admin adds the value directly to `App_backend/.env`, namespaced `MODULE_<ID>_<KEY>` (module id upper-cased, e.g. `MODULE_PANDDA2INSPECT_APP_URL=https://...`) — there is no second file to put it in by mistake, and restarting core's own backend (the one this module is loaded into) is the same restart an Install/Update already tells the admin to run, not a separate step.
+
+Behavior worth knowing:
+- **Takes no arguments.** `moduleLoader.js` binds this to your own module's `id` (from its `module.manifest.json`, validated against your folder name before your `register()` ever runs) before handing you `coreApi` — you cannot pass a different module's id and read its values; there is no argument to do that with.
+- **Only your own namespace, never raw `process.env`.** You get back exactly the `MODULE_<YOUR_ID>_*` keys that exist, prefix stripped, as a plain object — never core's own secrets (JWT keys, `DB_PASSWORD`, another module's values), matching the same "deliberately curated subset" principle every other `coreApi` entry follows.
+- **Returns `{}` if nothing is set**, never `null`/`undefined`/an exception — check for the specific keys you need (`cfg.APP_URL === undefined` means unset), same "never throws" convention as `callModule`/`getUserWorkspacePath`.
+- **Read at the moment you call it, not cached at module load** — but since it reads `process.env`, which is only populated once at process startup (`dotenv.config()`), a value added to `App_backend/.env` still needs a backend restart before a call to `getModuleConfig()` sees it. This removes the "wrong file" class of error, not the "needs a restart" one.
+
 ### `pool` caveat
 
 You get core's raw connection pool because some things (like the two functions above, before they existed) had no other way to be built. Prefer `listRoles()`/`listUsers()`/`checkRole()` over querying `setup_users`/`setup_roles` directly yourself — core's own schema can change; these three functions are the stable contract, raw SQL against core's tables isn't.
@@ -121,11 +139,11 @@ const { items, total } = await coreApi.getAllUsers({ search: 'smith', sortBy: 'u
 ```
 Thin, full pass-through to `GET /users` — same admin-only role gate, same pagination/search/sort query params that endpoint already supports (`page`, `limit`, `sortBy`, `sortDir`, `search`). It is **not** a new capability — a module could already reach this exact endpoint via `coreApi.apiGet('/users', { params })`; this is purely a named, documented shortcut. It inherits whatever the *current* logged-in user is actually allowed to see — a non-administrator calling this gets the same 403 core's own UI would get.
 
-## Planned, not yet implemented: module-specific config
+## What's still legacy: database credentials specifically
 
-Per `CLAUDE.md`'s "MFF architecture rules" (`- There is exactly one .env file in the entire system: App_backend/.env`), a module is not meant to hold any `.env` of its own — including its own database credentials. The intended replacement is a `coreApi` function (backend) that lets a module ask core for its own config values on request, backed by core's single `App_backend/.env` (module-specific keys namespaced there somehow, e.g. `MODULE_<ID>_<KEY>`), rather than a module reading a local file with `dotenv.parse()`.
+`getModuleConfig()` above closes the general case — any non-database config a module needs. It does **not** yet cover database credentials: `moduleDatabaseProvisioner.js` still writes `MODULE_DB_*` to a module-local `App_frontend/src/core/<id>/.env` on first Install, and a module's `backend/config/database.js` still reads that file directly with `dotenv.parse()` (see `docs/MFF-Core_module-database-provisioning.md`). Migrating that to the same `App_backend/.env`-backed mechanism is real, separate work (the provisioner would need to write into core's own live `.env` instead of a module-local file) — not done in this pass, and not something already-installed modules pick up automatically once it is; that's its own future change.
 
-This is **not in the `coreApi` shape above** because that section is the literal, current object — this one is a placeholder for the next piece of work, not something a module can call today. `moduleDatabaseProvisioner.js` still writes `MODULE_DB_*` to a module-local `.env`, and SLURM/ABCFold still read their own module-local `.env` for other config (see `docs/MFF-Core_module-database-provisioning.md` and `docs/MFF-Module-SLURM_slurm-config.md`) — both legacy, both pending migration once this lands.
+**Already-installed modules (SLURM, ABCFold) have not been migrated to `getModuleConfig()` for their own non-database config either** — their code (in their own separate repos) still reads their own module-local `.env` with `dotenv.parse()`, same as before (see `docs/MFF-Module-SLURM_slurm-config.md`). `getModuleConfig()` existing in core doesn't retroactively change what an already-written module's code does; each module's own repo has to be updated to call it instead — core-repo work stops at providing the mechanism.
 
 ## Why nothing here is duplicated
 

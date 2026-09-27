@@ -39,6 +39,15 @@ MODULE_SLURM_SSH_USER=slurm
 
 Then restart core's own backend for this deployment. `process.env` is only populated once, at process startup (`dotenv.config()`) — a value added to `App_backend/.env` while the backend is already running isn't visible to `getModuleConfig()` until the next restart. This is the same restart Install/Update already tells the admin to run after any module change — not a separate step, not a new requirement.
 
+## Some values are provisioned automatically — a module MUST declare which
+
+A module declares its own config keys in `module.manifest.json`'s `config` array (see `docs/MFF-Core_module-manifest.md`). Install and Update read it and act on each entry:
+
+- **`{ key, generate: "secret" }`** — core generates the value itself (a random token, nothing a human needs to know) and writes it, zero manual step, ever.
+- **`{ key, required: true, description }`** — core cannot generate this (a hostname, a token issued by something external) — Install/Update's response names exactly which required keys are still unset, instead of the module silently not working with no indication why.
+
+This does not change anything above — it's still one file, still `MODULE_<ID>_<KEY>`, still read via `getModuleConfig()`. It only removes the need for a human to run CLI commands or hand-edit `App_backend/.env` for the values core is *able* to supply itself.
+
 ## Why this exists (brief)
 
 Before this, a module could hold its own `.env` (`App_frontend/src/core/<id>/.env`). In practice this produced two real, repeated production failures:

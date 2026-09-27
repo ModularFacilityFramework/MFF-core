@@ -22,6 +22,7 @@ const config = require('../../config/app');
 const { modulesDir } = require('../../services/moduleLoader');
 const { getModules } = require('../../services/moduleRegistry');
 const { ensureModuleDatabase, resetModuleDatabase, backupsDir, readModuleDbCredentials } = require('../../services/moduleDatabaseProvisioner');
+const { ensureModuleConfig } = require('../../services/moduleConfigService');
 const { normalizeRequires, getRequirementsFor } = require('../../services/moduleManifestFetcher');
 const { discoverModules } = require('../../services/moduleDiscovery');
 
@@ -216,10 +217,33 @@ router.post('/:id/install', ...staffOnly, async (req, res) => {
         });
     }
 
+    // ensureModuleConfig() reads the same manifest.json already validated above -
+    // generates any secret-type config keys the module declared, and reports back
+    // any required key still missing (a fact only a human knows, e.g. a hostname)
+    // so the admin sees exactly what's needed instead of the module silently not
+    // working. See docs/MFF-Core_module-manifest.md's "config" field.
+    let configResult = { generated: [], missingRequired: [] };
+    try {
+        const manifest = JSON.parse(fs.readFileSync(path.join(targetPath, 'module.manifest.json'), 'utf8'));
+        configResult = ensureModuleConfig(id, manifest);
+    } catch (err) {
+        // A missing/unparsable manifest would already have failed npm install/DB
+        // provisioning above - this catch only guards ensureModuleConfig() itself
+        // misbehaving on a malformed `config` array, which must not block an
+        // otherwise-successful install.
+        configResult.configError = err.message;
+    }
+
+    const missingNote = configResult.missingRequired.length > 0
+        ? ` Still needs these config values before it will work: ${configResult.missingRequired.map((m) => m.key).join(', ')} (see MODULE_${id.toUpperCase()}_<KEY> in App_backend/.env).`
+        : '';
+
     res.json({
         success: true,
-        message: `Installed '${id}', its dependencies, and provisioned its database. Restart the backend and rebuild the frontend to pick it up:`,
-        command: restartRebuildCommand()
+        message: `Installed '${id}', its dependencies, and provisioned its database.${missingNote} Restart the backend and rebuild the frontend to pick it up:`,
+        command: restartRebuildCommand(),
+        configGenerated: configResult.generated,
+        configMissingRequired: configResult.missingRequired
     });
 });
 
@@ -296,11 +320,28 @@ router.post('/:id/update', ...staffOnly, async (req, res) => {
         });
     }
 
+    // Same as Install - generates any not-yet-set secret-type config keys the
+    // just-pulled manifest declares, and reports any required key still missing
+    // (an upstream module version can add new required config, same as it can
+    // add a new `requires` entry above).
+    let configResult = { generated: [], missingRequired: [] };
+    try {
+        const manifest = JSON.parse(fs.readFileSync(path.join(targetPath, 'module.manifest.json'), 'utf8'));
+        configResult = ensureModuleConfig(id, manifest);
+    } catch (err) {
+        configResult.configError = err.message;
+    }
+    const missingNote = configResult.missingRequired.length > 0
+        ? ` Still needs these config values before it will work: ${configResult.missingRequired.map((m) => m.key).join(', ')} (see MODULE_${id.toUpperCase()}_<KEY> in App_backend/.env).`
+        : '';
+
     res.json({
         success: true,
-        message: `Updated '${id}'. ${dbMessage} Restart the backend and rebuild the frontend to pick it up:`,
+        message: `Updated '${id}'. ${dbMessage}${missingNote} Restart the backend and rebuild the frontend to pick it up:`,
         command: restartRebuildCommand(),
-        output: result.stdout
+        output: result.stdout,
+        configGenerated: configResult.generated,
+        configMissingRequired: configResult.missingRequired
     });
 });
 

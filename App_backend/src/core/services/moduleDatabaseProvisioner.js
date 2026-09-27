@@ -34,6 +34,7 @@ const crypto = require('crypto');
 const mariadb = require('mariadb');
 const dbOps = require('./dbOpsService');
 const schemaSyncService = require('./schemaSyncService');
+const coreEnv = require('./coreEnvService');
 
 const MODULE_ID_PATTERN = /^[a-z][a-z0-9_]*$/;
 // mff_module_ is 11 chars; 32 total keeps the derived name safe even on
@@ -65,10 +66,6 @@ function schemaPathFor(moduleDir, manifest) {
     return path.join(moduleDir, path.dirname(manifest.backendEntry), 'db', 'schema.sql');
 }
 
-function coreEnvPath() {
-    return path.join(__dirname, '..', '..', '..', '.env');
-}
-
 // Reads this module's own DB credentials out of core's single App_backend/.env,
 // via process.env (already loaded once at startup by config/database.js's own
 // dotenv.config() call) - never a module-local file. Returns null unless all
@@ -94,16 +91,9 @@ function readModuleDbCredentials(moduleId) {
 // them, same as before.
 function writeModuleDbCredentialsToCoreEnv(moduleId, { host, user, password, name }) {
     const prefix = `MODULE_${moduleId.toUpperCase()}_DB_`;
-    const lines = [`${prefix}HOST=${host}`, `${prefix}USER=${user}`, `${prefix}PASSWORD=${password}`, `${prefix}NAME=${name}`];
-    const envPath = coreEnvPath();
-    const existing = fs.existsSync(envPath) ? fs.readFileSync(envPath, 'utf8') : '';
-    const separator = existing.length > 0 && !existing.endsWith('\n') ? '\n' : '';
-    fs.appendFileSync(envPath, `${separator}${lines.join('\n')}\n`);
-
-    process.env[`${prefix}HOST`] = host;
-    process.env[`${prefix}USER`] = user;
-    process.env[`${prefix}PASSWORD`] = password;
-    process.env[`${prefix}NAME`] = name;
+    coreEnv.appendToCoreEnv({
+        [`${prefix}HOST`]: host, [`${prefix}USER`]: user, [`${prefix}PASSWORD`]: password, [`${prefix}NAME`]: name
+    });
 }
 
 // Mirror of the write above, for Reset/Remove - strips this module's four
@@ -113,18 +103,7 @@ function writeModuleDbCredentialsToCoreEnv(moduleId, { host, user, password, nam
 // whole file (filtering by exact key prefix, never touching any other line's
 // content) rather than appending, since removal can't just add a line.
 function removeModuleDbCredentialsFromCoreEnv(moduleId) {
-    const prefix = `MODULE_${moduleId.toUpperCase()}_DB_`;
-    const envPath = coreEnvPath();
-    if (fs.existsSync(envPath)) {
-        const lines = fs.readFileSync(envPath, 'utf8').split('\n');
-        const kept = lines.filter((line) => !line.startsWith(prefix));
-        fs.writeFileSync(envPath, kept.join('\n'));
-    }
-
-    delete process.env[`${prefix}HOST`];
-    delete process.env[`${prefix}USER`];
-    delete process.env[`${prefix}PASSWORD`];
-    delete process.env[`${prefix}NAME`];
+    coreEnv.removeFromCoreEnvByPrefix(`MODULE_${moduleId.toUpperCase()}_DB_`);
 }
 
 // connectAsProvisioner - shared with dbOpsService.js's own admin-account

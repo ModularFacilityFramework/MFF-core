@@ -11,7 +11,11 @@ The one file that makes a folder under `App_frontend/src/core/` a module: `App_b
   "mountPath": "/yourmodule",
   "backendEntry": "backend/index.js",
   "frontendEntry": "frontend/index.js",
-  "requires": ["otherModuleId"]
+  "requires": ["otherModuleId"],
+  "config": [
+    { "key": "API_TOKEN", "generate": "secret" },
+    { "key": "SOME_HOSTNAME", "required": true, "description": "What this value is for" }
+  ]
 }
 ```
 
@@ -25,6 +29,7 @@ The one file that makes a folder under `App_frontend/src/core/` a module: `App_b
 | `mountPath` | **Backend, read and used.** `app.use(\`${apiBasePath}${manifest.mountPath}\`, router)`. | Your own routes are reachable at `<apiBasePath><mountPath>/...`. |
 | `tablePrefix` | **Not read/enforced anywhere in code.** Only ever appears inside one error-message *string* (the stale-template-copy check), never as `manifest.tablePrefix` in actual logic. | Pure convention (see mff-core's own `CLAUDE.md`, "MFF architecture rules") — collisions are already structurally impossible since every module gets its own dedicated database. Follow it for your own internal consistency, not because core checks it. |
 | `requires` | **Backend, read and enforced.** Optional array of other modules' `id`s. Validated and normalized (`normalizeRequires()` in `moduleManifestFetcher.js`) the same way for an already-installed module (read from the local manifest at backend startup) and a not-yet-installed one (read via a shallow clone of the candidate repo, cached 10 minutes). | Must be a JSON array of non-empty strings if present at all (omit entirely if you have none — the common case). `"core"` and self-references are silently filtered, not errors — every module depends on core implicitly, and self-reference is meaningless. Enforced at Install (refused if any entry isn't already installed), Update (re-checked against the just-pulled manifest), and Remove (refused while any *other* installed module still declares you as a requirement — core determines this purely by reading every installed module's own declared list, never a hardcoded relationship). |
+| `config` | **Backend, read and acted on at Install and Update.** Optional array of `{ key, generate?, required?, description? }` — your declared non-database config keys (see `docs/MFF-Core_env-policy.md` for the mechanism these back). `ensureModuleConfig()` in `moduleConfigService.js` reads it right after your database is provisioned. | Two entry shapes, nothing else does anything: `{ key, generate: "secret" }` — core generates a random value itself (`crypto.randomBytes`) and writes it to `App_backend/.env` as `MODULE_<ID>_<KEY>`, only if that key isn't already set (never overwrites — safe to re-run on every Update). `{ key, required: true, description }` — core cannot supply this (a hostname, an external token, anything only a human knows); if unset, Install/Update's response names it and includes `description`, so the admin sees exactly what to add and why, instead of finding out later that the module silently doesn't work. An entry with neither `generate` nor `required` is accepted but ignored — purely documentary. Read your own values back via `coreApi.getModuleConfig()` (`docs/MFF-Core_module-core-api.md`), never a file — this field only controls what Install/Update *provisions*, not how your own code reads it back. |
 
 ## Validation failure behavior
 

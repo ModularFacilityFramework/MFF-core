@@ -147,10 +147,6 @@ Thin, full pass-through to `GET /users` — same admin-only role gate, same pagi
 const { DB_HOST, DB_USER, DB_PASSWORD, DB_NAME } = coreApi.getModuleConfig();
 ```
 
-**Already-installed modules need a one-time manual migration.** A module installed before this change has its credentials sitting in an old module-local `App_frontend/src/core/<id>/.env` (unprefixed `MODULE_DB_*`) — `getModuleConfig()`/`readModuleDbCredentials()` won't find them there. See `docs/MFF-Core_module-database-provisioning.md`'s "Migrating an already-installed module" note before running Update on SLURM or ABCFold for the first time after this change.
-
-**Already-installed modules (SLURM, ABCFold) have not been migrated to `getModuleConfig()` for their own non-database config either** — their code (in their own separate repos) still reads their own module-local `.env` with `dotenv.parse()`, same as before (see `docs/MFF-Module-SLURM_slurm-config.md`). `getModuleConfig()` existing in core doesn't retroactively change what an already-written module's code does; each module's own repo has to be updated to call it instead — core-repo work stops at providing the mechanism.
-
 ## Why nothing here is duplicated
 
 `listRoles`/`getAllRoles` are two different functions (backend vs. frontend) but both ultimately resolve to the exact same query (`SELECT role FROM setup_roles`) via `App_backend/src/core/services/rolesService.js` — the backend one calls it directly, the frontend one calls the one HTTP endpoint that also calls it. There is exactly one place this query is written, `GET /files/available-roles` and `coreApi.listRoles()` both use it — this was true before this feature existed for `/files/available-roles`, and stays true now.

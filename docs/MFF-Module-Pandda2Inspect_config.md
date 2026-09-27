@@ -11,13 +11,9 @@ Install/Update) is what makes a new value take effect.
 Database credentials also go through `getModuleConfig()` now, same as any
 other config key: core's provisioner writes `MODULE_PANDDA2INSPECT_DB_HOST`/
 `_USER`/`_PASSWORD`/`_NAME` into `App_backend/.env` directly (no module-local
-`.env` anywhere) — `backend/config/database.js` should read them via
+`.env` anywhere) — `backend/config/database.js` reads them via
 `coreApi.getModuleConfig()` the same way `pandda2InspectConfig.js` does, not
-`dotenv.parse()` on a local file. If this module was already installed
-before this change, its existing credentials need a one-time manual
-migration out of the old module-local `.env` — see
-`docs/MFF-Core_module-database-provisioning.md`'s "Migrating an
-already-installed module" note.
+`dotenv.parse()` on a local file.
 
 ## The embedded app is served by this module itself, not an external URL
 

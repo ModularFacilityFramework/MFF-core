@@ -47,13 +47,6 @@ Before this, a module could hold its own `.env` (`App_frontend/src/core/<id>/.en
 
 One file, one restart target, structurally impossible to put a value in the wrong place — see `docs/MFF-Core_module-database-provisioning.md`'s "Database" section and `CLAUDE.md`'s "MFF architecture rules" for how this ties into the rest of the module-isolation design.
 
-## Already-installed modules: migration is real, not automatic
-
-`getModuleConfig()` existing in core does not retroactively change what an already-written module's own code does. A module installed before this rule was enforced may still:
-- Hold its own module-local `.env` and read it directly (`dotenv.parse()`) — this needs to change in that module's own repo, not core's. Core cannot fix another repo's code.
-- Have database credentials sitting in that old module-local `.env`, unprefixed (`MODULE_DB_HOST`, not `MODULE_<ID>_DB_HOST`) — these need a one-time manual copy into `App_backend/.env` under the correct prefix before that module's next Update. See `docs/MFF-Core_module-database-provisioning.md`, "Migrating an already-installed module."
-
-Check a specific module's own doc (`docs/MFF-Module-<Name>_*.md`) for whether it has been migrated yet.
 
 ## What this explicitly does not mean
 

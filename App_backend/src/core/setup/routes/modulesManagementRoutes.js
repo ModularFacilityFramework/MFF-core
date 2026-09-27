@@ -21,7 +21,7 @@ const { authenticateToken, checkRole } = require('../../middleware/auth');
 const config = require('../../config/app');
 const { modulesDir } = require('../../services/moduleLoader');
 const { getModules } = require('../../services/moduleRegistry');
-const { ensureModuleDatabase, resetModuleDatabase, backupsDir } = require('../../services/moduleDatabaseProvisioner');
+const { ensureModuleDatabase, resetModuleDatabase, backupsDir, readModuleDbCredentials } = require('../../services/moduleDatabaseProvisioner');
 const { normalizeRequires, getRequirementsFor } = require('../../services/moduleManifestFetcher');
 const { discoverModules } = require('../../services/moduleDiscovery');
 
@@ -105,13 +105,14 @@ router.get('/available', ...staffOnly, async (req, res) => {
             .filter((m) => !installedIds.has(m.id))
             .map((m) => {
                 const alreadyCloned = fs.existsSync(path.join(modulesDir(), m.id));
-                // A working .env means database provisioning already finished -
+                // Having this module's MODULE_<ID>_DB_* credentials in core's own
+                // App_backend/.env means database provisioning already finished -
                 // a decent proxy for "install actually completed, just needs a
                 // restart" rather than "stuck partway through". Presence-only,
-                // not a connectivity check - a stale .env would still read as
+                // not a connectivity check - stale credentials would still read as
                 // pending, which is an acceptable cosmetic false positive since
                 // both Update and Reset stay available either way.
-                const pendingRestart = alreadyCloned && fs.existsSync(path.join(modulesDir(), m.id, '.env'));
+                const pendingRestart = alreadyCloned && !!readModuleDbCredentials(m.id);
                 const { requires, error: requirementsError } = getRequirementsFor(m);
                 const missingRequirements = requires ? requires.filter((r) => !installedIds.has(r)) : [];
                 return { ...m, alreadyCloned, pendingRestart, requires, requirementsError, missingRequirements };

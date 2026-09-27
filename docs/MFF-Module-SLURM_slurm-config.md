@@ -3,11 +3,16 @@
 **Legacy mechanism, pending migration — flagged, not silently endorsed.** Per `CLAUDE.md`'s "MFF architecture rules", the target is exactly one `.env` in the whole system (`App_backend/.env`, core's own) — no module, this one included, is meant to hold its own `.env` at all. Core now provides the mechanism (`coreApi.getModuleConfig()`, see `docs/MFF-Core_module-core-api.md`), but this module's own code (in its own separate repo) hasn't been updated to call it yet — that's this module's own repo's work, not core's. Until that migration happens, this is what actually runs today:
 
 This module's backend needs a few extra environment variables beyond the
-`MODULE_DB_*` ones mff-core's install/update flow writes automatically (see
-`docs/MFF-Core_module-core-api.md`'s database section). They go in the **same** module-root
-`.env` file (`<mff-core checkout>/App_frontend/src/core/slurm/.env`), added
-by hand after install - `backend/config/slurmConfig.js` reads them with the
-same `dotenv.parse` pattern as `backend/config/database.js`.
+`MODULE_SLURM_DB_*` ones mff-core's install/update flow now writes into core's
+own `App_backend/.env` (see `docs/MFF-Core_module-core-api.md`'s "Database
+credentials also go through `getModuleConfig()` now" section - if this module
+was installed before that change, its DB credentials need a one-time manual
+migration, see `docs/MFF-Core_module-database-provisioning.md`). This
+module's own non-DB variables go in the **same** module-root `.env` file
+(`<mff-core checkout>/App_frontend/src/core/slurm/.env`), added by hand after
+install - `backend/config/slurmConfig.js` reads them with the same
+`dotenv.parse` pattern as `backend/config/database.js` (both legacy, see the
+note above).
 
 | Variable | Default | Purpose |
 |---|---|---|

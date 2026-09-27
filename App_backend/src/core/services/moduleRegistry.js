@@ -6,11 +6,23 @@
 // registry stays empty and /api/modules returns [].
 const modules = new Map();
 
-function registerModule({ id, label, version, requires, mountPath }) {
+function registerModule({ id, label, version, requires, mountPath, dashboardPosition }) {
   if (!id || typeof id !== 'string') {
     throw new Error('registerModule requires a string "id"');
   }
-  modules.set(id, { id, label: label || id, version: version || '0.0.0', requires: requires || [], mountPath: mountPath || null });
+  modules.set(id, {
+    id,
+    label: label || id,
+    version: version || '0.0.0',
+    requires: requires || [],
+    mountPath: mountPath || null,
+    // Admin override (MODULE_<ID>_DASHBOARD_POSITION in App_backend/.env, read
+    // once at startup by moduleLoader.js) for where this module's Dashboard tab
+    // sorts - null unless an admin actually set one. Dashboard.js uses this over
+    // the module's own hardcoded registerDashboardTab({position}) default when
+    // present - see docs/MFF-Core_module-core-api.md.
+    dashboardPosition: typeof dashboardPosition === 'number' ? dashboardPosition : null
+  });
 }
 
 function getModules() {

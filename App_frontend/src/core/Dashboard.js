@@ -58,8 +58,19 @@ function Dashboard() {
         accessiblePages['support'] !== false && { key: 'support', label: 'Support', position: 10 },
         canManageUsers && accessiblePages['users'] !== false && { key: 'users', label: 'Users & Groups', position: 15 }
     ].filter(Boolean);
+    // An admin's MODULE_<ID>_DASHBOARD_POSITION (App_backend/.env, read once at
+    // startup by moduleLoader.js, exposed per module in /api/modules as
+    // dashboardPosition) overrides whatever the module's own registerDashboardTab
+    // call hardcoded - an admin gets final say over tab order without needing the
+    // module's own source changed. Falls back to the module's own default, then
+    // Infinity (sorts last, registration order) if neither is set - unchanged
+    // behavior for a module that opts into neither.
+    const effectivePosition = (tab) => {
+        const adminOverride = activeModules.find(m => m.id === tab.moduleId)?.dashboardPosition;
+        return adminOverride ?? tab.position ?? Infinity;
+    };
     const allTabs = [...coreTabs, ...moduleTabs].sort(
-        (a, b) => (a.position ?? Infinity) - (b.position ?? Infinity)
+        (a, b) => effectivePosition(a) - effectivePosition(b)
     );
 
     useEffect(() => {

@@ -147,6 +147,12 @@ Thin, full pass-through to `GET /users` — same admin-only role gate, same pagi
 const { DB_HOST, DB_USER, DB_PASSWORD, DB_NAME } = coreApi.getModuleConfig();
 ```
 
+## `MODULE_<ID>_DASHBOARD_POSITION` — admin override for Dashboard tab position
+
+One core-defined config key, not declared in a module's own `module.manifest.json` `config` array (that array is for a module's *own* needs — this one is an admin's UI-layout preference, core's business, not the module's). Set `MODULE_<ID>_DASHBOARD_POSITION=<number>` in `App_backend/.env` and it overrides whatever `position` a module's own `registerDashboardTab()` call hardcoded, per deployment, with zero module-code change.
+
+Read once at startup by `moduleLoader.js` (via `getModuleConfig()`, same as anything else), stored on the in-memory module registry, and returned as `dashboardPosition` in every `/api/modules` entry. `Dashboard.js` uses it ahead of the module's own default when present. A module doesn't read or act on this itself — it flows entirely through core, from `App_backend/.env` to the tab bar's own sort.
+
 ## Why nothing here is duplicated
 
 `listRoles`/`getAllRoles` are two different functions (backend vs. frontend) but both ultimately resolve to the exact same query (`SELECT role FROM setup_roles`) via `App_backend/src/core/services/rolesService.js` — the backend one calls it directly, the frontend one calls the one HTTP endpoint that also calls it. There is exactly one place this query is written, `GET /files/available-roles` and `coreApi.listRoles()` both use it — this was true before this feature existed for `/files/available-roles`, and stays true now.

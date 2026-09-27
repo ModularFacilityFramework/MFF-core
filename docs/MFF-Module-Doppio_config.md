@@ -1,17 +1,27 @@
 # doppio module configuration
 
-Non-database config for this module goes through `coreApi.getModuleConfig()`
-(see `docs/MFF-Core_module-core-api.md`) — core's one `App_backend/.env`,
-namespaced `MODULE_DOPPIO_<KEY>`. An admin adds the value directly to
-`App_backend/.env`; `backend/config/doppioConfig.js` reads it via
-`coreApi.getModuleConfig()`, no file of its own. Restarting core's own
-backend for this deployment (the same restart already shown after any
-Install/Update) is what makes a new value take effect.
+One config mechanism, no exceptions (`docs/MFF-Core_env-policy.md` is the
+authoritative statement of this rule). There is no such thing as
+"non-database config" as a separate category here: every setting this
+module needs — database credentials included — comes back from the exact
+same `coreApi.getModuleConfig()` call, made once in `backend/index.js`'s
+`register(coreApi)` and passed down to `backend/config/database.js`
+(`DB_HOST`/`DB_USER`/`DB_PASSWORD`/`DB_NAME`) and
+`backend/config/doppioConfig.js` (everything else below) alike. This
+module never reads a file of its own, never calls `dotenv.config()`/
+`dotenv.parse()` on anything of its own — there is exactly one `.env` in
+the whole system, `App_backend/.env`, owned by core.
 
-Database credentials (`MODULE_DB_*`) are unrelated, still-legacy: written
-automatically by core's provisioner into this module's own
-`App_frontend/src/core/doppio/.env`, read by `backend/config/database.js`
-directly — not covered by `getModuleConfig()`, not changed by any of this.
+Database credentials need no declaration anywhere — core's provisioner
+writes them automatically on Install, per-module, always. Every other key
+below is declared in `module.manifest.json`'s `config` array
+(`docs/MFF-Core_module-manifest.md`): `SLURM_PARTITION` is `required: true`
+(Install/Update's response names it if unset); the rest have working
+defaults and are declared only for documentation. An admin sets any of
+them by adding `MODULE_DOPPIO_<KEY>=...` directly to `App_backend/.env` and
+restarting core's own backend (the same restart Install/Update already
+tells them to run) — there is no other place to put a value and no other
+step needed for it to take effect.
 
 ## What this module does
 

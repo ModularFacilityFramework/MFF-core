@@ -8,10 +8,15 @@ There is no CSS framework or component library anywhere in core (no Bootstrap, M
 
 The persistent shell (header + sidebar, `Layout.js`) never unmounts between routes. Depending on which slot a module uses (`App_frontend/src/core/moduleSlots.js`):
 
-- **`registerDashboardTab(moduleId, { key, label, component, position })`** — embeds as an extra tab inside `Dashboard.js`'s existing tab bar. Your `component` renders *inside* Dashboard's content wrapper, which already applies `padding: 20px`. Don't add your own outer full-page padding/background on top of that — just render your content directly, the same way `UserTab`/`Tickets`/etc. do.
-- **`registerMenuPage(moduleId, { key, label, path, component, fullscreen })`** — its own route, reached via the left sidebar. Renders nested inside the same persistent shell by default (header/sidebar still visible) — only set `fullscreen: true` if you genuinely need to opt out of that entirely.
+- **`registerDashboardTab(moduleId, { key, label, component, position, sidebarEntry })`** — embeds as an extra tab inside `Dashboard.js`'s existing tab bar. Your `component` renders *inside* Dashboard's content wrapper, which already applies `padding: 20px`. Don't add your own outer full-page padding/background on top of that — just render your content directly, the same way `UserTab`/`Tickets`/etc. do.
+  - **Add `sidebarEntry: true` if you also want a direct left-sidebar button that jumps straight to this tab** (tab bar and all) — no second component, no second route. This is almost certainly what you want if your instinct was to reach for `registerMenuPage` just to get a sidebar entry: use this instead, and your content stays inside Dashboard's shared tab bar, where users already expect to find every module.
+- **`registerMenuPage(moduleId, { key, label, path, component, fullscreen })`** — its own route, reached via the left sidebar, but **never renders inside Dashboard or its tab bar at all** — a genuinely separate page. Use this only when your content really doesn't belong alongside Setup/Support/other modules' tabs (e.g. you need a fundamentally different layout, or `fullscreen: true`). If you're unsure which to pick, pick `registerDashboardTab` with `sidebarEntry: true` — that's the default a module should reach for, not this.
 
 Either way, you're never responsible for the header or sidebar — only your own content area.
+
+### Where your tab sits in the bar
+
+`position` is your own module's default (WordPress `add_menu_page()`-style — lower sorts first; core's own tabs publish `5`/`10`/`15`, so land in a gap between them rather than guessing). **An admin can override this per deployment without touching your code**: `MODULE_<YOUR_ID>_DASHBOARD_POSITION=<number>` in `App_backend/.env` (read once at startup) wins over whatever `position` you hardcoded. You don't need to do anything for this to work — it's applied by core, not by your own registration call. Don't build your own "configurable position" mechanism; this is already it.
 
 ## Color palette
 

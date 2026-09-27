@@ -1,19 +1,24 @@
 # pandda2inspect module configuration
 
-Non-database config for this module goes through `coreApi.getModuleConfig()`
-(see `docs/MFF-Core_module-core-api.md`) — core's one `App_backend/.env`,
-namespaced `MODULE_PANDDA2INSPECT_<KEY>`. An admin adds the value directly
-to `App_backend/.env`; `backend/config/pandda2InspectConfig.js` reads it via
-`coreApi.getModuleConfig()`, no file of its own. Restarting core's own
-backend for this deployment (the same restart already shown after any
-Install/Update) is what makes a new value take effect.
-
-Database credentials also go through `getModuleConfig()` now, same as any
-other config key: core's provisioner writes `MODULE_PANDDA2INSPECT_DB_HOST`/
-`_USER`/`_PASSWORD`/`_NAME` into `App_backend/.env` directly (no module-local
-`.env` anywhere) — `backend/config/database.js` reads them via
-`coreApi.getModuleConfig()` the same way `pandda2InspectConfig.js` does, not
-`dotenv.parse()` on a local file.
+All of this module's config — database credentials included, no
+exceptions, no separate mechanism — comes from one call,
+`coreApi.getModuleConfig()` (see `docs/MFF-Core_module-core-api.md` and
+`docs/MFF-Core_env-policy.md`), reading core's one `App_backend/.env`,
+namespaced `MODULE_PANDDA2INSPECT_<KEY>`. `backend/config/database.js`
+and `backend/config/pandda2InspectConfig.js` both call it the same way;
+neither reads a file of its own. `DB_HOST`/`DB_USER`/`DB_PASSWORD`/`DB_NAME`
+come back from the exact same object as `APP_DIR`/`GITLAB_URL`/`GITLAB_TOKEN`
+— core's provisioner writes the database ones automatically on Install
+(every module gets its own database, unconditionally, nothing to declare
+for that part); the other keys are this module's own, declared in
+`module.manifest.json`'s `config` array (see
+`docs/MFF-Core_module-manifest.md`) so Install/Update names any
+still-unset required value directly in its response instead of the
+module silently not working. An admin still has to add the actual value
+to `App_backend/.env` themselves for anything not database-provisioned or
+core-generatable, and restart core's own backend for this deployment for
+it to take effect (the same restart already shown after any
+Install/Update).
 
 ## The embedded app is served by this module itself, not an external URL
 

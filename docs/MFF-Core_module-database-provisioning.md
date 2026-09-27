@@ -4,6 +4,8 @@ Every installed module gets its own dedicated MariaDB database and MariaDB user,
 
 This is separate from core's own database setup (`App_backend/install/setup-database.js`, see `docs/MFF-Core_configuration.md`). That creates core's one database, once, interactively, via `sudo`. This document covers the account that lets the *running backend* provision a *new* database per module, non-interactively, from a button click.
 
+The resulting credentials are stored and read back the same way every other module config value is — see `docs/MFF-Core_env-policy.md` for the full policy this follows.
+
 ## What a module needs to provide (module-developer contract)
 
 Everything below "One-time setup" is ops/admin setup, done once per deployment by whoever runs the server — none of it is something a module's own code does or needs to know about. From a module's own point of view, the entire database contract is one file:

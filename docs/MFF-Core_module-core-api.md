@@ -89,7 +89,7 @@ const cfg = coreApi.getModuleConfig();
 // with the MODULE_PANDDA2INSPECT_ prefix already stripped
 ```
 
-Per `CLAUDE.md`'s "MFF architecture rules" — exactly one `.env` in the entire system, `App_backend/.env`, owned by core — this is how a module gets any config value it needs, database credentials included (`moduleDatabaseProvisioner.js` writes those into `App_backend/.env` too, see "Database credentials also go through `getModuleConfig()` now" below). An admin adds a value directly to `App_backend/.env`, namespaced `MODULE_<ID>_<KEY>` (module id upper-cased, e.g. `MODULE_PANDDA2INSPECT_APP_URL=https://...`) — there is no second file to put it in by mistake, and restarting core's own backend (the one this module is loaded into) is the same restart an Install/Update already tells the admin to run, not a separate step.
+This is how a module gets any config value it needs, database credentials included — see `docs/MFF-Core_env-policy.md` for the full policy (the one-`.env` rule, what a module/admin must each do, why). Short version: an admin adds a value directly to `App_backend/.env`, namespaced `MODULE_<ID>_<KEY>` (module id upper-cased, e.g. `MODULE_PANDDA2INSPECT_APP_URL=https://...`), and restarts core's own backend — the same restart an Install/Update already tells the admin to run, not a separate step.
 
 Behavior worth knowing:
 - **Takes no arguments.** `moduleLoader.js` binds this to your own module's `id` (from its `module.manifest.json`, validated against your folder name before your `register()` ever runs) before handing you `coreApi` — you cannot pass a different module's id and read its values; there is no argument to do that with.

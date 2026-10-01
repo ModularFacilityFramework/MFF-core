@@ -4,6 +4,8 @@ Every installed module gets its own dedicated MariaDB database and MariaDB user,
 
 This is separate from core's own database setup (`App_backend/install/setup-database.js`, see `docs/MFF-Core_configuration.md`). That creates core's one database, once, interactively, via `sudo`. This document covers the account that lets the *running backend* provision a *new* database per module, non-interactively, from a button click.
 
+The resulting credentials are stored and read back the same way every other module config value is — see `docs/MFF-Core_env-policy.md` for the full policy this follows.
+
 ## What a module needs to provide (module-developer contract)
 
 Everything below "One-time setup" is ops/admin setup, done once per deployment by whoever runs the server — none of it is something a module's own code does or needs to know about. From a module's own point of view, the entire database contract is one file:
@@ -12,7 +14,7 @@ Everything below "One-time setup" is ops/admin setup, done once per deployment b
 
 That's it. You do not write an install script, a migration runner, or any database-connection code of your own for setup:
 
-- **First Install**: core provisions your module's dedicated database and user automatically, then imports `backend/db/schema.sql` as-is. Your module's `backend/config/database.js` just connects using the `MODULE_DB_*` credentials core writes to your own `.env` (see `docs/MFF-Core_module-core-api.md` for the `dotenv.parse()` requirement there) — you never see or handle the provisioning account, grants, or any of the ops-level detail further down this doc.
+- **First Install**: core provisions your module's dedicated database and user automatically, then imports `backend/db/schema.sql` as-is. Your module's `backend/config/database.js` gets those credentials from core by calling `coreApi.getModuleConfig()` — **a module never holds its own `.env`, database credentials included; there is exactly one `.env` in the whole system, `App_backend/.env`, owned by core** (see "MFF architecture rules" in the root `CLAUDE.md`, and `docs/MFF-Core_module-core-api.md` for `getModuleConfig()` itself). You never see or handle the provisioning account, grants, or any of the ops-level detail further down this doc. Credentials come back as `DB_HOST`/`DB_USER`/`DB_PASSWORD`/`DB_NAME` (the `MODULE_<YOUR_ID>_DB_` prefix already stripped by `getModuleConfig()`, same as any other config key).
 - **Every later Update, or a manual "Apply Schema" click** (Preferences → 🗄️ Database, the Database Management admin page): `backend/db/schema.sql` is re-applied automatically. A genuinely new `CREATE TABLE IF NOT EXISTS` picks up on its own. For a *new column on a table that already exists*, core diffs your live database against a throwaway reference import of your current `schema.sql` and runs the `ALTER TABLE ... ADD COLUMN` for you (see "Schema diffing" below for exactly what it will and won't do automatically).
 
 So: add a table, or add a column to an existing table, by editing `backend/db/schema.sql` and pushing — the next Update (or an admin clicking Apply Schema) picks it up with zero other code. Nothing about accounts, grants, hosts, or `DB_PROVISION_USER` below is a module's concern; it's included here for whoever operates the deployment.
@@ -66,10 +68,10 @@ Leave both unset if you don't plan to install modules — Install/Update will re
 
 Both routes (`App_backend/src/core/setup/routes/modulesManagementRoutes.js`) call the same shared helper, `ensureModuleDatabase()` (`App_backend/src/core/services/moduleDatabaseProvisioner.js`), after their existing git step (`git clone` for Install, `git pull` for Update):
 
-1. **Does the module already have a working `.env`** at `App_frontend/src/core/<id>/.env` (its own credentials, written the first time it was provisioned)?
+1. **Does `App_backend/.env` already have working `MODULE_<ID>_DB_*` credentials** for this module (`readModuleDbCredentials()`)?
    - **Yes** → back it up (`mysqldump`, gzipped, with a `.sha256` checksum, same pattern as `scripts/db_backup.sh`) to `backups/modules/<id>/<id>_<timestamp>.sql.gz`, then re-apply `backend/db/schema.sql` using the module's own existing credentials via `schemaSyncService.applySchema()` — `CREATE TABLE IF NOT EXISTS` for any genuinely new table, plus a diff-and-`ALTER TABLE ADD COLUMN` pass for any new column on an already-existing table (see "Schema diffing" below). Both are non-destructive by construction — neither can ever alter an existing column or drop anything. The backup is a safety net if something ever goes wrong, not something this flow restores from automatically — nothing in the normal path destroys anything.
    - **No** → connect with the `DB_PROVISION_USER` admin account and check whether a database named `mff_module_<id>` already exists.
-     - **Doesn't exist** → fresh provision: `CREATE DATABASE`, `CREATE USER ... IDENTIFIED BY '<random hex password>'`, `GRANT ALL PRIVILEGES` scoped to that one database, import `backend/db/schema.sql` as the new user, write `App_frontend/src/core/<id>/.env` with the new credentials (`MODULE_DB_HOST`/`MODULE_DB_USER`/`MODULE_DB_PASSWORD`/`MODULE_DB_NAME`).
+     - **Doesn't exist** → fresh provision: `CREATE DATABASE`, `CREATE USER ... IDENTIFIED BY '<random hex password>'`, `GRANT ALL PRIVILEGES` scoped to that one database, import `backend/db/schema.sql` as the new user, append `MODULE_<ID>_DB_HOST`/`_USER`/`_PASSWORD`/`_NAME` to `App_backend/.env` (never touching any other line in it) with the new credentials.
      - **Already exists** (orphaned — see below) → refuse, with an error explaining why.
 
 This is why Install can safely be retried via Update after a database-provisioning failure (see the error message it returns) — there's no re-clone needed, and the check-first logic is identical either way.
@@ -78,9 +80,10 @@ This is why Install can safely be retried via Update after a database-provisioni
 
 `POST /modules-management/:id/reset` (same routes file, `resetModuleDatabase()` in `moduleDatabaseProvisioner.js`) recovers a module that's stuck partway through Install — cloned, but `npm install` or database provisioning then failed, leaving a folder (and sometimes a half-provisioned database) behind with nothing registered for it. It's only offered in the UI for a module in exactly that state (`alreadyCloned` but not in `/api/modules`) — refused outright (409) for a currently active, registered module, since that's what Remove (below) is for instead.
 
-1. **Does the module have a working `.env`?** Yes → back it up the same way Update does, then continue. No (orphaned, or never got that far) → nothing to back up, continue anyway.
+1. **Does `App_backend/.env` have working `MODULE_<ID>_DB_*` credentials for this module?** Yes → back it up the same way Update does, then continue. No (orphaned, or never got that far) → nothing to back up, continue anyway.
 2. `DROP DATABASE IF EXISTS` / `DROP USER IF EXISTS` via the `DB_PROVISION_USER` admin account — safe no-ops if either never existed.
-3. Delete the module's cloned folder entirely.
+3. Strip this module's four `MODULE_<ID>_DB_*` lines back out of `App_backend/.env` (and out of the running process's own `process.env`), so a later Install doesn't find stale credentials pointing at a database that no longer exists.
+4. Delete the module's cloned folder entirely.
 
 The module id is now fully back to "never installed" — a plain Install works cleanly afterward, no special-cased recovery path needed. If a backup was made, it's offered as a download from the same response; nothing is deleted from `backups/modules/<id>/` automatically (same as Update's own backups — see "Backup retention" below).
 
@@ -105,7 +108,10 @@ The provisioning account deliberately has no `SELECT` privilege anywhere (see ab
 To recover manually:
 1. Connect with full admin access (not the provisioning account) and inspect `mff_module_<id>` to confirm what's actually there.
 2. Back it up yourself: `mysqldump -h <host> -u root -p mff_module_<id> | gzip > recovery.sql.gz`.
-3. Decide: reset the existing user's password (`ALTER USER 'mff_module_<id>'@'<host>' IDENTIFIED BY '<new password>'`) and hand-write `App_frontend/src/core/<id>/.env` with those exact values, **or** drop the database/user entirely and let Install/Update provision it fresh (losing the module's data — only do this if the backup in step 2 is not actually needed, or has already been restored elsewhere).
+3. Decide: reset the existing user's password (`ALTER USER 'mff_module_<id>'@'<host>' IDENTIFIED BY '<new password>'`), **or** drop the database/user entirely and let Install/Update provision it fresh (losing the module's data — only do this if the backup in step 2 is not actually needed, or has already been restored elsewhere).
+4. Where the new password goes depends on which mechanism this specific module's own `backend/config/database.js` actually reads, and the two are not interchangeable — writing credentials to the wrong one leaves the module just as broken, silently:
+   - **Module already migrated to reading DB config via `coreApi.getModuleConfig()`** (the target architecture — see "What a module needs to provide" above): add the values as plain lines in the one real `App_backend/.env`, namespaced `MODULE_<ID>_DB_HOST`/`_DB_USER`/`_DB_PASSWORD`/`_DB_NAME` (module id upper-cased), then restart core's backend so it re-reads `.env`. **Never** create or write `App_frontend/src/core/<id>/.env` for a module in this state — CLAUDE.md's "exactly one `.env` in the entire system" rule applies here same as anywhere else, and a stray module-local file is either ignored (harmless clutter) or, worse, silently authoritative if the module's code still checks for it as a fallback.
+   - **Module still on the legacy mechanism** (hasn't migrated yet — true for every module as of this writing; see "What's still legacy" above): hand-write `App_frontend/src/core/<id>/.env` with those exact values, exactly as this section originally said. This is the only case where a module-local `.env` is correct, not a workaround.
 
 ## Schema diffing — new columns on already-existing tables
 

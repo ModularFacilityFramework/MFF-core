@@ -2,7 +2,7 @@
 
 Everything below runs with **zero mff-core checkout present on disk** — that's the whole point of the dev harness (`dev/`). It stands in for real core via `coreApi` (see `docs/MFF-Core_module-core-api.md`), so the module's actual code (`backend/`, `frontend/`) is what's under test, never a copy of it.
 
-This dev-harness database (`<id>_dev`, `dev/.env.dev`) is a separate, non-interacting system from the real-install database (`mff_module_<id>`, module-root `.env`, `MODULE_DB_*`) that mff-core's provisioner sets up on a real Install/Update — don't conflate the two.
+This dev-harness database (`<id>_dev`, `dev/.env.dev`) is a separate, non-interacting system from the real-install database (`mff_module_<id>`) that mff-core's provisioner sets up on a real Install/Update — don't conflate the two. `dev/.env.dev` is this standalone dev harness's own throwaway file, unaffected by any of this: there's no real core present to ask for config here, so it's not what "no module holds its own `.env`" (`CLAUDE.md`'s "MFF architecture rules") is about. What that rule does affect is the real-install case — the provisioner writes MODULE_<ID>_DB_* credentials into core's own App_backend/.env, not a module-root file - see `docs/MFF-Core_module-core-api.md`'s "Database credentials also go through getModuleConfig() now" section.
 
 ## First time
 

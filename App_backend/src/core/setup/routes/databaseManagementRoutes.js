@@ -15,7 +15,7 @@ const router = express.Router();
 const { authenticateToken, checkRole } = require('../../middleware/auth');
 const { modulesDir } = require('../../services/moduleLoader');
 const { getModules } = require('../../services/moduleRegistry');
-const { readModuleEnv, backupsDir, ensureModuleDatabase } = require('../../services/moduleDatabaseProvisioner');
+const { readModuleDbCredentials, backupsDir, ensureModuleDatabase } = require('../../services/moduleDatabaseProvisioner');
 const dbOps = require('../../services/dbOpsService');
 const schemaSyncService = require('../../services/schemaSyncService');
 
@@ -42,9 +42,7 @@ function coreDbConfig() {
 }
 
 function moduleDbConfig(moduleId) {
-    const env = readModuleEnv(path.join(modulesDir(), moduleId));
-    if (!env) return null;
-    return { host: env.MODULE_DB_HOST, user: env.MODULE_DB_USER, password: env.MODULE_DB_PASSWORD, name: env.MODULE_DB_NAME };
+    return readModuleDbCredentials(moduleId);
 }
 
 // Filenames are `<prefix>_<ISO-timestamp-with-dashes>.sql.gz` - lexical sort is

@@ -216,11 +216,13 @@ router.put('/:id', authenticateToken, checkRole(['developer', 'administrator']),
     }
 });
 
-// PUT /users/:id/status - Update user status (approve/activate, or deactivate)
-router.put('/:id/status', authenticateToken, checkRole(['developer', 'administrator']), async (req, res) => {
-    const userId = parseInt(req.params.id);
-    const { status } = req.body;
-
+// Shared by PUT /:id/status and the POST /:id/approve, /:id/activate aliases
+// below - the frontend (UsersManagement.js) calls three different URLs for
+// what is, in the database, the exact same two-value status update. Found
+// live: /approve and /activate were called by the frontend but never existed
+// as backend routes at all - every click 404'd, unconditionally, regardless
+// of role - no amount of permission-check fixing could ever have helped.
+async function updateUserStatus(userId, status, res) {
     if (!status || !['active', 'inactive'].includes(status)) {
         return res.status(400).json({
             success: false,
@@ -289,6 +291,28 @@ router.put('/:id/status', authenticateToken, checkRole(['developer', 'administra
     } finally {
         if (conn) conn.release();
     }
+}
+
+// PUT /users/:id/status - the original, explicit form: pass {status: 'active'|'inactive'}.
+router.put('/:id/status', authenticateToken, checkRole(['developer', 'administrator']), async (req, res) => {
+    const userId = parseInt(req.params.id);
+    await updateUserStatus(userId, req.body.status, res);
+});
+
+// POST /users/:id/approve - what UsersManagement.js's "Approve" button on a pending
+// registration actually calls. Same action as PUT /:id/status {status:'active'}.
+router.post('/:id/approve', authenticateToken, checkRole(['developer', 'administrator']), async (req, res) => {
+    const userId = parseInt(req.params.id);
+    await updateUserStatus(userId, 'active', res);
+});
+
+// POST /users/:id/activate - what UsersManagement.js's "Activate" button calls
+// (e.g. re-enabling a deactivated user). Same action as /approve - both just set
+// status to 'active' - kept as a separate route only because the frontend calls
+// a separate URL for it, not because the backend treats them differently.
+router.post('/:id/activate', authenticateToken, checkRole(['developer', 'administrator']), async (req, res) => {
+    const userId = parseInt(req.params.id);
+    await updateUserStatus(userId, 'active', res);
 });
 
 // PUT /users/:id/workspace-storage - Toggle a user's own coreApi.getUserWorkspacePath

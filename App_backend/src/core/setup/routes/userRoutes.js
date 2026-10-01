@@ -6,8 +6,8 @@ const { sendEmail } = require('../../services/emailService');
 const config = require('../../config/app');
 const cache = require('../../services/cache');
 
-// GET /users - Get all users (admin only) with optional pagination, sorting, filtering
-router.get('/', authenticateToken, checkRole(['administrator']), async (req, res) => {
+// GET /users - Get all users (admin/developer) with optional pagination, sorting, filtering
+router.get('/', authenticateToken, checkRole(['developer', 'administrator']), async (req, res) => {
     const page = parseInt(req.query.page, 10) || null;
     const limit = parseInt(req.query.limit, 10) || 25;
     const offset = page ? (page - 1) * limit : 0;
@@ -106,11 +106,12 @@ router.get('/', authenticateToken, checkRole(['administrator']), async (req, res
 router.get('/:id', authenticateToken, async (req, res) => {
     const userId = parseInt(req.params.id);
     
-    // Check if user is requesting their own info or is an admin
+    // Check if user is requesting their own info or is admin/developer - same
+    // two roles every other action in this file (PUT/DELETE) already allows.
     if (req.user.id !== userId) {
-        // If not self, check if admin
-        const isAdmin = (req.user.roles || []).includes('administrator');
-        if (!isAdmin) {
+        const roles = req.user.roles || [];
+        const isAdminOrDeveloper = roles.includes('administrator') || roles.includes('developer');
+        if (!isAdminOrDeveloper) {
             return res.status(403).json({
                 success: false,
                 message: 'Unauthorized to access this user information'
@@ -215,8 +216,8 @@ router.put('/:id', authenticateToken, checkRole(['developer', 'administrator']),
     }
 });
 
-// PUT /users/:id/status - Update user status (admin only)
-router.put('/:id/status', authenticateToken, checkRole(['administrator']), async (req, res) => {
+// PUT /users/:id/status - Update user status (approve/activate, or deactivate)
+router.put('/:id/status', authenticateToken, checkRole(['developer', 'administrator']), async (req, res) => {
     const userId = parseInt(req.params.id);
     const { status } = req.body;
 
@@ -291,8 +292,8 @@ router.put('/:id/status', authenticateToken, checkRole(['administrator']), async
 });
 
 // PUT /users/:id/workspace-storage - Toggle a user's own coreApi.getUserWorkspacePath
-// access on/off (admin only). Per-individual-user, not role-based - see workspaceService.js.
-router.put('/:id/workspace-storage', authenticateToken, checkRole(['administrator']), async (req, res) => {
+// access on/off (admin/developer). Per-individual-user, not role-based - see workspaceService.js.
+router.put('/:id/workspace-storage', authenticateToken, checkRole(['developer', 'administrator']), async (req, res) => {
     const userId = parseInt(req.params.id);
     const { enabled } = req.body;
 

@@ -18,11 +18,9 @@ const path = require('path');
 const { spawnSync } = require('child_process');
 const router = express.Router();
 const { authenticateToken, checkRole } = require('../../middleware/auth');
-const config = require('../../config/app');
 const { modulesDir } = require('../../services/moduleLoader');
 const { getModules } = require('../../services/moduleRegistry');
-const { ensureModuleDatabase, resetModuleDatabase, backupsDir, readModuleDbCredentials } = require('../../services/moduleDatabaseProvisioner');
-const { ensureModuleConfig } = require('../../services/moduleConfigService');
+const { ensureModuleDatabase, resetModuleDatabase, backupsDir } = require('../../services/moduleDatabaseProvisioner');
 const { normalizeRequires, getRequirementsFor } = require('../../services/moduleManifestFetcher');
 const { discoverModules } = require('../../services/moduleDiscovery');
 
@@ -75,18 +73,10 @@ const staffOnly = [authenticateToken, checkRole(['developer', 'administrator'])]
 // Returned alongside any action that changes what's on disk but needs a
 // restart/rebuild to actually take effect in the running app - as a
 // standalone `command` field (PreferencesTab.js renders it in a real
-// copy-to-clipboard box), not just folded into the prose message.
-// config.systemdServiceName (SYSTEMD_SERVICE_NAME in this deployment's own
-// .env, see config/app.js) is what makes this correct on a host running more
-// than one mff-core deployment - each has its own systemd unit, and there's
-// no way to detect which one this process actually is at runtime, so it has
-// to be configured, not hardcoded. Confirmed as a real bug on the production
-// pandda2-inspect deployment: the previous hardcoded 'mff-core-backend.service'
-// pointed at a completely different deployment's unit on the same host, so
-// following the shown command silently restarted the wrong backend.
-function restartRebuildCommand() {
-    return `sudo systemctl restart ${config.systemdServiceName} && npm run build`;
-}
+// copy-to-clipboard box), not just folded into the prose message. mff-core-
+// backend is this repo's own documented default systemd unit name (see
+// README.md); a deployment that renamed its unit substitutes its own name.
+const RESTART_REBUILD_COMMAND = 'sudo systemctl restart mff-core-backend.service && npm run build';
 
 // GET /modules-management/available - registry entries not yet installed.
 // "Not yet installed" means not yet registered (not in getModules()) - that's
@@ -106,14 +96,13 @@ router.get('/available', ...staffOnly, async (req, res) => {
             .filter((m) => !installedIds.has(m.id))
             .map((m) => {
                 const alreadyCloned = fs.existsSync(path.join(modulesDir(), m.id));
-                // Having this module's MODULE_<ID>_DB_* credentials in core's own
-                // App_backend/.env means database provisioning already finished -
+                // A working .env means database provisioning already finished -
                 // a decent proxy for "install actually completed, just needs a
                 // restart" rather than "stuck partway through". Presence-only,
-                // not a connectivity check - stale credentials would still read as
+                // not a connectivity check - a stale .env would still read as
                 // pending, which is an acceptable cosmetic false positive since
                 // both Update and Reset stay available either way.
-                const pendingRestart = alreadyCloned && !!readModuleDbCredentials(m.id);
+                const pendingRestart = alreadyCloned && fs.existsSync(path.join(modulesDir(), m.id, '.env'));
                 const { requires, error: requirementsError } = getRequirementsFor(m);
                 const missingRequirements = requires ? requires.filter((r) => !installedIds.has(r)) : [];
                 return { ...m, alreadyCloned, pendingRestart, requires, requirementsError, missingRequirements };
@@ -217,33 +206,10 @@ router.post('/:id/install', ...staffOnly, async (req, res) => {
         });
     }
 
-    // ensureModuleConfig() reads the same manifest.json already validated above -
-    // generates any secret-type config keys the module declared, and reports back
-    // any required key still missing (a fact only a human knows, e.g. a hostname)
-    // so the admin sees exactly what's needed instead of the module silently not
-    // working. See docs/MFF-Core_module-manifest.md's "config" field.
-    let configResult = { generated: [], missingRequired: [] };
-    try {
-        const manifest = JSON.parse(fs.readFileSync(path.join(targetPath, 'module.manifest.json'), 'utf8'));
-        configResult = ensureModuleConfig(id, manifest);
-    } catch (err) {
-        // A missing/unparsable manifest would already have failed npm install/DB
-        // provisioning above - this catch only guards ensureModuleConfig() itself
-        // misbehaving on a malformed `config` array, which must not block an
-        // otherwise-successful install.
-        configResult.configError = err.message;
-    }
-
-    const missingNote = configResult.missingRequired.length > 0
-        ? ` Still needs these config values before it will work: ${configResult.missingRequired.map((m) => m.key).join(', ')} (see MODULE_${id.toUpperCase()}_<KEY> in App_backend/.env).`
-        : '';
-
     res.json({
         success: true,
-        message: `Installed '${id}', its dependencies, and provisioned its database.${missingNote} Restart the backend and rebuild the frontend to pick it up:`,
-        command: restartRebuildCommand(),
-        configGenerated: configResult.generated,
-        configMissingRequired: configResult.missingRequired
+        message: `Installed '${id}', its dependencies, and provisioned its database. Restart the backend and rebuild the frontend to pick it up:`,
+        command: RESTART_REBUILD_COMMAND
     });
 });
 
@@ -320,28 +286,11 @@ router.post('/:id/update', ...staffOnly, async (req, res) => {
         });
     }
 
-    // Same as Install - generates any not-yet-set secret-type config keys the
-    // just-pulled manifest declares, and reports any required key still missing
-    // (an upstream module version can add new required config, same as it can
-    // add a new `requires` entry above).
-    let configResult = { generated: [], missingRequired: [] };
-    try {
-        const manifest = JSON.parse(fs.readFileSync(path.join(targetPath, 'module.manifest.json'), 'utf8'));
-        configResult = ensureModuleConfig(id, manifest);
-    } catch (err) {
-        configResult.configError = err.message;
-    }
-    const missingNote = configResult.missingRequired.length > 0
-        ? ` Still needs these config values before it will work: ${configResult.missingRequired.map((m) => m.key).join(', ')} (see MODULE_${id.toUpperCase()}_<KEY> in App_backend/.env).`
-        : '';
-
     res.json({
         success: true,
-        message: `Updated '${id}'. ${dbMessage}${missingNote} Restart the backend and rebuild the frontend to pick it up:`,
-        command: restartRebuildCommand(),
-        output: result.stdout,
-        configGenerated: configResult.generated,
-        configMissingRequired: configResult.missingRequired
+        message: `Updated '${id}'. ${dbMessage} Restart the backend and rebuild the frontend to pick it up:`,
+        command: RESTART_REBUILD_COMMAND,
+        output: result.stdout
     });
 });
 
@@ -431,7 +380,7 @@ router.post('/:id/remove', ...staffOnly, async (req, res) => {
         message: `Removed '${id}' - its database, user, and cloned folder were deleted.` +
             (backupFile ? ' A backup was saved before removal - download it below if you need it.' : '') +
             ` It's still mounted in the currently-running app until you run this:`,
-        command: restartRebuildCommand(),
+        command: RESTART_REBUILD_COMMAND,
         backupFile: backupFile ? path.basename(backupFile) : null
     });
 });

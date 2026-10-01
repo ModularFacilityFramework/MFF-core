@@ -13,22 +13,14 @@ const dashboardTabs = [];
 // instead of guessing. Omitted position sorts after every positioned tab, in
 // registration order - matches the old append-only behavior for modules that don't
 // care where they land.
-//
-// `sidebarEntry` is optional (default false): when true, Sidebar.js also renders a
-// direct left-hand button for this exact tab, navigating to `/dashboard?tab=<key>` -
-// the same URL Dashboard.js reads on mount to select this tab, tab bar and all. This
-// is NOT a second route/component - unlike registerMenuPage, there is nothing new to
-// mount; the button is just a shortcut into Dashboard's own existing tab bar. A
-// module that wants a sidebar entry without living inside Dashboard's tab bar still
-// wants registerMenuPage, not this.
-export function registerDashboardTab(moduleId, { key, label, component, position, sidebarEntry }) {
+export function registerDashboardTab(moduleId, { key, label, component, position }) {
   if (!moduleId || !key || !label || !component) {
     throw new Error('registerDashboardTab requires moduleId, key, label, and component');
   }
   if (position !== undefined && typeof position !== 'number') {
     throw new Error('registerDashboardTab position must be a number if provided');
   }
-  dashboardTabs.push({ moduleId, key, label, component, position, sidebarEntry: !!sidebarEntry });
+  dashboardTabs.push({ moduleId, key, label, component, position });
 }
 
 export function getDashboardTabs() {

@@ -22,7 +22,6 @@ const fs = require('fs');
 const path = require('path');
 const { registerModule } = require('./moduleRegistry');
 const { normalizeRequires } = require('./moduleManifestFetcher');
-const { getModuleConfig } = require('./moduleConfigService');
 
 // The one true location a module's code lives at - see file header comment.
 function modulesDir() {
@@ -74,15 +73,8 @@ function loadModules(app, coreApi) {
         );
       }
 
-      // getModuleConfig bound to this exact module's own id, before register()
-      // ever runs - a module can only ever see its own MODULE_<ID>_* namespace
-      // in App_backend/.env, never another module's or core's own secrets. See
-      // moduleConfigService.js for why this exists.
       const register = require(path.join(moduleDir, manifest.backendEntry));
-      const { router, moduleId, label } = register({
-        ...coreApi,
-        getModuleConfig: () => getModuleConfig(manifest.id)
-      });
+      const { router, moduleId, label } = register(coreApi);
 
       if (moduleId !== manifest.id) {
         throw new Error(
@@ -95,21 +87,7 @@ function loadModules(app, coreApi) {
       // below) if "requires" is present but not an array - a single bad
       // module still can't take down the whole backend or the others.
       const requires = normalizeRequires(manifest.requires, { selfId: moduleId });
-      // Admin-set MODULE_<ID>_DASHBOARD_POSITION (App_backend/.env, same
-      // mechanism as any other module config value) overrides wherever the
-      // module's own registerDashboardTab({position}) call defaults to - read
-      // once here, at startup, same as everything else config-driven. Not a
-      // module-declared key in module.manifest.json's `config` array (that's
-      // for a module's own needs, not an admin's UI-layout preference) - core
-      // defines and reads this one itself.
-      const rawPosition = (getModuleConfig(moduleId).DASHBOARD_POSITION || '').trim();
-      // Number('') is 0, not NaN - an unset/blank value must not silently become
-      // "position 0" (highest priority), so blank is checked explicitly rather
-      // than relying on Number.isNaN alone.
-      const dashboardPosition = rawPosition !== '' && !Number.isNaN(Number(rawPosition))
-        ? Number(rawPosition)
-        : null;
-      registerModule({ id: moduleId, label, version, requires, mountPath: manifest.mountPath, dashboardPosition });
+      registerModule({ id: moduleId, label, version, requires, mountPath: manifest.mountPath });
       app.use(`${coreApi.apiBasePath}${manifest.mountPath}`, router);
       loadedIds.set(moduleId, entry.name);
       console.log(`Loaded module '${moduleId}' v${version} -> ${coreApi.apiBasePath}${manifest.mountPath}`);

@@ -1,7 +1,7 @@
 import React from 'react';
 import { useNavigate, useLocation } from 'react-router-dom';
 import { buildFileUrl } from '../api/client';
-import { getMenuPages, getDashboardTabs } from '../moduleSlots';
+import { getMenuPages } from '../moduleSlots';
 import { nsKey } from '../config/storageKeys';
 import styles from '../styles/Sidebar.module.css';
 
@@ -21,27 +21,9 @@ function Sidebar({ userData, isDeveloper, activeModules, viewAsRole, setViewAsRo
         activeModules.some(m => m.id === page.moduleId)
     );
 
-    // Dashboard-tab shortcuts (moduleSlots.js's registerDashboardTab sidebarEntry
-    // option) - a direct sidebar button into a specific Dashboard tab, tab bar and
-    // all, rather than a separate standalone page. `to` (what gets navigated to) and
-    // `path` (what marks this button "active") deliberately differ: navigating sets
-    // ?tab=<key>, but Dashboard.js consumes/strips that param immediately on landing
-    // (see Dashboard.js) rather than keeping the URL permanently tied to the active
-    // tab, so there's no reliable "is this specific tab still current" signal to
-    // highlight against - `path: '/dashboard'` means these buttons highlight
-    // together with the plain Dashboard entry while anywhere in Dashboard, same as
-    // that entry already does today, rather than silently claiming per-tab accuracy
-    // this doesn't actually track.
-    const dashboardTabShortcuts = getDashboardTabs().filter(tab =>
-        tab.sidebarEntry && activeModules.some(m => m.id === tab.moduleId)
-    );
-
     const navEntries = [
-        { key: 'dashboard', label: '🏠 Dashboard', path: '/dashboard', to: '/dashboard' },
-        ...dashboardTabShortcuts.map(tab => ({
-            key: `dashboard-tab-${tab.key}`, label: tab.label, path: '/dashboard', to: `/dashboard?tab=${encodeURIComponent(tab.key)}`
-        })),
-        ...menuPages.map(page => ({ key: page.key, label: page.label, path: page.path, to: page.path })),
+        { key: 'dashboard', label: '🏠 Dashboard', path: '/dashboard' },
+        ...menuPages.map(page => ({ key: page.key, label: page.label, path: page.path })),
     ];
 
     return (
@@ -99,7 +81,7 @@ function Sidebar({ userData, isDeveloper, activeModules, viewAsRole, setViewAsRo
                         <li key={entry.key}>
                             <button
                                 type="button"
-                                onClick={() => navigate(entry.to)}
+                                onClick={() => navigate(entry.path)}
                                 className={`${styles.navButton} ${active ? styles.navButtonActive : ''}`}
                             >
                                 {entry.label}

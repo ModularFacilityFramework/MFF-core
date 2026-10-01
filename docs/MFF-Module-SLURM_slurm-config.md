@@ -1,8 +1,11 @@
 # SLURM module configuration
 
-Per `CLAUDE.md`'s "MFF architecture rules" and `docs/MFF-Core_env-policy.md`, the target is exactly one `.env` in the whole system (`App_backend/.env`, core's own) — no module, this one included, holds its own `.env` file, for anything, ever. There is exactly one config mechanism, and it covers this module's own database credentials and every setting below identically, with no distinction between them: `backend/index.js`'s `register(coreApi)` calls `coreApi.getModuleConfig()` **exactly once** and gets back one object containing `DB_HOST`/`DB_USER`/`DB_PASSWORD`/`DB_NAME` (provisioned automatically - every module gets its own database on Install, nothing to declare for that part) alongside every variable below (each declared in this module's `module.manifest.json`'s `config` array - see `docs/MFF-Core_module-manifest.md`'s `"config"` field - so core auto-provisions them into `App_backend/.env` on Install/Update too, no CLI instructions, no hand-edited file anywhere). That one object is passed to both `backend/config/database.js`'s `createPool()` and `backend/config/slurmConfig.js`'s `init()` - `getModuleConfig()` is never called a second time.
-
-None of the variables below are declared `"required": true` in the manifest - this module's monitoring/detection routes (`GET /nodes`, `/partitions`, `/stats`, `/stats/history`) work with every one of them left at its default. They only matter once a facility wants the optional restart/recovery/external-API features, so an admin sets them via `App_backend/.env` (or whatever settings UI core builds atop `getModuleConfig()`) only if and when they want those features.
+This module's backend needs a few extra environment variables beyond the
+`MODULE_DB_*` ones mff-core's install/update flow writes automatically (see
+`docs/MFF-Core_module-core-api.md`'s database section). They go in the **same** module-root
+`.env` file (`<mff-core checkout>/App_frontend/src/core/slurm/.env`), added
+by hand after install - `backend/config/slurmConfig.js` reads them with the
+same `dotenv.parse` pattern as `backend/config/database.js`.
 
 | Variable | Default | Purpose |
 |---|---|---|

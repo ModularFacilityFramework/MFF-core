@@ -14,7 +14,6 @@ This is the exhaustive, current `coreApi` object a module receives — not a sum
     listUsers,                            // () => Promise<Array<{id, username, email, first_name, last_name, status, roles: string[]}>>
     getUserWorkspacePath,                 // (user) => Promise<{active, path, reason}> - see below
     callModule,                           // (token, moduleId, method, path, opts) => Promise<{ok, status, data, error}> - see below
-    getModuleConfig,                      // () => Record<string, string> - see below
     apiBasePath,                          // e.g. "/mff-api" - the prefix your own routes are mounted under
     config: {
         apiBasePath, appName, bannerTitle, superuserRole, nodeEnv
@@ -80,23 +79,6 @@ Behavior worth knowing:
 - **`token` is yours to extract and pass through** — typically just `req.headers.authorization` from the request your own route handler is already inside. The target module's own `authenticateToken`/`checkRole` and any per-user ownership logic apply exactly as if that user had called it directly — `callModule` grants no elevated access of its own.
 - **A named, convenient wrapper around a specific module's API (e.g. `slurm.getResourceProfile()`) is not something core provides** — that naming and interpretation of that module's specific status codes/error messages belongs to whichever module wants to call it, built in that module's own repo on top of this primitive. See `docs/MFF-Core_module-core-api.md`'s companion handoff spec (given separately) for a worked example.
 
-### `getModuleConfig()` — your own non-database config, from core's one `.env`
-
-```js
-const cfg = coreApi.getModuleConfig();
-// e.g. for module id "pandda2inspect", reads MODULE_PANDDA2INSPECT_* from
-// App_backend/.env and hands back { APP_URL: '...', APP_DIR: '...', ... }
-// with the MODULE_PANDDA2INSPECT_ prefix already stripped
-```
-
-This is how a module gets any config value it needs, database credentials included — see `docs/MFF-Core_env-policy.md` for the full policy (the one-`.env` rule, what a module/admin must each do, why). Short version: an admin adds a value directly to `App_backend/.env`, namespaced `MODULE_<ID>_<KEY>` (module id upper-cased, e.g. `MODULE_PANDDA2INSPECT_APP_URL=https://...`), and restarts core's own backend — the same restart an Install/Update already tells the admin to run, not a separate step.
-
-Behavior worth knowing:
-- **Takes no arguments.** `moduleLoader.js` binds this to your own module's `id` (from its `module.manifest.json`, validated against your folder name before your `register()` ever runs) before handing you `coreApi` — you cannot pass a different module's id and read its values; there is no argument to do that with.
-- **Only your own namespace, never raw `process.env`.** You get back exactly the `MODULE_<YOUR_ID>_*` keys that exist, prefix stripped, as a plain object — never core's own secrets (JWT keys, `DB_PASSWORD`, another module's values), matching the same "deliberately curated subset" principle every other `coreApi` entry follows.
-- **Returns `{}` if nothing is set**, never `null`/`undefined`/an exception — check for the specific keys you need (`cfg.APP_URL === undefined` means unset), same "never throws" convention as `callModule`/`getUserWorkspacePath`.
-- **Read at the moment you call it, not cached at module load** — but since it reads `process.env`, which is only populated once at process startup (`dotenv.config()`), a value added to `App_backend/.env` still needs a backend restart before a call to `getModuleConfig()` sees it. This removes the "wrong file" class of error, not the "needs a restart" one.
-
 ### `pool` caveat
 
 You get core's raw connection pool because some things (like the two functions above, before they existed) had no other way to be built. Prefer `listRoles()`/`listUsers()`/`checkRole()` over querying `setup_users`/`setup_roles` directly yourself — core's own schema can change; these three functions are the stable contract, raw SQL against core's tables isn't.
@@ -138,20 +120,6 @@ Thin wrapper over `GET /files/available-roles` (the endpoint's own path, kept as
 const { items, total } = await coreApi.getAllUsers({ search: 'smith', sortBy: 'username' });
 ```
 Thin, full pass-through to `GET /users` — same admin-only role gate, same pagination/search/sort query params that endpoint already supports (`page`, `limit`, `sortBy`, `sortDir`, `search`). It is **not** a new capability — a module could already reach this exact endpoint via `coreApi.apiGet('/users', { params })`; this is purely a named, documented shortcut. It inherits whatever the *current* logged-in user is actually allowed to see — a non-administrator calling this gets the same 403 core's own UI would get.
-
-## Database credentials also go through `getModuleConfig()` now
-
-`moduleDatabaseProvisioner.js` writes a module's DB credentials into `App_backend/.env` too, namespaced exactly like any other module config key (`MODULE_<ID>_DB_HOST`/`_USER`/`_PASSWORD`/`_NAME`) — no module-local `.env` anywhere, no special case in `getModuleConfig()` itself, since it already returns everything under a module's own namespace. A module's `backend/config/database.js` gets them the same way it gets any other config value:
-
-```js
-const { DB_HOST, DB_USER, DB_PASSWORD, DB_NAME } = coreApi.getModuleConfig();
-```
-
-## `MODULE_<ID>_DASHBOARD_POSITION` — admin override for Dashboard tab position
-
-One core-defined config key, not declared in a module's own `module.manifest.json` `config` array (that array is for a module's *own* needs — this one is an admin's UI-layout preference, core's business, not the module's). Set `MODULE_<ID>_DASHBOARD_POSITION=<number>` in `App_backend/.env` and it overrides whatever `position` a module's own `registerDashboardTab()` call hardcoded, per deployment, with zero module-code change.
-
-Read once at startup by `moduleLoader.js` (via `getModuleConfig()`, same as anything else), stored on the in-memory module registry, and returned as `dashboardPosition` in every `/api/modules` entry. `Dashboard.js` uses it ahead of the module's own default when present. A module doesn't read or act on this itself — it flows entirely through core, from `App_backend/.env` to the tab bar's own sort.
 
 ## Why nothing here is duplicated
 

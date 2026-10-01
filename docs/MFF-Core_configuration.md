@@ -3,8 +3,8 @@
 This document lists all configuration options for the application, where they are used, defaults, and guidance for secrets management.
 
 ## Overview
-- Backend reads configuration from environment variables via `App_backend/.env` and `process.env`. This is the only `.env` in the whole system — see below.
-- Frontend build-time variables (`PUBLIC_URL`, `REACT_APP_BASENAME`, `REACT_APP_API_BASE_PATH`) are injected as process env vars by `scripts/build.js` (which itself reads `PUBLIC_URL_PATH`/`API_BASE_PATH` from `App_backend/.env`) into the `npm run build` subprocess — there is no `App_frontend/.env` file; the frontend has none, ever.
+- Backend reads configuration from environment variables via `App_backend/.env` and `process.env`.
+- Frontend reads build-time environment variables prefixed with `REACT_APP_` via `App_frontend/.env`.
 - Secrets (JWT keys, DB credentials, encryption keys, SMTP creds) must never be committed to source control.
 
 ## Backend environment variables (App_backend/.env)

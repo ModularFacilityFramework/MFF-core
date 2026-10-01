@@ -20,7 +20,7 @@ function refDbNameFor(prefix) {
 /**
  * @param {{dbConfig: {host,user,password,name}, schemaPath: string, refDbNamePrefix: string}} args
  *   dbConfig is the LIVE target's own credentials (core's DB_USER/DB_PASSWORD/DB_NAME,
- *   or a module's own MODULE_<ID>_DB_* creds) - never the provisioning account, since the
+ *   or a module's own MODULE_DB_* creds) - never the provisioning account, since the
  *   target database already owns full DDL rights on itself.
  * @returns {Promise<{columnsAdded: Array, columnsSkipped: Array, errors: Array}>}
  */

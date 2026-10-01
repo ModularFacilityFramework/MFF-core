@@ -68,17 +68,7 @@ const config = {
     superuserRole: process.env.SUPERUSER_ROLE || '',
 
     // 'standard' (default) or 'predetermined' - see resolveDeploymentMode() above.
-    deploymentMode: resolveDeploymentMode(),
-
-    // Name of this deployment's own backend systemd unit - shown back to the admin
-    // in the Install/Update "restart the backend" command (modulesManagementRoutes.js).
-    // There is no way to detect this reliably (the unit name is whatever the admin
-    // chose when copying services/mff-backend-prod.service.example - see the root
-    // README), so it has to be told, not guessed. Defaults to the documented example
-    // name, correct for the common single-deployment-per-host case; a host running
-    // more than one mff-core deployment (each with its own systemd unit) must set
-    // this per deployment or the shown command restarts the wrong one.
-    systemdServiceName: process.env.SYSTEMD_SERVICE_NAME || 'mff-core-backend.service'
+    deploymentMode: resolveDeploymentMode()
 };
 
 module.exports = config;

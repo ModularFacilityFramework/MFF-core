@@ -3,38 +3,28 @@
 // POST /:id/update in modulesManagementRoutes.js, so both endpoints share one
 // idempotent check-first flow: does this module's database already exist?
 //
-//   - No MODULE_<ID>_DB_* credentials in core's own App_backend/.env, and the
-//     database doesn't exist either -> fresh provision, using the admin-level
+//   - No local App_frontend/src/core/<id>/.env, and the database doesn't
+//     exist either -> fresh provision, using the admin-level
 //     DB_PROVISION_USER/DB_PROVISION_PASSWORD credential (never the app's own
 //     narrowly-scoped runtime DB_USER, which can't create databases/users).
-//   - Working credentials exist -> back it up (mysqldump, gzip, sha256 sidecar)
+//   - A working .env exists -> back it up (mysqldump, gzip, sha256 sidecar)
 //     before touching anything, then re-apply schema.sql. Re-applying is
 //     non-destructive by construction (CREATE TABLE IF NOT EXISTS only) - the
 //     backup is a safety net, not something this file ever restores from
 //     automatically.
-//   - The database exists but its credentials are missing/unusable ("orphaned")
-//     -> refuse to auto-recover. The provisioning account deliberately has no
-//     SELECT anywhere (see docs/MFF-Core_module-database-provisioning.md), so
-//     it cannot back this data up before resetting credentials - silently
-//     generating a new password here could permanently orphan real data
-//     instead of protecting it. This is a manual-recovery case, not a bug to
-//     route around.
-//
-// Per CLAUDE.md's "MFF architecture rules" (exactly one .env in the whole
-// system, App_backend/.env, owned by core - no module holds its own, database
-// credentials included): a module's DB credentials live in that same one file,
-// namespaced MODULE_<ID>_DB_HOST/_USER/_PASSWORD/_NAME - never a module-local
-// .env. A module reads them back via coreApi.getModuleConfig() (see
-// moduleConfigService.js), the exact same mechanism as any other module config
-// value - getModuleConfig() needs no special-casing for these keys, since it
-// already returns everything under a module's own MODULE_<ID>_ namespace.
+//   - The database exists but .env is missing/unusable ("orphaned") -> refuse
+//     to auto-recover. The provisioning account deliberately has no SELECT
+//     anywhere (see docs/MFF-Core_module-database-provisioning.md), so it cannot back
+//     this data up before resetting credentials - silently generating a new
+//     password here could permanently orphan real data instead of protecting
+//     it. This is a manual-recovery case, not a bug to route around.
 const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
 const mariadb = require('mariadb');
+const dotenv = require('dotenv');
 const dbOps = require('./dbOpsService');
 const schemaSyncService = require('./schemaSyncService');
-const coreEnv = require('./coreEnvService');
 
 const MODULE_ID_PATTERN = /^[a-z][a-z0-9_]*$/;
 // mff_module_ is 11 chars; 32 total keeps the derived name safe even on
@@ -66,51 +56,23 @@ function schemaPathFor(moduleDir, manifest) {
     return path.join(moduleDir, path.dirname(manifest.backendEntry), 'db', 'schema.sql');
 }
 
-// Reads this module's own DB credentials out of core's single App_backend/.env,
-// via process.env (already loaded once at startup by config/database.js's own
-// dotenv.config() call) - never a module-local file. Returns null unless all
-// four keys are present, same "missing/unusable = treat as not provisioned"
-// behavior the old module-local-.env check had.
-function readModuleDbCredentials(moduleId) {
-    const prefix = `MODULE_${moduleId.toUpperCase()}_DB_`;
-    const host = process.env[`${prefix}HOST`];
-    const user = process.env[`${prefix}USER`];
-    const password = process.env[`${prefix}PASSWORD`];
-    const name = process.env[`${prefix}NAME`];
-    if (!host || !user || !password || !name) return null;
-    return { host, user, password, name };
+function readModuleEnv(moduleDir) {
+    const envPath = path.join(moduleDir, '.env');
+    if (!fs.existsSync(envPath)) return null;
+    return dotenv.parse(fs.readFileSync(envPath));
 }
 
-// Writes this module's own DB credentials into core's single App_backend/.env,
-// namespaced MODULE_<ID>_DB_* - appends only, never touches any existing line,
-// so nothing else in the file is disturbed. Also sets process.env directly so
-// a call to getModuleConfig() later in this same running process sees the new
-// values immediately - the module itself still isn't require()'d until the
-// next restart regardless (moduleLoader.js only scans installed modules at
-// startup), so a restart is still needed before the module can actually use
-// them, same as before.
-function writeModuleDbCredentialsToCoreEnv(moduleId, { host, user, password, name }) {
-    const prefix = `MODULE_${moduleId.toUpperCase()}_DB_`;
-    coreEnv.appendToCoreEnv({
-        [`${prefix}HOST`]: host, [`${prefix}USER`]: user, [`${prefix}PASSWORD`]: password, [`${prefix}NAME`]: name
-    });
-}
-
-// Mirror of the write above, for Reset/Remove - strips this module's four
-// MODULE_<ID>_DB_* lines back out of App_backend/.env (and process.env) once
-// its database/user are dropped, so a later Install doesn't find stale
-// credentials pointing at a database that no longer exists. Rewrites the
-// whole file (filtering by exact key prefix, never touching any other line's
-// content) rather than appending, since removal can't just add a line.
-function removeModuleDbCredentialsFromCoreEnv(moduleId) {
-    coreEnv.removeFromCoreEnvByPrefix(`MODULE_${moduleId.toUpperCase()}_DB_`);
+function writeModuleEnv(moduleDir, { host, user, password, name }) {
+    const envPath = path.join(moduleDir, '.env');
+    const contents = `MODULE_DB_HOST=${host}\nMODULE_DB_USER=${user}\nMODULE_DB_PASSWORD=${password}\nMODULE_DB_NAME=${name}\n`;
+    fs.writeFileSync(envPath, contents, { mode: 0o600 });
 }
 
 // connectAsProvisioner - shared with dbOpsService.js's own admin-account
 // connections (createReferenceDatabase/dropReferenceDatabase), see that
 // file for what it does and why.
 
-async function provisionFresh({ moduleId, dbName, dbUser, dbHost, schemaPath }) {
+async function provisionFresh({ dbName, dbUser, dbHost, schemaPath, moduleDir }) {
     const adminUser = process.env.DB_PROVISION_USER;
     const adminPassword = process.env.DB_PROVISION_PASSWORD;
     if (!adminUser || !adminPassword) {
@@ -128,10 +90,9 @@ async function provisionFresh({ moduleId, dbName, dbUser, dbHost, schemaPath }) 
         );
         if (rows.length > 0) {
             throw new Error(
-                `Database '${dbName}' already exists but its MODULE_${moduleId.toUpperCase()}_DB_* credentials ` +
-                `are missing or invalid in App_backend/.env. Refusing to automatically reset its credentials - ` +
-                `this could silently orphan real data. See the manual-recovery runbook in ` +
-                `docs/MFF-Core_module-database-provisioning.md.`
+                `Database '${dbName}' already exists but '${path.join(moduleDir, '.env')}' is missing or invalid. ` +
+                `Refusing to automatically reset its credentials - this could silently orphan real data. ` +
+                `See the manual-recovery runbook in docs/MFF-Core_module-database-provisioning.md.`
             );
         }
 
@@ -154,7 +115,7 @@ async function provisionFresh({ moduleId, dbName, dbUser, dbHost, schemaPath }) 
 
         const creds = { host: dbHost, user: dbUser, password, name: dbName };
         dbOps.importSchema(creds, schemaPath);
-        writeModuleDbCredentialsToCoreEnv(moduleId, creds);
+        writeModuleEnv(moduleDir, creds);
         return { provisioned: true, backupFile: null };
     } finally {
         await adminConn.end();
@@ -182,8 +143,14 @@ async function resetModuleDatabase(moduleId, moduleDir) {
     }
 
     let backupFile = null;
-    const creds = readModuleDbCredentials(moduleId);
-    if (creds) {
+    const existingEnv = readModuleEnv(moduleDir);
+    if (existingEnv) {
+        const creds = {
+            host: existingEnv.MODULE_DB_HOST,
+            user: existingEnv.MODULE_DB_USER,
+            password: existingEnv.MODULE_DB_PASSWORD,
+            name: existingEnv.MODULE_DB_NAME
+        };
         try {
             const conn = await mariadb.createConnection({
                 host: creds.host, user: creds.user, password: creds.password, database: creds.name
@@ -202,7 +169,6 @@ async function resetModuleDatabase(moduleId, moduleDir) {
     } finally {
         await adminConn.end();
     }
-    removeModuleDbCredentialsFromCoreEnv(moduleId);
 
     return { backupFile };
 }
@@ -213,8 +179,14 @@ async function ensureModuleDatabase(moduleId, moduleDir) {
     const manifest = JSON.parse(fs.readFileSync(path.join(moduleDir, 'module.manifest.json'), 'utf8'));
     const schemaPath = schemaPathFor(moduleDir, manifest);
 
-    const creds = readModuleDbCredentials(moduleId);
-    if (creds) {
+    const existingEnv = readModuleEnv(moduleDir);
+    if (existingEnv) {
+        const creds = {
+            host: existingEnv.MODULE_DB_HOST,
+            user: existingEnv.MODULE_DB_USER,
+            password: existingEnv.MODULE_DB_PASSWORD,
+            name: existingEnv.MODULE_DB_NAME
+        };
         let reachable = true;
         try {
             const conn = await mariadb.createConnection({
@@ -236,12 +208,12 @@ async function ensureModuleDatabase(moduleId, moduleDir) {
             });
             return { provisioned: false, backupFile, schemaSummary };
         }
-        // Stored credentials exist but don't work (stale/corrupt) - fall through
+        // Stored .env exists but doesn't work (stale/corrupt) - fall through
         // to the admin path below, which will correctly refuse if the
         // database itself still exists (orphaned case) rather than guessing.
     }
 
-    return provisionFresh({ moduleId, dbName, dbUser, dbHost, schemaPath });
+    return provisionFresh({ dbName, dbUser, dbHost, schemaPath, moduleDir });
 }
 
-module.exports = { ensureModuleDatabase, resetModuleDatabase, backupsDir, readModuleDbCredentials };
+module.exports = { ensureModuleDatabase, resetModuleDatabase, backupsDir, readModuleEnv };

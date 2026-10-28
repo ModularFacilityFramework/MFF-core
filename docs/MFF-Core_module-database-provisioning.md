@@ -78,7 +78,7 @@ The module id is now fully back to "never installed" — a plain Install works c
 
 ## What Remove does
 
-`POST /modules-management/:id/remove` is the mirror image of Reset: it only ever acts on a module that IS currently active/registered (404 otherwise), and is the actual uninstall flow. Same three steps as Reset — back up the database if reachable, `DROP DATABASE`/`DROP USER IF EXISTS`, delete the cloned folder — reusing `resetModuleDatabase()` directly. Same backup-download response shape as Reset. Doesn't restart the backend or rebuild the frontend itself (same reasoning as every other route here): the module stays mounted and its dashboard tab/page stays visible in the currently-running process and built frontend bundle until an admin does both of those themselves. Once removed, the module id reappears under "Available to install", same as one that was never installed at all.
+`POST /modules-management/:id/remove` is the mirror image of Reset: it only ever acts on a module that IS currently active/registered (404 otherwise), and is the actual uninstall flow. Same three steps as Reset — back up the database if reachable, `DROP DATABASE`/`DROP USER IF EXISTS`, delete the cloned folder — reusing `resetModuleDatabase()` directly. Same backup-download response shape as Reset. Then rebuilds the frontend and restarts the backend automatically (see `docs/MFF-Core_module-install-finalize.md`) so the module actually disappears from the running app. Once removed, the module id reappears under "Available to install", same as one that was never installed at all.
 
 ## Naming and length limits
 

@@ -320,6 +320,16 @@ if (require.main === module) {
             if (conn) conn.release();
         }
 
+        // A module Install/Update/Remove ends by restarting this process (see
+        // services/moduleFinalizeJob.js) - reconcile its saved state now that the
+        // restart has happened, so the admin page can report the final outcome.
+        try {
+            const recovered = require('./services/moduleFinalizeJob').getFinalizeJob().recoverAfterRestart();
+            if (recovered) logger.info({ action: recovered.action, moduleId: recovered.moduleId, status: recovered.status }, 'Module job state recovered');
+        } catch (err) {
+            logger.warn({ err: err.message }, 'Could not recover module job state');
+        }
+
         app.listen(PORT, () => {
             logger.info({ port: PORT, basePath: config.apiBasePath }, 'Server started');
         });

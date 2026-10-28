@@ -63,3 +63,9 @@ App_frontend/src/core/*/module.manifest.json
 # Temporary files
 *.tmp
 *.temp
+
+# Module install/update/remove finalize job (services/moduleFinalizeJob.js)
+App_frontend/build.next/
+App_frontend/build.prev/
+App_backend/.module-job.json
+App_backend/.module-job.json.tmp

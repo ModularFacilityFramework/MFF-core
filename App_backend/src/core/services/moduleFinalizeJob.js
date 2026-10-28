@@ -1,0 +1,242 @@
+// After a module Install/Update/Remove, the frontend must be rebuilt (a module's
+// frontend half is compiled into the bundle) and the backend restarted (modules
+// are require()'d once, at startup) - previously a copy-paste command the admin
+// ran in a terminal. This runs both, in the right order, with no terminal:
+//
+//   1. build   - the frontend is built into App_frontend/build.next, NOT build/,
+//                so a failing build (e.g. a module with a compile error) never
+//                takes the live site down; the old build keeps serving.
+//   2. swap    - only after a successful build, build.next replaces build/
+//                (two renames - effectively atomic for Apache).
+//   3. restart - the backend exits and systemd restarts it. Only done when this
+//                process is verifiably a systemd service with Restart=always;
+//                otherwise exiting would just kill the backend, so the job ends
+//                as 'needs_manual_restart' with the command to run instead.
+//
+// Runs as a background job (a build takes minutes, longer than a proxy's
+// request timeout), one at a time; its state is persisted to
+// App_backend/.module-job.json so the admin UI can still see the outcome after
+// the backend restarts itself. Every command is a fixed argv - nothing from a
+// request or a config value is ever part of a command.
+const fs = require('fs');
+const path = require('path');
+const { spawn, spawnSync } = require('child_process');
+
+const repoRoot = path.join(__dirname, '..', '..', '..', '..');
+const STATE_FILE = path.join(repoRoot, 'App_backend', '.module-job.json');
+const BUILD_TIMEOUT_MS = 20 * 60 * 1000;
+const RESTART_DELAY_MS = 2000;
+const MAX_LOG_LINES = 300;
+const ACTIVE = ['building', 'swapping', 'restarting'];
+
+// '0::/system.slice/mff-core-backend.service' (cgroup v2) or
+// '1:name=systemd:/system.slice/mff-core-backend.service' (v1). Strictly a
+// system-slice service: a process in a user session scope must never match.
+function parseUnitFromCgroup(text) {
+    for (const line of String(text || '').split('\n')) {
+        const m = line.match(/:\/system\.slice\/([^/]+\.service)(?:\/|$)/);
+        if (m) return m[1];
+    }
+    return null;
+}
+
+function detectSupervisor({ readFile = (p) => fs.readFileSync(p, 'utf8'), run = spawnSync } = {}) {
+    let unit;
+    try {
+        unit = parseUnitFromCgroup(readFile('/proc/self/cgroup'));
+    } catch (_) {
+        return { supervised: false, reason: 'cannot read /proc/self/cgroup' };
+    }
+    if (!unit) return { supervised: false, reason: 'this process is not running as a systemd system service' };
+    const r = run('systemctl', ['show', unit, '-p', 'Restart', '--value'], { encoding: 'utf8' });
+    if (!r || r.status !== 0) return { supervised: false, unit, reason: `could not query systemd for ${unit}` };
+    const policy = String(r.stdout || '').trim();
+    if (policy !== 'always') {
+        return { supervised: false, unit, reason: `${unit} has Restart=${policy || 'no'}, not Restart=always` };
+    }
+    return { supervised: true, unit };
+}
+
+// build.next -> build, keeping the old build until the new one is in place.
+function swapBuild(frontendDir, fsImpl = fs) {
+    const next = path.join(frontendDir, 'build.next');
+    const cur = path.join(frontendDir, 'build');
+    const prev = path.join(frontendDir, 'build.prev');
+    if (!fsImpl.existsSync(path.join(next, 'index.html'))) {
+        throw new Error('the new build has no index.html - keeping the current build');
+    }
+    fsImpl.rmSync(prev, { recursive: true, force: true });
+    if (fsImpl.existsSync(cur)) fsImpl.renameSync(cur, prev);
+    try {
+        fsImpl.renameSync(next, cur);
+    } catch (err) {
+        if (fsImpl.existsSync(prev)) fsImpl.renameSync(prev, cur);
+        throw err;
+    }
+    fsImpl.rmSync(prev, { recursive: true, force: true });
+}
+
+function createFinalizeJob(deps = {}) {
+    const {
+        stateFile = STATE_FILE,
+        frontendDir = path.join(repoRoot, 'App_frontend'),
+        nodeEnv = process.env.NODE_ENV,
+        manualRestartCommand = 'sudo systemctl restart <your backend service>',
+        runBuild = defaultRunBuild,
+        swap = swapBuild,
+        supervisor = detectSupervisor,
+        exit = (code) => process.exit(code),
+        fsImpl = fs,
+        now = () => Date.now(),
+        restartDelayMs = RESTART_DELAY_MS
+    } = deps;
+
+    let current = null;
+
+    function snapshot() {
+        return current ? { ...current, log: current.log.slice(-60) } : null;
+    }
+
+    function persist() {
+        if (!current) return;
+        const data = JSON.stringify({ ...current, log: current.log.slice(-MAX_LOG_LINES) });
+        try {
+            fsImpl.writeFileSync(`${stateFile}.tmp`, data);
+            fsImpl.renameSync(`${stateFile}.tmp`, stateFile);
+        } catch (err) {
+            console.error(`module job: could not persist state: ${err.message}`);
+        }
+    }
+
+    function addLog(text) {
+        for (const line of String(text).split('\n')) {
+            if (line.trim() === '') continue;
+            current.log.push(line.replace(/\u001b\[[0-9;]*m/g, '').slice(0, 400));
+        }
+        if (current.log.length > MAX_LOG_LINES) current.log.splice(0, current.log.length - MAX_LOG_LINES);
+    }
+
+    function setStatus(status, extra = {}) {
+        Object.assign(current, { status }, extra);
+        persist();
+    }
+
+    function isBusy() {
+        return !!current && ACTIVE.includes(current.status);
+    }
+
+    // Boot-time reconciliation: a job that ended by restarting the backend is, by
+    // definition, finished now; one that was building/swapping when the process
+    // died didn't finish.
+    function recoverAfterRestart() {
+        let saved;
+        try {
+            saved = JSON.parse(fsImpl.readFileSync(stateFile, 'utf8'));
+        } catch (_) {
+            return null;
+        }
+        current = saved;
+        if (saved.status === 'restarting') {
+            setStatus('done', { finishedAt: now() });
+        } else if (ACTIVE.includes(saved.status)) {
+            setStatus('failed', { finishedAt: now(), error: 'The backend stopped while this was still running.' });
+        }
+        return snapshot();
+    }
+
+    function get() {
+        if (current) return snapshot();
+        try {
+            current = JSON.parse(fsImpl.readFileSync(stateFile, 'utf8'));
+            return snapshot();
+        } catch (_) {
+            return null;
+        }
+    }
+
+    function start({ action, moduleId }) {
+        if (isBusy()) throw new Error('Another module operation is still building or restarting.');
+        current = {
+            id: `${now()}`, action, moduleId, status: 'building',
+            startedAt: now(), finishedAt: null, error: null, command: null, log: []
+        };
+        persist();
+        run().catch((err) => {
+            addLog(err.message);
+            setStatus('failed', { finishedAt: now(), error: err.message });
+        });
+        return snapshot();
+    }
+
+    async function run() {
+        if (nodeEnv === 'production') {
+            addLog('Building the frontend (this takes a few minutes)...');
+            const code = await runBuild({ frontendDir, onOutput: addLog, persist });
+            if (code !== 0) {
+                fsImpl.rmSync(path.join(frontendDir, 'build.next'), { recursive: true, force: true });
+                setStatus('failed', {
+                    finishedAt: now(),
+                    error: 'The frontend build failed, so nothing was changed - the current site is still being served ' +
+                        'and the backend was not restarted. See the log below, fix the cause, and retry.'
+                });
+                return;
+            }
+            setStatus('swapping');
+            addLog('Build succeeded - switching the site to the new build...');
+            swap(frontendDir, fsImpl);
+        } else {
+            addLog(`NODE_ENV=${nodeEnv || 'unset'}: not a production deployment, skipping the production build.`);
+        }
+
+        const sup = supervisor();
+        if (!sup.supervised) {
+            addLog(`Not restarting automatically: ${sup.reason}.`);
+            setStatus('needs_manual_restart', { finishedAt: now(), command: manualRestartCommand });
+            return;
+        }
+        addLog(`Restarting the backend (${sup.unit} will bring it back up)...`);
+        setStatus('restarting');
+        setTimeout(() => exit(0), restartDelayMs);
+    }
+
+    return { start, get, isBusy, recoverAfterRestart };
+}
+
+function defaultRunBuild({ onOutput }) {
+    return new Promise((resolve) => {
+        // The same node that runs this backend also runs the build (a service's PATH
+        // rarely includes an nvm-installed node/npm). NODE_ENV is dropped so the build
+        // sees what a terminal `npm run build` would. BUILD_PATH makes react-scripts
+        // write to build.next/ instead of wiping the live build/ first.
+        const env = { ...process.env, BUILD_PATH: 'build.next', CI: 'false' };
+        delete env.NODE_ENV;
+        env.PATH = `${path.dirname(process.execPath)}${path.delimiter}${process.env.PATH || ''}`;
+        const child = spawn(process.execPath, [path.join(repoRoot, 'scripts', 'build.js')], {
+            cwd: repoRoot, env, stdio: ['ignore', 'pipe', 'pipe']
+        });
+        const timer = setTimeout(() => {
+            onOutput(`Build exceeded ${BUILD_TIMEOUT_MS / 60000} minutes - stopping it.`);
+            child.kill('SIGKILL');
+        }, BUILD_TIMEOUT_MS);
+        child.stdout.on('data', (d) => onOutput(d.toString()));
+        child.stderr.on('data', (d) => onOutput(d.toString()));
+        child.on('error', (err) => { clearTimeout(timer); onOutput(err.message); resolve(1); });
+        child.on('close', (code) => { clearTimeout(timer); resolve(code === null ? 1 : code); });
+    });
+}
+
+// The one real instance the routes and index.js share. config is required lazily so
+// tests of createFinalizeJob() don't need the app's secrets configured.
+let instance;
+function getFinalizeJob() {
+    if (!instance) {
+        const config = require('../config/app');
+        instance = createFinalizeJob({
+            nodeEnv: config.nodeEnv,
+            manualRestartCommand: `sudo systemctl restart ${config.systemdServiceName}`
+        });
+    }
+    return instance;
+}
+
+module.exports = { getFinalizeJob, createFinalizeJob, parseUnitFromCgroup, detectSupervisor, swapBuild };

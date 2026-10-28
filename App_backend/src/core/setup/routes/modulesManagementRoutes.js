@@ -6,23 +6,23 @@
 // Installing a module means git clone-ing its repo directly to
 // App_frontend/src/core/<id>/ - the module's one and only checkout, see
 // App_backend/src/core/services/moduleLoader.js's file header for why.
-// These endpoints only ever run `git clone`/`git pull` (spawnSync, real
-// argv arrays, never a shell string) - they never rebuild the frontend or
-// restart the backend themselves. A real build takes real time and a
-// restart briefly drops connections; that's a separate, deliberate step
-// the admin runs themselves (see the root `npm run build` CLI), not
-// something to trigger silently from a button click.
+// Install/Update/Remove run `git clone`/`git pull` (spawnSync, real argv
+// arrays, never a shell string), then hand off to moduleFinalizeJob.js, which
+// builds the frontend and restarts the backend as a background job so the
+// admin never needs a terminal for it - see that file for the ordering and
+// the safety rules (build into a side directory first, restart only when
+// systemd will bring the backend back). Every command is a fixed argv.
 const express = require('express');
 const fs = require('fs');
 const path = require('path');
 const { spawnSync } = require('child_process');
 const router = express.Router();
 const { authenticateToken, checkRole } = require('../../middleware/auth');
-const config = require('../../config/app');
 const { modulesDir } = require('../../services/moduleLoader');
 const { getModules } = require('../../services/moduleRegistry');
 const { ensureModuleDatabase, resetModuleDatabase, backupsDir, readModuleDbCredentials } = require('../../services/moduleDatabaseProvisioner');
 const { ensureModuleConfig } = require('../../services/moduleConfigService');
+const { getFinalizeJob } = require('../../services/moduleFinalizeJob');
 const { normalizeRequires, getRequirementsFor } = require('../../services/moduleManifestFetcher');
 const { discoverModules } = require('../../services/moduleDiscovery');
 
@@ -72,20 +72,19 @@ function npmInstallModule(targetPath) {
 
 const staffOnly = [authenticateToken, checkRole(['developer', 'administrator'])];
 
-// Returned alongside any action that changes what's on disk but needs a
-// restart/rebuild to actually take effect in the running app - as a
-// standalone `command` field (PreferencesTab.js renders it in a real
-// copy-to-clipboard box), not just folded into the prose message.
-// config.systemdServiceName (SYSTEMD_SERVICE_NAME in this deployment's own
-// .env, see config/app.js) is what makes this correct on a host running more
-// than one mff-core deployment - each has its own systemd unit, and there's
-// no way to detect which one this process actually is at runtime, so it has
-// to be configured, not hardcoded. Confirmed as a real bug on the production
-// pandda2-inspect deployment: the previous hardcoded 'mff-core-backend.service'
-// pointed at a completely different deployment's unit on the same host, so
-// following the shown command silently restarted the wrong backend.
-function restartRebuildCommand() {
-    return `sudo systemctl restart ${config.systemdServiceName} && npm run build`;
+// Refuses a second Install/Update/Remove while a build/restart is in flight -
+// two at once would race on the same build directory and the same restart.
+function refuseIfFinalizing(res) {
+    if (!getFinalizeJob().isBusy()) return false;
+    res.status(409).json({
+        success: false,
+        message: 'Another module operation is still building or restarting the app. Wait for it to finish, then retry.'
+    });
+    return true;
+}
+
+function finalizeMessage() {
+    return ' The frontend is now being rebuilt and the backend restarted automatically - this page reloads when it is done.';
 }
 
 // GET /modules-management/available - registry entries not yet installed.
@@ -128,12 +127,20 @@ router.get('/available', ...staffOnly, async (req, res) => {
     }
 });
 
+// GET /modules-management/job - state of the most recent build/restart job. Also
+// answers after the backend restarts itself (state is persisted), which is how
+// the admin page learns the outcome.
+router.get('/job', ...staffOnly, (req, res) => {
+    res.json({ success: true, job: getFinalizeJob().get() });
+});
+
 // POST /modules-management/:id/install
 router.post('/:id/install', ...staffOnly, async (req, res) => {
     const { id } = req.params;
     if (!MODULE_ID_PATTERN.test(id)) {
         return res.status(400).json({ success: false, message: 'Invalid module id' });
     }
+    if (refuseIfFinalizing(res)) return;
 
     let entry;
     try {
@@ -238,10 +245,11 @@ router.post('/:id/install', ...staffOnly, async (req, res) => {
         ? ` Still needs these config values before it will work: ${configResult.missingRequired.map((m) => m.key).join(', ')} (see MODULE_${id.toUpperCase()}_<KEY> in App_backend/.env).`
         : '';
 
+    const job = getFinalizeJob().start({ action: 'install', moduleId: id });
     res.json({
         success: true,
-        message: `Installed '${id}', its dependencies, and provisioned its database.${missingNote} Restart the backend and rebuild the frontend to pick it up:`,
-        command: restartRebuildCommand(),
+        message: `Installed '${id}', its dependencies, and provisioned its database.${missingNote}${finalizeMessage()}`,
+        job,
         configGenerated: configResult.generated,
         configMissingRequired: configResult.missingRequired
     });
@@ -253,6 +261,7 @@ router.post('/:id/update', ...staffOnly, async (req, res) => {
     if (!MODULE_ID_PATTERN.test(id)) {
         return res.status(400).json({ success: false, message: 'Invalid module id' });
     }
+    if (refuseIfFinalizing(res)) return;
 
     const targetPath = path.join(modulesDir(), id);
     if (!fs.existsSync(targetPath)) {
@@ -302,8 +311,10 @@ router.post('/:id/update', ...staffOnly, async (req, res) => {
     }
 
     let dbMessage;
+    let dbProvisioned = false;
     try {
         const dbResult = await ensureModuleDatabase(id, targetPath);
+        dbProvisioned = !!dbResult.provisioned;
         if (dbResult.provisioned) {
             dbMessage = 'Database provisioned.';
         } else {
@@ -335,10 +346,28 @@ router.post('/:id/update', ...staffOnly, async (req, res) => {
         ? ` Still needs these config values before it will work: ${configResult.missingRequired.map((m) => m.key).join(', ')} (see MODULE_${id.toUpperCase()}_<KEY> in App_backend/.env).`
         : '';
 
+    // Nothing to rebuild or restart when the pull brought nothing new, the module is
+    // already running, and no database or config value was just created - skipping
+    // avoids a pointless multi-minute build and a brief outage.
+    const nothingChanged = /Already up to date/i.test(result.stdout || '')
+        && getModules().some((m) => m.id === id)
+        && !dbProvisioned
+        && configResult.generated.length === 0;
+    if (nothingChanged) {
+        return res.json({
+            success: true,
+            message: `'${id}' is already up to date. ${dbMessage}${missingNote}`,
+            output: result.stdout,
+            configGenerated: configResult.generated,
+            configMissingRequired: configResult.missingRequired
+        });
+    }
+
+    const job = getFinalizeJob().start({ action: 'update', moduleId: id });
     res.json({
         success: true,
-        message: `Updated '${id}'. ${dbMessage}${missingNote} Restart the backend and rebuild the frontend to pick it up:`,
-        command: restartRebuildCommand(),
+        message: `Updated '${id}'. ${dbMessage}${missingNote}${finalizeMessage()}`,
+        job,
         output: result.stdout,
         configGenerated: configResult.generated,
         configMissingRequired: configResult.missingRequired
@@ -390,14 +419,14 @@ router.post('/:id/reset', ...staffOnly, async (req, res) => {
 // registered - the mirror image of /reset's guard. Leaves the module out of
 // getModules() and its folder gone, so it reappears under /available for a
 // clean reinstall later, same as a module that was never installed at all.
-// Does not restart the backend or rebuild the frontend itself, same
-// reasoning as every other route here - the module stays mounted in the
-// currently-running process/bundle until the admin does that themselves.
+// Then rebuilds the frontend and restarts the backend as a background job
+// (moduleFinalizeJob.js) so the module actually disappears from the app.
 router.post('/:id/remove', ...staffOnly, async (req, res) => {
     const { id } = req.params;
     if (!MODULE_ID_PATTERN.test(id)) {
         return res.status(400).json({ success: false, message: 'Invalid module id' });
     }
+    if (refuseIfFinalizing(res)) return;
     const active = getModules();
     if (!active.some((m) => m.id === id)) {
         return res.status(404).json({ success: false, message: `'${id}' is not currently installed/active - nothing to remove` });
@@ -426,12 +455,13 @@ router.post('/:id/remove', ...staffOnly, async (req, res) => {
 
     fs.rmSync(targetPath, { recursive: true, force: true });
 
+    const job = getFinalizeJob().start({ action: 'remove', moduleId: id });
     res.json({
         success: true,
         message: `Removed '${id}' - its database, user, and cloned folder were deleted.` +
             (backupFile ? ' A backup was saved before removal - download it below if you need it.' : '') +
-            ` It's still mounted in the currently-running app until you run this:`,
-        command: restartRebuildCommand(),
+            finalizeMessage(),
+        job,
         backupFile: backupFile ? path.basename(backupFile) : null
     });
 });

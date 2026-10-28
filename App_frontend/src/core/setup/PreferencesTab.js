@@ -329,6 +329,80 @@ function PreferencesTab({ userData, accessiblePages = {} }) {
     const [commandCopied, setCommandCopied] = useState(false);
     const canManageModules = hasAnyRole(['developer', 'administrator']);
 
+    // Install/Update/Remove end with a background job on the backend (rebuild the
+    // frontend, then restart the backend) - see services/moduleFinalizeJob.js. This
+    // follows it to the end, including across the backend restarting itself (requests
+    // fail for a few seconds, which is expected), then reloads for the new bundle.
+    const [moduleJob, setModuleJob] = useState(null);
+    const [moduleJobWaiting, setModuleJobWaiting] = useState(false);
+
+    useEffect(() => {
+        if (!canManageModules) return;
+        api.get('/modules-management/job', { cache: false }).then((res) => {
+            const job = res.data?.job;
+            if (job && ['building', 'swapping', 'restarting'].includes(job.status)) {
+                setModuleJob(job);
+                setModuleJobWaiting(true);
+            }
+        }).catch(() => {});
+    }, [canManageModules]);
+
+    useEffect(() => {
+        if (!moduleJobWaiting) return undefined;
+        let cancelled = false;
+        let downSince = null;
+        let timer;
+        const poll = async () => {
+            try {
+                const res = await api.get('/modules-management/job', { cache: false });
+                if (cancelled) return;
+                downSince = null;
+                const job = res.data?.job;
+                if (job) setModuleJob(job);
+                if (job && job.status === 'done') {
+                    setModuleJobWaiting(false);
+                    setModuleActionMessage('Done - reloading with the new build...');
+                    setTimeout(() => window.location.reload(), 1500);
+                    return;
+                }
+                if (job && (job.status === 'failed' || job.status === 'needs_manual_restart')) {
+                    setModuleJobWaiting(false);
+                    if (job.status === 'failed') {
+                        setModuleActionMessage('');
+                        setModuleActionError(job.error || 'The build failed.');
+                    } else {
+                        setModuleActionMessage('The frontend was rebuilt. The backend could not restart itself here - run this to finish:');
+                        setModuleActionCommand(job.command || '');
+                    }
+                    return;
+                }
+            } catch (_) {
+                if (cancelled) return;
+                downSince = downSince || Date.now();
+                setModuleJob((j) => (j ? { ...j, status: 'restarting' } : j));
+                if (Date.now() - downSince > 180000) {
+                    setModuleJobWaiting(false);
+                    setModuleActionError('The backend did not come back within 3 minutes - check the service.');
+                    return;
+                }
+            }
+            timer = setTimeout(poll, 3000);
+        };
+        timer = setTimeout(poll, 2000);
+        return () => { cancelled = true; clearTimeout(timer); };
+    }, [moduleJobWaiting]);
+
+    const startModuleJobPolling = (job) => {
+        if (!job) return;
+        setModuleJob(job);
+        setModuleJobWaiting(true);
+    };
+    const moduleJobLabel = (job) => ({
+        building: 'Building the frontend (takes a few minutes)...',
+        swapping: 'Switching the site to the new build...',
+        restarting: 'Restarting the backend...'
+    }[job?.status] || 'Working...');
+
     const [dbStatus, setDbStatus] = useState(null);
     const [dbStatusLoading, setDbStatusLoading] = useState(false);
     const [dbActionBusy, setDbActionBusy] = useState('');
@@ -403,6 +477,7 @@ function PreferencesTab({ userData, accessiblePages = {} }) {
             const res = await api.post(`/modules-management/${moduleId}/install`);
             setModuleActionMessage(res.data?.message || `Installed '${moduleId}'.`);
             setModuleActionCommand(res.data?.command || '');
+            startModuleJobPolling(res.data?.job);
             fetchInstalledModules();
             fetchAvailableModules();
         } catch (err) {
@@ -421,6 +496,7 @@ function PreferencesTab({ userData, accessiblePages = {} }) {
             const res = await api.post(`/modules-management/${moduleId}/update`);
             setModuleActionMessage(res.data?.message || `Updated '${moduleId}'.`);
             setModuleActionCommand(res.data?.command || '');
+            startModuleJobPolling(res.data?.job);
             fetchInstalledModules();
             fetchAvailableModules();
         } catch (err) {
@@ -467,6 +543,7 @@ function PreferencesTab({ userData, accessiblePages = {} }) {
             const res = await api.post(`/modules-management/${moduleId}/remove`);
             setModuleActionMessage(res.data?.message || `Removed '${moduleId}'.`);
             setModuleActionCommand(res.data?.command || '');
+            startModuleJobPolling(res.data?.job);
             if (res.data?.backupFile) setModuleResetBackup({ moduleId, filename: res.data.backupFile });
             fetchInstalledModules();
             fetchAvailableModules();
@@ -672,6 +749,25 @@ function PreferencesTab({ userData, accessiblePages = {} }) {
                 </div>
             )}
 
+            {moduleJobWaiting && moduleJob && (
+                <div style={{
+                    marginBottom: '15px', backgroundColor: '#f8f9fa', border: '1px solid #dee2e6',
+                    borderRadius: '4px', padding: '10px 12px'
+                }}>
+                    <div style={{ fontSize: '13px', fontWeight: 'bold', marginBottom: '6px' }}>
+                        {moduleJobLabel(moduleJob)}
+                    </div>
+                    {(moduleJob.log || []).length > 0 && (
+                        <pre style={{
+                            margin: 0, maxHeight: '160px', overflow: 'auto', fontSize: '11px',
+                            backgroundColor: '#1e1e1e', color: '#d4d4d4', borderRadius: '4px', padding: '8px'
+                        }}>
+                            {(moduleJob.log || []).slice(-15).join('\n')}
+                        </pre>
+                    )}
+                </div>
+            )}
+
             {moduleActionCommand && (
                 <div style={{
                     marginBottom: '15px', display: 'flex', alignItems: 'center', gap: '8px',
@@ -724,14 +820,14 @@ function PreferencesTab({ userData, accessiblePages = {} }) {
                                         <td style={{ padding: '12px', borderBottom: '1px solid #eee' }}>
                                             <button
                                                 onClick={() => handleModuleUpdate(mod.id)}
-                                                disabled={moduleActionBusy === mod.id}
+                                                disabled={moduleJobWaiting || moduleActionBusy === mod.id}
                                                 style={{ padding: '4px 10px', backgroundColor: '#007bff', color: 'white', border: 'none', borderRadius: '4px', cursor: 'pointer', fontSize: '12px' }}
                                             >
                                                 {moduleActionBusy === mod.id ? 'Updating...' : 'Update'}
                                             </button>
                                             <button
                                                 onClick={() => handleModuleRemove(mod.id)}
-                                                disabled={moduleActionBusy === mod.id}
+                                                disabled={moduleJobWaiting || moduleActionBusy === mod.id}
                                                 style={{ padding: '4px 10px', marginLeft: '6px', backgroundColor: '#dc3545', color: 'white', border: 'none', borderRadius: '4px', cursor: 'pointer', fontSize: '12px' }}
                                                 title="Uninstall this module: drops its database/user and deletes its cloned folder"
                                             >
@@ -813,7 +909,7 @@ function PreferencesTab({ userData, accessiblePages = {} }) {
                                                     <>
                                                     <button
                                                         onClick={() => handleModuleUpdate(mod.id)}
-                                                        disabled={moduleActionBusy === mod.id}
+                                                        disabled={moduleJobWaiting || moduleActionBusy === mod.id}
                                                         style={{ padding: '4px 10px', backgroundColor: '#007bff', color: 'white', border: 'none', borderRadius: '4px', cursor: 'pointer', fontSize: '12px' }}
                                                         title="This module's folder already exists (from an earlier failed/partial attempt) - retry via Update, not Install"
                                                     >
@@ -821,7 +917,7 @@ function PreferencesTab({ userData, accessiblePages = {} }) {
                                                     </button>
                                                     <button
                                                         onClick={() => handleModuleReset(mod.id)}
-                                                        disabled={moduleActionBusy === mod.id}
+                                                        disabled={moduleJobWaiting || moduleActionBusy === mod.id}
                                                         style={{ padding: '4px 10px', marginLeft: '6px', backgroundColor: '#dc3545', color: 'white', border: 'none', borderRadius: '4px', cursor: 'pointer', fontSize: '12px' }}
                                                         title="Drop this module's database/user and delete its cloned folder, so Install can start clean"
                                                     >
@@ -831,7 +927,7 @@ function PreferencesTab({ userData, accessiblePages = {} }) {
                                                 ) : (
                                                     <button
                                                         onClick={() => handleModuleInstall(mod.id)}
-                                                        disabled={moduleActionBusy === mod.id || hasUnmetRequirements(mod)}
+                                                        disabled={moduleJobWaiting || moduleActionBusy === mod.id || hasUnmetRequirements(mod)}
                                                         style={{ padding: '4px 10px', backgroundColor: '#28a745', color: 'white', border: 'none', borderRadius: '4px', cursor: 'pointer', fontSize: '12px' }}
                                                         title={
                                                             mod.requirementsError ? `Requirements could not be checked: ${mod.requirementsError}`

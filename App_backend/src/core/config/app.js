@@ -70,14 +70,13 @@ const config = {
     // 'standard' (default) or 'predetermined' - see resolveDeploymentMode() above.
     deploymentMode: resolveDeploymentMode(),
 
-    // Name of this deployment's own backend systemd unit - shown back to the admin
-    // in the Install/Update "restart the backend" command (modulesManagementRoutes.js).
-    // There is no way to detect this reliably (the unit name is whatever the admin
-    // chose when copying services/mff-backend-prod.service.example - see the root
-    // README), so it has to be told, not guessed. Defaults to the documented example
-    // name, correct for the common single-deployment-per-host case; a host running
-    // more than one mff-core deployment (each with its own systemd unit) must set
-    // this per deployment or the shown command restarts the wrong one.
+    // Only used for the manual fallback command shown when a module Install/Update/
+    // Remove cannot restart the backend by itself (services/moduleFinalizeJob.js
+    // restarts automatically when it can verify it is running as a systemd service with
+    // Restart=always, and finds the unit name itself from the process's cgroup - so
+    // this is not needed for that). The unit name is whatever the admin chose when
+    // copying services/mff-backend-prod.service.example; defaults to the documented
+    // example name.
     systemdServiceName: process.env.SYSTEMD_SERVICE_NAME || 'mff-core-backend.service'
 };
 

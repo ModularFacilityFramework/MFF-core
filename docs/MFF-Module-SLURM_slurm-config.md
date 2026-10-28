@@ -20,6 +20,7 @@ None of the variables below are declared `"required": true` in the manifest - th
 | `SLURM_BIN_SACCTMGR` | `sacctmgr` | Override if not on PATH - used by the external API's Slurm-access gate (see below) |
 | `SLURM_BIN_SACCT` | `sacct` | Override if not on PATH - used by the external API's job-status route |
 | `SLURM_BIN_SBATCH` | `sbatch` | Override if not on PATH - used by the external API's job-submission route |
+| `SLURM_BIN_SCANCEL` | `scancel` | Override if not on PATH - used by the external API's job-cancel route |
 
 ## What this module does NOT do
 
@@ -189,3 +190,26 @@ completed/failed jobs, unlike `squeue`). Scoped to that job's original
 submitter or an mff-core admin - `403 { error: 'Not your job', ... }`
 otherwise, `404 { error: 'Unknown job', ... }` if `jobId` was never
 submitted through this API at all.
+
+### `POST /jobs/:jobId/cancel`
+
+Cancels a previously-submitted job by running `scancel <jobId>` (binary
+overridable via `SLURM_BIN_SCANCEL`). No request body. Same access checks,
+in the same order, as `GET /jobs/:jobId`: valid session, then the Slurm
+access gate (`403 { error: 'No Slurm access', ... }`), then ownership -
+the job's original submitter or an mff-core admin (`403 { error: 'Not your
+job', ... }`), `404 { error: 'Unknown job', ... }` if it was never
+submitted through this API.
+
+- Success: `200 { "jobId": 12345, "state": "CANCELLED" }` - this is the
+  requested outcome; Slurm may take a moment to update, so
+  `GET /jobs/:jobId` reports the real state afterwards.
+- Job already in a terminal state (`COMPLETED`, `FAILED`, `CANCELLED`,
+  `TIMEOUT`, `NODE_FAIL`, `OUT_OF_MEMORY`, `PREEMPTED`, `BOOT_FAIL`,
+  `DEADLINE`, `REVOKED`): `409 { "error": "Job already finished", "state":
+  "<state>" }`, and `scancel` is not run.
+- `scancel` (or the preceding `sacct` state lookup) fails:
+  `502 { "error": "Failed to cancel job", "message": "..." }`.
+
+No filesystem access is involved, consistent with this module never
+reading or writing `workDir`.

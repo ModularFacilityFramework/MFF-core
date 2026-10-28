@@ -21,46 +21,35 @@ So: add a table, or add a column to an existing table, by editing `backend/db/sc
 
 ## One-time setup (ops/admin only — not a module concern)
 
-Before the Modules page can install anything, create a dedicated MariaDB account for provisioning. Do this once per deployment (dev sandbox and production separately), via `sudo mysql`:
+Once per deployment, never per module. Install/Update/Reset then need no database admin work at all.
 
-```sql
-CREATE USER 'mff_provisioner'@'127.0.0.1' IDENTIFIED BY '<generate one: openssl rand -base64 24>';
-CREATE USER 'mff_provisioner'@'localhost' IDENTIFIED BY '<same password as above>';
-GRANT CREATE ON `mff\_module\_%`.* TO 'mff_provisioner'@'127.0.0.1', 'mff_provisioner'@'localhost';
-GRANT ALL PRIVILEGES ON `mff\_module\_%`.* TO 'mff_provisioner'@'127.0.0.1', 'mff_provisioner'@'localhost' WITH GRANT OPTION;
-GRANT CREATE USER ON *.* TO 'mff_provisioner'@'127.0.0.1', 'mff_provisioner'@'localhost';
-```
+1. Put the provisioning account's credentials in `App_backend/.env` (generate the password with `openssl rand -base64 24`; it must not contain `'` or `\`):
+   ```
+   DB_PROVISION_USER=mff_provisioner
+   DB_PROVISION_PASSWORD=<the password>
+   ```
+   If this MariaDB server already hosts another MFF-core deployment, use a deployment-distinct username (e.g. `mff_provisioner_<deployment>`), not `mff_provisioner` again — one username can only ever have one password per host, so two deployments sharing it collide.
+2. Run, on the server:
+   ```bash
+   cd App_backend/install && node setup-provisioner.js
+   ```
+   It asks for `sudo` (same as `setup-database.js`). It is idempotent, and it never changes the password of an account that already exists.
 
-Replace `127.0.0.1` with whatever `DB_HOST` in `App_backend/.env` actually is, on every line — the grant's host must match the address the backend connects *from*, same as core's own `DB_USER` grant.
+What the script sets up:
+- The provisioning account, for both `127.0.0.1` and `localhost` (MariaDB grant-matches against the *resolved* peer hostname, so a TCP connection to `127.0.0.1` is commonly matched as `localhost`).
+- A database `mff_provisioning` holding one stored procedure, `grant_module_db(db, host)`, defined by root with `SQL SECURITY DEFINER`. It performs the single `GRANT ALL PRIVILEGES ON mff_module_<id>.* TO mff_module_<id>@host` and refuses any name that isn't `mff_module_<id>`.
+- For the account: `EXECUTE` on that procedure, `ALL PRIVILEGES` on ``mff\_module\_%``.* (create/drop module databases), and the global `CREATE USER`.
+- A self-test: as the provisioner, it creates a scratch module database and user, grants through the procedure, checks the granted user can create a table, then drops everything. If it fails, the script exits non-zero and says why — nothing is left half-working.
 
-**Grant both `127.0.0.1` and `localhost`, even if `DB_HOST` is only ever one of them.** MariaDB does grant-matching against the *resolved* hostname of the connecting peer, not necessarily the literal string the client dialed — unless the server has `skip-name-resolve` enabled, a TCP connection to `127.0.0.1` commonly gets reverse-resolved to `localhost` for ACL-matching purposes (via `/etc/hosts`), so `moduleDatabaseProvisioner.js` connecting with `host: '127.0.0.1'` can still be rejected as `Access denied for user '...'@'localhost'`. Granting both hosts up front avoids chasing this live.
+**Why a procedure and not a wildcard `GRANT OPTION`:** confirmed live on MariaDB 11.8.6, a wildcard grant (``mff\_module\_%``.* WITH GRANT OPTION) is not enough for the account to `GRANT` on a specific `mff_module_<id>` database (`Access denied ... to database`); adding `GRANT GRANT OPTION ON *.*` doesn't help either. Granting through a root-defined procedure needs no broad privilege and no per-module step.
 
-**If this MariaDB server already hosts another MFF-core deployment, use a deployment-distinct username, not `mff_provisioner` again.** Two independent deployments sharing one physical MariaDB server and both using the literal username `mff_provisioner` collide the moment the same instance is created for both — `'mff_provisioner'@'localhost'` (or `@'127.0.0.1'`) can only ever be one account with one password, so the second deployment's `CREATE USER` fails with "already exists" against the first deployment's account and password. Name it after the deployment instead, e.g. `mff_provisioner_<deployment>` (`mff_provisioner_pandda2inspect`, `mff_provisioner_maincore`), and use that same name consistently in that deployment's own `App_backend/.env`.
+**What the account can and can't do:** it can create and drop databases and users, grant only the one module-database grant above, and run nothing else as root. The escaped underscores in ``mff\_module\_%`` matter — unescaped, `_` is a single-character wildcard. It cannot read, write, or drop core's own database or any other database on the server. The one global privilege is `CREATE USER ON *.*` — MariaDB can't scope it by username pattern, so this account can create/alter/drop *any* MariaDB user. That's a real, unavoidable trade-off; give its password the same handling as any production secret.
 
-The escaped underscores (`\_`) matter — unescaped, `_` is a single-character SQL wildcard, so `mff_module_%` unescaped could also match unrelated names. Escaped, this account's `CREATE`/`GRANT` privileges are structurally confined to databases named `mff_module_*` — it cannot create, drop, read, or write to core's own database or any other database already on the server (including any unrelated databases this MariaDB server might also host).
+Leave `DB_PROVISION_USER`/`DB_PROVISION_PASSWORD` unset if you don't plan to install modules — Install/Update then returns a clear error instead of a cryptic MariaDB failure. If they're set but the script was never run, Install stops before creating anything and says to run it.
 
-The one exception is `CREATE USER ON *.*` — MariaDB has no way to scope `CREATE USER` by username pattern, so this grant is global. It lets this account create/alter/drop *any* MariaDB user, not just `mff_module_*` ones. That's a real, unavoidable trade-off of this approach, not an oversight — worth knowing before deciding this account's password deserves the same handling as any other production secret.
+Confirm the server is MariaDB ≥ 10.4.3 (`SELECT VERSION();`) — see "Naming and length limits" below.
 
-### The wildcard `WITH GRANT OPTION` above does not actually work for granting to a new module's user
-
-Confirmed live, twice, on MariaDB 11.8.6: when `provisionFresh()` (`moduleDatabaseProvisioner.js`) tries to `GRANT ALL PRIVILEGES ON <literal db>.* TO '<new module user>'@'<host>'`, it fails with `Access denied ... to database`, even though the wildcard grant above already has `WITH GRANT OPTION`. `CREATE DATABASE` and ordinary privilege checks respect the wildcard correctly — only the "is this account authorized to re-grant to someone else" check does not. A previously-documented fix here (adding a bare `GRANT GRANT OPTION ON *.*`) was tried and **does not work either** — MariaDB merges it into whatever privileges the account already holds at the exact global (`*.*`) level, which is only `CREATE USER`, not the wildcard-scoped database privileges (a separate row entirely). It does not make wildcard-scoped grants re-grantable.
-
-**The only thing that has actually worked is an explicit, literal (non-wildcard) grant per module database**, run once by an admin via `sudo mysql` — this needs to happen once for every module id before its very first successful Install/Update, in addition to the one-time setup above:
-
-```sql
-GRANT ALL PRIVILEGES ON `mff_module_<id>`.* TO 'mff_provisioner'@'<host>' WITH GRANT OPTION;
-```
-
-A convenient way to close this out for every module currently known: check the "Available to install" table on Preferences → Modules (or the `ModularFacilityFramework` GitHub org directly) for the current list of module repo ids, and run this once for each. A genuinely new module repo added to the org later still needs its own one-off line the first time it's installed — Install's error message on failure points back to this section.
-
-Confirm the server is MariaDB ≥ 10.4.3 (`SELECT VERSION();`) before relying on this — see "Naming and length limits" below.
-
-Then add the account's credentials to `App_backend/.env`:
-```
-DB_PROVISION_USER=mff_provisioner
-DB_PROVISION_PASSWORD=<the password you generated above>
-```
-Leave both unset if you don't plan to install modules — Install/Update will return a clear error instead of a cryptic MariaDB failure.
+A failed Install cleans up after itself: if anything fails after the module's database or user was created, they're dropped again, so a retry via Update starts clean.
 
 ## What Install and Update actually do
 

@@ -121,7 +121,26 @@ async function provisionFresh({ moduleId, dbName, dbUser, dbHost, schemaPath }) 
     }
 
     const adminConn = await dbOps.connectAsProvisioner(dbHost, adminUser, adminPassword);
+    let createdDb = false;
+    let createdUser = false;
     try {
+        // Pre-flight, before anything is created: the grant procedure that
+        // install/setup-provisioner.js defines once per deployment. MariaDB
+        // won't let this account re-grant on a specific database via its
+        // wildcard grant, so granting goes through that procedure instead -
+        // see docs/MFF-Core_module-database-provisioning.md.
+        const procRows = await adminConn.query(
+            "SELECT 1 FROM information_schema.ROUTINES WHERE ROUTINE_SCHEMA = 'mff_provisioning' " +
+            "AND ROUTINE_NAME = 'grant_module_db' AND ROUTINE_TYPE = 'PROCEDURE'"
+        );
+        if (procRows.length === 0) {
+            throw new Error(
+                "This deployment's module provisioner has not been set up yet (or '" + adminUser + "' cannot " +
+                "execute its grant procedure). Run once, on the server: cd App_backend/install && node " +
+                "setup-provisioner.js - nothing was created. See docs/MFF-Core_module-database-provisioning.md."
+            );
+        }
+
         const rows = await adminConn.query(
             'SELECT SCHEMA_NAME FROM information_schema.SCHEMATA WHERE SCHEMA_NAME = ?',
             [dbName]
@@ -142,20 +161,32 @@ async function provisionFresh({ moduleId, dbName, dbUser, dbHost, schemaPath }) 
         // guaranteed hex-only - neither can contain a quote, backtick, or
         // backslash.
         await adminConn.query(`CREATE DATABASE \`${dbName}\``);
+        createdDb = true;
         await adminConn.query(`CREATE USER '${dbUser}'@'${dbHost}' IDENTIFIED BY '${password}'`);
-        await adminConn.query(`GRANT ALL PRIVILEGES ON \`${dbName}\`.* TO '${dbUser}'@'${dbHost}'`);
+        createdUser = true;
+        await adminConn.query('CALL mff_provisioning.grant_module_db(?, ?)', [dbName, dbHost]);
         // No FLUSH PRIVILEGES: CREATE USER/GRANT apply immediately on their
-        // own - it's only needed after directly editing the grant tables,
-        // which this never does. Calling it here just means the provisioning
-        // account also needs RELOAD, a broad, unrelated privilege, for no
-        // actual benefit - and docs/MFF-Core_module-database-provisioning.md's setup
-        // SQL never granted it, so this failed for every deployment that
-        // followed those docs exactly.
+        // own and it would need RELOAD, a broad, unrelated privilege.
 
         const creds = { host: dbHost, user: dbUser, password, name: dbName };
         dbOps.importSchema(creds, schemaPath);
         writeModuleDbCredentialsToCoreEnv(moduleId, creds);
         return { provisioned: true, backupFile: null };
+    } catch (err) {
+        // Undo only what this call created (the existence check above proves the
+        // database wasn't there before), so a failed install leaves nothing
+        // behind and a retry via Update starts clean instead of hitting the
+        // orphaned-database refusal.
+        let cleanupNote = '';
+        try {
+            if (createdDb) await adminConn.query(`DROP DATABASE IF EXISTS \`${dbName}\``);
+            if (createdUser) await adminConn.query(`DROP USER IF EXISTS '${dbUser}'@'${dbHost}'`);
+            if (createdDb || createdUser) removeModuleDbCredentialsFromCoreEnv(moduleId);
+        } catch (cleanupErr) {
+            cleanupNote = ` (cleanup also failed: ${cleanupErr.message} - use Reset on the module)`;
+        }
+        err.message += cleanupNote;
+        throw err;
     } finally {
         await adminConn.end();
     }

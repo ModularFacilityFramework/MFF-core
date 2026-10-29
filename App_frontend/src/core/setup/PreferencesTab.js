@@ -330,14 +330,15 @@ function PreferencesTab({ userData, accessiblePages = {} }) {
     const [commandCopied, setCommandCopied] = useState(false);
     const canManageModules = hasAnyRole(['developer', 'administrator']);
 
-    // Per-module access (who may see a module): { <moduleId>: {users, groups} } for every
+    // Per-module access (who may see a module): { <moduleId>: {users, groups, roles} } for every
     // module with at least one grant, and which module's editor is open.
     const [accessSummary, setAccessSummary] = useState({});
     const [accessEditing, setAccessEditing] = useState(null);
     const accessLabel = (id) => {
         const s = accessSummary[id];
-        if (!s || (s.users === 0 && s.groups === 0)) return 'Everyone';
+        if (!s || (s.users === 0 && s.groups === 0 && !s.roles)) return 'Everyone';
         const parts = [];
+        if (s.roles) parts.push(`${s.roles} role${s.roles === 1 ? '' : 's'}`);
         if (s.groups) parts.push(`${s.groups} group${s.groups === 1 ? '' : 's'}`);
         if (s.users) parts.push(`${s.users} user${s.users === 1 ? '' : 's'}`);
         return parts.join(', ');

@@ -121,6 +121,17 @@ CREATE TABLE IF NOT EXISTS setup_module_access (
   KEY idx_module_access_subject (subject_type, subject_id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 
+-- Role grants for the same purpose: users holding a listed role can see the module.
+-- A separate table (not a third subject_type) so a deployment that already created
+-- setup_module_access picks this up with a plain Apply Schema.
+CREATE TABLE IF NOT EXISTS setup_module_access_roles (
+  module_id VARCHAR(64) NOT NULL,
+  role_id BIGINT NOT NULL,
+  created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (module_id, role_id),
+  CONSTRAINT fk_module_access_role FOREIGN KEY (role_id) REFERENCES setup_roles(id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
 -- One-time password-reset links. Stores a hash of the token (not the token itself)
 -- and a used flag, so a leaked database backup can't be used to reset a password —
 -- more defensive than a plain-token design.

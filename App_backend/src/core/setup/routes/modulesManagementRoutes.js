@@ -474,7 +474,7 @@ router.post('/:id/remove', ...staffOnly, async (req, res) => {
 // A module with no grants is open to everyone; developers/administrators always
 // have access.
 
-// GET /modules-management/access-summary - { <moduleId>: { users: n, groups: n } }
+// GET /modules-management/access-summary - { <moduleId>: { users: n, groups: n, roles: n } }
 // for every module that has at least one grant (the Modules table's "Access" column).
 router.get('/access-summary', ...staffOnly, async (req, res) => {
     try {
@@ -485,14 +485,14 @@ router.get('/access-summary', ...staffOnly, async (req, res) => {
     }
 });
 
-// GET /modules-management/:id/access - who is currently granted this module.
+// GET /modules-management/:id/access - who (users, groups, roles) is currently granted this module.
 router.get('/:id/access', ...staffOnly, async (req, res) => {
     const { id } = req.params;
     if (!MODULE_ID_PATTERN.test(id)) {
         return res.status(400).json({ success: false, message: 'Invalid module id' });
     }
     try {
-        res.json({ success: true, ...(await moduleAccess.getGranted(id)) });
+        res.json({ success: true, ...(await moduleAccess.getGranted(id)), allRoles: await moduleAccess.listRoles() });
     } catch (err) {
         res.status(500).json({
             success: false,
@@ -501,7 +501,7 @@ router.get('/:id/access', ...staffOnly, async (req, res) => {
     }
 });
 
-// PUT /modules-management/:id/access { userIds: [], groupIds: [] } - replaces the
+// PUT /modules-management/:id/access { userIds: [], groupIds: [], roleIds: [] } - replaces the
 // module's grants. Both empty = open to everyone.
 router.put('/:id/access', ...staffOnly, async (req, res) => {
     const { id } = req.params;
@@ -514,20 +514,21 @@ router.put('/:id/access', ...staffOnly, async (req, res) => {
     const toIds = (v) => (Array.isArray(v) ? v : []).map(Number);
     const userIds = toIds(req.body.userIds);
     const groupIds = toIds(req.body.groupIds);
-    if ([...userIds, ...groupIds].some((n) => !Number.isInteger(n) || n <= 0)) {
-        return res.status(400).json({ success: false, message: 'userIds and groupIds must be arrays of ids' });
+    const roleIds = toIds(req.body.roleIds);
+    if ([...userIds, ...groupIds, ...roleIds].some((n) => !Number.isInteger(n) || n <= 0)) {
+        return res.status(400).json({ success: false, message: 'userIds, groupIds and roleIds must be arrays of ids' });
     }
     try {
-        const missing = await moduleAccess.findMissingSubjects({ userIds, groupIds });
-        if (missing.users.length || missing.groups.length) {
-            return res.status(400).json({ success: false, message: 'Some selected users or groups no longer exist', missing });
+        const missing = await moduleAccess.findMissingSubjects({ userIds, groupIds, roleIds });
+        if (missing.users.length || missing.groups.length || missing.roles.length) {
+            return res.status(400).json({ success: false, message: 'Some selected users, groups or roles no longer exist', missing });
         }
-        await moduleAccess.setRules(id, { userIds, groupIds });
+        await moduleAccess.setRules(id, { userIds, groupIds, roleIds });
         res.json({
             success: true,
-            message: userIds.length + groupIds.length === 0
+            message: userIds.length + groupIds.length + roleIds.length === 0
                 ? `'${id}' is now open to everyone.`
-                : `'${id}' is now limited to ${groupIds.length} group(s) and ${userIds.length} user(s) (plus administrators).`
+                : `'${id}' is now limited to ${roleIds.length} role(s), ${groupIds.length} group(s) and ${userIds.length} user(s) (plus administrators).`
         });
     } catch (err) {
         res.status(500).json({ success: false, message: `Could not save module access: ${err.message}` });

@@ -3,15 +3,16 @@ ensureTestEnv();
 
 const { createModuleAccessService } = require('../src/core/services/moduleAccessService');
 
-function svc(rows, extra = {}) {
+function svc(rows, extra = {}, roleRows = []) {
     return createModuleAccessService({
-        query: async () => rows,
+        query: async (sql) => (sql.includes('setup_module_access_roles') ? roleRows : rows),
         superuserRole: '',
         ...extra
     });
 }
 
 const rule = (module_id, subject_type, subject_id) => ({ module_id, subject_type, subject_id });
+const roleRule = (module_id, role) => ({ module_id, role });
 const alice = { id: 1, group_id: 10, roles: ['facility_user'] };
 const bob = { id: 2, group_id: 11, roles: ['facility_user'] };
 const loner = { id: 3, group_id: null, roles: ['facility_user'] };
@@ -48,6 +49,34 @@ describe('canAccess', () => {
         expect(await s.canAccess({ id: 9, roles: ['developer'] }, 'm')).toBe(true);
         expect(await s.canAccess({ id: 9, roles: ['root_role'] }, 'm')).toBe(true);
         expect(await s.canAccess({ id: 9, roles: ['facility_manager'] }, 'm')).toBe(false);
+    });
+
+    test('a role grant admits everyone holding that role, and no one else', async () => {
+        const s = svc([], {}, [roleRule('m', 'facility_manager')]);
+        expect(await s.canAccess({ id: 7, group_id: null, roles: ['facility_user', 'facility_manager'] }, 'm')).toBe(true);
+        expect(await s.canAccess(alice, 'm')).toBe(false);
+        expect(await s.canAccess(admin, 'm')).toBe(true);
+        expect(await s.canAccess(null, 'm')).toBe(false);
+    });
+
+    test('role, group and user grants on one module add up (any match admits)', async () => {
+        const s = svc([rule('m', 'user', 2), rule('m', 'group', 10)], {}, [roleRule('m', 'facility_manager')]);
+        expect(await s.canAccess(alice, 'm')).toBe(true);   // group 10
+        expect(await s.canAccess(bob, 'm')).toBe(true);     // user 2
+        expect(await s.canAccess({ id: 7, group_id: null, roles: ['facility_manager'] }, 'm')).toBe(true);
+        expect(await s.canAccess(loner, 'm')).toBe(false);
+    });
+
+    test('role table not applied yet: user and group rules still work', async () => {
+        const s = createModuleAccessService({
+            query: async (sql) => {
+                if (sql.includes('setup_module_access_roles')) throw new Error("Table doesn't exist");
+                return [rule('m', 'user', 1)];
+            },
+            superuserRole: ''
+        });
+        expect(await s.canAccess(alice, 'm')).toBe(true);
+        expect(await s.canAccess(bob, 'm')).toBe(false);
     });
 
     test('rules on one module do not restrict another', async () => {

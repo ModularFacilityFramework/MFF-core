@@ -1,8 +1,8 @@
 import React, { useEffect, useState } from 'react';
 import api from '../api/client';
 
-// Who may see/use one module (Preferences -> Modules -> Access). Two lists, Groups
-// and Users. In each, "Granted" (red chips, click x to remove) and "Available"
+// Who may see/use one module (Preferences -> Modules -> Access). Three lists, Roles,
+// Groups and Users. In each, "Granted" (red chips, click x to remove) and "Available"
 // (green chips, click to add). Chips can also be dragged between the two areas.
 // Nothing granted = open to everyone; developers/administrators always have access.
 // Enforced by the backend (services/moduleAccessService.js) - a user without access
@@ -83,6 +83,8 @@ function Picker({ heading, kind, all, granted, onChange }) {
 export default function ModuleAccessEditor({ moduleId, moduleLabel, onClose, onSaved }) {
     const [allGroups, setAllGroups] = useState([]);
     const [allUsers, setAllUsers] = useState([]);
+    const [allRoles, setAllRoles] = useState([]);
+    const [roleIds, setRoleIds] = useState([]);
     const [groupIds, setGroupIds] = useState([]);
     const [userIds, setUserIds] = useState([]);
     const [loading, setLoading] = useState(true);
@@ -105,6 +107,8 @@ export default function ModuleAccessEditor({ moduleId, moduleLabel, onClose, onS
                 setAllUsers(userList
                     .filter(u => u.status === 'active')
                     .map(u => ({ id: Number(u.id), name: `${u.first_name || ''} ${u.last_name || ''}`.trim() || u.username })));
+                setAllRoles((access.data?.allRoles || []).map(r => ({ id: Number(r.id), name: r.name })));
+                setRoleIds((access.data?.roles || []).map(r => Number(r.id)));
                 setGroupIds((access.data?.groups || []).map(g => Number(g.id)));
                 setUserIds((access.data?.users || []).map(u => Number(u.id)));
             } catch (err) {
@@ -120,7 +124,7 @@ export default function ModuleAccessEditor({ moduleId, moduleLabel, onClose, onS
         setSaving(true);
         setError('');
         try {
-            const res = await api.put(`/modules-management/${moduleId}/access`, { userIds, groupIds });
+            const res = await api.put(`/modules-management/${moduleId}/access`, { userIds, groupIds, roleIds });
             onSaved(res.data?.message || 'Module access saved.');
         } catch (err) {
             setError(err.response?.data?.message || err.message || 'Failed to save');
@@ -128,7 +132,7 @@ export default function ModuleAccessEditor({ moduleId, moduleLabel, onClose, onS
         }
     };
 
-    const restricted = userIds.length + groupIds.length > 0;
+    const restricted = userIds.length + groupIds.length + roleIds.length > 0;
 
     return (
         <div style={{ border: '1px solid #ddd', borderRadius: '4px', padding: '16px', marginTop: '15px', backgroundColor: 'white' }}>
@@ -138,14 +142,15 @@ export default function ModuleAccessEditor({ moduleId, moduleLabel, onClose, onS
                 backgroundColor: restricted ? '#fff3cd' : '#e8f5e9', color: restricted ? '#856404' : '#2e7d32'
             }}>
                 {restricted
-                    ? 'Restricted: only the groups and users granted below (and administrators/developers) see this module. Everyone else has no menu entry for it.'
-                    : 'Open to everyone: nothing is granted, so every user sees this module. Grant a group or user to restrict it.'}
+                    ? 'Restricted: only the roles, groups and users granted below (and administrators/developers) see this module. Everyone else has no menu entry for it.'
+                    : 'Open to everyone: nothing is granted, so every user sees this module. Grant a role, group or user to restrict it.'}
             </div>
 
             {loading ? (
                 <div style={{ padding: '12px' }}>Loading...</div>
             ) : (
                 <>
+                    <Picker heading="Roles" kind="role" all={allRoles} granted={roleIds} onChange={setRoleIds} />
                     <Picker heading="Groups" kind="group" all={allGroups} granted={groupIds} onChange={setGroupIds} />
                     <Picker heading="Individual users" kind="user" all={allUsers} granted={userIds} onChange={setUserIds} />
                 </>

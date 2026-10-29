@@ -5,6 +5,7 @@ const { authenticateToken, checkRole } = require('../../middleware/auth');
 const { sendEmail } = require('../../services/emailService');
 const config = require('../../config/app');
 const cache = require('../../services/cache');
+const { loginUrl, escapeHtml, linkHtml } = require('../../utils/emailLinks');
 
 // GET /users - Get all users (admin/developer) with optional pagination, sorting, filtering
 router.get('/', authenticateToken, checkRole(['developer', 'administrator']), async (req, res) => {
@@ -261,10 +262,10 @@ async function updateUserStatus(userId, status, res) {
                 to: user.email,
                 subject: `Account ${status === 'active' ? 'Activated' : 'Deactivated'} - User Management System`,
                 html: `
-                    <p>Hello ${user.first_name} ${user.last_name},</p>
+                    <p>Hello ${escapeHtml(user.first_name)} ${escapeHtml(user.last_name)},</p>
                     <p>Your account has been ${status === 'active' ? 'activated' : 'deactivated'} by an administrator.</p>
-                    ${status === 'active' 
-                        ? `<p>You can now log in to the system using your credentials.</p>` 
+                    ${status === 'active'
+                        ? `<p>You can now log in to the system using your credentials.</p>${linkHtml('Log in', loginUrl())}`
                         : `<p>You will not be able to log in until your account is reactivated.</p>`}
                     <p>If you have any questions, please contact support.</p>
                 `

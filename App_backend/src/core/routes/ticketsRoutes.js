@@ -4,6 +4,14 @@ const { authenticateToken, checkRole } = require('../middleware/auth');
 const pool = require('../config/database');
 const { sendEmail, sendLocalMail } = require('../services/emailService');
 const { createEmailTemplate } = require('../templates/emailTemplates');
+const { supportUrl } = require('../utils/emailLinks');
+
+// Link line for the plain-text ticket emails (sendLocalMail). Empty when
+// FRONTEND_URL is unset, so the email just omits it.
+const ticketLinkLine = () => {
+    const url = supportUrl();
+    return url ? `Open Support to view or reply: ${url}\n\n` : '';
+};
 
 // Roles that can view and manage everyone's tickets; everyone else only sees/responds to their own
 const TICKET_STAFF_ROLES = ['developer', 'administrator', 'facility_manager', 'facility_staff', 'facility_superuser'];
@@ -103,7 +111,7 @@ ${descriptionForEmail}
 
 You will receive updates as your ticket is processed.
 
-Best regards,
+${ticketLinkLine()}Best regards,
 ${facilityName}`;
 
                     await sendLocalMail(user.email, `Ticket #${ticketIdForEmail} Created: ${titleForEmail}`, userEmailBody);
@@ -142,7 +150,7 @@ ${descriptionForEmail}
 
 Please log in to the system to review and respond to this ticket.
 
-Best regards,
+${ticketLinkLine()}Best regards,
 ${facilityName}`;
 
                                 await sendLocalMail(staff.email, `New Ticket #${ticketIdForEmail}: ${titleForEmail} [${priorityForEmail || 'medium'} priority]`, staffEmailBody);
@@ -222,7 +230,7 @@ Ticket Details:
 - Title: ${ticketForEmail.title}
 - New Status: ${statusForEmail}
 
-Best regards,
+${ticketLinkLine()}Best regards,
 ${facilityName}`;
 
                 await sendLocalMail(ticketForEmail.email, `Ticket #${ticketIdForEmail} Status Updated: ${statusForEmail}`, emailBody);
@@ -315,7 +323,7 @@ ${responseForEmail}
 
 Please log in to the system to view the full conversation.
 
-Best regards,
+${ticketLinkLine()}Best regards,
 ${facilityName}`;
 
                 await sendLocalMail(ticketForEmail.email, `New Response on Ticket #${ticketIdForEmail}: ${ticketForEmail.title}`, emailBody);
@@ -426,7 +434,7 @@ Ticket Details:
 - Title: ${ticketForEmail.title}
 - ${assignedUserForEmail ? 'Assigned to: ' + assignedUserForEmail.username + ' (' + assignedUserForEmail.email + ')' : 'Status: Unassigned'}
 
-Best regards,
+${ticketLinkLine()}Best regards,
 ${facilityName}`;
 
                 await sendLocalMail(ticketForEmail.email, `Ticket #${ticketIdForEmail} Assignment Update`, userEmailBody);
@@ -450,7 +458,7 @@ ${ticketForEmail.description}
 
 Please log in to the system to review and respond to this ticket.
 
-Best regards,
+${ticketLinkLine()}Best regards,
 ${facilityName}`;
 
                     await sendLocalMail(assignedUserForEmail.email, `Ticket #${ticketIdForEmail} Assigned to You`, assignedEmailBody);

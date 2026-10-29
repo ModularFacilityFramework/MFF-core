@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate, useLocation } from 'react-router-dom';
 import { useAuth } from './context/AuthContext';
 import api, { buildPublicAssetUrl } from './api/client';
 import { getConfig } from './config/appConfig';
@@ -182,6 +182,16 @@ function LoginPage() {
     const [deploymentMode, setDeploymentMode] = useState('standard');
 
     const navigate = useNavigate();
+    const location = useLocation();
+
+    // ProtectedRoute sends a logged-out visitor here with the page they asked for in
+    // location.state.from (an email link such as /dashboard?tab=users lands this way).
+    // Return them there after login; anything else goes to the dashboard.
+    const from = location.state?.from;
+    const afterLoginPath =
+        from?.pathname && from.pathname !== '/login' && from.pathname.startsWith('/')
+            ? `${from.pathname}${from.search || ''}`
+            : '/dashboard';
     const auth = useAuth();
 
     // Fetch app config and login logo
@@ -223,7 +233,7 @@ function LoginPage() {
                 setMfaRequired(true);
                 setMfaSessionToken(response.mfa_session_token);
             } else if (response?.success) {
-                navigate('/dashboard', { replace: true });
+                navigate(afterLoginPath, { replace: true });
             } else {
                 setError(response?.message || 'Login failed');
             }
@@ -237,7 +247,7 @@ function LoginPage() {
 
     const handleMfaSuccess = async (accessToken, refreshToken, user) => {
         await auth.finalizeLogin(accessToken, refreshToken, user);
-        navigate('/dashboard', { replace: true });
+        navigate(afterLoginPath, { replace: true });
     };
 
 const handleResetPassword = async () => {

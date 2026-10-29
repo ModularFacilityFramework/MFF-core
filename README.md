@@ -128,7 +128,7 @@ Production only:
    | `NODE_ENV` | Deployment mode | `development` \| `production` — affects log format (pretty vs JSON) and whether API error responses include internal error details | `development` in dev, `production` in prod |
    | `BACKEND_PORT` | Port the backend listens on | Not exposed directly — Apache/nginx proxies to it. Pick any free local port | `5000` (matches `App_frontend/package.json`'s dev-server proxy) |
    | `API_BASE_PATH` | URL path prefix for all API routes | Must match what Apache/nginx proxies to, and what the frontend is built/served with | `/api` |
-   | `FRONTEND_URL` | Absolute URL of the frontend | Used to build links in emails (e.g. password reset links) | `http://localhost:3000` in dev, your real `https://` domain in prod |
+   | `FRONTEND_URL` | Absolute URL of the frontend | Used to build every link in emails (password reset, registration approval, login, tickets); must include the subpath if deployed under one | `http://localhost:3000` in dev, your real `https://` domain in prod |
    | `CORS_ORIGINS` | Comma-separated list of allowed frontend origins for CORS | Empty/unset allows all origins — fine in dev, a real security gap in production | empty in dev, your real frontend origin(s) in prod |
    | `LOG_LEVEL` | Log verbosity | `trace` \| `debug` \| `info` \| `warn` \| `error` \| `fatal`. Optional | `debug` in dev, `info` in prod if unset |
    | `ENABLE_METRICS` | Expose a Prometheus-format `/metrics` endpoint | `true`/`false`. Optional | `false` |

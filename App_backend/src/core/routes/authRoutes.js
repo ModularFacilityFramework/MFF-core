@@ -9,6 +9,7 @@ const config = require('../config/app');
 const { signAccessToken, signRefreshToken, verifyRefreshToken } = require('../services/jwtService');
 const { authenticateToken } = require('../middleware/auth');
 const { signMfaSetupToken } = require('../setup/routes/mfaRoutes');
+const { loginUrl, usersAdminUrl, escapeHtml: esc, linkHtml, linkText } = require('../utils/emailLinks');
 
 // Self-registration doesn't exist in predetermined-mode deployments - accounts
 // there come only from install/generate-predetermined-users.js. Checked first,
@@ -95,14 +96,15 @@ router.post('/register-smtp',
             to: email,
             subject: 'Registration Received - User Management System',
             html: `
-                <p>Hello ${first_name} ${last_name},</p>
+                <p>Hello ${esc(first_name)} ${esc(last_name)},</p>
                 <p>Thank you for registering with the User Management System. Your registration has been received and is pending approval by an administrator.</p>
                 <p>Registration details:</p>
                 <ul>
-                    <li><strong>Username:</strong> ${username}</li>
+                    <li><strong>Username:</strong> ${esc(username)}</li>
                 </ul>
                 <p>You will receive another email once your registration has been approved and a role has been assigned.</p>
                 <p>If you have any questions, please contact support.</p>
+                ${linkHtml('Go to the login page', loginUrl())}
             `
         });
 
@@ -125,17 +127,18 @@ router.post('/register-smtp',
                         to: recipient.email,
                         subject: 'New User Registration - Action Required',
                         html: `
-                            <p>Hello ${recipient.first_name} ${recipient.last_name},</p>
+                            <p>Hello ${esc(recipient.first_name)} ${esc(recipient.last_name)},</p>
                             <p>A new user has registered and is awaiting approval:</p>
                             <ul>
-                                <li><strong>Name:</strong> ${first_name} ${last_name}</li>
-                                <li><strong>Username:</strong> ${username}</li>
-                                <li><strong>Email:</strong> ${email}</li>
-                                <li><strong>University:</strong> ${university || 'N/A'}</li>
-                                <li><strong>Company:</strong> ${company || 'N/A'}</li>
-                                <li><strong>Faculty:</strong> ${faculty || 'N/A'}</li>
+                                <li><strong>Name:</strong> ${esc(first_name)} ${esc(last_name)}</li>
+                                <li><strong>Username:</strong> ${esc(username)}</li>
+                                <li><strong>Email:</strong> ${esc(email)}</li>
+                                <li><strong>University:</strong> ${esc(university || 'N/A')}</li>
+                                <li><strong>Company:</strong> ${esc(company || 'N/A')}</li>
+                                <li><strong>Faculty:</strong> ${esc(faculty || 'N/A')}</li>
                             </ul>
                             <p>Please log in to the system to review, assign a role, and approve/reject this registration.</p>
+                            ${linkHtml('Review pending registrations', usersAdminUrl())}
                         `
                     });
                 }
@@ -236,7 +239,8 @@ Registration details:
 
 You will receive another email once your registration has been approved and a role has been assigned.
 
-If you have any questions, please contact support.`;
+If you have any questions, please contact support.
+${linkText('Login page', loginUrl())}`;
 
         await sendLocalMail(email, 'Registration Received - User Management System', userEmailBody);
 
@@ -268,7 +272,7 @@ University: ${university || 'Not provided'}
 User ID: ${userId}
 
 Please log in to the system to review, assign a role, and approve/reject this registration.
-`;
+${linkText('Review pending registrations', usersAdminUrl())}`;
 
         for (const adminEmail of adminEmails) {
             await sendLocalMail(adminEmail, 'New User Registration - Action Required', emailBody);

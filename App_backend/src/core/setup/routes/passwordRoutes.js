@@ -5,6 +5,7 @@ const { body, param, validationResult } = require('express-validator');
 const pool = require('../../config/database');
 const { sendEmail, sendLocalMail } = require('../../services/emailService');
 const config = require('../../config/app');
+const { resetUrl, escapeHtml, linkHtml } = require('../../utils/emailLinks');
 
 function hashToken(token) {
   return crypto.createHash('sha256').update(token).digest('hex');
@@ -39,14 +40,14 @@ router.post(
         [user.id, tokenHash, expiresAt]
       );
 
-      const link = `${config.frontendUrl?.replace(/\/$/, '') || ''}/reset?token=${token}`;
+      const link = resetUrl(token);
 
       // Try SMTP first, fallback to local mail
       try {
         await sendEmail({
           to: user.email,
           subject: 'Password Reset Request',
-          html: `<p>Hello ${user.first_name || ''} ${user.last_name || ''},</p><p>Use the following link to reset your password. It expires in 30 minutes.</p><p><a href="${link}">${link}</a></p>`
+          html: `<p>Hello ${escapeHtml(user.first_name)} ${escapeHtml(user.last_name)},</p><p>Use the following link to reset your password. It expires in 30 minutes.</p>${linkHtml('Reset your password', link)}`
         });
       } catch (_) {
         try {

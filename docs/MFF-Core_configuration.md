@@ -32,7 +32,7 @@ Uploads
 - `REACT_APP_UPLOADS_BASE_PATH`, `REACT_APP_FILE_DOWNLOAD_PATH` — frontend file-URL defaults, served via `/api/config`
 
 Frontend links and CORS
-- `FRONTEND_URL` — absolute URL to the frontend (used in password reset links)
+- `FRONTEND_URL` — absolute URL to the frontend, **including the deployment subpath** (e.g. `https://host/MFF-cloud`). Every link in an email is built from it: password reset, "review pending registrations" (admins), "log in" (registration received / account activated), and the Support link in ticket emails. If unset, emails are still sent but without a link.
 - `CORS_ORIGINS` — comma-separated list of allowed origins (leave empty to allow all in dev)
 
 Email

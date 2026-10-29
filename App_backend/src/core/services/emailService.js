@@ -16,8 +16,7 @@ const transporter = nodemailer.createTransport({
     }
 });
 
-// Set frontend URL for links in emails
-const FRONTEND_URL = process.env.FRONTEND_URL;
+// Links in emails are built from config.frontendUrl via utils/emailLinks.js
 const SYSTEM_EMAIL = process.env.SYSTEM_EMAIL || 'system@example.com';
 const MAIL_ADMIN_EMAIL = process.env.MAIL_ADMIN_EMAIL;
 
@@ -82,7 +81,6 @@ const sendLocalMail = (to, subject, body) => {
 module.exports = {
     sendEmail,
     sendLocalMail,
-    FRONTEND_URL,
     SYSTEM_EMAIL,
     MAIL_ADMIN_EMAIL
 };

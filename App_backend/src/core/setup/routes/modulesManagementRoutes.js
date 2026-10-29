@@ -531,7 +531,13 @@ router.put('/:id/access', ...staffOnly, async (req, res) => {
                 : `'${id}' is now limited to ${roleIds.length} role(s), ${groupIds.length} group(s) and ${userIds.length} user(s) (plus administrators).`
         });
     } catch (err) {
-        res.status(500).json({ success: false, message: `Could not save module access: ${err.message}` });
+        const tableMissing = err && (err.errno === 1146 || /doesn't exist/.test(err.message || ''));
+        res.status(500).json({
+            success: false,
+            message: tableMissing
+                ? 'The module access tables are missing from the database. Run Preferences -> Database -> Apply Schema, then save again.'
+                : `Could not save module access: ${err.message}`
+        });
     }
 });
 

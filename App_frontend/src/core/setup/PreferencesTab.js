@@ -2,6 +2,7 @@ import React, { useState, useEffect } from 'react';
 import api, { buildFileUrl, buildPublicAssetUrl } from '../api/client';
 import { getConfigSync } from '../config/appConfig';
 import { getModules } from '../config/modules';
+import ModuleAccessEditor from './ModuleAccessEditor';
 import { useRoles } from '../hooks/useRoles';
 import { nsKey } from '../config/storageKeys';
 
@@ -329,6 +330,25 @@ function PreferencesTab({ userData, accessiblePages = {} }) {
     const [commandCopied, setCommandCopied] = useState(false);
     const canManageModules = hasAnyRole(['developer', 'administrator']);
 
+    // Per-module access (who may see a module): { <moduleId>: {users, groups} } for every
+    // module with at least one grant, and which module's editor is open.
+    const [accessSummary, setAccessSummary] = useState({});
+    const [accessEditing, setAccessEditing] = useState(null);
+    const accessLabel = (id) => {
+        const s = accessSummary[id];
+        if (!s || (s.users === 0 && s.groups === 0)) return 'Everyone';
+        const parts = [];
+        if (s.groups) parts.push(`${s.groups} group${s.groups === 1 ? '' : 's'}`);
+        if (s.users) parts.push(`${s.users} user${s.users === 1 ? '' : 's'}`);
+        return parts.join(', ');
+    };
+    const fetchAccessSummary = () => {
+        if (!canManageModules) return;
+        api.get('/modules-management/access-summary')
+            .then(res => setAccessSummary(res.data?.summary || {}))
+            .catch(() => setAccessSummary({}));
+    };
+
     // Install/Update/Remove end with a background job on the backend (rebuild the
     // frontend, then restart the backend) - see services/moduleFinalizeJob.js. This
     // follows it to the end, including across the backend restarting itself (requests
@@ -435,6 +455,7 @@ function PreferencesTab({ userData, accessiblePages = {} }) {
         getModules(true)
             .then(setModulesList)
             .finally(() => setModulesLoading(false));
+        fetchAccessSummary();
     };
 
     const fetchAvailableModules = () => {
@@ -804,6 +825,7 @@ function PreferencesTab({ userData, accessiblePages = {} }) {
                                 <th style={{ padding: '12px', textAlign: 'left', borderBottom: '1px solid #ddd' }}>ID</th>
                                 <th style={{ padding: '12px', textAlign: 'left', borderBottom: '1px solid #ddd' }}>Version</th>
                                 <th style={{ padding: '12px', textAlign: 'left', borderBottom: '1px solid #ddd' }}>Requirements</th>
+                                {canManageModules && <th style={{ padding: '12px', textAlign: 'left', borderBottom: '1px solid #ddd' }}>Access</th>}
                                 {canManageModules && <th style={{ padding: '12px', textAlign: 'left', borderBottom: '1px solid #ddd' }}>Actions</th>}
                             </tr>
                         </thead>
@@ -816,6 +838,20 @@ function PreferencesTab({ userData, accessiblePages = {} }) {
                                     <td style={{ padding: '12px', borderBottom: '1px solid #eee', color: '#666' }}>
                                         {mod.requires && mod.requires.length > 0 ? mod.requires.join(', ') : '—'}
                                     </td>
+                                    {canManageModules && (
+                                        <td style={{ padding: '12px', borderBottom: '1px solid #eee', whiteSpace: 'nowrap' }}>
+                                            <span style={{ fontSize: '12px', color: accessLabel(mod.id) === 'Everyone' ? '#666' : '#856404', marginRight: '8px' }}>
+                                                {accessLabel(mod.id)}
+                                            </span>
+                                            <button
+                                                onClick={() => setAccessEditing(mod.id)}
+                                                style={{ padding: '4px 10px', backgroundColor: '#6f42c1', color: 'white', border: 'none', borderRadius: '4px', cursor: 'pointer', fontSize: '12px' }}
+                                                title="Choose which groups and users can see this module"
+                                            >
+                                                Access
+                                            </button>
+                                        </td>
+                                    )}
                                     {canManageModules && (
                                         <td style={{ padding: '12px', borderBottom: '1px solid #eee' }}>
                                             <button
@@ -840,6 +876,21 @@ function PreferencesTab({ userData, accessiblePages = {} }) {
                         </tbody>
                     </table>
                 </div>
+            )}
+
+            {canManageModules && accessEditing && (
+                <ModuleAccessEditor
+                    key={accessEditing}
+                    moduleId={accessEditing}
+                    moduleLabel={modulesList.find(m => m.id === accessEditing)?.label}
+                    onClose={() => setAccessEditing(null)}
+                    onSaved={(message) => {
+                        setAccessEditing(null);
+                        setModuleActionError('');
+                        setModuleActionMessage(message);
+                        fetchAccessSummary();
+                    }}
+                />
             )}
 
             {canManageModules && (

@@ -17,7 +17,7 @@ import { nsKey } from './config/storageKeys';
 // rather than props, since Layout is this component's parent route now, not
 // its caller.
 function Dashboard() {
-    const { userData, activeModules, accessiblePages } = useOutletContext();
+    const { userData, activeModules, modulesLoaded, accessiblePages } = useOutletContext();
 
     // All hooks must be called before any early returns
     const [searchParams, setSearchParams] = useSearchParams();
@@ -72,6 +72,16 @@ function Dashboard() {
     const allTabs = [...coreTabs, ...moduleTabs].sort(
         (a, b) => effectivePosition(a) - effectivePosition(b)
     );
+
+    // A remembered / ?tab= module tab this user has no access to (never granted, or
+    // revoked since last visit) quietly falls back to the first tab they do have -
+    // no "no access" screen. Waits for the module list so a granted module's tab is
+    // not reset just because it had not arrived yet.
+    useEffect(() => {
+        if (!modulesLoaded || allTabs.length === 0) return;
+        if (!allTabs.some(t => t.key === activeTab)) setActiveTab(allTabs[0].key);
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [modulesLoaded, activeTab, activeModules, accessiblePages]);
 
     useEffect(() => {
         const fetchData = async () => {

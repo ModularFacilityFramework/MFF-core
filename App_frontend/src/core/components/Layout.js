@@ -3,7 +3,7 @@ import { Outlet } from 'react-router-dom';
 import api, { buildFileUrl, buildPublicAssetUrl } from '../api/client';
 import Sidebar from './Sidebar.js';
 import { getConfig } from '../config/appConfig';
-import { getModules } from '../config/modules';
+import { getModules, onModulesChanged } from '../config/modules';
 import { nsKey } from '../config/storageKeys';
 import styles from '../styles/AppLayout.module.css';
 
@@ -30,6 +30,9 @@ function Layout({ userData, onLogout }) {
     const [currentAnnouncementIndex, setCurrentAnnouncementIndex] = useState(0);
     const [activeModules, setActiveModules] = useState([]);
     const [accessiblePages, setAccessiblePages] = useState({});
+    // False until the first (per-user) module list has arrived, so a page can tell
+    // "module tabs not loaded yet" apart from "this user has no such module".
+    const [modulesLoaded, setModulesLoaded] = useState(false);
 
     // Developer mode state - lives here (not Sidebar) because accessiblePages
     // below needs it too, and Sidebar/Outlet content are now siblings, not
@@ -101,10 +104,14 @@ function Layout({ userData, onLogout }) {
     }, []);
 
     // Fetch active modules (module registry) — [] when none are installed
+    // The list is per user (modules this user has not been granted are left out by the
+    // backend), so it is re-fetched whenever the logged-in user changes.
     useEffect(() => {
-        getModules()
-            .then(setActiveModules)
+        const load = () => getModules()
+            .then(list => { setActiveModules(list); setModulesLoaded(true); })
             .catch(err => console.error('Failed to load modules:', err));
+        load();
+        return onModulesChanged(load);
     }, []);
 
     // Fetch announcements
@@ -358,7 +365,7 @@ function Layout({ userData, onLogout }) {
                 />
 
                 {/* Routed content - swaps here, shell above never unmounts */}
-                <Outlet context={{ userData, isDeveloper, activeModules, accessiblePages }} />
+                <Outlet context={{ userData, isDeveloper, activeModules, modulesLoaded, accessiblePages }} />
             </div>
         </div>
     );

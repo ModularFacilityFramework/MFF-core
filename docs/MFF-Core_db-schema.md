@@ -81,6 +81,14 @@ Normalized many-to-many between users and roles — `role_id` is a foreign key, 
 - created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
 - updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
 
+### setup_module_access
+- module_id VARCHAR(64) NOT NULL (module manifest id; not a FK)
+- subject_type ENUM('user','group') NOT NULL
+- subject_id BIGINT NOT NULL (setup_users.id or setup_groups.id depending on subject_type)
+- created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+- PRIMARY KEY (module_id, subject_type, subject_id)
+- A module with no rows is open to everyone. See MFF-Core_module-access.md.
+
 ### setup_password_resets
 - id BIGINT PK
 - user_id BIGINT NOT NULL REFERENCES setup_users(id) ON DELETE CASCADE

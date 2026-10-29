@@ -23,6 +23,7 @@ const { getModules } = require('../../services/moduleRegistry');
 const { ensureModuleDatabase, resetModuleDatabase, backupsDir, readModuleDbCredentials } = require('../../services/moduleDatabaseProvisioner');
 const { ensureModuleConfig } = require('../../services/moduleConfigService');
 const { getFinalizeJob } = require('../../services/moduleFinalizeJob');
+const moduleAccess = require('../../services/moduleAccessService');
 const { normalizeRequires, getRequirementsFor } = require('../../services/moduleManifestFetcher');
 const { discoverModules } = require('../../services/moduleDiscovery');
 
@@ -454,6 +455,7 @@ router.post('/:id/remove', ...staffOnly, async (req, res) => {
     }
 
     fs.rmSync(targetPath, { recursive: true, force: true });
+    await moduleAccess.deleteRules(id);
 
     const job = getFinalizeJob().start({ action: 'remove', moduleId: id });
     res.json({
@@ -464,6 +466,72 @@ router.post('/:id/remove', ...staffOnly, async (req, res) => {
         job,
         backupFile: backupFile ? path.basename(backupFile) : null
     });
+});
+
+// ── Per-module access (who can see/use a module) ─────────────────────────────
+// Rules live in setup_module_access and are enforced by moduleAccessService.js
+// (the mount gate in moduleLoader.js + the per-user filter on GET /api/modules).
+// A module with no grants is open to everyone; developers/administrators always
+// have access.
+
+// GET /modules-management/access-summary - { <moduleId>: { users: n, groups: n } }
+// for every module that has at least one grant (the Modules table's "Access" column).
+router.get('/access-summary', ...staffOnly, async (req, res) => {
+    try {
+        res.json({ success: true, summary: await moduleAccess.getSummary() });
+    } catch (err) {
+        // Table not applied yet (core schema not re-applied after an upgrade): no restrictions.
+        res.json({ success: true, summary: {}, notReady: true });
+    }
+});
+
+// GET /modules-management/:id/access - who is currently granted this module.
+router.get('/:id/access', ...staffOnly, async (req, res) => {
+    const { id } = req.params;
+    if (!MODULE_ID_PATTERN.test(id)) {
+        return res.status(400).json({ success: false, message: 'Invalid module id' });
+    }
+    try {
+        res.json({ success: true, ...(await moduleAccess.getGranted(id)) });
+    } catch (err) {
+        res.status(500).json({
+            success: false,
+            message: `Could not read module access (${err.message}). If core was just updated, run Preferences -> Database -> Apply Schema.`
+        });
+    }
+});
+
+// PUT /modules-management/:id/access { userIds: [], groupIds: [] } - replaces the
+// module's grants. Both empty = open to everyone.
+router.put('/:id/access', ...staffOnly, async (req, res) => {
+    const { id } = req.params;
+    if (!MODULE_ID_PATTERN.test(id)) {
+        return res.status(400).json({ success: false, message: 'Invalid module id' });
+    }
+    if (!getModules().some((m) => m.id === id)) {
+        return res.status(404).json({ success: false, message: `'${id}' is not an installed module` });
+    }
+    const toIds = (v) => (Array.isArray(v) ? v : []).map(Number);
+    const userIds = toIds(req.body.userIds);
+    const groupIds = toIds(req.body.groupIds);
+    if ([...userIds, ...groupIds].some((n) => !Number.isInteger(n) || n <= 0)) {
+        return res.status(400).json({ success: false, message: 'userIds and groupIds must be arrays of ids' });
+    }
+    try {
+        const missing = await moduleAccess.findMissingSubjects({ userIds, groupIds });
+        if (missing.users.length || missing.groups.length) {
+            return res.status(400).json({ success: false, message: 'Some selected users or groups no longer exist', missing });
+        }
+        await moduleAccess.setRules(id, { userIds, groupIds });
+        res.json({
+            success: true,
+            message: userIds.length + groupIds.length === 0
+                ? `'${id}' is now open to everyone.`
+                : `'${id}' is now limited to ${groupIds.length} group(s) and ${userIds.length} user(s) (plus administrators).`
+        });
+    } catch (err) {
+        res.status(500).json({ success: false, message: `Could not save module access: ${err.message}` });
+    }
 });
 
 // GET /modules-management/:id/download-backup/:filename

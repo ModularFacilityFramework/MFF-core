@@ -26,6 +26,10 @@ This is the exhaustive, current `coreApi` object a module receives — not a sum
 
 There is no `getCurrentUser()` — you don't need one. Once a request has passed through `authenticateToken` (yours or core's, same middleware), Express already has it: `req.user = { id, username, email, roles }`. That *is* the current user, for that request — no extra lookup needed for any of those four fields. `listRoles`/`listUsers` below are for a different question — "what exists system-wide" — not "who is making this request."
 
+### Who may use your module
+
+Core decides this, not you: an admin grants each module to groups and/or users (Preferences → Modules → Access), and core hides the module from everyone else and answers `404` to its API before your router runs. You need no code for it and should not build a "no access" page — see `docs/MFF-Core_module-access.md`. `req.user` additionally carries `group_id` (the user's single group, or `null`).
+
 ### `listRoles()`
 
 ```js

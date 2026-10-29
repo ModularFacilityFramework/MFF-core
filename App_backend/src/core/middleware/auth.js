@@ -9,38 +9,65 @@ const config = require('../config/app');
  * for req.user.id. Every module gets this for free via coreApi.authenticateToken,
  * so a module never needs its own lookup just to know who's calling.
  */
+async function loadUserFromToken(token) {
+    const payload = verifyAccessToken(token);
+    let conn;
+    try {
+        conn = await pool.getConnection();
+        const rows = await conn.query(
+            `SELECT u.email, u.group_id, r.role
+             FROM setup_users u
+             LEFT JOIN setup_user_roles ur ON ur.user_id = u.id
+             LEFT JOIN setup_roles r ON r.id = ur.role_id
+             WHERE u.id = ?`,
+            [payload.sub]
+        );
+        return {
+            id: payload.sub,
+            username: payload.username,
+            email: rows[0] ? rows[0].email : null,
+            // The user's single group (setup_users.group_id) - what per-group module
+            // access (moduleAccessService.js) is checked against.
+            group_id: rows[0] ? rows[0].group_id : null,
+            roles: rows.filter(r => r.role).map(r => r.role)
+        };
+    } finally {
+        if (conn) conn.release();
+    }
+}
+
 async function authenticateWithToken(token, req, res, next) {
     if (!token) {
         return res.status(401).json({ error: 'Authentication required' });
     }
 
+    let user;
     try {
-        const payload = verifyAccessToken(token);
-        let conn;
-        try {
-            conn = await pool.getConnection();
-            const rows = await conn.query(
-                `SELECT u.email, r.role
-                 FROM setup_users u
-                 LEFT JOIN setup_user_roles ur ON ur.user_id = u.id
-                 LEFT JOIN setup_roles r ON r.id = ur.role_id
-                 WHERE u.id = ?`,
-                [payload.sub]
-            );
-            req.user = {
-                id: payload.sub,
-                username: payload.username,
-                email: rows[0] ? rows[0].email : null,
-                roles: rows.filter(r => r.role).map(r => r.role)
-            };
-        } finally {
-            if (conn) conn.release();
-        }
-        next();
+        user = await loadUserFromToken(token);
     } catch (err) {
         return res.status(401).json({ error: 'Invalid or expired token' });
     }
+    req.user = user;
+    next();
 }
+
+/**
+ * Like authenticateToken, but never rejects: attaches req.user when a valid token is
+ * present and otherwise just carries on without one. For routes that serve both
+ * logged-out and logged-in callers (GET /api/modules).
+ */
+const authenticateTokenOptional = async (req, res, next) => {
+    const authHeader = req.headers['authorization'];
+    const token = authHeader && authHeader.split(' ')[1];
+    if (token) {
+        try {
+            req.user = await loadUserFromToken(token);
+        } catch (_) {
+            // invalid/expired token: treated as logged out
+        }
+    }
+    next();
+};
 
 /**
  * Authenticate requests using a JWT access token in the Authorization header.
@@ -98,5 +125,6 @@ const checkRole = (allowedRoles) => {
 module.exports = {
     authenticateToken,
     authenticateTokenFromHeaderOrQuery,
+    authenticateTokenOptional,
     checkRole
 };

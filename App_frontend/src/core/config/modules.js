@@ -1,7 +1,15 @@
 // Fetches the active module list from the backend's module registry (GET /api/modules).
 // Mirrors the caching pattern in ./appConfig.js. Returns [] on any failure or when
 // no modules are installed — core must render correctly either way.
-import { getConfigSync } from './appConfig';
+//
+// The list is per user: the request carries the access token (via the shared axios
+// client), and the backend then drops every module that user has not been granted
+// (Preferences -> Modules -> Access). Because of that, the cache must be thrown away
+// whenever who is logged in changes - resetModules() does that and tells every
+// holder of the list (App.js routes, Layout sidebar) to re-fetch.
+import api from '../api/client';
+
+const MODULES_CHANGED_EVENT = 'app:modules:changed';
 
 let modulesCache = null;
 let modulesPromise = null;
@@ -10,22 +18,12 @@ export async function getModules(forceRefresh = false) {
   if (modulesCache && !forceRefresh) return modulesCache;
   if (modulesPromise) return modulesPromise;
 
-  const apiBasePath = getConfigSync().apiBasePath || '/api';
-  const controller = new AbortController();
-  const timeoutId = setTimeout(() => controller.abort(), 5000);
-
-  modulesPromise = fetch(`${apiBasePath}/modules`, { signal: controller.signal })
+  modulesPromise = api.get('/modules', { timeout: 5000 })
     .then(res => {
-      clearTimeout(timeoutId);
-      if (!res.ok) throw new Error(`Modules fetch failed: ${res.status}`);
-      return res.json();
-    })
-    .then(data => {
-      modulesCache = Array.isArray(data) ? data : [];
+      modulesCache = Array.isArray(res.data) ? res.data : [];
       return modulesCache;
     })
     .catch(err => {
-      clearTimeout(timeoutId);
       console.error('Failed to fetch modules from backend, assuming none installed:', err.message);
       return [];
     })
@@ -40,5 +38,19 @@ export function getModulesSync() {
   return modulesCache || [];
 }
 
-const modulesApi = { getModules, getModulesSync };
+// Call on login and logout: the next getModules() fetches the new user's list, and
+// subscribers (see onModulesChanged) are told to do so now.
+export function resetModules() {
+  modulesCache = null;
+  modulesPromise = null;
+  if (typeof window !== 'undefined') window.dispatchEvent(new Event(MODULES_CHANGED_EVENT));
+}
+
+// Subscribe to resetModules(). Returns the unsubscribe function.
+export function onModulesChanged(callback) {
+  window.addEventListener(MODULES_CHANGED_EVENT, callback);
+  return () => window.removeEventListener(MODULES_CHANGED_EVENT, callback);
+}
+
+const modulesApi = { getModules, getModulesSync, resetModules, onModulesChanged };
 export default modulesApi;

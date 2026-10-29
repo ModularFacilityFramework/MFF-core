@@ -6,7 +6,7 @@ import { AuthProvider, useAuth } from './context/AuthContext';
 import { useRoles } from './hooks/useRoles';
 import ErrorBoundary from './components/ErrorBoundary';
 import { getConfig } from './config/appConfig';
-import { getModules } from './config/modules';
+import { getModules, onModulesChanged } from './config/modules';
 import { getMenuPages, registerDashboardTab, registerMenuPage } from './moduleSlots';
 import api, { apiGet, apiPost, apiPut, apiDelete, buildFileUrl, buildPublicAssetUrl } from './api/client';
 import { loadModules } from './moduleLoader';
@@ -66,8 +66,12 @@ function App() {
     // every core page; `fullscreen: true` opts out and renders bare, same as
     // the public routes below.
     const [activeModules, setActiveModules] = useState([]);
+    // Per-user list (see config/modules.js) - re-fetched when who is logged in changes,
+    // so a module the new user has no access to has no <Route> either.
     useEffect(() => {
-        getModules().then(setActiveModules);
+        const load = () => getModules().then(setActiveModules);
+        load();
+        return onModulesChanged(load);
     }, []);
     const menuPageRoutes = getMenuPages().filter(page =>
         activeModules.some(m => m.id === page.moduleId)

@@ -1,6 +1,7 @@
 import React, { createContext, useContext, useEffect, useMemo, useState, useCallback } from 'react';
 import api from '../api/client';
 import { ACCESS_TOKEN_KEY, REFRESH_TOKEN_KEY, USER_DATA_KEY } from '../config/storageKeys';
+import { resetModules } from '../config/modules';
 
 const AuthContext = createContext(null);
 
@@ -60,7 +61,8 @@ export function AuthProvider({ children }) {
       persistUserData({ user, roles });
       setProfileHydrated(false);
     }
-    // login succeeded
+    // login succeeded - the module list is per user, fetch this user's
+    resetModules();
     return res.data;
   }, [persistAccessToken, persistRefreshToken, persistUserData]);
 
@@ -79,6 +81,7 @@ export function AuthProvider({ children }) {
       persistUserData({ user: user || {}, roles });
       setProfileHydrated(false);
     }
+    resetModules();
   }, [persistAccessToken, persistRefreshToken, persistUserData]);
 
   const logout = useCallback(async () => {
@@ -93,6 +96,7 @@ export function AuthProvider({ children }) {
     persistAccessToken(null);
     persistRefreshToken(null);
     setProfileHydrated(false);
+    resetModules();
   }, [persistAccessToken, persistRefreshToken, persistUserData]);
 
   // Expose a way for interceptors to update tokens after refresh

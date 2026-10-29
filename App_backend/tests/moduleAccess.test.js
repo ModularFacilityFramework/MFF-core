@@ -1,0 +1,119 @@
+const { ensureTestEnv } = require('./testEnv');
+ensureTestEnv();
+
+const { createModuleAccessService } = require('../src/core/services/moduleAccessService');
+
+function svc(rows, extra = {}) {
+    return createModuleAccessService({
+        query: async () => rows,
+        superuserRole: '',
+        ...extra
+    });
+}
+
+const rule = (module_id, subject_type, subject_id) => ({ module_id, subject_type, subject_id });
+const alice = { id: 1, group_id: 10, roles: ['facility_user'] };
+const bob = { id: 2, group_id: 11, roles: ['facility_user'] };
+const loner = { id: 3, group_id: null, roles: ['facility_user'] };
+const admin = { id: 4, group_id: null, roles: ['administrator'] };
+
+describe('canAccess', () => {
+    test('a module with no rules is open to everyone, even logged out', async () => {
+        const s = svc([]);
+        expect(await s.canAccess(alice, 'm')).toBe(true);
+        expect(await s.canAccess(null, 'm')).toBe(true);
+    });
+
+    test('a user rule grants exactly that user', async () => {
+        const s = svc([rule('m', 'user', 1)]);
+        expect(await s.canAccess(alice, 'm')).toBe(true);
+        expect(await s.canAccess(bob, 'm')).toBe(false);
+    });
+
+    test('a group rule grants everyone in that group, and not a user with no group', async () => {
+        const s = svc([rule('m', 'group', 10)]);
+        expect(await s.canAccess(alice, 'm')).toBe(true);
+        expect(await s.canAccess(bob, 'm')).toBe(false);
+        expect(await s.canAccess(loner, 'm')).toBe(false);
+    });
+
+    test('user id and group id with the same number never match each other', async () => {
+        const s = svc([rule('m', 'group', 1)]);
+        expect(await s.canAccess({ id: 1, group_id: 99, roles: [] }, 'm')).toBe(false);
+    });
+
+    test('developers and administrators always have access; the superuser role too', async () => {
+        const s = svc([rule('m', 'user', 1)], { superuserRole: 'root_role' });
+        expect(await s.canAccess(admin, 'm')).toBe(true);
+        expect(await s.canAccess({ id: 9, roles: ['developer'] }, 'm')).toBe(true);
+        expect(await s.canAccess({ id: 9, roles: ['root_role'] }, 'm')).toBe(true);
+        expect(await s.canAccess({ id: 9, roles: ['facility_manager'] }, 'm')).toBe(false);
+    });
+
+    test('rules on one module do not restrict another', async () => {
+        const s = svc([rule('m', 'user', 1)]);
+        expect(await s.canAccess(bob, 'other')).toBe(true);
+    });
+
+    test('a logged-out caller is refused on a restricted module', async () => {
+        expect(await svc([rule('m', 'user', 1)]).canAccess(null, 'm')).toBe(false);
+    });
+
+    test('missing table: everything unrestricted, and the query is not retried on every call', async () => {
+        let calls = 0;
+        const s = createModuleAccessService({
+            query: async () => { calls += 1; throw new Error("Table 'setup_module_access' doesn't exist"); },
+            now: () => 1000
+        });
+        const warn = jest.spyOn(console, 'warn').mockImplementation(() => {});
+        expect(await s.canAccess(bob, 'm')).toBe(true);
+        expect(await s.canAccess(bob, 'm')).toBe(true);
+        expect(calls).toBe(1);
+        warn.mockRestore();
+    });
+});
+
+describe('filterModulesFor', () => {
+    test('drops only the modules the user is not granted', async () => {
+        const s = svc([rule('a', 'user', 1), rule('b', 'group', 11)]);
+        const mods = [{ id: 'a' }, { id: 'b' }, { id: 'c' }];
+        expect((await s.filterModulesFor(alice, mods)).map((m) => m.id)).toEqual(['a', 'c']);
+        expect((await s.filterModulesFor(bob, mods)).map((m) => m.id)).toEqual(['b', 'c']);
+        expect((await s.filterModulesFor(admin, mods)).map((m) => m.id)).toEqual(['a', 'b', 'c']);
+    });
+});
+
+describe('moduleAccessGate', () => {
+    const run = async (service, moduleId, user) => {
+        const authenticate = (req, res, next) => {
+            if (!user) return res.status(401).json({ error: 'Authentication required' });
+            req.user = user;
+            return next();
+        };
+        const req = {};
+        const out = { status: null, nexted: false };
+        const res = {
+            status(code) { out.status = code; return this; },
+            json() { return this; }
+        };
+        await service.moduleAccessGate(moduleId, authenticate)(req, res, () => { out.nexted = true; });
+        await new Promise((r) => setImmediate(r));
+        return out;
+    };
+
+    test('unrestricted module: passes through untouched, no login needed (public routes keep working)', async () => {
+        expect(await run(svc([]), 'm', null)).toEqual({ status: null, nexted: true });
+    });
+
+    test('restricted module: granted user passes', async () => {
+        expect(await run(svc([rule('m', 'user', 1)]), 'm', alice)).toEqual({ status: null, nexted: true });
+    });
+
+    test('restricted module: user without access gets 404, not 403', async () => {
+        expect(await run(svc([rule('m', 'user', 1)]), 'm', bob)).toEqual({ status: 404, nexted: false });
+    });
+
+    test('restricted module: logged-out caller gets 401', async () => {
+        expect(await run(svc([rule('m', 'user', 1)]), 'm', null)).toEqual({ status: 401, nexted: false });
+    });
+});

@@ -9,7 +9,8 @@ const bigIntSerializer = require('./middleware/bigIntSerializer');
 const { initializeUploadsDirectory, initializePublicUploadsDirectory, getPublicUploadsDir } = require('./services/fileService');
 const { getModules } = require('./services/moduleRegistry');
 const { loadModules } = require('./services/moduleLoader');
-const { authenticateToken, authenticateTokenFromHeaderOrQuery, checkRole } = require('./middleware/auth');
+const { authenticateToken, authenticateTokenFromHeaderOrQuery, authenticateTokenOptional, checkRole } = require('./middleware/auth');
+const { filterModulesFor } = require('./services/moduleAccessService');
 const pool = require('./config/database');
 const { getAllRoles } = require('./services/rolesService');
 const { getAllUsers } = require('./services/usersService');
@@ -177,8 +178,15 @@ loadModules(app, {
 
 // Module registry endpoint (no auth required — the frontend needs it before login
 // to know what to render). Returns [] until a module is installed under src/core/.
-app.get(`${config.apiBasePath}/modules`, (req, res) => {
-    res.json(getModules());
+// With a valid token the list is filtered to the modules that user may access (see
+// moduleAccessService.js), so a module they cannot use never reaches their sidebar,
+// tab bar or routes. Without a token it is the full list - never a 401.
+app.get(`${config.apiBasePath}/modules`, authenticateTokenOptional, async (req, res) => {
+    try {
+        res.json(req.user ? await filterModulesFor(req.user, getModules()) : getModules());
+    } catch (err) {
+        res.json(getModules());
+    }
 });
 
 // Health check endpoint

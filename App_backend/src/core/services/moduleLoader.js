@@ -23,6 +23,7 @@ const path = require('path');
 const { registerModule } = require('./moduleRegistry');
 const { normalizeRequires } = require('./moduleManifestFetcher');
 const { getModuleConfig } = require('./moduleConfigService');
+const { moduleAccessGate } = require('./moduleAccessService');
 
 // The one true location a module's code lives at - see file header comment.
 function modulesDir() {
@@ -110,7 +111,14 @@ function loadModules(app, coreApi) {
         ? Number(rawPosition)
         : null;
       registerModule({ id: moduleId, label, version, requires, mountPath: manifest.mountPath, dashboardPosition });
-      app.use(`${coreApi.apiBasePath}${manifest.mountPath}`, router);
+      // Per-user/group access (setup_module_access, managed on Preferences -> Modules):
+      // the gate lets an unrestricted module straight through and answers 404 for a
+      // restricted one to anyone not granted it. A module needs no code for this.
+      app.use(
+        `${coreApi.apiBasePath}${manifest.mountPath}`,
+        moduleAccessGate(moduleId, coreApi.authenticateToken),
+        router
+      );
       loadedIds.set(moduleId, entry.name);
       console.log(`Loaded module '${moduleId}' v${version} -> ${coreApi.apiBasePath}${manifest.mountPath}`);
     } catch (err) {

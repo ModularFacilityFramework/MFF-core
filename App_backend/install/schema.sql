@@ -108,6 +108,19 @@ CREATE TABLE IF NOT EXISTS setup_page_access (
   KEY idx_is_enabled (is_enabled)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 
+-- Who may see/use an installed module (managed on Preferences -> Modules -> Access).
+-- A module with NO rows here is open to everyone; once it has any row, only the listed
+-- users and the users in the listed groups (plus developers/administrators) can see it.
+-- module_id is the module's manifest id (not a FK - modules live outside this database).
+CREATE TABLE IF NOT EXISTS setup_module_access (
+  module_id VARCHAR(64) NOT NULL,
+  subject_type ENUM('user','group') NOT NULL,
+  subject_id BIGINT NOT NULL,
+  created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (module_id, subject_type, subject_id),
+  KEY idx_module_access_subject (subject_type, subject_id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
 -- One-time password-reset links. Stores a hash of the token (not the token itself)
 -- and a used flag, so a leaked database backup can't be used to reset a password —
 -- more defensive than a plain-token design.

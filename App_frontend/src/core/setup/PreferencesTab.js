@@ -726,7 +726,7 @@ function PreferencesTab({ userData, accessiblePages = {} }) {
     );
 
     const renderDatabaseSection = () => (
-        <div style={{ maxWidth: '800px' }}>
+        <div>
             <p style={{ color: '#666', fontSize: '14px', marginBottom: '15px' }}>
                 Apply schema.sql (new tables and new columns — never drops or modifies existing data) and take
                 backups for core's own database and every installed module's own database.
@@ -744,7 +744,7 @@ function PreferencesTab({ userData, accessiblePages = {} }) {
     );
 
     const renderModulesSection = () => (
-        <div style={{ maxWidth: '800px' }}>
+        <div>
             <p style={{ color: '#666', fontSize: '14px', marginBottom: '15px' }}>
                 Modules currently registered with this MFF-core installation. A module appears here once it is
                 installed and reports itself active — there is no separate activation step.
@@ -1245,7 +1245,7 @@ function PreferencesTab({ userData, accessiblePages = {} }) {
 
     // Render Notifications subsection
     const renderNotificationsSection = () => (
-        <div style={{ maxWidth: '800px' }}>
+        <div>
 
             {renderUserSelectionSection(
                 '🎫 Ticket Notifications',
@@ -1269,7 +1269,7 @@ function PreferencesTab({ userData, accessiblePages = {} }) {
 
     // Render Appearance subsection
     const renderAppearanceSection = () => (
-        <div style={{ maxWidth: '800px' }}>
+        <div>
 
                 {/* App Logo Upload */}
                 <div style={{ marginBottom: '30px', padding: '20px', border: '1px solid #ddd', borderRadius: '8px', backgroundColor: '#f9f9f9' }}>
@@ -1657,7 +1657,7 @@ function PreferencesTab({ userData, accessiblePages = {} }) {
         };
 
         return (
-            <div style={{ maxWidth: '1200px' }}>
+            <div>
                 <div style={{ marginBottom: '20px' }}>
                     <p style={{ color: '#666', fontSize: '14px', marginBottom: '10px' }}>
                         Control which roles can access specific pages and features in the application.
@@ -1865,7 +1865,7 @@ function PreferencesTab({ userData, accessiblePages = {} }) {
     };
 
     const renderSecuritySection = () => (
-        <div style={{ maxWidth: '600px' }}>
+        <div>
             <h3 style={{ marginTop: 0 }}>Two-Factor Authentication (2FA)</h3>
 
             {mfaError && <div style={{ color: 'red', marginBottom: '12px', fontSize: '14px' }}>{mfaError}</div>}

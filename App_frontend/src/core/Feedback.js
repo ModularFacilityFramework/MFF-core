@@ -141,7 +141,7 @@ function Feedback({ userData }) {
 
             {/* Submit Feedback Tab */}
             {activeTab === 'submit' && (
-                <div style={{ maxWidth: '600px' }}>
+                <div>
                     {showThankYou ? (
                         <div style={{
                             textAlign: 'center',

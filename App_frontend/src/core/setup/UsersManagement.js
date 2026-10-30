@@ -213,7 +213,7 @@ function UsersManagement({ userData }) {
 
     if (editingUser) {
         return (
-            <div style={{ padding: '20px', maxWidth: '800px', margin: '0 auto' }}>
+            <div style={{ padding: '20px' }}>
                 <h2>Edit User</h2>
                 {error && <div style={{ color: 'red', marginBottom: '15px' }}>{error}</div>}
 

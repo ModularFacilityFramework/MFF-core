@@ -25,6 +25,7 @@ const upload = multer({
         // Whitelist common safe types (extend via env if needed)
         const allowed = [
             'image/png', 'image/jpeg', 'image/gif', 'image/webp', 'image/svg+xml',
+            'image/x-icon', 'image/vnd.microsoft.icon', // .ico - the favicon
             'application/pdf', 'text/plain'
         ];
         if (allowed.includes(file.mimetype)) return cb(null, true);

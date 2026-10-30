@@ -219,8 +219,8 @@ router.get('/login-logo', async (req, res) => {
   try {
     conn = await pool.getConnection();
 
-    // Get any user with a login logo set (we'll use the first one found)
-    // This assumes login logo is a global setting, not per-user
+    // Login logo is a global setting stored on whichever user last saved one: the most
+    // recently saved wins (without ORDER BY an older user's row could be returned forever)
     const rows = await conn.query(`
       SELECT
         login_logo_file.file_path AS login_logo_path,
@@ -228,6 +228,7 @@ router.get('/login-logo', async (req, res) => {
       FROM setup_user_preferences up
       LEFT JOIN core_file_uploads login_logo_file ON up.login_logo_file_id = login_logo_file.id
       WHERE up.login_logo_file_id IS NOT NULL
+      ORDER BY up.updated_at DESC
       LIMIT 1
     `);
 

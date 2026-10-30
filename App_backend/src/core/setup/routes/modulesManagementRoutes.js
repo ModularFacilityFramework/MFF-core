@@ -22,7 +22,7 @@ const { modulesDir } = require('../../services/moduleLoader');
 const { getModules } = require('../../services/moduleRegistry');
 const { ensureModuleDatabase, resetModuleDatabase, backupsDir, readModuleDbCredentials } = require('../../services/moduleDatabaseProvisioner');
 const { ensureModuleConfig } = require('../../services/moduleConfigService');
-const { getFinalizeJob } = require('../../services/moduleFinalizeJob');
+const { getFinalizeJob, sourceNewerThanBuild } = require('../../services/moduleFinalizeJob');
 const moduleAccess = require('../../services/moduleAccessService');
 const { normalizeRequires, getRequirementsFor } = require('../../services/moduleManifestFetcher');
 const { discoverModules } = require('../../services/moduleDiscovery');
@@ -348,12 +348,16 @@ router.post('/:id/update', ...staffOnly, async (req, res) => {
         : '';
 
     // Nothing to rebuild or restart when the pull brought nothing new, the module is
-    // already running, and no database or config value was just created - skipping
-    // avoids a pointless multi-minute build and a brief outage.
+    // already running, no database or config value was just created, AND the live
+    // build is not older than the module's files - skipping avoids a pointless
+    // multi-minute build and a brief outage. The build-age check matters when an earlier
+    // Update pulled the code but stopped (e.g. at the database step) before building:
+    // the retry's pull says "Already up to date" while the build is still stale.
     const nothingChanged = /Already up to date/i.test(result.stdout || '')
         && getModules().some((m) => m.id === id)
         && !dbProvisioned
-        && configResult.generated.length === 0;
+        && configResult.generated.length === 0
+        && !sourceNewerThanBuild(targetPath, path.join(repoRoot, 'App_frontend'));
     if (nothingChanged) {
         return res.json({
             success: true,

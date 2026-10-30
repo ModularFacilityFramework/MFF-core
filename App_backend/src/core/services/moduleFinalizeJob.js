@@ -239,4 +239,39 @@ function getFinalizeJob() {
     return instance;
 }
 
-module.exports = { getFinalizeJob, createFinalizeJob, parseUnitFromCgroup, detectSupervisor, swapBuild };
+// True when any file in the module's folder (node_modules and .git skipped) was
+// written after the live build was made, or there is no live build at all. Update
+// uses this so a module whose first Update pulled new code but then failed (database
+// step, config, ...) before the build still gets built on the next Update, even though
+// that second pull says "Already up to date".
+function sourceNewerThanBuild(moduleDir, frontendDir, fsImpl = fs) {
+    let builtAt;
+    try {
+        builtAt = fsImpl.statSync(path.join(frontendDir, 'build', 'index.html')).mtimeMs;
+    } catch (_) {
+        return true;
+    }
+    const newer = (dir) => {
+        let entries;
+        try {
+            entries = fsImpl.readdirSync(dir, { withFileTypes: true });
+        } catch (_) {
+            return false;
+        }
+        for (const e of entries) {
+            if (e.name === 'node_modules' || e.name === '.git') continue;
+            const full = path.join(dir, e.name);
+            if (e.isDirectory()) {
+                if (newer(full)) return true;
+            } else {
+                try {
+                    if (fsImpl.statSync(full).mtimeMs > builtAt) return true;
+                } catch (_) { /* vanished mid-walk */ }
+            }
+        }
+        return false;
+    };
+    return newer(moduleDir);
+}
+
+module.exports = { getFinalizeJob, createFinalizeJob, parseUnitFromCgroup, detectSupervisor, swapBuild, sourceNewerThanBuild };

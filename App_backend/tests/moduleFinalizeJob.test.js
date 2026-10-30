@@ -1,7 +1,7 @@
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
-const { createFinalizeJob, parseUnitFromCgroup, detectSupervisor, swapBuild } = require('../src/core/services/moduleFinalizeJob');
+const { createFinalizeJob, parseUnitFromCgroup, detectSupervisor, swapBuild, sourceNewerThanBuild } = require('../src/core/services/moduleFinalizeJob');
 
 function tmp() {
     return fs.mkdtempSync(path.join(os.tmpdir(), 'mff-finalize-'));
@@ -163,5 +163,55 @@ describe('finalize job', () => {
     test('get() returns null when nothing ever ran', () => {
         const dir = tmp();
         expect(createFinalizeJob({ stateFile: path.join(dir, 'none.json'), frontendDir: dir }).get()).toBeNull();
+    });
+});
+
+describe('sourceNewerThanBuild', () => {
+    function layout() {
+        const root = tmp();
+        const frontendDir = path.join(root, 'App_frontend');
+        const moduleDir = path.join(frontendDir, 'src', 'core', 'm');
+        fs.mkdirSync(path.join(frontendDir, 'build'), { recursive: true });
+        fs.mkdirSync(path.join(moduleDir, 'sub'), { recursive: true });
+        const index = path.join(frontendDir, 'build', 'index.html');
+        fs.writeFileSync(index, 'x');
+        const file = path.join(moduleDir, 'sub', 'Comp.js');
+        fs.writeFileSync(file, 'x');
+        const at = (p, secondsAgo) => {
+            const t = new Date(Date.now() - secondsAgo * 1000);
+            fs.utimesSync(p, t, t);
+        };
+        return { frontendDir, moduleDir, index, file, at };
+    }
+
+    test('module file written after the build: needs a rebuild', () => {
+        const l = layout();
+        l.at(l.index, 600);
+        l.at(l.file, 300);
+        expect(sourceNewerThanBuild(l.moduleDir, l.frontendDir)).toBe(true);
+    });
+
+    test('build is newer than every module file: nothing to rebuild', () => {
+        const l = layout();
+        l.at(l.file, 600);
+        l.at(l.index, 300);
+        expect(sourceNewerThanBuild(l.moduleDir, l.frontendDir)).toBe(false);
+    });
+
+    test('node_modules and .git are ignored', () => {
+        const l = layout();
+        l.at(l.file, 600);
+        l.at(l.index, 300);
+        fs.mkdirSync(path.join(l.moduleDir, 'node_modules', 'x'), { recursive: true });
+        fs.writeFileSync(path.join(l.moduleDir, 'node_modules', 'x', 'new.js'), 'x');
+        fs.mkdirSync(path.join(l.moduleDir, '.git'), { recursive: true });
+        fs.writeFileSync(path.join(l.moduleDir, '.git', 'FETCH_HEAD'), 'x');
+        expect(sourceNewerThanBuild(l.moduleDir, l.frontendDir)).toBe(false);
+    });
+
+    test('no live build at all: needs a build', () => {
+        const l = layout();
+        fs.rmSync(l.index);
+        expect(sourceNewerThanBuild(l.moduleDir, l.frontendDir)).toBe(true);
     });
 });

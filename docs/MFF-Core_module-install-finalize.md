@@ -32,6 +32,10 @@ The job's state is saved to `App_backend/.module-job.json` (gitignored), so the 
 
 `GET /api/modules-management/job` returns the latest job (developer/administrator only). Opening the Modules page mid-job resumes following it.
 
+## When Update skips the build
+
+Update skips the build and restart only when all of these hold: the pull says "Already up to date", the module is already running, no database or config value was just created, **and** no file in the module's folder (node_modules and .git excluded) is newer than `App_frontend/build/index.html`. So if an earlier Update pulled new code but stopped before building (e.g. at the database step), clicking Update again builds it even though the second pull has nothing new.
+
 ## What this doesn't do
 
 - **Reset** (recovering a stuck, never-activated install) does not rebuild or restart — nothing was ever built or loaded for it.

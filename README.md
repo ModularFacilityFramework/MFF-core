@@ -246,7 +246,7 @@ git pull
 cd App_backend && npm install && cd ..            # only if dependencies changed
 cd App_frontend && npm install && cd ..           # only if frontend dependencies changed
 npm run build                                      # only if frontend changed - run from repo root
-sudo systemctl restart mff-core-backend.service    # only if backend changed
+npm run restart-backend                              # only if backend changed - finds this checkout's own service, whatever it is named
 sudo systemctl reload apache2                      # only if the vhost config changed
 ```
 

@@ -12,7 +12,7 @@ const { loadModules } = require('./services/moduleLoader');
 const { authenticateToken, authenticateTokenFromHeaderOrQuery, authenticateTokenOptional, checkRole } = require('./middleware/auth');
 const { filterModulesFor } = require('./services/moduleAccessService');
 const pool = require('./config/database');
-const { getAllRoles } = require('./services/rolesService');
+const { getAllRoles, getRolesForUser } = require('./services/rolesService');
 const { getAllUsers } = require('./services/usersService');
 const { getUserWorkspacePath } = require('./services/workspaceService');
 const { callModule } = require('./services/moduleBridge');
@@ -145,7 +145,8 @@ app.use(`${config.apiBasePath}/database-management`, databaseManagementRoutes);
 // a module authenticates only via authenticateToken/checkRole, never by
 // handling tokens itself. A module's own request handler already gets the
 // *current* user for free from authenticateToken (req.user = {id, username,
-// roles}) - listRoles/listUsers below are for the different case of asking
+// roles}) - getUserRoles(req.user) is the documented way to read that user's role
+// names; listRoles/listUsers below are for the different case of asking
 // what roles/users exist system-wide, not tied to one request. callModule
 // is the generic "reach another installed module" primitive for the "all
 // cross-module communication goes through core" rule - it never hardcodes
@@ -163,6 +164,7 @@ loadModules(app, {
     checkRole,
     pool,
     listRoles: () => getAllRoles(pool),
+    getUserRoles: (user) => getRolesForUser(user, pool),
     listUsers: () => getAllUsers(pool),
     getUserWorkspacePath: (user) => getUserWorkspacePath(pool, user),
     callModule,

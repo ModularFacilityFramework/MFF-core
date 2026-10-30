@@ -11,6 +11,7 @@ This is the exhaustive, current `coreApi` object a module receives — not a sum
     checkRole,                            // checkRole(['administrator', ...]) - middleware factory
     pool,                                 // core's own MariaDB connection pool (see caveat below)
     listRoles,                            // () => Promise<string[]> - every role name that exists in this installation
+    getUserRoles,                         // (req.user) => Promise<string[]> - the role names THIS user holds (see "The current user's roles")
     listUsers,                            // () => Promise<Array<{id, username, email, first_name, last_name, status, roles: string[]}>>
     getUserWorkspacePath,                 // (user) => Promise<{active, path, reason}> - see below
     callModule,                           // (token, moduleId, method, path, opts) => Promise<{ok, status, data, error}> - see below
@@ -24,7 +25,7 @@ This is the exhaustive, current `coreApi` object a module receives — not a sum
 
 ### Current user (backend)
 
-There is no `getCurrentUser()` — you don't need one. Once a request has passed through `authenticateToken` (yours or core's, same middleware), Express already has it: `req.user = { id, username, email, roles }`. That *is* the current user, for that request — no extra lookup needed for any of those four fields. `listRoles`/`listUsers` below are for a different question — "what exists system-wide" — not "who is making this request."
+There is no `getCurrentUser()` — you don't need one. Once a request has passed through `authenticateToken` (yours or core's, same middleware), Express already has it: `req.user = { id, username, email, group_id, roles }` (`roles` is `string[]` — see "The current user's roles" below for its exact contract). That *is* the current user, for that request — no extra lookup needed for any of those four fields. `listRoles`/`listUsers` below are for a different question — "what exists system-wide" — not "who is making this request."
 
 ### Who may use your module
 
@@ -112,7 +113,7 @@ You get core's raw connection pool because some things (like the two functions a
     api, apiGet, apiPost, apiPut, apiDelete,   // the same authenticated axios client core's own pages use
     buildFileUrl, buildPublicAssetUrl,         // URL builders for private/public uploaded files
     useAuth,                                   // hook - call it yourself, inside your own component
-    useRoles,                                  // hook - call it yourself, inside your own component
+    useRoles,                                  // (userData) => { roles: string[], hasRole, hasAnyRole, hasAllRoles, canManageUsers } - see "The current user's roles"
     registerDashboardTab, registerMenuPage,    // the two extension points (see main README/CLAUDE.md)
     getAllRoles,                               // () => Promise<string[]>
     getAllUsers                                // (params) => Promise<{success, items, total, page, pages, limit}>
@@ -124,10 +125,60 @@ You get core's raw connection pool because some things (like the two functions a
 ```js
 function MyModuleComponent() {
   const { userData } = coreApi.useAuth();
-  // userData.user = { id, username, email, ... }, userData.roles = [...]
+  // userData.user  = { id, username, email, ... }
+  // userData.roles = [{ role: 'facility_user' }, ...]   <- OBJECTS, not strings. Don't compare these
+  //                                                         to role names yourself - use useRoles (below).
 }
 ```
 `useAuth()` is already in the bundle above — call it inside your own component (hooks can only run in component/hook context, so it can't be pre-resolved for you). No separate `getCurrentUser()` exists on purpose — this already is that.
+
+### The current user's roles — exact contract
+
+One question, answered one documented way per side. **Role names are the strings in `setup_roles.role`, spelled exactly as `coreApi.listRoles()` / `getAllRoles()` returns them** (the seeded ones are lowercase, e.g. `facility_user`; a role an admin adds keeps whatever spelling it was created with). Compare with `===`/`includes` against names from `listRoles()` — no case folding is needed or done.
+
+**Backend**
+
+| What | Type | Contract |
+|---|---|---|
+| `req.user.roles` | `string[]` | Role names the user holds. Always an array — `[]` for a user with no role, never `undefined`. Order is not meaningful. Read fresh from the database on every authenticated request (not from the JWT), so a role change applies immediately. |
+| `await coreApi.getUserRoles(req.user)` | `Promise<string[]>` | The same names. If `req.user.roles` is already there it is returned as-is (a copy, no query); if the object only has an `id`, the roles are read from the database; no user / no id → `[]`. Never `undefined`. A database failure rejects like any query. |
+
+`req.user` exists **only after `coreApi.authenticateToken` (or `authenticateTokenFromHeaderOrQuery`) has run on that route**. Core's access gate in front of your router does *not* do it for you: for a module nobody has restricted it lets every request straight through (your public routes keep working) without attaching a user. So every route that needs the user must have `coreApi.authenticateToken` on it; on a route without it, `req.user` is `undefined` and `getUserRoles(undefined)` returns `[]`. `authenticateToken` rejects with `401` when there is no valid token. (`GET /api/modules` uses a separate optional-auth middleware that only sets `req.user` when a token is sent; it is not handed to modules.)
+
+**Frontend**
+
+| What | Type | Contract |
+|---|---|---|
+| `useAuth().userData` | `{ user, roles }` or `null` while logging in / logged out | `user` is the profile object; `roles` is **`[{ role: 'facility_user' }, ...]`** — an array of objects with the name in `.role`. Do not use it for comparisons. |
+| `coreApi.useRoles(userData)` | object (below) | A plain function (no React hooks inside — safe to call anywhere, though you will normally call it in a component with `userData` from `useAuth()`). Accepts `null`/`undefined` and returns empty/false values. |
+| `coreApi.useRoles(userData).roles` | `string[]` | The user's role names, exact spelling as `listRoles()`, de-duplicated, `[]` when none — never `undefined`. This is the frontend counterpart of `getUserRoles`. |
+| `.hasRole(name)` | `(string) => boolean` | The user holds that role (case-insensitive). |
+| `.hasAnyRole(names)` / `.hasAllRoles(names)` | `(string[]) => boolean` | Any / all of the given roles held. `false` for a non-array. |
+| `.canManageUsers` | `boolean` | `true` when the user holds at least one of `developer`, `administrator`, `facility_manager`, `facility_staff`. This is the flag core's own Users & Groups and Preferences pages use. It is a convenience for core's own pages, not a statement about your module. |
+
+**Developer "view as role / view as user" (sidebar):** it does not change any of the above. `req.user.roles`, `userData.roles` and `useRoles(...)` always report the **real** logged-in user. The mode only changes which *core* pages core itself shows (Page Access evaluation in the shell). It also does not simulate module access (see `MFF-Core_module-access.md`).
+
+**Example — show a tab only if the user holds one of the roles stored for it**
+
+```js
+// frontend
+function MyModule() {
+  const { userData } = coreApi.useAuth();
+  const { roles } = coreApi.useRoles(userData);            // ['facility_user']
+  const grants = { run: ['facility_user'], results: ['facility_user'], admin: ['facility_manager'] };
+  const visibleTabs = Object.keys(grants).filter((tab) => grants[tab].some((r) => roles.includes(r)));
+  // -> ['run', 'results']
+}
+
+// backend
+router.get('/my-tabs', coreApi.authenticateToken, async (req, res) => {
+  const roles = await coreApi.getUserRoles(req.user);      // ['facility_user']
+  const visibleTabs = Object.keys(grants).filter((tab) => grants[tab].some((r) => roles.includes(r)));
+  res.json({ tabs: visibleTabs });
+});
+```
+
+Who may open the module at all remains core's decision (Modules → Access); this only answers "which of my own tabs does this user get".
 
 ### `getAllRoles()`
 

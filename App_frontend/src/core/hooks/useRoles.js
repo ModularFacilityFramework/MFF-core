@@ -2,10 +2,12 @@
 // Not a React hook (no React imports); it derives capabilities from provided userData.
 
 /**
- * Normalize roles from userData into a lowercased array of strings.
- * Supports both [{ role: 'admin' }, ...] and ['admin', ...] shapes.
+ * Normalize roles from userData into an array of role-name strings, exactly as stored
+ * in setup_roles (same spelling/case as coreApi.listRoles() / getAllRoles()), de-duplicated.
+ * userData.roles itself is [{ role: 'facility_user' }, ...] (that is what GET /auth/me
+ * returns); a plain ['facility_user', ...] is accepted too.
  * @param {object|null|undefined} userData
- * @returns {string[]} roles (lowercased)
+ * @returns {string[]} role names, [] when there are none - never undefined
  */
 function normalizeRoles(userData) {
   if (!userData) return [];
@@ -13,7 +15,7 @@ function normalizeRoles(userData) {
   const roles = raw
     .map((r) => (typeof r === 'string' ? r : r && r.role))
     .filter(Boolean)
-    .map((r) => String(r).toLowerCase());
+    .map((r) => String(r));
   // Deduplicate while preserving order
   const seen = new Set();
   const out = [];
@@ -39,7 +41,7 @@ const MANAGE_USERS_ROLES = new Set([
  *
  * @param {object|null|undefined} userData - object that may contain `roles`
  * @returns {{
- *   roles: string[],
+ *   roles: string[],   // the user's role names, exact spelling of coreApi.listRoles(); [] if none
  *   hasRole: (role:string)=>boolean,
  *   hasAnyRole: (roles:string[])=>boolean,
  *   hasAllRoles: (roles:string[])=>boolean,
@@ -48,13 +50,14 @@ const MANAGE_USERS_ROLES = new Set([
  */
 export function useRoles(userData) {
   const roles = normalizeRoles(userData);
-  const roleSet = new Set(roles);
+  // Names are returned exactly as stored; the has*/can* checks ignore case.
+  const roleSet = new Set(roles.map((r) => r.toLowerCase()));
 
   const hasRole = (role) => roleSet.has(String(role || '').toLowerCase());
   const hasAnyRole = (rs) => Array.isArray(rs) && rs.some((r) => hasRole(r));
   const hasAllRoles = (rs) => Array.isArray(rs) && rs.every((r) => hasRole(r));
 
-  const canManageUsers = roles.some((r) => MANAGE_USERS_ROLES.has(r));
+  const canManageUsers = roles.some((r) => MANAGE_USERS_ROLES.has(r.toLowerCase()));
 
   return { roles, hasRole, hasAnyRole, hasAllRoles, canManageUsers };
 }

@@ -1,12 +1,16 @@
 import React, { useEffect, useState } from 'react';
 import api from '../api/client';
 
-// Who may see/use one module (Setup -> Preferences -> Modules -> Access). Three lists, Roles,
-// Groups and Users. In each, "Granted" (red chips, click x to remove) and "Available"
-// (green chips, click to add). Chips can also be dragged between the two areas.
-// Nothing granted = open to everyone; developers/administrators always have access.
-// Enforced by the backend (services/moduleAccessService.js) - a user without access
-// gets no sidebar entry, no dashboard tab and a 404 from the module's API.
+// Who may see/use one module, OR one page within it (Setup -> Preferences -> 🔐 Access).
+// Three lists, Roles, Groups and Users. In each, "Granted" (red chips, click x to remove)
+// and "Available" (green chips, click to add). Chips can also be dragged between the two
+// areas. Nothing granted = open (to everyone, for a module; to everyone who already has
+// module access, for a page); developers/administrators always have access. Enforced by
+// the backend (services/moduleAccessService.js) - moduleAccessGate for a whole module,
+// coreApi.requirePage for one page within it.
+//
+// Pass `pageKey` (+ `pageLabel`) to edit that page's own grants instead of the whole
+// module's - same component, same endpoints shape, just a different URL and wording.
 
 const GREEN = '#28a745';
 const RED = '#dc3545';
@@ -80,7 +84,12 @@ function Picker({ heading, kind, all, granted, onChange }) {
     );
 }
 
-export default function ModuleAccessEditor({ moduleId, moduleLabel, onClose, onSaved }) {
+export default function ModuleAccessEditor({ moduleId, moduleLabel, pageKey, pageLabel, onClose, onSaved }) {
+    const accessUrl = pageKey
+        ? `/modules-management/${moduleId}/pages/${pageKey}/access`
+        : `/modules-management/${moduleId}/access`;
+    const subjectName = pageKey ? (pageLabel || pageKey) : (moduleLabel || moduleId);
+
     const [allGroups, setAllGroups] = useState([]);
     const [allUsers, setAllUsers] = useState([]);
     const [allRoles, setAllRoles] = useState([]);
@@ -96,7 +105,7 @@ export default function ModuleAccessEditor({ moduleId, moduleLabel, onClose, onS
         (async () => {
             try {
                 const [access, groups, users] = await Promise.all([
-                    api.get(`/modules-management/${moduleId}/access`),
+                    api.get(accessUrl),
                     api.get('/groups'),
                     api.get('/users')
                 ]);
@@ -118,14 +127,15 @@ export default function ModuleAccessEditor({ moduleId, moduleLabel, onClose, onS
             }
         })();
         return () => { cancelled = true; };
-    }, [moduleId]);
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [moduleId, pageKey]);
 
     const save = async () => {
         setSaving(true);
         setError('');
         try {
-            const res = await api.put(`/modules-management/${moduleId}/access`, { userIds, groupIds, roleIds });
-            onSaved(res.data?.message || 'Module access saved.');
+            const res = await api.put(accessUrl, { userIds, groupIds, roleIds });
+            onSaved(res.data?.message || (pageKey ? 'Page access saved.' : 'Module access saved.'));
         } catch (err) {
             setError(err.response?.data?.message || err.message || 'Failed to save');
             setSaving(false);
@@ -136,14 +146,16 @@ export default function ModuleAccessEditor({ moduleId, moduleLabel, onClose, onS
 
     return (
         <div style={{ border: '1px solid #ddd', borderRadius: '4px', padding: '16px', marginTop: '15px', backgroundColor: 'white' }}>
-            <h4 style={{ marginTop: 0 }}>Access: {moduleLabel || moduleId}</h4>
+            <h4 style={{ marginTop: 0 }}>{pageKey ? 'Page access' : 'Access'}: {subjectName}</h4>
             <div style={{
                 fontSize: '13px', padding: '8px 10px', marginBottom: '14px', borderRadius: '4px',
                 backgroundColor: restricted ? '#fff3cd' : '#e8f5e9', color: restricted ? '#856404' : '#2e7d32'
             }}>
                 {restricted
-                    ? 'Restricted: only the roles, groups and users granted below (and administrators/developers) see this module. Everyone else has no menu entry for it.'
-                    : 'Open to everyone: nothing is granted, so every user sees this module. Grant a role, group or user to restrict it.'}
+                    ? `Restricted: only the roles, groups and users granted below (and administrators/developers) see this ${pageKey ? 'page' : 'module'}. Everyone else ${pageKey ? "can't open it" : 'has no menu entry for it'}.`
+                    : pageKey
+                        ? 'Open to everyone who already has access to this module: nothing is granted for this page specifically. Grant a role, group or user to restrict just this page.'
+                        : 'Open to everyone: nothing is granted, so every user sees this module. Grant a role, group or user to restrict it.'}
             </div>
 
             {loading ? (

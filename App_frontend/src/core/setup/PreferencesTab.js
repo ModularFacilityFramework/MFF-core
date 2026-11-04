@@ -334,6 +334,42 @@ function PreferencesTab({ userData, accessiblePages = {} }) {
     // module with at least one grant, and which module's editor is open.
     const [accessSummary, setAccessSummary] = useState({});
     const [accessEditing, setAccessEditing] = useState(null);
+
+    // ─── Access tab (Setup -> Preferences -> 🔐 Access): 'core' or an installed module's
+    // id - which inner tab is selected. Only an installed module gets one (modulesList,
+    // already fetched for the Modules tab). Resetting the *Version counters just forces
+    // the relevant <ModuleAccessEditor> to remount (discarding any unsaved edit) when its
+    // own Cancel is clicked - there's no modal to close here, it's embedded permanently.
+    const [accessModuleTab, setAccessModuleTab] = useState('core');
+    const [moduleEditorVersion, setModuleEditorVersion] = useState(0);
+    const [modulePages, setModulePages] = useState([]);
+    const [modulePagesSummary, setModulePagesSummary] = useState({});
+    const [modulePagesLoading, setModulePagesLoading] = useState(false);
+    const [pageEditing, setPageEditing] = useState(null);
+    const [pageEditorVersion, setPageEditorVersion] = useState(0);
+
+    useEffect(() => {
+        if (activeSubTab !== 'pageAccess' || !accessModuleTab || accessModuleTab === 'core') return;
+        setModulePagesLoading(true);
+        setPageEditing(null);
+        api.get(`/modules-management/${accessModuleTab}/pages`)
+            .then(res => {
+                setModulePages(res.data?.pages || []);
+                setModulePagesSummary(res.data?.summary || {});
+            })
+            .catch(() => { setModulePages([]); setModulePagesSummary({}); })
+            .finally(() => setModulePagesLoading(false));
+    }, [activeSubTab, accessModuleTab]);
+
+    const modulePageAccessLabel = (pageKey) => {
+        const s = modulePagesSummary[pageKey];
+        if (!s || (s.users === 0 && s.groups === 0 && !s.roles)) return 'Everyone with module access';
+        const parts = [];
+        if (s.roles) parts.push(`${s.roles} role${s.roles === 1 ? '' : 's'}`);
+        if (s.groups) parts.push(`${s.groups} group${s.groups === 1 ? '' : 's'}`);
+        if (s.users) parts.push(`${s.users} user${s.users === 1 ? '' : 's'}`);
+        return parts.join(', ');
+    };
     const accessLabel = (id) => {
         const s = accessSummary[id];
         if (!s || (s.users === 0 && s.groups === 0 && !s.roles)) return 'Everyone';
@@ -475,6 +511,10 @@ function PreferencesTab({ userData, accessiblePages = {} }) {
         if (activeSubTab === 'modules') {
             fetchInstalledModules();
             fetchAvailableModules();
+        } else if (activeSubTab === 'pageAccess') {
+            // The Access tab's module tab strip needs modulesList too (one tab per
+            // installed module) - it just doesn't need the "available to install" list.
+            fetchInstalledModules();
         }
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [activeSubTab]);
@@ -1196,7 +1236,7 @@ function PreferencesTab({ userData, accessiblePages = {} }) {
                         borderBottom: activeSubTab === 'pageAccess' ? 'none' : '1px solid #dee2e6'
                     }}
                 >
-                    🔐 Page Access
+                    🔐 Access
                 </div>
             )}
             <div
@@ -1588,6 +1628,137 @@ function PreferencesTab({ userData, accessiblePages = {} }) {
         </div>
     );
 
+    // Render the Access tab: an inner tab strip - Core, then one tab per installed
+    // module (never an uninstalled one) - each showing that subject's own access.
+    const renderAccessSection = () => (
+        <div>
+            <div style={{ display: 'flex', borderBottom: '1px solid #dee2e6', marginBottom: '20px', flexWrap: 'wrap' }}>
+                <div
+                    onClick={() => setAccessModuleTab('core')}
+                    style={{
+                        padding: '8px 16px',
+                        cursor: 'pointer',
+                        backgroundColor: accessModuleTab === 'core' ? '#ffffff' : 'transparent',
+                        fontWeight: accessModuleTab === 'core' ? 'bold' : 'normal',
+                        border: accessModuleTab === 'core' ? '1px solid #dee2e6' : 'none',
+                        borderBottom: accessModuleTab === 'core' ? 'none' : '1px solid #dee2e6',
+                        fontSize: '13px'
+                    }}
+                >
+                    Core
+                </div>
+                {modulesList.map(mod => (
+                    <div
+                        key={mod.id}
+                        onClick={() => setAccessModuleTab(mod.id)}
+                        style={{
+                            padding: '8px 16px',
+                            cursor: 'pointer',
+                            backgroundColor: accessModuleTab === mod.id ? '#ffffff' : 'transparent',
+                            fontWeight: accessModuleTab === mod.id ? 'bold' : 'normal',
+                            border: accessModuleTab === mod.id ? '1px solid #dee2e6' : 'none',
+                            borderBottom: accessModuleTab === mod.id ? 'none' : '1px solid #dee2e6',
+                            fontSize: '13px'
+                        }}
+                    >
+                        {mod.label}
+                    </div>
+                ))}
+            </div>
+            {accessModuleTab === 'core' ? renderPageAccessSection() : renderModuleAccessPanel(accessModuleTab)}
+        </div>
+    );
+
+    const renderModuleAccessPanel = (moduleId) => {
+        const mod = modulesList.find(m => m.id === moduleId);
+        if (!mod) {
+            return <div style={{ padding: '20px', color: '#999', fontStyle: 'italic' }}>This module is no longer installed.</div>;
+        }
+        return (
+            <div>
+                <ModuleAccessEditor
+                    key={`${moduleId}:module:${moduleEditorVersion}`}
+                    moduleId={moduleId}
+                    moduleLabel={mod.label}
+                    onClose={() => setModuleEditorVersion(v => v + 1)}
+                    onSaved={(message) => {
+                        setModuleEditorVersion(v => v + 1);
+                        setModuleActionError('');
+                        setModuleActionMessage(message);
+                        fetchAccessSummary();
+                    }}
+                />
+
+                <h4 style={{ marginTop: '24px', marginBottom: '10px' }}>Pages</h4>
+                {modulePagesLoading ? (
+                    <div style={{ padding: '12px', color: '#666' }}>Loading pages...</div>
+                ) : mod.declaredPages && mod.declaredPages.length > 0 ? (
+                    <div style={{ border: '1px solid #ddd', borderRadius: '4px', overflow: 'auto' }}>
+                        <table style={{ width: '100%', borderCollapse: 'collapse' }}>
+                            <thead style={{ backgroundColor: '#f8f9fa' }}>
+                                <tr>
+                                    <th style={{ padding: '10px 12px', textAlign: 'left', borderBottom: '1px solid #ddd' }}>Page</th>
+                                    <th style={{ padding: '10px 12px', textAlign: 'left', borderBottom: '1px solid #ddd' }}>Access</th>
+                                    <th style={{ padding: '10px 12px', textAlign: 'left', borderBottom: '1px solid #ddd' }}></th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                {modulePages.map(page => (
+                                    <React.Fragment key={page.key}>
+                                        <tr>
+                                            <td style={{ padding: '10px 12px', borderBottom: '1px solid #eee' }}>
+                                                <strong>{page.label}</strong>
+                                                <div style={{ fontSize: '11px', color: '#999' }}>{page.key}</div>
+                                            </td>
+                                            <td style={{ padding: '10px 12px', borderBottom: '1px solid #eee', fontSize: '12px', color: '#666' }}>
+                                                {modulePageAccessLabel(page.key)}
+                                            </td>
+                                            <td style={{ padding: '10px 12px', borderBottom: '1px solid #eee' }}>
+                                                <button
+                                                    onClick={() => setPageEditing(pageEditing === page.key ? null : page.key)}
+                                                    style={{ padding: '4px 10px', backgroundColor: '#6f42c1', color: 'white', border: 'none', borderRadius: '4px', cursor: 'pointer', fontSize: '12px' }}
+                                                >
+                                                    {pageEditing === page.key ? 'Close' : 'Access'}
+                                                </button>
+                                            </td>
+                                        </tr>
+                                        {pageEditing === page.key && (
+                                            <tr>
+                                                <td colSpan={3} style={{ padding: 0, borderBottom: '1px solid #eee' }}>
+                                                    <ModuleAccessEditor
+                                                        key={`${moduleId}:${page.key}:${pageEditorVersion}`}
+                                                        moduleId={moduleId}
+                                                        moduleLabel={mod.label}
+                                                        pageKey={page.key}
+                                                        pageLabel={page.label}
+                                                        onClose={() => setPageEditorVersion(v => v + 1)}
+                                                        onSaved={(message) => {
+                                                            setPageEditorVersion(v => v + 1);
+                                                            setPageEditing(null);
+                                                            api.get(`/modules-management/${moduleId}/pages`)
+                                                                .then(res => setModulePagesSummary(res.data?.summary || {}))
+                                                                .catch(() => {});
+                                                            setModuleActionError('');
+                                                            setModuleActionMessage(message);
+                                                        }}
+                                                    />
+                                                </td>
+                                            </tr>
+                                        )}
+                                    </React.Fragment>
+                                ))}
+                            </tbody>
+                        </table>
+                    </div>
+                ) : (
+                    <div style={{ padding: '12px', color: '#999', fontStyle: 'italic' }}>
+                        This module has not declared any pages for per-page access control.
+                    </div>
+                )}
+            </div>
+        );
+    };
+
     // Render Page Access subsection
     const renderPageAccessSection = () => {
         // Build hierarchy
@@ -1973,7 +2144,7 @@ function PreferencesTab({ userData, accessiblePages = {} }) {
             <div style={{ padding: '20px' }}>
                 {activeSubTab === 'notifications' && accessiblePages['setup_preferences_notifications'] !== false && renderNotificationsSection()}
                 {activeSubTab === 'appearance' && accessiblePages['setup_preferences_appearance'] !== false && renderAppearanceSection()}
-                {activeSubTab === 'pageAccess' && accessiblePages['setup_preferences_features'] !== false && renderPageAccessSection()}
+                {activeSubTab === 'pageAccess' && accessiblePages['setup_preferences_features'] !== false && renderAccessSection()}
                 {activeSubTab === 'modules' && renderModulesSection()}
                 {activeSubTab === 'database' && canManageModules && renderDatabaseSection()}
                 {activeSubTab === 'security' && renderSecuritySection()}

@@ -102,6 +102,16 @@ describe('canAccess', () => {
     });
 });
 
+describe('getLockedRoles', () => {
+    test('developer and administrator always, nothing else, when no superuser role is set', () => {
+        expect(svc([]).getLockedRoles()).toEqual(['developer', 'administrator']);
+    });
+
+    test('includes the configured superuser role too', () => {
+        expect(svc([], { superuserRole: 'root_role' }).getLockedRoles()).toEqual(['developer', 'administrator', 'root_role']);
+    });
+});
+
 describe('filterModulesFor', () => {
     test('drops only the modules the user is not granted', async () => {
         const s = svc([rule('a', 'user', 1), rule('b', 'group', 11)]);

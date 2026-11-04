@@ -91,6 +91,15 @@ function createModuleAccessService(deps = {}) {
         return roles.some((r) => ALWAYS_ALLOWED_ROLES.includes(r) || (su && r === su));
     }
 
+    // The roles that always have access, regardless of any grant table - what isPrivileged()
+    // checks, exposed so a UI can show them as locked/non-removable instead of silently
+    // disagreeing with what the backend actually enforces (also reused by pageAccessRoutes.js,
+    // whose own bypass used to only check 'developer').
+    function getLockedRoles() {
+        const su = superuserRole();
+        return su ? [...ALWAYS_ALLOWED_ROLES, su] : [...ALWAYS_ALLOWED_ROLES];
+    }
+
     const hasGrants = (rules) => !!rules && (rules.users.size > 0 || rules.groups.size > 0 || rules.roles.size > 0);
 
     function allowedBy(rules, user) {
@@ -233,24 +242,41 @@ function createModuleAccessService(deps = {}) {
         };
     }
 
+    // Who is granted each of this module's pages - same {users,groups,roles} shape as
+    // getGrantedPage(), just grouped by page_key across all of the module's pages in one
+    // pass, for the Pages table's always-visible summary (no click needed to see who).
     async function getPageSummary(moduleId) {
-        const rows = await run(
-            'SELECT page_key, subject_type, COUNT(*) AS n FROM setup_module_page_access WHERE module_id = ? GROUP BY page_key, subject_type',
+        const summary = {};
+        const entryFor = (pageKey) => {
+            if (!summary[pageKey]) summary[pageKey] = { users: [], groups: [], roles: [] };
+            return summary[pageKey];
+        };
+        const users = await run(
+            `SELECT a.page_key, u.id, u.username, u.first_name, u.last_name
+             FROM setup_module_page_access a JOIN setup_users u ON u.id = a.subject_id
+             WHERE a.module_id = ? AND a.subject_type = 'user' ORDER BY u.first_name, u.last_name`,
             [moduleId]
         );
-        const summary = {};
-        for (const r of rows) {
-            if (!summary[r.page_key]) summary[r.page_key] = { users: 0, groups: 0, roles: 0 };
-            summary[r.page_key][r.subject_type === 'group' ? 'groups' : 'users'] = Number(r.n);
+        for (const u of users) {
+            entryFor(u.page_key).users.push({ id: Number(u.id), name: `${u.first_name} ${u.last_name}`.trim() || u.username });
+        }
+        const groups = await run(
+            `SELECT a.page_key, g.id, g.group_name
+             FROM setup_module_page_access a JOIN setup_groups g ON g.id = a.subject_id
+             WHERE a.module_id = ? AND a.subject_type = 'group' ORDER BY g.group_name`,
+            [moduleId]
+        );
+        for (const g of groups) {
+            entryFor(g.page_key).groups.push({ id: Number(g.id), name: g.group_name });
         }
         try {
             const roleRows = await run(
-                'SELECT page_key, COUNT(*) AS n FROM setup_module_page_access_roles WHERE module_id = ? GROUP BY page_key',
+                `SELECT a.page_key, r.id, r.role FROM setup_module_page_access_roles a JOIN setup_roles r ON r.id = a.role_id
+                 WHERE a.module_id = ? ORDER BY r.role`,
                 [moduleId]
             );
             for (const r of roleRows) {
-                if (!summary[r.page_key]) summary[r.page_key] = { users: 0, groups: 0, roles: 0 };
-                summary[r.page_key].roles = Number(r.n);
+                entryFor(r.page_key).roles.push({ id: Number(r.id), name: r.role });
             }
         } catch (_) { /* setup_module_page_access_roles not applied yet */ }
         return summary;
@@ -349,20 +375,38 @@ function createModuleAccessService(deps = {}) {
         return rows.map((r) => ({ id: Number(r.id), name: r.role }));
     }
 
+    // Who is granted each module - same {users,groups,roles} shape as getGranted(), just
+    // grouped by module_id across every module in one pass, for the Modules/Access tabs'
+    // always-visible summary (no click needed to see who).
     async function getSummary() {
-        const rows = await run(
-            'SELECT module_id, subject_type, COUNT(*) AS n FROM setup_module_access GROUP BY module_id, subject_type'
-        );
         const summary = {};
-        for (const r of rows) {
-            if (!summary[r.module_id]) summary[r.module_id] = { users: 0, groups: 0, roles: 0 };
-            summary[r.module_id][r.subject_type === 'group' ? 'groups' : 'users'] = Number(r.n);
+        const entryFor = (moduleId) => {
+            if (!summary[moduleId]) summary[moduleId] = { users: [], groups: [], roles: [] };
+            return summary[moduleId];
+        };
+        const users = await run(
+            `SELECT a.module_id, u.id, u.username, u.first_name, u.last_name
+             FROM setup_module_access a JOIN setup_users u ON u.id = a.subject_id
+             WHERE a.subject_type = 'user' ORDER BY u.first_name, u.last_name`
+        );
+        for (const u of users) {
+            entryFor(u.module_id).users.push({ id: Number(u.id), name: `${u.first_name} ${u.last_name}`.trim() || u.username });
+        }
+        const groups = await run(
+            `SELECT a.module_id, g.id, g.group_name
+             FROM setup_module_access a JOIN setup_groups g ON g.id = a.subject_id
+             WHERE a.subject_type = 'group' ORDER BY g.group_name`
+        );
+        for (const g of groups) {
+            entryFor(g.module_id).groups.push({ id: Number(g.id), name: g.group_name });
         }
         try {
-            const roleRows = await run('SELECT module_id, COUNT(*) AS n FROM setup_module_access_roles GROUP BY module_id');
+            const roleRows = await run(
+                `SELECT a.module_id, r.id, r.role FROM setup_module_access_roles a JOIN setup_roles r ON r.id = a.role_id
+                 ORDER BY r.role`
+            );
             for (const r of roleRows) {
-                if (!summary[r.module_id]) summary[r.module_id] = { users: 0, groups: 0, roles: 0 };
-                summary[r.module_id].roles = Number(r.n);
+                entryFor(r.module_id).roles.push({ id: Number(r.id), name: r.role });
             }
         } catch (_) { /* setup_module_access_roles not applied yet */ }
         return summary;
@@ -431,7 +475,7 @@ function createModuleAccessService(deps = {}) {
     }
 
     return {
-        canAccess, isRestricted, filterModulesFor, moduleAccessGate,
+        canAccess, isRestricted, filterModulesFor, moduleAccessGate, getLockedRoles,
         getGranted, listRoles, getSummary, findMissingSubjects, setRules, deleteRules, invalidate,
         canAccessPage, allowedPagesFor, requirePage, getGrantedPage, getPageSummary, setPageRules, deletePageRules
     };

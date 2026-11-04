@@ -482,10 +482,10 @@ router.post('/:id/remove', ...staffOnly, async (req, res) => {
 // for every module that has at least one grant (the Modules table's "Access" column).
 router.get('/access-summary', ...staffOnly, async (req, res) => {
     try {
-        res.json({ success: true, summary: await moduleAccess.getSummary() });
+        res.json({ success: true, summary: await moduleAccess.getSummary(), lockedRoles: moduleAccess.getLockedRoles() });
     } catch (err) {
         // Table not applied yet (core schema not re-applied after an upgrade): no restrictions.
-        res.json({ success: true, summary: {}, notReady: true });
+        res.json({ success: true, summary: {}, lockedRoles: moduleAccess.getLockedRoles(), notReady: true });
     }
 });
 
@@ -496,7 +496,12 @@ router.get('/:id/access', ...staffOnly, async (req, res) => {
         return res.status(400).json({ success: false, message: 'Invalid module id' });
     }
     try {
-        res.json({ success: true, ...(await moduleAccess.getGranted(id)), allRoles: await moduleAccess.listRoles() });
+        res.json({
+            success: true,
+            ...(await moduleAccess.getGranted(id)),
+            allRoles: await moduleAccess.listRoles(),
+            lockedRoles: moduleAccess.getLockedRoles()
+        });
     } catch (err) {
         res.status(500).json({
             success: false,
@@ -569,9 +574,14 @@ router.get('/:id/pages', ...staffOnly, async (req, res) => {
         return res.status(404).json({ success: false, message: `'${id}' is not an installed module` });
     }
     try {
-        res.json({ success: true, pages: declaredPages, summary: await moduleAccess.getPageSummary(id) });
+        res.json({
+            success: true,
+            pages: declaredPages,
+            summary: await moduleAccess.getPageSummary(id),
+            lockedRoles: moduleAccess.getLockedRoles()
+        });
     } catch (err) {
-        res.json({ success: true, pages: declaredPages, summary: {}, notReady: true });
+        res.json({ success: true, pages: declaredPages, summary: {}, lockedRoles: moduleAccess.getLockedRoles(), notReady: true });
     }
 });
 
@@ -586,7 +596,12 @@ router.get('/:id/pages/:pageKey/access', ...staffOnly, async (req, res) => {
         return res.status(404).json({ success: false, message: `'${pageKey}' is not a declared page of '${id}'` });
     }
     try {
-        res.json({ success: true, ...(await moduleAccess.getGrantedPage(id, pageKey)), allRoles: await moduleAccess.listRoles() });
+        res.json({
+            success: true,
+            ...(await moduleAccess.getGrantedPage(id, pageKey)),
+            allRoles: await moduleAccess.listRoles(),
+            lockedRoles: moduleAccess.getLockedRoles()
+        });
     } catch (err) {
         res.status(500).json({
             success: false,

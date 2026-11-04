@@ -29,7 +29,7 @@ There is no `getCurrentUser()` — you don't need one. Once a request has passed
 
 ### Who may use your module
 
-Core decides this, not you: an admin grants each module to roles, groups and/or users (Preferences → Modules → Access), and core hides the module from everyone else and answers `404` to its API before your router runs. You need no code for it and should not build a "no access" page — see `docs/MFF-Core_module-access.md`. `req.user` additionally carries `group_id` (the user's single group, or `null`).
+Core decides this, not you: an admin grants each module to roles, groups and/or users (Setup → Preferences → Modules → Access), and core hides the module from everyone else and answers `404` to its API before your router runs. You need no code for it and should not build a "no access" page — see `docs/MFF-Core_module-access.md`. `req.user` additionally carries `group_id` (the user's single group, or `null`).
 
 ### `listRoles()`
 

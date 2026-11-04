@@ -38,7 +38,7 @@ The same open-by-default/grant-restricts model, scoped to one page of one module
 
 1. **Declare** your pages in `module.manifest.json`'s `"pages": [{ "key": "run", "label": "Run" }, ...]` (`docs/MFF-Core_module-manifest.md`). Purely a declaration — nothing is restricted just by declaring it.
 2. **Ask** (frontend): `coreApi.useModuleAccess(moduleId)` → `{ loading, visible, pages }`. `pages` is `null` (nothing restricted — show everything) or the array of allowed keys. See `docs/MFF-Core_module-core-api.md`.
-3. **Enforce** (backend): `coreApi.requirePage(pageKey)` on your own route — already bound to your own module's id, so you can't gate a page in a module that isn't yours. Answers `403` (not `404` — unlike the module-level gate, the caller is already past it and knows the route exists).
+3. **Enforce** (backend): `coreApi.requirePage(pageKey)` on your own route, mounted after `authenticateToken` (it does not authenticate on its own — see `docs/MFF-Core_module-core-api.md`) — already bound to your own module's id, so you can't gate a page in a module that isn't yours. Takes an array for a route genuinely shared by more than one of your pages (any one granted page is enough). Answers `403` (not `404` — unlike the module-level gate, the caller is already past it and knows the route exists).
 4. **Admin UI**: Setup → Preferences → 🔐 Access, one tab per **installed** module (plus one for Core's own pages) — only an installed module gets a tab, and only its declared pages appear in it.
 
 A page with no grants is open to everyone who already has access to the module at all — restricting a page never widens access beyond the whole-module check.

@@ -35,10 +35,18 @@ Core decides this, not you: an admin grants each module to roles, groups and/or 
 ### Per-page access: `requirePage(pageKey)`
 
 ```js
-router.get('/run', coreApi.requirePage('run'), (req, res) => { ... });
+router.get('/run', coreApi.authenticateToken, coreApi.requirePage('run'), (req, res) => { ... });
+
+// A route genuinely shared by two of your own pages: an array is "any of these" -
+// a user granted either page can use it, not just one granted both.
+router.get('/settings', coreApi.authenticateToken, coreApi.requirePage(['setup', 'run']), (req, res) => { ... });
 ```
 
-For a page you declared in `module.manifest.json`'s `"pages"` (`docs/MFF-Core_module-manifest.md`), this is the same idea as `checkRole`, but for "can this user use this *specific page* of my module" rather than a role check — an admin grants/restricts it per page at Setup → Preferences → 🔐 Access, same user/group/role model as whole-module access. Already bound to your own module's id — you only ever pass the page key, never a moduleId, so you structurally cannot gate a page in a module that isn't yours. Answers `403`, not `404` (unlike the module-level gate, the caller already knows this route exists — they're already past it). A page with no grants at all is open to everyone who already has module-level access, same "nothing granted = open" rule as everywhere else in this file. See `docs/MFF-Core_module-access.md` for the full contract, including the frontend half (`pages` on `GET /api/modules`).
+For a page you declared in `module.manifest.json`'s `"pages"` (`docs/MFF-Core_module-manifest.md`), this is the same idea as `checkRole`, but for "can this user use this *specific page* of my module" rather than a role check — an admin grants/restricts it per page at Setup → Preferences → 🔐 Access, same user/group/role model as whole-module access. Already bound to your own module's id — you only ever pass a page key (or an array of them), never a moduleId, so you structurally cannot gate a page in a module that isn't yours. Answers `403`, not `404` (unlike the module-level gate, the caller already knows this route exists — they're already past it). A page with no grants at all is open to everyone who already has module-level access, same "nothing granted = open" rule as everywhere else in this file.
+
+**It does not authenticate on its own — exactly like `checkRole`, mount `authenticateToken` before it, always.** Don't assume `moduleAccessGate` already did this for you: it only authenticates when the *whole module* is restricted, so an otherwise-open module (the common case — most modules have no module-level grants) reaches your route with no `req.user` at all unless you authenticate yourself. Skipping `authenticateToken` doesn't fail safe here, it fails locked: `req.user` is `undefined`, so a restricted page's grant check always comes back `false` and every request gets `403`, logged in or not.
+
+See `docs/MFF-Core_module-access.md` for the full contract, including the frontend half (`pages` on `GET /api/modules`).
 
 ### `listRoles()`
 
@@ -204,6 +212,8 @@ If you'd rather core's admin manage per-page access for you (Setup → Preferenc
 | `pages` | `string[] \| null` | `null` = nothing restricted, show every page you declared. An array = only these declared keys are allowed — hide tabs/routes for anything not in it. `[]` while `loading`. |
 
 Re-fetches automatically on login/logout (same cache-invalidation the rest of the module list uses) — you don't need to do anything on auth changes yourself. This only decides what to render; the actual enforcement is `coreApi.requirePage(pageKey)` on your own backend routes (`docs/MFF-Core_module-core-api.md`'s backend section) — never rely on this hook alone to protect anything.
+
+**`visible: true` with `pages: []`** (module access granted, but none of your declared pages are) is a real, legitimate state, not an error — there's no core-provided screen for it. This is the same situation as the role-based tab-visibility example further up this doc: core decided you're allowed to open the module at all, and from there *which of your own pages to show* (including "none, so say something") is your module's own UI, the same way an empty `visibleTabs` already was before this hook existed. Render your own message for it.
 
 ```js
 function MyModule() {

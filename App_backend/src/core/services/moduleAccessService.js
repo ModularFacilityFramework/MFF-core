@@ -177,15 +177,27 @@ function createModuleAccessService(deps = {}) {
 
     // coreApi.requirePage(pageKey) (bound to the calling module's own id by
     // moduleLoader.js - see "What a module needs" in docs/MFF-Core_module-access.md).
-    // Mirrors checkRole's shape: 403, not 404 - unlike moduleAccessGate, the caller
-    // already knows this route exists (they're already past the module-level gate),
-    // so there's nothing to hide here, just a permission to enforce. Fails open on an
-    // unexpected error, same as every other check in this file - a broken access
-    // check must never brick a module's own page.
-    function requirePage(moduleId, pageKey) {
+    // Mirrors checkRole's shape in every way, including that it does NOT authenticate
+    // on its own - mount authenticateToken before it, same as checkRole, on every route
+    // you use this on. Relying on moduleAccessGate for that isn't enough: it only
+    // authenticates when the whole MODULE is restricted, so an otherwise-open module
+    // with one restricted page would reach requirePage with no req.user at all.
+    // 403, not 404 - unlike moduleAccessGate, the caller already knows this route
+    // exists (they're already past the module-level gate), so there's nothing to hide
+    // here, just a permission to enforce. Fails open on an unexpected error, same as
+    // every other check in this file - a broken access check must never brick a page.
+    //
+    // pageKeyOrKeys can be one key or an array - an array is "any of these", for a
+    // route that legitimately serves more than one of your declared pages (e.g. a
+    // shared /settings endpoint behind both "setup" and "run" - a user granted either
+    // one page can use it, not just a user granted both).
+    function requirePage(moduleId, pageKeyOrKeys) {
+        const pageKeys = Array.isArray(pageKeyOrKeys) ? pageKeyOrKeys : [pageKeyOrKeys];
         return async (req, res, next) => {
             try {
-                if (await canAccessPage(req.user, moduleId, pageKey)) return next();
+                for (const pageKey of pageKeys) {
+                    if (await canAccessPage(req.user, moduleId, pageKey)) return next();
+                }
             } catch (_) {
                 return next();
             }

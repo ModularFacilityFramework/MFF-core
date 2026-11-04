@@ -2,6 +2,7 @@ const express = require('express');
 const router = express.Router();
 const { authenticateToken } = require('../../middleware/auth');
 const pool = require('../../config/database');
+const moduleAccessService = require('../../services/moduleAccessService');
 
 // Get all pages with their access configuration
 router.get('/', authenticateToken, async (req, res) => {
@@ -16,7 +17,7 @@ router.get('/', authenticateToken, async (req, res) => {
 
         conn.release();
 
-        res.json({ success: true, pages: pages || [] });
+        res.json({ success: true, pages: pages || [], lockedRoles: moduleAccessService.getLockedRoles() });
     } catch (err) {
         console.error('Error fetching page access:', err);
         res.status(500).json({ success: false, message: 'Failed to fetch page access configuration', error: err.message });
@@ -41,8 +42,8 @@ router.get('/my-pages', authenticateToken, async (req, res) => {
         const userRoles = req.user.roles || [];
         const roleNames = userRoles.map(r => typeof r === 'string' ? r : r.role).filter(Boolean);
 
-        // Developer sees everything
-        if (roleNames.includes('developer')) {
+        // developer/administrator/SUPERUSER_ROLE see everything, same as module access
+        if (roleNames.some(r => moduleAccessService.getLockedRoles().includes(r))) {
             return res.json({ success: true, pages: pages || [] });
         }
 
@@ -87,8 +88,8 @@ router.get('/check/:pageKey', authenticateToken, async (req, res) => {
         const userRoles = req.user.roles || [];
         const roleNames = userRoles.map(r => typeof r === 'string' ? r : r.role).filter(Boolean);
 
-        // Developer sees everything
-        if (roleNames.includes('developer')) {
+        // developer/administrator/SUPERUSER_ROLE see everything, same as module access
+        if (roleNames.some(r => moduleAccessService.getLockedRoles().includes(r))) {
             return res.json({ success: true, canAccess: true });
         }
 
@@ -105,6 +106,43 @@ router.get('/check/:pageKey', authenticateToken, async (req, res) => {
     } catch (err) {
         console.error('Error checking page access:', err);
         res.status(500).json({ success: false, message: 'Failed to check page access', error: err.message });
+    }
+});
+
+// Who is currently granted one Core page - same {roles, allRoles, lockedRoles} shape the
+// module/module-page access editor already uses, so the frontend's AccessEditor can treat
+// all three the same way (this one just has no groups/users - Core pages are roles only).
+router.get('/:id/access', authenticateToken, async (req, res) => {
+    try {
+        const { id } = req.params;
+        const conn = await pool.getConnection();
+        const rows = await conn.query(
+            'SELECT id, page_key, page_name, allowed_roles, is_enabled FROM setup_page_access WHERE id = ?',
+            [id]
+        );
+        conn.release();
+
+        if (rows.length === 0) {
+            return res.status(404).json({ success: false, message: 'Page not found' });
+        }
+        const page = rows[0];
+        const allRoles = await moduleAccessService.listRoles();
+        const lockedRoles = moduleAccessService.getLockedRoles();
+        const grantedNames = (page.allowed_roles || '').split(',').map(s => s.trim()).filter(Boolean);
+        const roles = allRoles.filter(r => grantedNames.includes(r.name) && !lockedRoles.includes(r.name));
+
+        res.json({
+            success: true,
+            pageKey: page.page_key,
+            pageName: page.page_name,
+            isEnabled: !!page.is_enabled,
+            roles,
+            allRoles,
+            lockedRoles
+        });
+    } catch (err) {
+        console.error('Error reading page access:', err);
+        res.status(500).json({ success: false, message: `Could not read page access (${err.message})` });
     }
 });
 

@@ -1,0 +1,49 @@
+import React from 'react';
+import { TYPE_ICON, LOCK_ICON } from './types';
+
+// Always-visible, read-only "who has access" strip - no click needed to see the current
+// state (unlike the old per-page/per-module text summaries that only appeared once you
+// opened the editor). Used in all four places access is referenced: Modules tab, Access
+// tab's module panel, its Pages table, and Core's own page table.
+//
+// `granted` is the same {roles, groups, users} shape getGranted()/getGrantedPage() (or
+// Core's own GET /:id/access) return - arrays of {id?, name}. Any of the three may be
+// omitted (Core pages have no groups/users).
+
+const chipStyle = {
+    display: 'inline-flex', alignItems: 'center', gap: '4px',
+    padding: '2px 8px', margin: '2px 3px 2px 0', borderRadius: '10px',
+    backgroundColor: '#eef0f2', color: '#444', fontSize: '12px'
+};
+
+const lockedChipStyle = { ...chipStyle, backgroundColor: '#e9ecef', color: '#666' };
+
+export default function AccessSummary({ granted, lockedRoles = [], emptyLabel = '🌐 Open to everyone' }) {
+    const roles = (granted?.roles || []).filter((r) => !lockedRoles.includes(r.name));
+    const groups = granted?.groups || [];
+    const users = granted?.users || [];
+    const hasGrants = roles.length > 0 || groups.length > 0 || users.length > 0;
+
+    if (!hasGrants) {
+        return <span style={{ fontSize: '12px', color: '#888', fontStyle: 'italic' }}>{emptyLabel}</span>;
+    }
+
+    return (
+        <span style={{ display: 'inline-flex', flexWrap: 'wrap', alignItems: 'center' }}>
+            {lockedRoles.map((name) => (
+                <span key={`locked:${name}`} style={lockedChipStyle} title="Always has access - cannot be removed here">
+                    {LOCK_ICON} {name}
+                </span>
+            ))}
+            {roles.map((r) => (
+                <span key={`role:${r.name}`} style={chipStyle}>{TYPE_ICON.role} {r.name}</span>
+            ))}
+            {groups.map((g) => (
+                <span key={`group:${g.id ?? g.name}`} style={chipStyle}>{TYPE_ICON.group} {g.name}</span>
+            ))}
+            {users.map((u) => (
+                <span key={`user:${u.id ?? u.name}`} style={chipStyle}>{TYPE_ICON.user} {u.name}</span>
+            ))}
+        </span>
+    );
+}

@@ -9,6 +9,7 @@ This is the exhaustive, current `coreApi` object a module receives — not a sum
     authenticateToken,                    // middleware - requires a valid access token
     authenticateTokenFromHeaderOrQuery,   // same, but also accepts ?token= (for <img>/<a> src, which can't send headers)
     checkRole,                            // checkRole(['administrator', ...]) - middleware factory
+    requirePage,                          // requirePage('run') - middleware factory, see "Per-page access" below
     pool,                                 // core's own MariaDB connection pool (see caveat below)
     listRoles,                            // () => Promise<string[]> - every role name that exists in this installation
     getUserRoles,                         // (req.user) => Promise<string[]> - the role names THIS user holds (see "The current user's roles")
@@ -30,6 +31,14 @@ There is no `getCurrentUser()` — you don't need one. Once a request has passed
 ### Who may use your module
 
 Core decides this, not you: an admin grants each module to roles, groups and/or users (Setup → Preferences → Modules → Access), and core hides the module from everyone else and answers `404` to its API before your router runs. You need no code for it and should not build a "no access" page — see `docs/MFF-Core_module-access.md`. `req.user` additionally carries `group_id` (the user's single group, or `null`).
+
+### Per-page access: `requirePage(pageKey)`
+
+```js
+router.get('/run', coreApi.requirePage('run'), (req, res) => { ... });
+```
+
+For a page you declared in `module.manifest.json`'s `"pages"` (`docs/MFF-Core_module-manifest.md`), this is the same idea as `checkRole`, but for "can this user use this *specific page* of my module" rather than a role check — an admin grants/restricts it per page at Setup → Preferences → 🔐 Access, same user/group/role model as whole-module access. Already bound to your own module's id — you only ever pass the page key, never a moduleId, so you structurally cannot gate a page in a module that isn't yours. Answers `403`, not `404` (unlike the module-level gate, the caller already knows this route exists — they're already past it). A page with no grants at all is open to everyone who already has module-level access, same "nothing granted = open" rule as everywhere else in this file. See `docs/MFF-Core_module-access.md` for the full contract, including the frontend half (`pages` on `GET /api/modules`).
 
 ### `listRoles()`
 
@@ -179,6 +188,31 @@ router.get('/my-tabs', coreApi.authenticateToken, async (req, res) => {
 ```
 
 Who may open the module at all remains core's decision (Modules → Access); this only answers "which of my own tabs does this user get".
+
+### `useModuleAccess(moduleId)` — core's own version of the pattern above
+
+```js
+const { loading, visible, pages } = coreApi.useModuleAccess('yourmodule');
+```
+
+If you'd rather core's admin manage per-page access for you (Setup → Preferences → 🔐 Access) instead of rolling your own role table like the example just above, declare your pages in `module.manifest.json`'s `"pages"` (`docs/MFF-Core_module-manifest.md`) and read the result here:
+
+| Field | Type | Meaning |
+|---|---|---|
+| `loading` | `boolean` | `true` until the first `GET /api/modules` resolves. Render nothing (or a placeholder) rather than guessing while this is true. |
+| `visible` | `boolean` | Whether *you* (this module) are even in the list for this user — mirrors whether your whole module is shown at all. Always `false` while `loading`. |
+| `pages` | `string[] \| null` | `null` = nothing restricted, show every page you declared. An array = only these declared keys are allowed — hide tabs/routes for anything not in it. `[]` while `loading`. |
+
+Re-fetches automatically on login/logout (same cache-invalidation the rest of the module list uses) — you don't need to do anything on auth changes yourself. This only decides what to render; the actual enforcement is `coreApi.requirePage(pageKey)` on your own backend routes (`docs/MFF-Core_module-core-api.md`'s backend section) — never rely on this hook alone to protect anything.
+
+```js
+function MyModule() {
+  const { loading, pages } = coreApi.useModuleAccess('yourmodule');
+  if (loading) return null;
+  const canSeeResults = pages === null || pages.includes('results');
+  // ...
+}
+```
 
 ### `getAllRoles()`
 

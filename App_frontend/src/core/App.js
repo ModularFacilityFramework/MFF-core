@@ -4,6 +4,7 @@ import ProtectedRoute from './components/ProtectedRoute.js';
 import Layout from './components/Layout.js';
 import { AuthProvider, useAuth } from './context/AuthContext';
 import { useRoles } from './hooks/useRoles';
+import { useModuleAccess } from './hooks/useModuleAccess';
 import ErrorBoundary from './components/ErrorBoundary';
 import { getConfig } from './config/appConfig';
 import { getModules, onModulesChanged } from './config/modules';
@@ -31,7 +32,7 @@ import styles from './styles/AppLayout.module.css';
 loadModules({
     api, apiGet, apiPost, apiPut, apiDelete,
     buildFileUrl, buildPublicAssetUrl,
-    useAuth, useRoles,
+    useAuth, useRoles, useModuleAccess,
     registerDashboardTab, registerMenuPage,
     getAllRoles: () => apiGet('/files/available-roles').then((res) => res.data.roles),
     getAllUsers: (params) => apiGet('/users', { params }).then((res) => res.data)

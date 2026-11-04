@@ -1,6 +1,8 @@
-# Module access — who can see and use an installed module
+# Module access — who can see and use an installed module (and one page within it)
 
 An admin decides, per module, which **roles**, **groups** and **individual users** may use it (Setup → Preferences → Modules → **Access**). Anyone not granted gets no left-hand sidebar entry, no Dashboard tab, no route, and a `404` from the module's API — the module simply does not exist for them. There is no "you don't have access" screen.
+
+The exact same model also applies *inside* a module, to one of its own declared pages at a time — see "Page access within a module" below.
 
 ## Rules
 
@@ -13,7 +15,9 @@ An admin decides, per module, which **roles**, **groups** and **individual users
 
 `setup_module_access (module_id, subject_type 'user'|'group', subject_id)` for users and groups, and `setup_module_access_roles (module_id, role_id → setup_roles)` for roles, both in core's database. A grant for a user or group that is later deleted is harmless: it can no longer match anyone.
 
-Existing deployments: after pulling this change, run **Setup → Preferences → Database → Apply Schema** once to create the tables. Until then core logs one warning and treats every module as unrestricted — nothing breaks.
+Page-level grants live in the same shape, scoped to a page: `setup_module_page_access (module_id, page_key, subject_type, subject_id)` and `setup_module_page_access_roles (module_id, page_key, role_id → setup_roles)`.
+
+Existing deployments: after pulling this change, run **Setup → Preferences → Database → Apply Schema** once to create the tables. Until then core logs one warning and treats every module (and every page) as unrestricted — nothing breaks.
 
 ## Enforcement
 
@@ -26,7 +30,18 @@ A Dashboard tab remembered from an earlier visit, or requested with `?tab=`, tha
 
 ## What a module must do
 
-Nothing. The access check happens in core, before the module's router. A module should **not** render its own "no access" page for this: a user without access never reaches it. (A module may still do its own finer-grained checks inside, with `req.user` and `checkRole`, exactly as before.)
+Nothing, for whole-module access. The access check happens in core, before the module's router. A module should **not** render its own "no access" page for this: a user without access never reaches it. (A module may still do its own finer-grained checks inside, with `req.user` and `checkRole`, exactly as before.)
+
+## Page access within a module
+
+The same open-by-default/grant-restricts model, scoped to one page of one module, for a module that wants core's admin to manage *which of its own pages* a user gets, instead of rolling its own role table for that.
+
+1. **Declare** your pages in `module.manifest.json`'s `"pages": [{ "key": "run", "label": "Run" }, ...]` (`docs/MFF-Core_module-manifest.md`). Purely a declaration — nothing is restricted just by declaring it.
+2. **Ask** (frontend): `coreApi.useModuleAccess(moduleId)` → `{ loading, visible, pages }`. `pages` is `null` (nothing restricted — show everything) or the array of allowed keys. See `docs/MFF-Core_module-core-api.md`.
+3. **Enforce** (backend): `coreApi.requirePage(pageKey)` on your own route — already bound to your own module's id, so you can't gate a page in a module that isn't yours. Answers `403` (not `404` — unlike the module-level gate, the caller is already past it and knows the route exists).
+4. **Admin UI**: Setup → Preferences → 🔐 Access, one tab per **installed** module (plus one for Core's own pages) — only an installed module gets a tab, and only its declared pages appear in it.
+
+A page with no grants is open to everyone who already has access to the module at all — restricting a page never widens access beyond the whole-module check.
 
 ## Admin API (developer/administrator only)
 
@@ -34,11 +49,14 @@ Nothing. The access check happens in core, before the module's router. A module 
 |---|---|
 | `GET /api/modules-management/access-summary` | `{ <moduleId>: { users, groups, roles } }` (counts) for every module with grants |
 | `GET /api/modules-management/:id/access` | Currently granted `users` / `groups` / `roles` for a module, plus `allRoles` (every role) |
-| `PUT /api/modules-management/:id/access` | Body `{ userIds, groupIds, roleIds }`; replaces the grants (all empty = open to everyone) |
+| `PUT /api/modules-management/:id/access` | Body `{ userIds, groupIds, roleIds }`; replaces the module's grants (all empty = open to everyone) |
+| `GET /api/modules-management/:id/pages` | That module's own declared pages, plus a grant-count summary per page |
+| `GET /api/modules-management/:id/pages/:pageKey/access` | Currently granted `users` / `groups` / `roles` for one page, plus `allRoles` |
+| `PUT /api/modules-management/:id/pages/:pageKey/access` | Body `{ userIds, groupIds, roleIds }`; replaces that page's grants |
 
-Removing a module deletes its grants.
+Removing a module deletes its grants, module-level and page-level both.
 
 ## Limits
 
-- The developer "view as role/user" mode in the sidebar does not simulate module access.
-- Changing grants takes effect on the user's next page load or login (the module list is fetched then); the API gate applies immediately.
+- The developer "view as role/user" mode in the sidebar does not simulate module or page access.
+- Changing grants takes effect on the user's next page load or login (the module list is fetched then); the API gate (`moduleAccessGate` / `requirePage`) applies immediately.

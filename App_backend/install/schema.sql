@@ -132,6 +132,31 @@ CREATE TABLE IF NOT EXISTS setup_module_access_roles (
   CONSTRAINT fk_module_access_role FOREIGN KEY (role_id) REFERENCES setup_roles(id) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 
+-- Same idea as setup_module_access, scoped to one page within a module (page_key
+-- is a module's own declared manifest "pages" key, e.g. "run", "results" - core
+-- never defines what pages a module has). No rows for a given (module_id, page_key)
+-- = open to everyone who already has module-level access; any row restricts that
+-- one page. Separate tables (not a column added to setup_module_access) so this
+-- ships without an ALTER on an existing table - a plain Apply Schema picks it up.
+CREATE TABLE IF NOT EXISTS setup_module_page_access (
+  module_id VARCHAR(64) NOT NULL,
+  page_key VARCHAR(64) NOT NULL,
+  subject_type ENUM('user','group') NOT NULL,
+  subject_id BIGINT NOT NULL,
+  created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (module_id, page_key, subject_type, subject_id),
+  KEY idx_module_page_access_subject (subject_type, subject_id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+CREATE TABLE IF NOT EXISTS setup_module_page_access_roles (
+  module_id VARCHAR(64) NOT NULL,
+  page_key VARCHAR(64) NOT NULL,
+  role_id BIGINT NOT NULL,
+  created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (module_id, page_key, role_id),
+  CONSTRAINT fk_module_page_access_role FOREIGN KEY (role_id) REFERENCES setup_roles(id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
 -- One-time password-reset links. Stores a hash of the token (not the token itself)
 -- and a used flag, so a leaked database backup can't be used to reset a password —
 -- more defensive than a plain-token design.

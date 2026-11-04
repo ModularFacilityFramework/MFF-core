@@ -545,6 +545,97 @@ router.put('/:id/access', ...staffOnly, async (req, res) => {
     }
 });
 
+// ── Per-page access (one page within a module) ──────────────────────────────
+// Same model as per-module access above, scoped to one of a module's own declared
+// module.manifest.json "pages" keys. Rules live in setup_module_page_access and are
+// enforced by coreApi.requirePage() (moduleAccessService.js) plus the per-caller
+// "pages" field on GET /api/modules.
+
+const PAGE_KEY_PATTERN = /^[a-z][a-z0-9_]*$/;
+
+function declaredPagesFor(moduleId) {
+    return (getModules().find((m) => m.id === moduleId) || {}).declaredPages || null;
+}
+
+// GET /modules-management/:id/pages - this module's own declared pages, plus a grant
+// summary per page (the "Access" column for each row in the page list).
+router.get('/:id/pages', ...staffOnly, async (req, res) => {
+    const { id } = req.params;
+    if (!MODULE_ID_PATTERN.test(id)) {
+        return res.status(400).json({ success: false, message: 'Invalid module id' });
+    }
+    const declaredPages = declaredPagesFor(id);
+    if (declaredPages === null) {
+        return res.status(404).json({ success: false, message: `'${id}' is not an installed module` });
+    }
+    try {
+        res.json({ success: true, pages: declaredPages, summary: await moduleAccess.getPageSummary(id) });
+    } catch (err) {
+        res.json({ success: true, pages: declaredPages, summary: {}, notReady: true });
+    }
+});
+
+// GET /modules-management/:id/pages/:pageKey/access - who is currently granted this page.
+router.get('/:id/pages/:pageKey/access', ...staffOnly, async (req, res) => {
+    const { id, pageKey } = req.params;
+    if (!MODULE_ID_PATTERN.test(id) || !PAGE_KEY_PATTERN.test(pageKey)) {
+        return res.status(400).json({ success: false, message: 'Invalid module id or page key' });
+    }
+    const declaredPages = declaredPagesFor(id);
+    if (declaredPages === null || !declaredPages.some((p) => p.key === pageKey)) {
+        return res.status(404).json({ success: false, message: `'${pageKey}' is not a declared page of '${id}'` });
+    }
+    try {
+        res.json({ success: true, ...(await moduleAccess.getGrantedPage(id, pageKey)), allRoles: await moduleAccess.listRoles() });
+    } catch (err) {
+        res.status(500).json({
+            success: false,
+            message: `Could not read page access (${err.message}). If core was just updated, run Setup -> Preferences -> Database -> Apply Schema.`
+        });
+    }
+});
+
+// PUT /modules-management/:id/pages/:pageKey/access { userIds: [], groupIds: [], roleIds: [] } -
+// replaces this page's grants. All empty = open to everyone who already has module access.
+router.put('/:id/pages/:pageKey/access', ...staffOnly, async (req, res) => {
+    const { id, pageKey } = req.params;
+    if (!MODULE_ID_PATTERN.test(id) || !PAGE_KEY_PATTERN.test(pageKey)) {
+        return res.status(400).json({ success: false, message: 'Invalid module id or page key' });
+    }
+    const declaredPages = declaredPagesFor(id);
+    if (declaredPages === null || !declaredPages.some((p) => p.key === pageKey)) {
+        return res.status(404).json({ success: false, message: `'${pageKey}' is not a declared page of '${id}'` });
+    }
+    const toIds = (v) => (Array.isArray(v) ? v : []).map(Number);
+    const userIds = toIds(req.body.userIds);
+    const groupIds = toIds(req.body.groupIds);
+    const roleIds = toIds(req.body.roleIds);
+    if ([...userIds, ...groupIds, ...roleIds].some((n) => !Number.isInteger(n) || n <= 0)) {
+        return res.status(400).json({ success: false, message: 'userIds, groupIds and roleIds must be arrays of ids' });
+    }
+    try {
+        const missing = await moduleAccess.findMissingSubjects({ userIds, groupIds, roleIds });
+        if (missing.users.length || missing.groups.length || missing.roles.length) {
+            return res.status(400).json({ success: false, message: 'Some selected users, groups or roles no longer exist', missing });
+        }
+        await moduleAccess.setPageRules(id, pageKey, { userIds, groupIds, roleIds });
+        res.json({
+            success: true,
+            message: userIds.length + groupIds.length + roleIds.length === 0
+                ? `'${pageKey}' is now open to everyone with access to '${id}'.`
+                : `'${pageKey}' is now limited to ${roleIds.length} role(s), ${groupIds.length} group(s) and ${userIds.length} user(s) (plus administrators).`
+        });
+    } catch (err) {
+        const tableMissing = err && (err.errno === 1146 || /doesn't exist/.test(err.message || ''));
+        res.status(500).json({
+            success: false,
+            message: tableMissing
+                ? 'The module page access tables are missing from the database. Run Setup -> Preferences -> Database -> Apply Schema, then save again.'
+                : `Could not save page access: ${err.message}`
+        });
+    }
+});
+
 // GET /modules-management/:id/download-backup/:filename
 router.get('/:id/download-backup/:filename', ...staffOnly, (req, res) => {
     const { id, filename } = req.params;

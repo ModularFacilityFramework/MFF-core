@@ -9,7 +9,7 @@ The exact same model also applies *inside* a module, to one of its own declared 
 - **Nothing granted = open to everyone.** A module with no grants shows to all users. This is the state after install, and after upgrading core, so nobody is locked out.
 - **Once anything is granted, only those are allowed:** the granted users, every user whose group (`setup_users.group_id`) is granted, every user holding a granted role, and **developers/administrators always** (plus the `SUPERUSER_ROLE`, if set). An admin cannot lock themselves out.
 - A user belongs to exactly one group today, so "group access" means users whose group is granted.
-- Any one match is enough (role OR group OR user). Page/tab access for *core* pages by role is still Setup → Preferences → Page Access.
+- Any one match is enough (role OR group OR user). Page/tab access for *core* pages by role is still Setup → Preferences → 🔐 Access → Core - same `developer`/`administrator`/`SUPERUSER_ROLE` always-allowed rule as above (fixed to match: it used to only bypass for `developer`).
 
 ## Where it is stored
 
@@ -47,14 +47,22 @@ A page with no grants is open to everyone who already has access to the module a
 
 | Route | Purpose |
 |---|---|
-| `GET /api/modules-management/access-summary` | `{ <moduleId>: { users, groups, roles } }` (counts) for every module with grants |
-| `GET /api/modules-management/:id/access` | Currently granted `users` / `groups` / `roles` for a module, plus `allRoles` (every role) |
+| `GET /api/modules-management/access-summary` | `{ <moduleId>: { users, groups, roles } }` (granted name lists, not counts) for every module with grants, plus `lockedRoles` |
+| `GET /api/modules-management/:id/access` | Currently granted `users` / `groups` / `roles` for a module, plus `allRoles` (every role) and `lockedRoles` |
 | `PUT /api/modules-management/:id/access` | Body `{ userIds, groupIds, roleIds }`; replaces the module's grants (all empty = open to everyone) |
-| `GET /api/modules-management/:id/pages` | That module's own declared pages, plus a grant-count summary per page |
-| `GET /api/modules-management/:id/pages/:pageKey/access` | Currently granted `users` / `groups` / `roles` for one page, plus `allRoles` |
+| `GET /api/modules-management/:id/pages` | That module's own declared pages, plus a per-page grant summary (name lists) and `lockedRoles` |
+| `GET /api/modules-management/:id/pages/:pageKey/access` | Currently granted `users` / `groups` / `roles` for one page, plus `allRoles` and `lockedRoles` |
 | `PUT /api/modules-management/:id/pages/:pageKey/access` | Body `{ userIds, groupIds, roleIds }`; replaces that page's grants |
+| `GET /api/page-access/:id/access` | Core-only, roles-only: currently granted `roles` for one Core page, plus `allRoles`, `lockedRoles`, `isEnabled` |
 
 Removing a module deletes its grants, module-level and page-level both.
+
+All four access editors above (module, module-page, and Core page) share one frontend
+component, `App_frontend/src/core/setup/access/AccessEditor.js` — one "Has access" box and
+one "No access" box (not split by role/group/user), with `developer`/`administrator`/
+`SUPERUSER_ROLE` pinned in as locked, non-removable chips. `AccessSummary.js` renders the
+same information read-only, shown inline everywhere access is referenced (Modules tab,
+Access tab, Core page table) with no click needed to see who currently has access.
 
 ## Limits
 

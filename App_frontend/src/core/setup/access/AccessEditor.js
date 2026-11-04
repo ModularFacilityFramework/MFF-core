@@ -73,7 +73,17 @@ function ChipArea({ title, color, items, onDropItem, onClickItem, emptyText, dra
     );
 }
 
-export default function AccessEditor({ mode, moduleId, moduleLabel, pageKey, pageLabel, corePageId, corePageLabel, onClose, onSaved }) {
+// `granted`/`lockedRoles` (module/modulePage only): the parent already holds this as its
+// own list-level state (accessSummary / modulePagesSummary / lockedRoles - the same data
+// AccessSummary renders inline), refreshed after every save. Passed in here instead of
+// this component re-fetching its own independent copy of "what's currently granted" -
+// one source of truth, same pattern this app already uses elsewhere (e.g. GroupsTab.js /
+// UsersManagement.js edit a row straight from the already-fetched list, then refetch the
+// list after saving - they never give a row its own separate "what's my current value"
+// request). The editor still fetches allRoles/allGroups/allUsers itself (the catalog to
+// pick *from* isn't something the parent already holds), but what's *granted* right now
+// comes from the prop whenever the parent provides one.
+export default function AccessEditor({ mode, moduleId, moduleLabel, pageKey, pageLabel, corePageId, corePageLabel, granted: grantedProp, lockedRoles: lockedRolesProp, onClose, onSaved }) {
     const loadUrl = mode === 'corePage'
         ? `/page-access/${corePageId}/access`
         : mode === 'modulePage'
@@ -120,7 +130,11 @@ export default function AccessEditor({ mode, moduleId, moduleLabel, pageKey, pag
                     ]);
                     if (cancelled) return;
                     const data = access.data || {};
-                    const locked = data.lockedRoles || [];
+                    const locked = lockedRolesProp || data.lockedRoles || [];
+                    // What's currently granted: the parent's own already-fetched state
+                    // (grantedProp) when given, not this request's own copy of it - see
+                    // the component comment above for why.
+                    const currentlyGranted = grantedProp || data;
                     const groupList = Array.isArray(groups.data) ? groups.data : [];
                     const userList = Array.isArray(users.data) ? users.data : (users.data?.users || []);
                     setAllGroups(groupList.filter(g => !g.archived_at).map(g => ({ id: Number(g.id), name: g.group_name })));
@@ -129,9 +143,9 @@ export default function AccessEditor({ mode, moduleId, moduleLabel, pageKey, pag
                         .map(u => ({ id: Number(u.id), name: `${u.first_name || ''} ${u.last_name || ''}`.trim() || u.username })));
                     setAllRoles((data.allRoles || []).map(r => ({ id: Number(r.id), name: r.name })));
                     setLockedRoleNames(locked);
-                    setRoleIds((data.roles || []).filter(r => !locked.includes(r.name)).map(r => Number(r.id)));
-                    setGroupIds((data.groups || []).map(g => Number(g.id)));
-                    setUserIds((data.users || []).map(u => Number(u.id)));
+                    setRoleIds((currentlyGranted.roles || []).filter(r => !locked.includes(r.name)).map(r => Number(r.id)));
+                    setGroupIds((currentlyGranted.groups || []).map(g => Number(g.id)));
+                    setUserIds((currentlyGranted.users || []).map(u => Number(u.id)));
                 }
             } catch (err) {
                 if (!cancelled) setError(err.response?.data?.message || err.message || 'Failed to load access settings');
@@ -182,7 +196,15 @@ export default function AccessEditor({ mode, moduleId, moduleLabel, pageKey, pag
             } else {
                 res = await api.put(loadUrl, { userIds, groupIds, roleIds });
             }
-            onSaved(res.data?.message || `${scopeWord === 'module' ? 'Module' : 'Page'} access saved.`);
+            // Hand the parent back exactly what was just saved - {id,name} objects, same
+            // shape as its own summary state - so it can update its list state directly
+            // instead of firing a second request to ask the server what it just wrote.
+            const savedGrant = {
+                roles: allRoles.filter(r => roleIds.includes(r.id)),
+                groups: allGroups.filter(g => groupIds.includes(g.id)),
+                users: allUsers.filter(u => userIds.includes(u.id))
+            };
+            onSaved(res.data?.message || `${scopeWord === 'module' ? 'Module' : 'Page'} access saved.`, savedGrant);
         } catch (err) {
             setError(err.response?.data?.message || err.message || 'Failed to save');
             setSaving(false);

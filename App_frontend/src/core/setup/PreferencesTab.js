@@ -890,11 +890,14 @@ function PreferencesTab({ userData, accessiblePages = {} }) {
                                                     mode="module"
                                                     moduleId={accessEditing}
                                                     moduleLabel={mod.label}
+                                                    granted={accessSummary[accessEditing]}
+                                                    lockedRoles={lockedRoles}
                                                     onClose={() => setAccessEditing(null)}
-                                                    onSaved={(message) => {
+                                                    onSaved={(message, savedGrant) => {
                                                         setAccessEditing(null);
                                                         setModuleActionError('');
                                                         setModuleActionMessage(message);
+                                                        setAccessSummary(prev => ({ ...prev, [accessEditing]: savedGrant }));
                                                         fetchAccessSummary();
                                                     }}
                                                 />
@@ -1666,12 +1669,15 @@ function PreferencesTab({ userData, accessiblePages = {} }) {
                         mode="module"
                         moduleId={moduleId}
                         moduleLabel={mod.label}
+                        granted={accessSummary[moduleId]}
+                        lockedRoles={lockedRoles}
                         onClose={() => { setModuleEditorVersion(v => v + 1); setModuleAccessOpen(false); }}
-                        onSaved={(message) => {
+                        onSaved={(message, savedGrant) => {
                             setModuleEditorVersion(v => v + 1);
                             setModuleAccessOpen(false);
                             setModuleActionError('');
                             setModuleActionMessage(message);
+                            setAccessSummary(prev => ({ ...prev, [moduleId]: savedGrant }));
                             fetchAccessSummary();
                         }}
                     />
@@ -1720,10 +1726,13 @@ function PreferencesTab({ userData, accessiblePages = {} }) {
                                                         moduleLabel={mod.label}
                                                         pageKey={page.key}
                                                         pageLabel={page.label}
+                                                        granted={modulePagesSummary[page.key]}
+                                                        lockedRoles={lockedRoles}
                                                         onClose={() => setPageEditorVersion(v => v + 1)}
-                                                        onSaved={(message) => {
+                                                        onSaved={(message, savedGrant) => {
                                                             setPageEditorVersion(v => v + 1);
                                                             setPageEditing(null);
+                                                            setModulePagesSummary(prev => ({ ...prev, [page.key]: savedGrant }));
                                                             api.get(`/modules-management/${moduleId}/pages`)
                                                                 .then(res => setModulePagesSummary(res.data?.summary || {}))
                                                                 .catch(() => {});

@@ -4,7 +4,7 @@
 //
 // The list is per user: the request carries the access token (via the shared axios
 // client), and the backend then drops every module that user has not been granted
-// (Preferences -> Modules -> Access). Because of that, the cache must be thrown away
+// (Setup -> Preferences -> Modules -> Access). Because of that, the cache must be thrown away
 // whenever who is logged in changes - resetModules() does that and tells every
 // holder of the list (App.js routes, Layout sidebar) to re-fetch.
 import api from '../api/client';

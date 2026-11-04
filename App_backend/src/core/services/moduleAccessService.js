@@ -65,7 +65,7 @@ function createModuleAccessService(deps = {}) {
             failedUntil = now() + FAILURE_RETRY_MS;
             if (!warned) {
                 warned = true;
-                console.warn(`Module access rules unavailable (${err.message}) - all modules treated as unrestricted. Run Preferences -> Database -> Apply Schema.`);
+                console.warn(`Module access rules unavailable (${err.message}) - all modules treated as unrestricted. Run Setup -> Preferences -> Database -> Apply Schema.`);
             }
             return new Map();
         }

@@ -1,4 +1,4 @@
-// Install/update actions for the Modules admin page (Preferences -> Modules).
+// Install/update actions for the Modules admin page (Setup -> Preferences -> Modules).
 // Kept separate from the public, no-auth GET /api/modules registry-read
 // endpoint (index.js) - everything here is developer/administrator-only,
 // since it shells out to git against the server's own filesystem.
@@ -500,7 +500,7 @@ router.get('/:id/access', ...staffOnly, async (req, res) => {
     } catch (err) {
         res.status(500).json({
             success: false,
-            message: `Could not read module access (${err.message}). If core was just updated, run Preferences -> Database -> Apply Schema.`
+            message: `Could not read module access (${err.message}). If core was just updated, run Setup -> Preferences -> Database -> Apply Schema.`
         });
     }
 });
@@ -539,7 +539,7 @@ router.put('/:id/access', ...staffOnly, async (req, res) => {
         res.status(500).json({
             success: false,
             message: tableMissing
-                ? 'The module access tables are missing from the database. Run Preferences -> Database -> Apply Schema, then save again.'
+                ? 'The module access tables are missing from the database. Run Setup -> Preferences -> Database -> Apply Schema, then save again.'
                 : `Could not save module access: ${err.message}`
         });
     }

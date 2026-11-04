@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import api from '../api/client';
 
-// Who may see/use one module (Preferences -> Modules -> Access). Three lists, Roles,
+// Who may see/use one module (Setup -> Preferences -> Modules -> Access). Three lists, Roles,
 // Groups and Users. In each, "Granted" (red chips, click x to remove) and "Available"
 // (green chips, click to add). Chips can also be dragged between the two areas.
 // Nothing granted = open to everyone; developers/administrators always have access.

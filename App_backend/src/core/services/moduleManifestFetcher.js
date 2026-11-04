@@ -1,5 +1,5 @@
 // Fetches a module's declared dependencies ("requires") from its own repo,
-// before it's ever installed - lets Preferences -> Modules show what a
+// before it's ever installed - lets Setup -> Preferences -> Modules show what a
 // not-yet-installed module needs, and lets POST /:id/install refuse before
 // touching disk if those needs aren't met.
 const os = require('os');

@@ -1,4 +1,4 @@
-// Database Management admin page (Preferences -> Database) - lets a
+// Database Management admin page (Setup -> Preferences -> Database) - lets a
 // developer/administrator apply schema changes (new tables AND new columns on
 // already-existing tables) and take backups for core's own database and every
 // installed module's own database, from inside the app instead of hand-running

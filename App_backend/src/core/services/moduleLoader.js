@@ -111,7 +111,7 @@ function loadModules(app, coreApi) {
         ? Number(rawPosition)
         : null;
       registerModule({ id: moduleId, label, version, requires, mountPath: manifest.mountPath, dashboardPosition });
-      // Per-user/group access (setup_module_access, managed on Preferences -> Modules):
+      // Per-user/group access (setup_module_access, managed on Setup -> Preferences -> Modules):
       // the gate lets an unrestricted module straight through and answers 404 for a
       // restricted one to anyone not granted it. A module needs no code for this.
       app.use(

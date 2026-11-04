@@ -2,7 +2,8 @@ import React, { useState, useEffect } from 'react';
 import api, { buildFileUrl, buildPublicAssetUrl } from '../api/client';
 import { getConfigSync } from '../config/appConfig';
 import { getModules } from '../config/modules';
-import ModuleAccessEditor from './ModuleAccessEditor';
+import AccessSummary from './access/AccessSummary';
+import AccessEditor from './access/AccessEditor';
 import { useRoles } from '../hooks/useRoles';
 import { nsKey } from '../config/storageKeys';
 
@@ -44,9 +45,11 @@ function PreferencesTab({ userData, accessiblePages = {} }) {
     // Page access state
     const [pages, setPages] = useState([]);
     const [loadingPages, setLoadingPages] = useState(false);
-    const [editingPage, setEditingPage] = useState(null);
-    const [pageRoles, setPageRoles] = useState('');
-    const [pageEnabled, setPageEnabled] = useState(true);
+    const [corePageEditing, setCorePageEditing] = useState(null);
+    // developer/administrator (+ SUPERUSER_ROLE) - always has access, shown as locked
+    // chips everywhere access is displayed. Picked up from whichever access-related
+    // fetch runs first (fetchPages or fetchAccessSummary both carry it).
+    const [lockedRoles, setLockedRoles] = useState([]);
 
     // Handle sub-tab changes
     const handleSubTabChange = (subTab) => {
@@ -268,37 +271,12 @@ function PreferencesTab({ userData, accessiblePages = {} }) {
             const response = await api.get('/page-access');
             if (response.data.success) {
                 setPages(response.data.pages || []);
+                setLockedRoles(response.data.lockedRoles || []);
             }
         } catch (err) {
             console.error('Error fetching pages:', err);
         } finally {
             setLoadingPages(false);
-        }
-    };
-
-    const handleEditPage = (page) => {
-        setEditingPage(page);
-        setPageRoles(page.allowed_roles || '');
-        setPageEnabled(page.is_enabled === 1);
-    };
-
-    const handleSavePage = async () => {
-        if (!editingPage) return;
-
-        try {
-            await api.patch(`/page-access/${editingPage.id}`, {
-                allowed_roles: pageRoles || null,
-                is_enabled: pageEnabled ? 1 : 0
-            });
-
-            // Refresh pages list
-            await fetchPages();
-            setEditingPage(null);
-            setPageRoles('');
-            setPageEnabled(true);
-        } catch (err) {
-            console.error('Error saving page:', err);
-            setError('Failed to update page access');
         }
     };
 
@@ -338,9 +316,12 @@ function PreferencesTab({ userData, accessiblePages = {} }) {
     // ─── Access tab (Setup -> Preferences -> 🔐 Access): 'core' or an installed module's
     // id - which inner tab is selected. Only an installed module gets one (modulesList,
     // already fetched for the Modules tab). Resetting the *Version counters just forces
-    // the relevant <ModuleAccessEditor> to remount (discarding any unsaved edit) when its
-    // own Cancel is clicked - there's no modal to close here, it's embedded permanently.
+    // the relevant <AccessEditor> to remount (discarding any unsaved edit) when its own
+    // Cancel is clicked. moduleAccessOpen is the module-level editor's own collapsed-by-
+    // default toggle - same pattern pageEditing already uses per page row, so the module
+    // panel and its page rows now behave the same way instead of one always being open.
     const [accessModuleTab, setAccessModuleTab] = useState('core');
+    const [moduleAccessOpen, setModuleAccessOpen] = useState(false);
     const [moduleEditorVersion, setModuleEditorVersion] = useState(0);
     const [modulePages, setModulePages] = useState([]);
     const [modulePagesSummary, setModulePagesSummary] = useState({});
@@ -352,37 +333,24 @@ function PreferencesTab({ userData, accessiblePages = {} }) {
         if (activeSubTab !== 'pageAccess' || !accessModuleTab || accessModuleTab === 'core') return;
         setModulePagesLoading(true);
         setPageEditing(null);
+        setModuleAccessOpen(false);
         api.get(`/modules-management/${accessModuleTab}/pages`)
             .then(res => {
                 setModulePages(res.data?.pages || []);
                 setModulePagesSummary(res.data?.summary || {});
+                setLockedRoles(res.data?.lockedRoles || []);
             })
             .catch(() => { setModulePages([]); setModulePagesSummary({}); })
             .finally(() => setModulePagesLoading(false));
     }, [activeSubTab, accessModuleTab]);
 
-    const modulePageAccessLabel = (pageKey) => {
-        const s = modulePagesSummary[pageKey];
-        if (!s || (s.users === 0 && s.groups === 0 && !s.roles)) return 'Everyone with module access';
-        const parts = [];
-        if (s.roles) parts.push(`${s.roles} role${s.roles === 1 ? '' : 's'}`);
-        if (s.groups) parts.push(`${s.groups} group${s.groups === 1 ? '' : 's'}`);
-        if (s.users) parts.push(`${s.users} user${s.users === 1 ? '' : 's'}`);
-        return parts.join(', ');
-    };
-    const accessLabel = (id) => {
-        const s = accessSummary[id];
-        if (!s || (s.users === 0 && s.groups === 0 && !s.roles)) return 'Everyone';
-        const parts = [];
-        if (s.roles) parts.push(`${s.roles} role${s.roles === 1 ? '' : 's'}`);
-        if (s.groups) parts.push(`${s.groups} group${s.groups === 1 ? '' : 's'}`);
-        if (s.users) parts.push(`${s.users} user${s.users === 1 ? '' : 's'}`);
-        return parts.join(', ');
-    };
     const fetchAccessSummary = () => {
         if (!canManageModules) return;
         api.get('/modules-management/access-summary')
-            .then(res => setAccessSummary(res.data?.summary || {}))
+            .then(res => {
+                setAccessSummary(res.data?.summary || {});
+                setLockedRoles(res.data?.lockedRoles || []);
+            })
             .catch(() => setAccessSummary({}));
     };
 
@@ -872,66 +840,72 @@ function PreferencesTab({ userData, accessiblePages = {} }) {
                         </thead>
                         <tbody>
                             {modulesList.map(mod => (
-                                <tr key={mod.id}>
-                                    <td style={{ padding: '12px', borderBottom: '1px solid #eee' }}>{mod.label}</td>
-                                    <td style={{ padding: '12px', borderBottom: '1px solid #eee', color: '#666' }}>{mod.id}</td>
-                                    <td style={{ padding: '12px', borderBottom: '1px solid #eee' }}>{mod.version}</td>
-                                    <td style={{ padding: '12px', borderBottom: '1px solid #eee', color: '#666' }}>
-                                        {mod.requires && mod.requires.length > 0 ? mod.requires.join(', ') : '—'}
-                                    </td>
-                                    {canManageModules && (
-                                        <td style={{ padding: '12px', borderBottom: '1px solid #eee', whiteSpace: 'nowrap' }}>
-                                            <span style={{ fontSize: '12px', color: accessLabel(mod.id) === 'Everyone' ? '#666' : '#856404', marginRight: '8px' }}>
-                                                {accessLabel(mod.id)}
-                                            </span>
-                                            <button
-                                                onClick={() => setAccessEditing(mod.id)}
-                                                style={{ padding: '4px 10px', backgroundColor: '#6f42c1', color: 'white', border: 'none', borderRadius: '4px', cursor: 'pointer', fontSize: '12px' }}
-                                                title="Choose which groups and users can see this module"
-                                            >
-                                                Access
-                                            </button>
+                                <React.Fragment key={mod.id}>
+                                    <tr>
+                                        <td style={{ padding: '12px', borderBottom: '1px solid #eee' }}>{mod.label}</td>
+                                        <td style={{ padding: '12px', borderBottom: '1px solid #eee', color: '#666' }}>{mod.id}</td>
+                                        <td style={{ padding: '12px', borderBottom: '1px solid #eee' }}>{mod.version}</td>
+                                        <td style={{ padding: '12px', borderBottom: '1px solid #eee', color: '#666' }}>
+                                            {mod.requires && mod.requires.length > 0 ? mod.requires.join(', ') : '—'}
                                         </td>
+                                        {canManageModules && (
+                                            <td style={{ padding: '12px', borderBottom: '1px solid #eee' }}>
+                                                <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+                                                    <AccessSummary granted={accessSummary[mod.id]} lockedRoles={lockedRoles} />
+                                                    <button
+                                                        onClick={() => setAccessEditing(accessEditing === mod.id ? null : mod.id)}
+                                                        style={{ padding: '4px 10px', backgroundColor: '#6f42c1', color: 'white', border: 'none', borderRadius: '4px', cursor: 'pointer', fontSize: '12px' }}
+                                                        title="Choose which roles, groups and users can see this module"
+                                                    >
+                                                        {accessEditing === mod.id ? 'Close' : 'Edit access'}
+                                                    </button>
+                                                </div>
+                                            </td>
+                                        )}
+                                        {canManageModules && (
+                                            <td style={{ padding: '12px', borderBottom: '1px solid #eee' }}>
+                                                <button
+                                                    onClick={() => handleModuleUpdate(mod.id)}
+                                                    disabled={moduleJobWaiting || moduleActionBusy === mod.id}
+                                                    style={{ padding: '4px 10px', backgroundColor: '#007bff', color: 'white', border: 'none', borderRadius: '4px', cursor: 'pointer', fontSize: '12px' }}
+                                                >
+                                                    {moduleActionBusy === mod.id ? 'Updating...' : 'Update'}
+                                                </button>
+                                                <button
+                                                    onClick={() => handleModuleRemove(mod.id)}
+                                                    disabled={moduleJobWaiting || moduleActionBusy === mod.id}
+                                                    style={{ padding: '4px 10px', marginLeft: '6px', backgroundColor: '#dc3545', color: 'white', border: 'none', borderRadius: '4px', cursor: 'pointer', fontSize: '12px' }}
+                                                    title="Uninstall this module: drops its database/user and deletes its cloned folder"
+                                                >
+                                                    {moduleActionBusy === mod.id ? 'Removing...' : 'Remove'}
+                                                </button>
+                                            </td>
+                                        )}
+                                    </tr>
+                                    {canManageModules && accessEditing === mod.id && (
+                                        <tr>
+                                            <td colSpan={6} style={{ padding: '0 12px 12px', borderBottom: '1px solid #eee' }}>
+                                                <AccessEditor
+                                                    key={accessEditing}
+                                                    mode="module"
+                                                    moduleId={accessEditing}
+                                                    moduleLabel={mod.label}
+                                                    onClose={() => setAccessEditing(null)}
+                                                    onSaved={(message) => {
+                                                        setAccessEditing(null);
+                                                        setModuleActionError('');
+                                                        setModuleActionMessage(message);
+                                                        fetchAccessSummary();
+                                                    }}
+                                                />
+                                            </td>
+                                        </tr>
                                     )}
-                                    {canManageModules && (
-                                        <td style={{ padding: '12px', borderBottom: '1px solid #eee' }}>
-                                            <button
-                                                onClick={() => handleModuleUpdate(mod.id)}
-                                                disabled={moduleJobWaiting || moduleActionBusy === mod.id}
-                                                style={{ padding: '4px 10px', backgroundColor: '#007bff', color: 'white', border: 'none', borderRadius: '4px', cursor: 'pointer', fontSize: '12px' }}
-                                            >
-                                                {moduleActionBusy === mod.id ? 'Updating...' : 'Update'}
-                                            </button>
-                                            <button
-                                                onClick={() => handleModuleRemove(mod.id)}
-                                                disabled={moduleJobWaiting || moduleActionBusy === mod.id}
-                                                style={{ padding: '4px 10px', marginLeft: '6px', backgroundColor: '#dc3545', color: 'white', border: 'none', borderRadius: '4px', cursor: 'pointer', fontSize: '12px' }}
-                                                title="Uninstall this module: drops its database/user and deletes its cloned folder"
-                                            >
-                                                {moduleActionBusy === mod.id ? 'Removing...' : 'Remove'}
-                                            </button>
-                                        </td>
-                                    )}
-                                </tr>
+                                </React.Fragment>
                             ))}
                         </tbody>
                     </table>
                 </div>
-            )}
-
-            {canManageModules && accessEditing && (
-                <ModuleAccessEditor
-                    key={accessEditing}
-                    moduleId={accessEditing}
-                    moduleLabel={modulesList.find(m => m.id === accessEditing)?.label}
-                    onClose={() => setAccessEditing(null)}
-                    onSaved={(message) => {
-                        setAccessEditing(null);
-                        setModuleActionError('');
-                        setModuleActionMessage(message);
-                        fetchAccessSummary();
-                    }}
-                />
             )}
 
             {canManageModules && (
@@ -1676,18 +1650,32 @@ function PreferencesTab({ userData, accessiblePages = {} }) {
         }
         return (
             <div>
-                <ModuleAccessEditor
-                    key={`${moduleId}:module:${moduleEditorVersion}`}
-                    moduleId={moduleId}
-                    moduleLabel={mod.label}
-                    onClose={() => setModuleEditorVersion(v => v + 1)}
-                    onSaved={(message) => {
-                        setModuleEditorVersion(v => v + 1);
-                        setModuleActionError('');
-                        setModuleActionMessage(message);
-                        fetchAccessSummary();
-                    }}
-                />
+                <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap', marginBottom: moduleAccessOpen ? '10px' : 0 }}>
+                    <strong>Module access:</strong>
+                    <AccessSummary granted={accessSummary[moduleId]} lockedRoles={lockedRoles} />
+                    <button
+                        onClick={() => setModuleAccessOpen(v => !v)}
+                        style={{ padding: '4px 10px', backgroundColor: '#6f42c1', color: 'white', border: 'none', borderRadius: '4px', cursor: 'pointer', fontSize: '12px' }}
+                    >
+                        {moduleAccessOpen ? 'Close' : 'Edit access'}
+                    </button>
+                </div>
+                {moduleAccessOpen && (
+                    <AccessEditor
+                        key={`${moduleId}:module:${moduleEditorVersion}`}
+                        mode="module"
+                        moduleId={moduleId}
+                        moduleLabel={mod.label}
+                        onClose={() => { setModuleEditorVersion(v => v + 1); setModuleAccessOpen(false); }}
+                        onSaved={(message) => {
+                            setModuleEditorVersion(v => v + 1);
+                            setModuleAccessOpen(false);
+                            setModuleActionError('');
+                            setModuleActionMessage(message);
+                            fetchAccessSummary();
+                        }}
+                    />
+                )}
 
                 <h4 style={{ marginTop: '24px', marginBottom: '10px' }}>Pages</h4>
                 {modulePagesLoading ? (
@@ -1710,23 +1698,24 @@ function PreferencesTab({ userData, accessiblePages = {} }) {
                                                 <strong>{page.label}</strong>
                                                 <div style={{ fontSize: '11px', color: '#999' }}>{page.key}</div>
                                             </td>
-                                            <td style={{ padding: '10px 12px', borderBottom: '1px solid #eee', fontSize: '12px', color: '#666' }}>
-                                                {modulePageAccessLabel(page.key)}
+                                            <td style={{ padding: '10px 12px', borderBottom: '1px solid #eee' }}>
+                                                <AccessSummary granted={modulePagesSummary[page.key]} lockedRoles={lockedRoles} emptyLabel="🌐 Everyone with module access" />
                                             </td>
                                             <td style={{ padding: '10px 12px', borderBottom: '1px solid #eee' }}>
                                                 <button
                                                     onClick={() => setPageEditing(pageEditing === page.key ? null : page.key)}
                                                     style={{ padding: '4px 10px', backgroundColor: '#6f42c1', color: 'white', border: 'none', borderRadius: '4px', cursor: 'pointer', fontSize: '12px' }}
                                                 >
-                                                    {pageEditing === page.key ? 'Close' : 'Access'}
+                                                    {pageEditing === page.key ? 'Close' : 'Edit access'}
                                                 </button>
                                             </td>
                                         </tr>
                                         {pageEditing === page.key && (
                                             <tr>
                                                 <td colSpan={3} style={{ padding: 0, borderBottom: '1px solid #eee' }}>
-                                                    <ModuleAccessEditor
+                                                    <AccessEditor
                                                         key={`${moduleId}:${page.key}:${pageEditorVersion}`}
+                                                        mode="modulePage"
                                                         moduleId={moduleId}
                                                         moduleLabel={mod.label}
                                                         pageKey={page.key}
@@ -1767,6 +1756,9 @@ function PreferencesTab({ userData, accessiblePages = {} }) {
 
         const renderPageRow = (page, depth = 0) => {
             const indent = depth * 30;
+            const granted = {
+                roles: (page.allowed_roles || '').split(',').map(r => r.trim()).filter(Boolean).map(name => ({ name }))
+            };
             return (
                 <React.Fragment key={page.id}>
                     <tr style={{ backgroundColor: depth % 2 === 0 ? '#fff' : '#f9f9f9' }}>
@@ -1775,53 +1767,39 @@ function PreferencesTab({ userData, accessiblePages = {} }) {
                             <div style={{ fontSize: '11px', color: '#999' }}>{page.page_key}</div>
                         </td>
                         <td style={{ padding: '12px', borderBottom: '1px solid #eee' }}>
-                            {page.allowed_roles ? (
-                                page.allowed_roles.split(',').map(role => (
-                                    <span key={role} style={{
-                                        display: 'inline-block',
-                                        padding: '2px 6px',
-                                        marginRight: '4px',
-                                        marginBottom: '4px',
-                                        borderRadius: '8px',
-                                        fontSize: '11px',
-                                        backgroundColor: '#007bff',
-                                        color: 'white'
-                                    }}>
-                                        {role.trim()}
-                                    </span>
-                                ))
-                            ) : (
-                                <span style={{ fontSize: '12px', color: '#999', fontStyle: 'italic' }}>All users</span>
-                            )}
-                        </td>
-                        <td style={{ padding: '12px', borderBottom: '1px solid #eee', textAlign: 'center' }}>
-                            <span style={{
-                                padding: '4px 8px',
-                                borderRadius: '12px',
-                                fontSize: '11px',
-                                backgroundColor: page.is_enabled ? '#28a745' : '#dc3545',
-                                color: 'white'
-                            }}>
-                                {page.is_enabled ? 'Enabled' : 'Disabled'}
-                            </span>
+                            <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+                                <AccessSummary granted={granted} lockedRoles={lockedRoles} />
+                                <span style={{
+                                    padding: '2px 8px', borderRadius: '10px', fontSize: '11px',
+                                    backgroundColor: page.is_enabled ? '#e8f5e9' : '#f8d7da',
+                                    color: page.is_enabled ? '#2e7d32' : '#842029'
+                                }}>
+                                    {page.is_enabled ? 'Enabled' : 'Disabled'}
+                                </span>
+                            </div>
                         </td>
                         <td style={{ padding: '12px', borderBottom: '1px solid #eee' }}>
                             <button
-                                onClick={() => handleEditPage(page)}
-                                style={{
-                                    padding: '6px 12px',
-                                    backgroundColor: '#007bff',
-                                    color: 'white',
-                                    border: 'none',
-                                    borderRadius: '4px',
-                                    cursor: 'pointer',
-                                    fontSize: '12px'
-                                }}
+                                onClick={() => setCorePageEditing(corePageEditing === page.id ? null : page.id)}
+                                style={{ padding: '4px 10px', backgroundColor: '#6f42c1', color: 'white', border: 'none', borderRadius: '4px', cursor: 'pointer', fontSize: '12px' }}
                             >
-                                Edit
+                                {corePageEditing === page.id ? 'Close' : 'Edit access'}
                             </button>
                         </td>
                     </tr>
+                    {corePageEditing === page.id && (
+                        <tr>
+                            <td colSpan={3} style={{ padding: 0, borderBottom: '1px solid #eee' }}>
+                                <AccessEditor
+                                    mode="corePage"
+                                    corePageId={page.id}
+                                    corePageLabel={page.page_name}
+                                    onClose={() => setCorePageEditing(null)}
+                                    onSaved={() => { setCorePageEditing(null); fetchPages(); }}
+                                />
+                            </td>
+                        </tr>
+                    )}
                     {childPages(page.page_key).map(child => renderPageRow(child, depth + 1))}
                 </React.Fragment>
             );
@@ -1829,15 +1807,10 @@ function PreferencesTab({ userData, accessiblePages = {} }) {
 
         return (
             <div>
-                <div style={{ marginBottom: '20px' }}>
-                    <p style={{ color: '#666', fontSize: '14px', marginBottom: '10px' }}>
-                        Control which roles can access specific pages and features in the application.
-                        By default, <strong>developer</strong> role can see everything.
-                    </p>
-                    <p style={{ color: '#666', fontSize: '14px' }}>
-                        Leave "Allowed Roles" empty to allow all users to access a page.
-                    </p>
-                </div>
+                <p style={{ color: '#666', fontSize: '14px', marginBottom: '15px' }}>
+                    Control which roles can access specific pages and features in the application.
+                    <strong> developer</strong> and <strong>administrator</strong> can always see everything.
+                </p>
 
                 {loadingPages ? (
                     <div style={{ textAlign: 'center', padding: '20px' }}>Loading pages...</div>
@@ -1847,121 +1820,14 @@ function PreferencesTab({ userData, accessiblePages = {} }) {
                             <thead style={{ backgroundColor: '#f8f9fa' }}>
                                 <tr>
                                     <th style={{ padding: '12px', textAlign: 'left', borderBottom: '1px solid #ddd' }}>Page / Feature</th>
-                                    <th style={{ padding: '12px', textAlign: 'left', borderBottom: '1px solid #ddd' }}>Allowed Roles</th>
-                                    <th style={{ padding: '12px', textAlign: 'center', borderBottom: '1px solid #ddd' }}>Status</th>
-                                    <th style={{ padding: '12px', textAlign: 'left', borderBottom: '1px solid #ddd' }}>Actions</th>
+                                    <th style={{ padding: '12px', textAlign: 'left', borderBottom: '1px solid #ddd' }}>Access</th>
+                                    <th style={{ padding: '12px', textAlign: 'left', borderBottom: '1px solid #ddd' }}></th>
                                 </tr>
                             </thead>
                             <tbody>
                                 {rootPages.map(page => renderPageRow(page))}
                             </tbody>
                         </table>
-                    </div>
-                )}
-
-                {/* Edit Page Modal */}
-                {editingPage && (
-                    <div style={{
-                        position: 'fixed',
-                        top: 0,
-                        left: 0,
-                        right: 0,
-                        bottom: 0,
-                        backgroundColor: 'rgba(0, 0, 0, 0.5)',
-                        display: 'flex',
-                        alignItems: 'center',
-                        justifyContent: 'center',
-                        zIndex: 1000
-                    }}>
-                        <div style={{
-                            backgroundColor: 'white',
-                            borderRadius: '8px',
-                            padding: '30px',
-                            maxWidth: '500px',
-                            width: '90%'
-                        }}>
-                            <h3 style={{ marginTop: 0, marginBottom: '20px' }}>Edit Page Access: {editingPage.page_name}</h3>
-
-                            <div style={{ marginBottom: '15px' }}>
-                                <label style={{ display: 'block', marginBottom: '5px', fontWeight: 'bold' }}>
-                                    Page Key:
-                                </label>
-                                <div style={{
-                                    padding: '8px',
-                                    backgroundColor: '#f8f9fa',
-                                    borderRadius: '4px',
-                                    color: '#666',
-                                    fontSize: '13px'
-                                }}>
-                                    {editingPage.page_key}
-                                </div>
-                            </div>
-
-                            <div style={{ marginBottom: '15px' }}>
-                                <label style={{ display: 'block', marginBottom: '5px', fontWeight: 'bold' }}>
-                                    Allowed Roles:
-                                </label>
-                                <input
-                                    type="text"
-                                    value={pageRoles}
-                                    onChange={(e) => setPageRoles(e.target.value)}
-                                    placeholder="Leave empty for all users, or enter comma-separated roles (e.g., developer,administrator)"
-                                    style={{
-                                        width: '100%',
-                                        padding: '8px',
-                                        borderRadius: '4px',
-                                        border: '1px solid #ccc'
-                                    }}
-                                />
-                                <small style={{ color: '#666', fontSize: '12px' }}>
-                                    Available roles: developer, administrator, facility_manager, facility_staff, researcher, user
-                                </small>
-                            </div>
-
-                            <div style={{ marginBottom: '20px' }}>
-                                <label style={{ display: 'flex', alignItems: 'center', gap: '8px', cursor: 'pointer' }}>
-                                    <input
-                                        type="checkbox"
-                                        checked={pageEnabled}
-                                        onChange={(e) => setPageEnabled(e.target.checked)}
-                                    />
-                                    <span style={{ fontWeight: 'bold' }}>Page Enabled</span>
-                                </label>
-                            </div>
-
-                            <div style={{ display: 'flex', gap: '10px', justifyContent: 'flex-end' }}>
-                                <button
-                                    onClick={() => {
-                                        setEditingPage(null);
-                                        setPageRoles('');
-                                        setPageEnabled(true);
-                                    }}
-                                    style={{
-                                        padding: '10px 20px',
-                                        backgroundColor: '#6c757d',
-                                        color: 'white',
-                                        border: 'none',
-                                        borderRadius: '4px',
-                                        cursor: 'pointer'
-                                    }}
-                                >
-                                    Cancel
-                                </button>
-                                <button
-                                    onClick={handleSavePage}
-                                    style={{
-                                        padding: '10px 20px',
-                                        backgroundColor: '#28a745',
-                                        color: 'white',
-                                        border: 'none',
-                                        borderRadius: '4px',
-                                        cursor: 'pointer'
-                                    }}
-                                >
-                                    Save Changes
-                                </button>
-                            </div>
-                        </div>
                     </div>
                 )}
             </div>

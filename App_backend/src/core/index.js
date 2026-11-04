@@ -10,7 +10,7 @@ const { initializeUploadsDirectory, initializePublicUploadsDirectory, getPublicU
 const { getModules } = require('./services/moduleRegistry');
 const { loadModules } = require('./services/moduleLoader');
 const { authenticateToken, authenticateTokenFromHeaderOrQuery, authenticateTokenOptional, checkRole } = require('./middleware/auth');
-const { filterModulesFor } = require('./services/moduleAccessService');
+const { filterModulesFor, allowedPagesFor } = require('./services/moduleAccessService');
 const pool = require('./config/database');
 const { getAllRoles, getRolesForUser } = require('./services/rolesService');
 const { getAllUsers } = require('./services/usersService');
@@ -182,10 +182,18 @@ loadModules(app, {
 // to know what to render). Returns [] until a module is installed under src/core/.
 // With a valid token the list is filtered to the modules that user may access (see
 // moduleAccessService.js), so a module they cannot use never reaches their sidebar,
-// tab bar or routes. Without a token it is the full list - never a 401.
+// tab bar or routes. Without a token it is the full list - never a 401. Each entry's
+// own "declaredPages" (its full, static page list) is unchanged either way; "pages"
+// is added per caller - null (no restriction) when logged out, since there's no user
+// to check page grants against, same as the whole-module list itself being unfiltered.
 app.get(`${config.apiBasePath}/modules`, authenticateTokenOptional, async (req, res) => {
     try {
-        res.json(req.user ? await filterModulesFor(req.user, getModules()) : getModules());
+        const modules = req.user ? await filterModulesFor(req.user, getModules()) : getModules();
+        const withPages = await Promise.all(modules.map(async (m) => ({
+            ...m,
+            pages: req.user ? await allowedPagesFor(req.user, m.id, m.declaredPages.map((p) => p.key)) : null
+        })));
+        res.json(withPages);
     } catch (err) {
         res.json(getModules());
     }

@@ -23,7 +23,35 @@ const path = require('path');
 const { registerModule } = require('./moduleRegistry');
 const { normalizeRequires } = require('./moduleManifestFetcher');
 const { getModuleConfig } = require('./moduleConfigService');
-const { moduleAccessGate } = require('./moduleAccessService');
+const { moduleAccessGate, requirePage } = require('./moduleAccessService');
+
+// module.manifest.json's optional "pages": [{ key, label }, ...]. Malformed entries
+// are dropped (logged), not fatal - a typo in one page shouldn't skip the whole
+// module, the same "a broken module must never break core" rule as everywhere else
+// in this file. Returns [] for a module that declares no pages at all (the common
+// case for most modules, and the whole reason this is optional).
+function normalizePages(pages, moduleId) {
+  if (pages === undefined) return [];
+  if (!Array.isArray(pages)) {
+    console.warn(`Module '${moduleId}': manifest "pages" is present but not an array - ignoring it`);
+    return [];
+  }
+  const out = [];
+  const seen = new Set();
+  for (const p of pages) {
+    if (!p || typeof p.key !== 'string' || !/^[a-z][a-z0-9_]*$/.test(p.key)) {
+      console.warn(`Module '${moduleId}': dropped a "pages" entry with a missing/invalid "key" - ${JSON.stringify(p)}`);
+      continue;
+    }
+    if (seen.has(p.key)) {
+      console.warn(`Module '${moduleId}': dropped a duplicate "pages" key "${p.key}"`);
+      continue;
+    }
+    seen.add(p.key);
+    out.push({ key: p.key, label: typeof p.label === 'string' && p.label ? p.label : p.key });
+  }
+  return out;
+}
 
 // The one true location a module's code lives at - see file header comment.
 function modulesDir() {
@@ -82,7 +110,11 @@ function loadModules(app, coreApi) {
       const register = require(path.join(moduleDir, manifest.backendEntry));
       const { router, moduleId, label } = register({
         ...coreApi,
-        getModuleConfig: () => getModuleConfig(manifest.id)
+        getModuleConfig: () => getModuleConfig(manifest.id),
+        // Bound to this module's own id, same reasoning as getModuleConfig above -
+        // a module calls coreApi.requirePage('run'), never requirePage(moduleId, 'run'),
+        // so it structurally cannot gate a page in a module that isn't itself.
+        requirePage: (pageKey) => requirePage(manifest.id, pageKey)
       });
 
       if (moduleId !== manifest.id) {
@@ -110,7 +142,8 @@ function loadModules(app, coreApi) {
       const dashboardPosition = rawPosition !== '' && !Number.isNaN(Number(rawPosition))
         ? Number(rawPosition)
         : null;
-      registerModule({ id: moduleId, label, version, requires, mountPath: manifest.mountPath, dashboardPosition });
+      const declaredPages = normalizePages(manifest.pages, moduleId);
+      registerModule({ id: moduleId, label, version, requires, mountPath: manifest.mountPath, dashboardPosition, declaredPages });
       // Per-user/group access (setup_module_access, managed on Setup -> Preferences -> Modules):
       // the gate lets an unrestricted module straight through and answers 404 for a
       // restricted one to anyone not granted it. A module needs no code for this.

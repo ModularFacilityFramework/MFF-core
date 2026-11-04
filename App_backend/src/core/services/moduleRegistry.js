@@ -6,7 +6,7 @@
 // registry stays empty and /api/modules returns [].
 const modules = new Map();
 
-function registerModule({ id, label, version, requires, mountPath, dashboardPosition }) {
+function registerModule({ id, label, version, requires, mountPath, dashboardPosition, declaredPages }) {
   if (!id || typeof id !== 'string') {
     throw new Error('registerModule requires a string "id"');
   }
@@ -21,7 +21,13 @@ function registerModule({ id, label, version, requires, mountPath, dashboardPosi
     // sorts - null unless an admin actually set one. Dashboard.js uses this over
     // the module's own hardcoded registerDashboardTab({position}) default when
     // present - see docs/MFF-Core_module-core-api.md.
-    dashboardPosition: typeof dashboardPosition === 'number' ? dashboardPosition : null
+    dashboardPosition: typeof dashboardPosition === 'number' ? dashboardPosition : null,
+    // This module's own declared module.manifest.json "pages" list, e.g.
+    // [{ key: 'run', label: 'Run' }] - static, not user-specific. GET /api/modules
+    // attaches the per-user ALLOWED subset of these keys separately, as "pages"
+    // (see index.js and docs/MFF-Core_module-access.md) - this field is always
+    // the module's full declared set, regardless of caller.
+    declaredPages: Array.isArray(declaredPages) ? declaredPages : []
   });
 }
 

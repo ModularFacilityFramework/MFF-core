@@ -218,6 +218,22 @@ Alias / /path/to/mff-core/App_frontend/build/
     # the same prefix as Alias, or reloading any in-app route (e.g. /dashboard)
     # serves Apache's own root index.html instead of the app's.
     FallbackResource /index.html
+
+    # index.html must never be cached by the browser - it's the one file that
+    # points at the current build's hashed JS/CSS filenames. If it's cached,
+    # a reload after `npm run build` + restart keeps serving the OLD app
+    # (old JS, old API calls, old behavior) until the cache expires or is
+    # force-cleared - this is almost always the cause of "I rebuilt, reloaded,
+    # and nothing changed" or a feature behaving as if a fix was never applied.
+    # The hashed bundle files themselves are safe to cache hard: their
+    # filename changes on every build, so a new build is never served under
+    # an old, cached filename. Requires mod_headers (`sudo a2enmod headers`).
+    <FilesMatch "^index\.html$">
+        Header set Cache-Control "no-cache, no-store, must-revalidate"
+    </FilesMatch>
+    <FilesMatch "\.(js|css|woff2?|png|jpg|jpeg|svg|ico)$">
+        Header set Cache-Control "public, max-age=31536000, immutable"
+    </FilesMatch>
 </Directory>
 ```
 

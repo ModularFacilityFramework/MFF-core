@@ -21,18 +21,37 @@ const dashboardTabs = [];
 // mount; the button is just a shortcut into Dashboard's own existing tab bar. A
 // module that wants a sidebar entry without living inside Dashboard's tab bar still
 // wants registerMenuPage, not this.
-export function registerDashboardTab(moduleId, { key, label, component, position, sidebarEntry }) {
+// `pageKey` is optional: one of the keys the module itself declared in its own
+// module.manifest.json "pages" list (see moduleAccessService.js / docs/MFF-Core_module-
+// access.md). When set, this tab/sidebar entry is only ever shown to a user the admin has
+// actually granted that page to - see isPageAllowed() below for why this has to live here
+// rather than in the module's own register(coreApi) call: register() runs once at app
+// startup, before login, so a module has no way to know yet which pages this user can see.
+export function registerDashboardTab(moduleId, { key, label, component, position, sidebarEntry, pageKey }) {
   if (!moduleId || !key || !label || !component) {
     throw new Error('registerDashboardTab requires moduleId, key, label, and component');
   }
   if (position !== undefined && typeof position !== 'number') {
     throw new Error('registerDashboardTab position must be a number if provided');
   }
-  dashboardTabs.push({ moduleId, key, label, component, position, sidebarEntry: !!sidebarEntry });
+  dashboardTabs.push({ moduleId, key, label, component, position, sidebarEntry: !!sidebarEntry, pageKey });
 }
 
 export function getDashboardTabs() {
   return dashboardTabs;
+}
+
+// Shared by Dashboard.js/Sidebar.js/App.js: a tab/menu-page entry with no pageKey is
+// always allowed (today's existing behavior, unchanged). One with a pageKey is allowed
+// only when the module's own per-user `pages` array (from GET /api/modules -
+// moduleAccessService.js's allowedPagesFor) actually contains it; `pages: null` means the
+// caller is logged out (no restriction check possible yet - same "unrestricted" meaning
+// moduleAccessService.js already gives it elsewhere).
+export function isPageAllowed(mod, pageKey) {
+  if (!pageKey) return true;
+  if (!mod) return false;
+  if (!Array.isArray(mod.pages)) return true;
+  return mod.pages.includes(pageKey);
 }
 
 // Extension point for modules with their own standalone page, reached via the
@@ -47,11 +66,12 @@ const menuPages = [];
 // e.g. a module that genuinely needs a full-screen view with no chrome.
 // Every other page (the default) renders nested inside the shell, which
 // never unmounts between routes - see App.js/Layout.js.
-export function registerMenuPage(moduleId, { key, label, path, component, fullscreen }) {
+// `pageKey` - see registerDashboardTab's comment above; same meaning here.
+export function registerMenuPage(moduleId, { key, label, path, component, fullscreen, pageKey }) {
   if (!moduleId || !key || !label || !path || !component) {
     throw new Error('registerMenuPage requires moduleId, key, label, path, and component');
   }
-  menuPages.push({ moduleId, key, label, path, component, fullscreen: !!fullscreen });
+  menuPages.push({ moduleId, key, label, path, component, fullscreen: !!fullscreen, pageKey });
 }
 
 export function getMenuPages() {

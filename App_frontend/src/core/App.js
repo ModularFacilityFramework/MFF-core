@@ -8,7 +8,7 @@ import { useModuleAccess } from './hooks/useModuleAccess';
 import ErrorBoundary from './components/ErrorBoundary';
 import { getConfig } from './config/appConfig';
 import { getModules, onModulesChanged } from './config/modules';
-import { getMenuPages, registerDashboardTab, registerMenuPage } from './moduleSlots';
+import { getMenuPages, registerDashboardTab, registerMenuPage, isPageAllowed } from './moduleSlots';
 import api, { apiGet, apiPost, apiPut, apiDelete, buildFileUrl, buildPublicAssetUrl } from './api/client';
 import { loadModules } from './moduleLoader';
 import styles from './styles/AppLayout.module.css';
@@ -74,9 +74,10 @@ function App() {
         load();
         return onModulesChanged(load);
     }, []);
-    const menuPageRoutes = getMenuPages().filter(page =>
-        activeModules.some(m => m.id === page.moduleId)
-    );
+    const menuPageRoutes = getMenuPages().filter(page => {
+        const mod = activeModules.find(m => m.id === page.moduleId);
+        return !!mod && isPageAllowed(mod, page.pageKey);
+    });
     const shellMenuPageRoutes = menuPageRoutes.filter(page => !page.fullscreen);
     const fullscreenMenuPageRoutes = menuPageRoutes.filter(page => page.fullscreen);
 

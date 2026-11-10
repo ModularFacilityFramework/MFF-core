@@ -8,7 +8,7 @@ import Tickets from './Tickets.js';
 import Feedback from './Feedback.js';
 import AnnouncementsTab from './AnnouncementsTab.js';
 import { useRoles } from './hooks/useRoles';
-import { getDashboardTabs } from './moduleSlots';
+import { getDashboardTabs, isPageAllowed } from './moduleSlots';
 import { nsKey } from './config/storageKeys';
 
 // Tab bar + tab content only - the persistent shell (header, sidebar) lives in
@@ -40,11 +40,14 @@ function Dashboard() {
 
     const { canManageUsers } = useRoles(userData);
 
-    // Module-provided dashboard tabs, filtered to modules the backend reports as active.
-    // Empty (no tab bar entries, no crash) when no modules are installed.
-    const moduleTabs = getDashboardTabs().filter(tab =>
-        activeModules.some(m => m.id === tab.moduleId)
-    );
+    // Module-provided dashboard tabs, filtered to modules the backend reports as active,
+    // and further filtered out (not just content-gated) when the tab declares a pageKey
+    // this user hasn't been granted - see moduleSlots.js's isPageAllowed(). Empty (no tab
+    // bar entries, no crash) when no modules are installed.
+    const moduleTabs = getDashboardTabs().filter(tab => {
+        const mod = activeModules.find(m => m.id === tab.moduleId);
+        return !!mod && isPageAllowed(mod, tab.pageKey);
+    });
 
     // Core's own built-in tabs, published as data (not just JSX) so a module can order
     // itself against them via `position` - WordPress add_menu_page()-style spacing

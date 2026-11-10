@@ -1,7 +1,7 @@
 import React from 'react';
 import { useNavigate, useLocation } from 'react-router-dom';
 import { buildFileUrl } from '../api/client';
-import { getMenuPages, getDashboardTabs } from '../moduleSlots';
+import { getMenuPages, getDashboardTabs, isPageAllowed } from '../moduleSlots';
 import { nsKey } from '../config/storageKeys';
 import styles from '../styles/Sidebar.module.css';
 
@@ -17,9 +17,10 @@ function Sidebar({ userData, isDeveloper, activeModules, viewAsRole, setViewAsRo
     const navigate = useNavigate();
     const location = useLocation();
 
-    const menuPages = getMenuPages().filter(page =>
-        activeModules.some(m => m.id === page.moduleId)
-    );
+    const menuPages = getMenuPages().filter(page => {
+        const mod = activeModules.find(m => m.id === page.moduleId);
+        return !!mod && isPageAllowed(mod, page.pageKey);
+    });
 
     // Dashboard-tab shortcuts (moduleSlots.js's registerDashboardTab sidebarEntry
     // option) - a direct sidebar button into a specific Dashboard tab, tab bar and
@@ -32,9 +33,11 @@ function Sidebar({ userData, isDeveloper, activeModules, viewAsRole, setViewAsRo
     // together with the plain Dashboard entry while anywhere in Dashboard, same as
     // that entry already does today, rather than silently claiming per-tab accuracy
     // this doesn't actually track.
-    const dashboardTabShortcuts = getDashboardTabs().filter(tab =>
-        tab.sidebarEntry && activeModules.some(m => m.id === tab.moduleId)
-    );
+    const dashboardTabShortcuts = getDashboardTabs().filter(tab => {
+        if (!tab.sidebarEntry) return false;
+        const mod = activeModules.find(m => m.id === tab.moduleId);
+        return !!mod && isPageAllowed(mod, tab.pageKey);
+    });
 
     const navEntries = [
         { key: 'dashboard', label: '🏠 Dashboard', path: '/dashboard', to: '/dashboard' },

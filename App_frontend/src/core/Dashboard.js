@@ -158,12 +158,6 @@ function Dashboard() {
 
     return (
         <div style={{ flex: 1, padding: '0', display: 'flex', flexDirection: 'column' }}>
-            {/* TEMPORARY DEBUG - remove once the module-page-access issue is confirmed
-                fixed. Shows exactly what this logged-in user's own roles and the raw
-                per-module `pages` field actually are, on screen, no DevTools needed. */}
-            <div style={{ background: '#fff3cd', border: '1px solid #ffc107', padding: '8px 12px', fontSize: '12px', fontFamily: 'monospace', whiteSpace: 'pre-wrap' }}>
-                DEBUG — your roles: {JSON.stringify(userData.roles)} | modules: {JSON.stringify(activeModules.map(m => ({ id: m.id, declaredPages: m.declaredPages, pages: m.pages })))}
-            </div>
             {/* Tab Navigation */}
             <div style={{ display: 'flex', borderBottom: '1px solid #ddd' }}>
                 {allTabs.map(tab => (

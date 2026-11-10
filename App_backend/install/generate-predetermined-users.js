@@ -51,6 +51,16 @@ async function generatePredeterminedUsers(pool, { count, role = DEFAULT_ROLE, ou
         throw new Error('count must be a positive integer');
     }
 
+    const loginUrl = getLoginUrl();
+    if (!loginUrl) {
+        throw new Error(
+            'Refusing to run: FRONTEND_URL is not set in .env. The whole point of this run is a ' +
+            'scannable QR code that gets a tester to the login page, not just credentials to type ' +
+            'somewhere else - set FRONTEND_URL first (same variable every other link in the app ' +
+            'already uses), then re-run. See docs/MFF-Core_predetermined-mode.md.'
+        );
+    }
+
     const conn = await pool.getConnection();
     try {
         const modeRows = await conn.query('SELECT mode FROM core_deployment_mode WHERE id = 1');
@@ -83,8 +93,6 @@ async function generatePredeterminedUsers(pool, { count, role = DEFAULT_ROLE, ou
             fs.writeFileSync(csvPath, 'username,password,role\n');
         }
 
-        const loginUrl = getLoginUrl();
-
         const created = [];
         const failed = [];
         for (let n = startNumber; n <= endNumber; n++) {
@@ -105,15 +113,11 @@ async function generatePredeterminedUsers(pool, { count, role = DEFAULT_ROLE, ou
 
                 // Login link first line, plain text, same as username/password below it -
                 // a generic QR reader shows/copies it, and most camera apps also offer to
-                // open it directly since it's a bare URL on its own line. Omitted entirely
-                // (falls back to the old username/password-only payload) when FRONTEND_URL
-                // isn't set - there's no deployment URL to send testers to.
-                const qrText = loginUrl
-                    ? `Login: ${loginUrl}\nUsername: ${username}\nPassword: ${password}`
-                    : `Username: ${username}\nPassword: ${password}`;
+                // open it directly since it's a bare URL on its own line. loginUrl is
+                // guaranteed set here - the function already refused to run without it.
                 await QRCode.toFile(
                     path.join(outputDir, `${username}.png`),
-                    qrText,
+                    `Login: ${loginUrl}\nUsername: ${username}\nPassword: ${password}`,
                     { width: 300, margin: 2 }
                 );
                 fs.appendFileSync(csvPath, `${username},${password},${role}\n`);
@@ -152,12 +156,7 @@ async function runCli() {
     console.log('=========================================');
     console.log(`Count: ${count}`);
     console.log(`Role: ${role}`);
-    const loginUrl = getLoginUrl();
-    if (loginUrl) {
-        console.log(`Login link (in every QR code): ${loginUrl}`);
-    } else {
-        console.log('FRONTEND_URL is not set in .env - QR codes will contain only username/password, no login link.');
-    }
+    console.log(`Login link (in every QR code): ${getLoginUrl() || '(FRONTEND_URL not set - this run will fail)'}`);
     console.log('=========================================\n');
 
     const pool = mariadb.createPool({

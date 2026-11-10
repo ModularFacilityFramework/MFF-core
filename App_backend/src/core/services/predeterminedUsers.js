@@ -114,4 +114,71 @@ async function generatePredeterminedUsers(pool, { count, role = DEFAULT_ROLE } =
     }
 }
 
-module.exports = { generatePredeterminedUsers, getLoginUrl, generatePassword, DEFAULT_ROLE };
+/**
+ * Resets the password of every existing tester### account to a fresh random one and
+ * returns the new plaintext passwords - the only way to recover usable credentials for
+ * testers whose original password was never saved anywhere, since password_hash is a
+ * one-way bcrypt hash and the original plaintext cannot be read back out of it. Creates
+ * no accounts and deletes none; only setup_users.password_hash is updated for rows that
+ * already exist. Same safety checks as generatePredeterminedUsers (predetermined-mode
+ * database, FRONTEND_URL set) since this is just as capable of being pointed at the wrong
+ * database by mistake.
+ */
+async function resetPredeterminedTesterPasswords(pool) {
+    const loginUrl = getLoginUrl();
+    if (!loginUrl) {
+        throw new Error(
+            'Refusing to run: FRONTEND_URL is not set in .env. The whole point of this run is a ' +
+            'scannable QR code that gets a tester to the login page, not just credentials to type ' +
+            'somewhere else - set FRONTEND_URL first (same variable every other link in the app ' +
+            'already uses), then re-run. See docs/MFF-Core_predetermined-mode.md.'
+        );
+    }
+
+    const conn = await pool.getConnection();
+    try {
+        const modeRows = await conn.query('SELECT mode FROM core_deployment_mode WHERE id = 1');
+        const mode = modeRows[0]?.mode;
+        if (mode !== 'predetermined') {
+            throw new Error(
+                `Refusing to run: this database's deployment mode is '${mode || 'unset'}', not 'predetermined'. ` +
+                `This resets test-account passwords and must never be run against a standard/production database. ` +
+                `See docs/MFF-Core_predetermined-mode.md.`
+            );
+        }
+
+        const testers = await conn.query(
+            `SELECT u.id, u.username, r.role AS role
+             FROM setup_users u
+             JOIN setup_user_roles ur ON ur.user_id = u.id
+             JOIN setup_roles r ON r.id = ur.role_id
+             WHERE u.username REGEXP '^tester[0-9]+$'
+             ORDER BY u.username`
+        );
+
+        const reset = [];
+        const failed = [];
+        for (const tester of testers) {
+            const password = generatePassword();
+            try {
+                const hash = await bcrypt.hash(password, SALT_ROUNDS);
+                await conn.query('UPDATE setup_users SET password_hash = ? WHERE id = ?', [hash, tester.id]);
+                reset.push({ username: tester.username, password, role: tester.role });
+            } catch (err) {
+                failed.push({ username: tester.username, error: err.message });
+            }
+        }
+
+        return { reset, failed, loginUrl };
+    } finally {
+        conn.release();
+    }
+}
+
+module.exports = {
+    generatePredeterminedUsers,
+    resetPredeterminedTesterPasswords,
+    getLoginUrl,
+    generatePassword,
+    DEFAULT_ROLE
+};

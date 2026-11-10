@@ -47,6 +47,21 @@ Everything else — roles, groups, preferences, files, modules, tickets, page ac
    until removed. (The admin-UI `.xlsx` download has no server-side equivalent to delete — it's generated on
    demand, nothing is written to disk on the server.)
 
+## Recovering credentials for testers that already exist
+
+Passwords are stored as a one-way bcrypt hash, the same as every other account in this app —
+there is no way to read an existing tester's original plaintext password back out, from the
+database, the admin UI, or anywhere else. If the `.xlsx`/`credentials.csv`/QR PNGs from when a
+batch was generated are gone, those testers' passwords are gone with them.
+
+The only fix is to issue each of those accounts a new password. Setup → Preferences → 🧪 Testers
+has a second button for exactly this, below the generate-new-batch one: **"Reset Passwords &
+Download Excel"**. It finds every existing `tester###` account, gives each one a fresh random
+password, and downloads the same `.xlsx` format (QR code, login link, username, new password,
+role, blank Email column) for them. It creates no accounts and deletes none — only each
+account's password changes — but it does mean any tester still signed in, or about to sign in
+with their old password, needs the new one instead from this point on.
+
 ## The tester roster
 
 Each account is fully independent: its own username (`tester001`, `tester002`, ...), its own randomly-generated 12-character password (an alphabet that excludes visually-ambiguous characters — `0/O`, `1/l/I` — since a password might occasionally need to be typed by hand if a QR scan fails), created directly as `status: 'active'` (no approval step — these are pre-vetted testers, not self-registrants) with `totp_enabled` left at its schema default of `0`.

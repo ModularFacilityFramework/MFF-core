@@ -459,21 +459,14 @@ function PreferencesTab({ userData, accessiblePages = {} }) {
     const [testerRole, setTesterRole] = useState('facility_user');
     const [testerBusy, setTesterBusy] = useState(false);
     const [testerError, setTesterError] = useState('');
+    const [resetBusy, setResetBusy] = useState(false);
+    const [resetError, setResetError] = useState('');
 
-    const handleGenerateTesters = async () => {
-        const count = parseInt(testerCount, 10);
-        if (!Number.isInteger(count) || count < 1) {
-            setTesterError('Count must be a positive number.');
-            return;
-        }
-        setTesterBusy(true);
-        setTesterError('');
+    const downloadTestersXlsx = async (endpoint, body, setBusy, setError) => {
+        setBusy(true);
+        setError('');
         try {
-            const res = await api.post(
-                '/predetermined-testers/generate',
-                { count, role: testerRole },
-                { responseType: 'blob' }
-            );
+            const res = await api.post(endpoint, body, { responseType: 'blob' });
             const url = URL.createObjectURL(new Blob([res.data], {
                 type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
             }));
@@ -486,16 +479,29 @@ function PreferencesTab({ userData, accessiblePages = {} }) {
             if (err.response?.data instanceof Blob) {
                 try {
                     const text = await err.response.data.text();
-                    setTesterError(JSON.parse(text).message || 'Failed to generate testers.');
+                    setError(JSON.parse(text).message || 'Request failed.');
                 } catch (_) {
-                    setTesterError('Failed to generate testers.');
+                    setError('Request failed.');
                 }
             } else {
-                setTesterError(err.response?.data?.message || err.message);
+                setError(err.response?.data?.message || err.message);
             }
         } finally {
-            setTesterBusy(false);
+            setBusy(false);
         }
+    };
+
+    const handleGenerateTesters = () => {
+        const count = parseInt(testerCount, 10);
+        if (!Number.isInteger(count) || count < 1) {
+            setTesterError('Count must be a positive number.');
+            return;
+        }
+        downloadTestersXlsx('/predetermined-testers/generate', { count, role: testerRole }, setTesterBusy, setTesterError);
+    };
+
+    const handleResetTesterPasswords = () => {
+        downloadTestersXlsx('/predetermined-testers/reset-passwords', {}, setResetBusy, setResetError);
     };
 
     const fetchInstalledModules = () => {
@@ -848,6 +854,31 @@ function PreferencesTab({ userData, accessiblePages = {} }) {
                     {testerBusy ? 'Generating...' : 'Generate & Download Excel'}
                 </button>
             </div>
+
+            <hr style={{ margin: '25px 0', border: 'none', borderTop: '1px solid #ddd' }} />
+
+            <p style={{ color: '#666', fontSize: '14px', marginBottom: '15px' }}>
+                Already have <code>tester###</code> accounts whose original password was never saved anywhere?
+                Passwords are stored as a one-way hash, so the old one can't be recovered — this resets every
+                existing tester's password to a new random one and downloads the same Excel for them. No accounts
+                are created or deleted; only their passwords change, so any existing sign-in with the old password
+                stops working the moment this runs.
+            </p>
+            {resetError && <div style={{ color: '#dc3545', fontSize: '13px', marginBottom: '10px' }}>{resetError}</div>}
+            <button
+                onClick={handleResetTesterPasswords}
+                disabled={resetBusy}
+                style={{
+                    padding: '9px 18px',
+                    backgroundColor: resetBusy ? '#aaa' : '#dc3545',
+                    color: 'white',
+                    border: 'none',
+                    borderRadius: '4px',
+                    cursor: resetBusy ? 'default' : 'pointer'
+                }}
+            >
+                {resetBusy ? 'Resetting...' : 'Reset Passwords & Download Excel'}
+            </button>
         </div>
     );
 

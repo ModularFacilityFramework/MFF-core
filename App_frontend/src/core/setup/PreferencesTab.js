@@ -450,6 +450,54 @@ function PreferencesTab({ userData, accessiblePages = {} }) {
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [activeSubTab]);
 
+    // Predetermined-mode tester generation - only ever shown/reachable on a deployment
+    // whose /api/config already reports deploymentMode: 'predetermined' (the backend
+    // route re-checks this itself too; this is just so the tab doesn't appear at all on
+    // a normal deployment). See docs/MFF-Core_predetermined-mode.md.
+    const isPredeterminedMode = getConfigSync().deploymentMode === 'predetermined';
+    const [testerCount, setTesterCount] = useState(10);
+    const [testerRole, setTesterRole] = useState('facility_user');
+    const [testerBusy, setTesterBusy] = useState(false);
+    const [testerError, setTesterError] = useState('');
+
+    const handleGenerateTesters = async () => {
+        const count = parseInt(testerCount, 10);
+        if (!Number.isInteger(count) || count < 1) {
+            setTesterError('Count must be a positive number.');
+            return;
+        }
+        setTesterBusy(true);
+        setTesterError('');
+        try {
+            const res = await api.post(
+                '/predetermined-testers/generate',
+                { count, role: testerRole },
+                { responseType: 'blob' }
+            );
+            const url = URL.createObjectURL(new Blob([res.data], {
+                type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
+            }));
+            const a = document.createElement('a');
+            a.href = url; a.download = 'predetermined-testers.xlsx'; a.click();
+            URL.revokeObjectURL(url);
+        } catch (err) {
+            // err.response.data is a Blob here (responseType: 'blob' applies to error
+            // responses too) - the backend's JSON error body has to be read back out of it.
+            if (err.response?.data instanceof Blob) {
+                try {
+                    const text = await err.response.data.text();
+                    setTesterError(JSON.parse(text).message || 'Failed to generate testers.');
+                } catch (_) {
+                    setTesterError('Failed to generate testers.');
+                }
+            } else {
+                setTesterError(err.response?.data?.message || err.message);
+            }
+        } finally {
+            setTesterBusy(false);
+        }
+    };
+
     const fetchInstalledModules = () => {
         setModulesLoading(true);
         // Always bypasses config/modules.js's page-load cache: Layout.js/App.js
@@ -748,6 +796,58 @@ function PreferencesTab({ userData, accessiblePages = {} }) {
                     {dbStatus.modules.map(mod => renderDatabaseCard(mod.id, mod.label, mod))}
                 </>
             )}
+        </div>
+    );
+
+    const renderTestersSection = () => (
+        <div>
+            <p style={{ color: '#666', fontSize: '14px', marginBottom: '15px' }}>
+                Bulk-create a batch of predetermined test accounts (<code>tester001</code>, <code>tester002</code>, ...)
+                and download them as a single Excel file — one row per account with its QR code (login link +
+                username + password) and the plain login link, plus a blank Email column for you to fill in and
+                send out yourself. Numbering continues from the highest existing <code>tester###</code> account, so
+                running this again adds a further batch rather than overwriting the first.
+            </p>
+            {testerError && <div style={{ color: '#dc3545', fontSize: '13px', marginBottom: '10px' }}>{testerError}</div>}
+            <div style={{ display: 'flex', gap: '12px', alignItems: 'flex-end', flexWrap: 'wrap' }}>
+                <div>
+                    <label style={{ display: 'block', fontSize: '13px', color: '#555', marginBottom: '4px' }}>
+                        Number of testers
+                    </label>
+                    <input
+                        type="number"
+                        min="1"
+                        value={testerCount}
+                        onChange={(e) => setTesterCount(e.target.value)}
+                        style={{ padding: '8px 12px', border: '1px solid #ccc', borderRadius: '4px', width: '120px' }}
+                    />
+                </div>
+                <div>
+                    <label style={{ display: 'block', fontSize: '13px', color: '#555', marginBottom: '4px' }}>
+                        Role
+                    </label>
+                    <input
+                        type="text"
+                        value={testerRole}
+                        onChange={(e) => setTesterRole(e.target.value)}
+                        style={{ padding: '8px 12px', border: '1px solid #ccc', borderRadius: '4px', width: '200px' }}
+                    />
+                </div>
+                <button
+                    onClick={handleGenerateTesters}
+                    disabled={testerBusy}
+                    style={{
+                        padding: '9px 18px',
+                        backgroundColor: testerBusy ? '#aaa' : '#007bff',
+                        color: 'white',
+                        border: 'none',
+                        borderRadius: '4px',
+                        cursor: testerBusy ? 'default' : 'pointer'
+                    }}
+                >
+                    {testerBusy ? 'Generating...' : 'Generate & Download Excel'}
+                </button>
+            </div>
         </div>
     );
 
@@ -1242,6 +1342,21 @@ function PreferencesTab({ userData, accessiblePages = {} }) {
                     }}
                 >
                     🗄️ Database
+                </div>
+            )}
+            {canManageModules && isPredeterminedMode && (
+                <div
+                    onClick={() => handleSubTabChange('testers')}
+                    style={{
+                        padding: '10px 20px',
+                        cursor: 'pointer',
+                        backgroundColor: activeSubTab === 'testers' ? '#ffffff' : 'transparent',
+                        fontWeight: activeSubTab === 'testers' ? 'bold' : 'normal',
+                        border: activeSubTab === 'testers' ? '1px solid #dee2e6' : 'none',
+                        borderBottom: activeSubTab === 'testers' ? 'none' : '1px solid #dee2e6'
+                    }}
+                >
+                    🧪 Testers
                 </div>
             )}
             <div
@@ -2022,6 +2137,7 @@ function PreferencesTab({ userData, accessiblePages = {} }) {
                 {activeSubTab === 'pageAccess' && accessiblePages['setup_preferences_features'] !== false && renderAccessSection()}
                 {activeSubTab === 'modules' && renderModulesSection()}
                 {activeSubTab === 'database' && canManageModules && renderDatabaseSection()}
+                {activeSubTab === 'testers' && canManageModules && isPredeterminedMode && renderTestersSection()}
                 {activeSubTab === 'security' && renderSecuritySection()}
             </div>
         </div>

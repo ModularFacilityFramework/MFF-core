@@ -27,36 +27,51 @@ Everything else — roles, groups, preferences, files, modules, tickets, page ac
 1. Set `DEPLOYMENT_MODE=predetermined` in `App_backend/.env` **before** running the database setup (see `.env.example`).
 2. Run `install/setup-database.js` as usual — this creates the database, imports `schema.sql`, and records the mode once in `core_deployment_mode`.
 3. Run `install/create-admin-user.js` as usual to create the real administrator account — this script is entirely unaffected by deployment mode; it's how you (the person running the study) log in to actually administer this deployment.
-4. Run the tester roster generator:
-   ```
-   node install/generate-predetermined-users.js --count 120 --role facility_user
-   ```
-   `--count` is required (no baked-in default — 120 is just an example). `--role` is optional, defaults to `facility_user`, and must already exist in `setup_roles`.
+4. Generate the tester roster — two equivalent ways, same underlying account-creation logic
+   (`App_backend/src/core/services/predeterminedUsers.js`) either way:
+   - **Admin UI** (no server shell access needed): log in as the administrator account from step 3, go to
+     Setup → Preferences → 🧪 Testers (only shown on a deployment whose `/api/config` already reports
+     `deploymentMode: "predetermined"`), enter a count and role, click **Generate & Download Excel**. Downloads
+     one `.xlsx` with one row per account: its QR code image, the plain login link, username, password, role,
+     and a blank Email column for you to fill in yourself before sending each row to its tester.
+   - **CLI**, if you'd rather run it from the server directly:
+     ```
+     node install/generate-predetermined-users.js --count 120 --role facility_user
+     ```
+     `--count` is required (no baked-in default — 120 is just an example). `--role` is optional, defaults to
+     `facility_user`, and must already exist in `setup_roles`. Writes one `<username>.png` QR code per account
+     plus a `credentials.csv` to `App_backend/install/predetermined-users-output/`, instead of one `.xlsx`.
 5. Distribute the output — see "Distributing to testers" below.
-6. Once distribution is done, **delete `App_backend/install/predetermined-users-output/`** from the server. It's already gitignored, but the files themselves are real plaintext credentials sitting on disk until removed.
+6. **CLI path only**: once distribution is done, delete `App_backend/install/predetermined-users-output/` from
+   the server. It's already gitignored, but the files themselves are real plaintext credentials sitting on disk
+   until removed. (The admin-UI `.xlsx` download has no server-side equivalent to delete — it's generated on
+   demand, nothing is written to disk on the server.)
 
 ## The tester roster
 
 Each account is fully independent: its own username (`tester001`, `tester002`, ...), its own randomly-generated 12-character password (an alphabet that excludes visually-ambiguous characters — `0/O`, `1/l/I` — since a password might occasionally need to be typed by hand if a QR scan fails), created directly as `status: 'active'` (no approval step — these are pre-vetted testers, not self-registrants) with `totp_enabled` left at its schema default of `0`.
 
-`install/predetermined-users-output/` contains:
-- One `<username>.png` QR code per account, encoding plain text: the deployment's login link (`Login: ${FRONTEND_URL}/login`, same URL every other email in the app links to) followed by `Username: ...` / `Password: ...` — scan it with any generic QR reader, no companion app or magic link involved. A tester scans it, opens the login link (most camera apps recognize the bare URL on its own line and offer to open it), and types the username/password shown right below it — there is no auto-login/one-click token, the account is a real username+password login like any other.
-- A single `credentials.csv` (username, password, role) as an admin-facing backup record, appended to (not overwritten) on every run. The login link itself isn't repeated per row here since it's the same for every account — it's logged once to the console when the script runs, and only written into the QR codes.
+Every account's QR code encodes plain text: the deployment's login link (`Login: ${FRONTEND_URL}/login`, same URL every other email in the app links to) followed by `Username: ...` / `Password: ...` — scan it with any generic QR reader, no companion app or magic link involved. A tester scans it, opens the login link (most camera apps recognize the bare URL on its own line and offer to open it), and types the username/password shown right below it — there is no auto-login/one-click token, the account is a real username+password login like any other.
 
-**`FRONTEND_URL` must be set in `.env` before running this script — it refuses to run at all otherwise.** The whole point of this script is a QR code that actually gets a tester to the login page, not just credentials to type somewhere else, so there's no "generate anyway without the link" fallback. It's the same variable every other part of the app already uses to build links in emails (`App_backend/src/core/utils/emailLinks.js`).
+- **Admin UI**: one `.xlsx` (`POST /api/predetermined-testers/generate`, developer/administrator only), one row per account — QR code image, login link, username, password, role, blank Email column.
+- **CLI**: one `<username>.png` QR code per account plus a single `credentials.csv` (username, password, role) as an admin-facing backup record, appended to (not overwritten) on every run. The login link isn't repeated per CSV row since it's the same for every account — it's logged once to the console when the script runs, and only written into the QR codes.
 
-The generator is safe to re-run later to add a further batch — it auto-detects the highest existing `tester###` username and continues numbering from there, so a second run never collides with or overwrites the first.
+**`FRONTEND_URL` must be set in `.env` before generating any testers — both paths refuse otherwise.** The whole point is a QR code that actually gets a tester to the login page, not just credentials to type somewhere else, so there's no "generate anyway without the link" fallback. It's the same variable every other part of the app already uses to build links in emails (`App_backend/src/core/utils/emailLinks.js`).
 
-**The generator refuses to run at all unless the database it's pointed at is actually recorded as `predetermined`** — this is what stops 120 fake test accounts from ever landing in a real production database by accident.
+Both paths are safe to re-run later to add a further batch — they auto-detect the highest existing `tester###` username and continue numbering from there, so a later run never collides with or overwrites an earlier one.
+
+**Both paths refuse to run at all unless the database they're pointed at is actually recorded as `predetermined`** — this is what stops 120 fake test accounts from ever landing in a real production database by accident, whether triggered from the server's shell or from the admin UI.
 
 ## Distributing to testers
 
-The output only ever exists on disk on whatever server you ran `install/generate-predetermined-users.js` on, under `App_backend/install/predetermined-users-output/`. Nothing in core uploads it, emails it, or shows it in the app anywhere — getting it to the actual testers is entirely on you, same as any other file on that server. There is no mechanism in this app for it to do that part for you.
+Nothing in core emails this out or shows it to anyone but the admin who generates it — getting it to the actual testers is on you either way. There is no mechanism in this app that sends it on your behalf.
 
-In practice:
+**Admin UI path**: the `.xlsx` downloads straight to your own machine (browser download), one row per tester — QR code, login link, username, password, role, and a blank Email column. Fill in each tester's email in that column yourself, then send each row on — split the sheet, copy each tester's row into your own mail merge/mailing tool, or send the whole sheet to whoever is doing the distribution for you. Nothing about this stores or uses the email you type in; the column exists for you to fill in and act on outside the app.
+
+**CLI path**: the output only exists on disk on whatever server you ran `install/generate-predetermined-users.js` on, under `App_backend/install/predetermined-users-output/`.
 1. Copy that whole directory off the server to your own machine, e.g. `scp -r user@server:/path/to/App_backend/install/predetermined-users-output ./` (or `sftp`/whatever file transfer you already use to reach that server).
 2. Match each tester to their `<username>.png` — `credentials.csv` has the same username/password/role in one file if you'd rather read it as a table than open 120 images.
-3. Send each tester their own QR code (and only their own — one PNG per account) by whichever channel you'd use to reach them normally: email it as an attachment, print it and hand it over, message it directly. Nothing about this app's design assumes email specifically; the PNG is a self-contained image.
+3. Send each tester their own QR code (and only their own — one PNG per account) by whichever channel you'd use to reach them normally: email it as an attachment, print it and hand it over, message it directly.
 4. Once every tester has theirs, delete the directory from the server (step 6 above) — it's unencrypted plaintext passwords sitting on disk until you do.
 
 ## Switching modes

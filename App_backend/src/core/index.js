@@ -135,6 +135,9 @@ app.use(`${config.apiBasePath}/modules-management`, modulesManagementRoutes);
 // Database management routes (apply schema / backup, core + every module — developer/administrator only)
 const databaseManagementRoutes = require('./setup/routes/databaseManagementRoutes');
 app.use(`${config.apiBasePath}/database-management`, databaseManagementRoutes);
+// Predetermined-mode tester generation (download .xlsx — developer/administrator only)
+const predeterminedTestersRoutes = require('./setup/routes/predeterminedTestersRoutes');
+app.use(`${config.apiBasePath}/predetermined-testers`, predeterminedTestersRoutes);
 
 // Auto-discover and mount installed modules (see services/moduleLoader.js). A
 // module is a folder under App_frontend/src/core/ containing

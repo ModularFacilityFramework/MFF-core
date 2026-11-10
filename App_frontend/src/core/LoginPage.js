@@ -194,41 +194,13 @@ function LoginPage() {
             : '/dashboard';
     const auth = useAuth();
 
-    // Fetch app config and login logo
-    useEffect(() => {
-        const loadLoginData = async () => {
-            try {
-                // Get app title from config
-                const config = await getConfig();
-                setAppTitle(config.bannerTitle || config.appName || 'Application');
-                setDeploymentMode(config.deploymentMode || 'standard');
-
-                // Fetch login logo
-                const logoResponse = await api.get('/login-logo');
-                if (logoResponse.data?.loginLogoUrl) {
-                    setLoginLogo(buildPublicAssetUrl(logoResponse.data.loginLogoUrl));
-                }
-            } catch (err) {
-                console.error('Error loading login data:', err);
-            }
-        };
-
-        loadLoginData();
-    }, []);
-
-    const handleLogin = async (e) => {
-        e.preventDefault();
+    // Shared by the manual form submit (handleLogin) and the predetermined-mode
+    // auto-login effect below, so both go through the exact same login call.
+    const submitLogin = async (loginUsername, loginPassword) => {
         setError('');
-
-        if (!username || !password) {
-            setError('Username and password are required');
-            return;
-        }
-
         setIsLoading(true);
-
         try {
-            const response = await auth.login(username, password);
+            const response = await auth.login(loginUsername, loginPassword);
             if (response?.mfa_required) {
                 setMfaRequired(true);
                 setMfaSessionToken(response.mfa_session_token);
@@ -243,6 +215,54 @@ function LoginPage() {
         } finally {
             setIsLoading(false);
         }
+    };
+
+    // Fetch app config and login logo
+    useEffect(() => {
+        const loadLoginData = async () => {
+            try {
+                // Get app title from config
+                const config = await getConfig();
+                setAppTitle(config.bannerTitle || config.appName || 'Application');
+                setDeploymentMode(config.deploymentMode || 'standard');
+
+                // Fetch login logo
+                const logoResponse = await api.get('/login-logo');
+                if (logoResponse.data?.loginLogoUrl) {
+                    setLoginLogo(buildPublicAssetUrl(logoResponse.data.loginLogoUrl));
+                }
+
+                // Predetermined-mode tester QR codes/links embed ?username=&password= so
+                // scanning one logs the tester straight in with no form to fill in. Only
+                // honored once the backend has actually confirmed deploymentMode is
+                // 'predetermined' - a standard deployment's login page never acts on
+                // credentials passed in a URL. See docs/MFF-Core_predetermined-mode.md.
+                if (config.deploymentMode === 'predetermined') {
+                    const params = new URLSearchParams(location.search);
+                    const autoUsername = params.get('username');
+                    const autoPassword = params.get('password');
+                    if (autoUsername && autoPassword) {
+                        setUsername(autoUsername);
+                        setPassword(autoPassword);
+                        submitLogin(autoUsername, autoPassword);
+                    }
+                }
+            } catch (err) {
+                console.error('Error loading login data:', err);
+            }
+        };
+
+        loadLoginData();
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, []);
+
+    const handleLogin = async (e) => {
+        e.preventDefault();
+        if (!username || !password) {
+            setError('Username and password are required');
+            return;
+        }
+        await submitLogin(username, password);
    };
 
     const handleMfaSuccess = async (accessToken, refreshToken, user) => {

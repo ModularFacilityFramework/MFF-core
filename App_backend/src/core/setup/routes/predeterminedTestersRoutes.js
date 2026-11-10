@@ -16,6 +16,7 @@ const config = require('../../config/app');
 const {
     generatePredeterminedUsers,
     resetPredeterminedTesterPasswords,
+    buildAutoLoginUrl,
     DEFAULT_ROLE
 } = require('../../services/predeterminedUsers');
 
@@ -40,15 +41,19 @@ async function buildTestersWorkbook(accounts, loginUrl) {
     for (let i = 0; i < accounts.length; i++) {
         const { username, password, role } = accounts[i];
         const rowNumber = i + 2;
+        const autoLoginUrl = buildAutoLoginUrl(loginUrl, username, password);
         sheet.getRow(rowNumber).height = 80;
-        sheet.getCell(`B${rowNumber}`).value = loginUrl;
+        sheet.getCell(`B${rowNumber}`).value = autoLoginUrl;
         sheet.getCell(`C${rowNumber}`).value = username;
         sheet.getCell(`D${rowNumber}`).value = password;
         sheet.getCell(`E${rowNumber}`).value = role;
         sheet.getCell(`F${rowNumber}`).value = '';
 
+        // The link itself logs the tester straight in - no form to fill in - with the
+        // plain username/password repeated below it only as a fallback for a QR reader
+        // that shows/copies text instead of opening the link.
         const qrBuffer = await QRCode.toBuffer(
-            `Login: ${loginUrl}\nUsername: ${username}\nPassword: ${password}`,
+            `${autoLoginUrl}\nUsername: ${username}\nPassword: ${password}`,
             { width: 200, margin: 1 }
         );
         const imageId = workbook.addImage({ buffer: qrBuffer, extension: 'png' });

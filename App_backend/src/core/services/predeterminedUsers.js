@@ -31,6 +31,21 @@ function getLoginUrl() {
     return base ? `${base}/login` : '';
 }
 
+// Embeds the username/password directly in the login link itself (?username=...&password=...)
+// so opening it - from a QR scan or by tapping it - logs the tester straight in with no form
+// to fill in by hand. LoginPage.js only ever honors these query params when the backend
+// reports deploymentMode: 'predetermined' - this is deliberately not something a standard
+// deployment's login page will act on, since shipping credentials in a URL (browser history,
+// server/proxy logs) is only acceptable here because predetermined mode is explicitly for
+// low-stakes anonymous test accounts with no real facility data behind them.
+function buildAutoLoginUrl(loginUrl, username, password) {
+    if (!loginUrl) return '';
+    const url = new URL(loginUrl);
+    url.searchParams.set('username', username);
+    url.searchParams.set('password', password);
+    return url.toString();
+}
+
 /**
  * Bulk-creates `count` predetermined test accounts (tester001, tester002, ...), each its
  * own random password. Shared by install/generate-predetermined-users.js (CLI, writes QR
@@ -179,6 +194,7 @@ module.exports = {
     generatePredeterminedUsers,
     resetPredeterminedTesterPasswords,
     getLoginUrl,
+    buildAutoLoginUrl,
     generatePassword,
     DEFAULT_ROLE
 };

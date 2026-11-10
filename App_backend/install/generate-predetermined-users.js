@@ -6,6 +6,7 @@ const QRCode = require('qrcode');
 const {
     generatePredeterminedUsers: createPredeterminedUsers,
     getLoginUrl,
+    buildAutoLoginUrl,
     DEFAULT_ROLE
 } = require('../src/core/services/predeterminedUsers');
 
@@ -31,12 +32,13 @@ async function generatePredeterminedUsers(pool, { count, role = DEFAULT_ROLE, ou
     }
 
     for (const { username, password, role: createdRole } of created) {
-        // Login link first line, plain text, same as username/password below it - a
-        // generic QR reader shows/copies it, and most camera apps also offer to open
-        // it directly since it's a bare URL on its own line.
+        // The link itself has the username/password embedded in it (?username=...&password=...)
+        // so opening it logs the tester straight in - the plain username/password lines below
+        // it are only a fallback for a QR reader that shows/copies text instead of opening links.
+        const autoLoginUrl = buildAutoLoginUrl(loginUrl, username, password);
         await QRCode.toFile(
             path.join(outputDir, `${username}.png`),
-            `Login: ${loginUrl}\nUsername: ${username}\nPassword: ${password}`,
+            `${autoLoginUrl}\nUsername: ${username}\nPassword: ${password}`,
             { width: 300, margin: 2 }
         );
         fs.appendFileSync(csvPath, `${username},${password},${createdRole}\n`);

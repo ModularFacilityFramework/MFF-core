@@ -160,4 +160,25 @@ function loadModules(app, coreApi) {
   }
 }
 
-module.exports = { loadModules, modulesDir };
+// Re-reads one module's module.manifest.json "pages" list straight from disk, instead of
+// relying on the declaredPages snapshot registerModule() captured once at backend startup.
+// loadModules() above only ever runs at boot, so a module's own page declaration (e.g.
+// adding one to restrict a new tab) silently didn't take effect until the whole backend was
+// restarted - a real, easy-to-miss gap, since nothing about a manifest-only change looks
+// like it should need one. GET /api/modules (index.js) calls this per module per request
+// instead of reading m.declaredPages directly, so a manifest.json edit is live on the very
+// next request. Cheap (one small JSON file) and fails safe: any read/parse error (file
+// mid-write, deleted, malformed) falls back to the startup snapshot rather than breaking
+// the whole endpoint over one module's bad manifest - the same "a broken module can't break
+// core" rule this file already applies everywhere else.
+function getDeclaredPagesLive(moduleId, fallback) {
+  try {
+    const manifestPath = path.join(modulesDir(), moduleId, 'module.manifest.json');
+    const manifest = JSON.parse(fs.readFileSync(manifestPath, 'utf8'));
+    return normalizePages(manifest.pages, moduleId);
+  } catch (_) {
+    return Array.isArray(fallback) ? fallback : [];
+  }
+}
+
+module.exports = { loadModules, modulesDir, getDeclaredPagesLive };

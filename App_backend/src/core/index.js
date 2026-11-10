@@ -8,7 +8,7 @@ const config = require('./config/app');
 const bigIntSerializer = require('./middleware/bigIntSerializer');
 const { initializeUploadsDirectory, initializePublicUploadsDirectory, getPublicUploadsDir } = require('./services/fileService');
 const { getModules } = require('./services/moduleRegistry');
-const { loadModules } = require('./services/moduleLoader');
+const { loadModules, getDeclaredPagesLive } = require('./services/moduleLoader');
 const { authenticateToken, authenticateTokenFromHeaderOrQuery, authenticateTokenOptional, checkRole } = require('./middleware/auth');
 const { filterModulesFor, allowedPagesFor } = require('./services/moduleAccessService');
 const pool = require('./config/database');
@@ -186,16 +186,23 @@ loadModules(app, {
 // With a valid token the list is filtered to the modules that user may access (see
 // moduleAccessService.js), so a module they cannot use never reaches their sidebar,
 // tab bar or routes. Without a token it is the full list - never a 401. Each entry's
-// own "declaredPages" (its full, static page list) is unchanged either way; "pages"
-// is added per caller - null (no restriction) when logged out, since there's no user
-// to check page grants against, same as the whole-module list itself being unfiltered.
+// own "declaredPages" is re-read from that module's module.manifest.json on every
+// request (getDeclaredPagesLive, falling back to the startup snapshot on any read/parse
+// error) rather than frozen at startup, so adding/editing a declared page takes effect on
+// the next request, not only after a full backend restart; "pages" is added per caller -
+// null (no restriction) when logged out, since there's no user to check page grants
+// against, same as the whole-module list itself being unfiltered.
 app.get(`${config.apiBasePath}/modules`, authenticateTokenOptional, async (req, res) => {
     try {
         const modules = req.user ? await filterModulesFor(req.user, getModules()) : getModules();
-        const withPages = await Promise.all(modules.map(async (m) => ({
-            ...m,
-            pages: req.user ? await allowedPagesFor(req.user, m.id, m.declaredPages.map((p) => p.key)) : null
-        })));
+        const withPages = await Promise.all(modules.map(async (m) => {
+            const declaredPages = getDeclaredPagesLive(m.id, m.declaredPages);
+            return {
+                ...m,
+                declaredPages,
+                pages: req.user ? await allowedPagesFor(req.user, m.id, declaredPages.map((p) => p.key)) : null
+            };
+        }));
         res.json(withPages);
     } catch (err) {
         res.json(getModules());

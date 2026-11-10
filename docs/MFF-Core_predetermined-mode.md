@@ -32,7 +32,7 @@ Everything else — roles, groups, preferences, files, modules, tickets, page ac
    node install/generate-predetermined-users.js --count 120 --role facility_user
    ```
    `--count` is required (no baked-in default — 120 is just an example). `--role` is optional, defaults to `facility_user`, and must already exist in `setup_roles`.
-5. Distribute the output — see below.
+5. Distribute the output — see "Distributing to testers" below.
 6. Once distribution is done, **delete `App_backend/install/predetermined-users-output/`** from the server. It's already gitignored, but the files themselves are real plaintext credentials sitting on disk until removed.
 
 ## The tester roster
@@ -48,6 +48,16 @@ Each account is fully independent: its own username (`tester001`, `tester002`, .
 The generator is safe to re-run later to add a further batch — it auto-detects the highest existing `tester###` username and continues numbering from there, so a second run never collides with or overwrites the first.
 
 **The generator refuses to run at all unless the database it's pointed at is actually recorded as `predetermined`** — this is what stops 120 fake test accounts from ever landing in a real production database by accident.
+
+## Distributing to testers
+
+The output only ever exists on disk on whatever server you ran `install/generate-predetermined-users.js` on, under `App_backend/install/predetermined-users-output/`. Nothing in core uploads it, emails it, or shows it in the app anywhere — getting it to the actual testers is entirely on you, same as any other file on that server. There is no mechanism in this app for it to do that part for you.
+
+In practice:
+1. Copy that whole directory off the server to your own machine, e.g. `scp -r user@server:/path/to/App_backend/install/predetermined-users-output ./` (or `sftp`/whatever file transfer you already use to reach that server).
+2. Match each tester to their `<username>.png` — `credentials.csv` has the same username/password/role in one file if you'd rather read it as a table than open 120 images.
+3. Send each tester their own QR code (and only their own — one PNG per account) by whichever channel you'd use to reach them normally: email it as an attachment, print it and hand it over, message it directly. Nothing about this app's design assumes email specifically; the PNG is a self-contained image.
+4. Once every tester has theirs, delete the directory from the server (step 6 above) — it's unencrypted plaintext passwords sitting on disk until you do.
 
 ## Switching modes
 

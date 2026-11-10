@@ -15,6 +15,14 @@ const SALT_ROUNDS = 10;
 const DEFAULT_ROLE = 'facility_user';
 const OUTPUT_DIR = path.join(__dirname, 'predetermined-users-output');
 
+// Same FRONTEND_URL config.frontendUrl (utils/emailLinks.js) already builds every
+// other login link in the app from - read directly from process.env rather than
+// require()-ing config/app.js, for the same reason noted above (SALT_ROUNDS).
+function getLoginUrl() {
+    const base = (process.env.FRONTEND_URL || '').trim().replace(/\/+$/, '');
+    return base ? `${base}/login` : '';
+}
+
 // Excludes 0/O, 1/l/I - the classic hand-transcription-ambiguous set - since a
 // password here might occasionally need to be typed by hand if a QR scan fails.
 const PASSWORD_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnpqrstuvwxyz23456789';
@@ -75,6 +83,8 @@ async function generatePredeterminedUsers(pool, { count, role = DEFAULT_ROLE, ou
             fs.writeFileSync(csvPath, 'username,password,role\n');
         }
 
+        const loginUrl = getLoginUrl();
+
         const created = [];
         const failed = [];
         for (let n = startNumber; n <= endNumber; n++) {
@@ -93,9 +103,17 @@ async function generatePredeterminedUsers(pool, { count, role = DEFAULT_ROLE, ou
                     [userId, roleRows[0].id]
                 );
 
+                // Login link first line, plain text, same as username/password below it -
+                // a generic QR reader shows/copies it, and most camera apps also offer to
+                // open it directly since it's a bare URL on its own line. Omitted entirely
+                // (falls back to the old username/password-only payload) when FRONTEND_URL
+                // isn't set - there's no deployment URL to send testers to.
+                const qrText = loginUrl
+                    ? `Login: ${loginUrl}\nUsername: ${username}\nPassword: ${password}`
+                    : `Username: ${username}\nPassword: ${password}`;
                 await QRCode.toFile(
                     path.join(outputDir, `${username}.png`),
-                    `Username: ${username}\nPassword: ${password}`,
+                    qrText,
                     { width: 300, margin: 2 }
                 );
                 fs.appendFileSync(csvPath, `${username},${password},${role}\n`);
@@ -134,6 +152,12 @@ async function runCli() {
     console.log('=========================================');
     console.log(`Count: ${count}`);
     console.log(`Role: ${role}`);
+    const loginUrl = getLoginUrl();
+    if (loginUrl) {
+        console.log(`Login link (in every QR code): ${loginUrl}`);
+    } else {
+        console.log('FRONTEND_URL is not set in .env - QR codes will contain only username/password, no login link.');
+    }
     console.log('=========================================\n');
 
     const pool = mariadb.createPool({

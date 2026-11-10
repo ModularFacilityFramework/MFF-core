@@ -102,8 +102,14 @@ function createModuleAccessService(deps = {}) {
 
     const hasGrants = (rules) => !!rules && (rules.users.size > 0 || rules.groups.size > 0 || rules.roles.size > 0);
 
-    function allowedBy(rules, user) {
-        if (!hasGrants(rules)) return true;
+    // openByDefault=true (whole-module access, unchanged): no grants at all = open to
+    // everyone, so nobody is locked out on upgrade. openByDefault=false (page-level
+    // access, see allowedPagesFor/canAccessPage below): no grants yet = developer/
+    // administrator/superuser only - a declared page starts locked down, same as any
+    // other admin-facing surface, and an admin opens it to other roles/groups/users from
+    // there. Never the inverse of what's already granted either way.
+    function allowedBy(rules, user, { openByDefault = true } = {}) {
+        if (!hasGrants(rules)) return openByDefault ? true : (!!user && isPrivileged(user));
         if (!user) return false;
         if (isPrivileged(user)) return true;
         if (rules.users.has(Number(user.id))) return true;
@@ -161,27 +167,22 @@ function createModuleAccessService(deps = {}) {
     }
 
     async function canAccessPage(user, moduleId, pageKey) {
-        return allowedBy((await loadPageRules()).get(pageCacheKey(moduleId, pageKey)), user);
+        return allowedBy((await loadPageRules()).get(pageCacheKey(moduleId, pageKey)), user, { openByDefault: false });
     }
 
-    // Out of a module's own declared page keys, which can this user see?
-    // null = none of them are restricted (the module should just show all of its
-    // own pages) - same "NULL/no rows = everyone" idiom used everywhere else here.
+    // Out of a module's own declared page keys, which can this user see? Unlike
+    // whole-module access, a declared page with no grant yet is developer/administrator/
+    // superuser-only by default (see allowedBy's openByDefault), not open to everyone -
+    // so this always returns the actual allowed subset, never null.
     async function allowedPagesFor(user, moduleId, declaredPageKeys) {
         if (!Array.isArray(declaredPageKeys) || declaredPageKeys.length === 0) return null;
         const rules = await loadPageRules();
-        let anyRestricted = false;
         const allowed = [];
         for (const pageKey of declaredPageKeys) {
             const pageRules = rules.get(pageCacheKey(moduleId, pageKey));
-            if (hasGrants(pageRules)) {
-                anyRestricted = true;
-                if (allowedBy(pageRules, user)) allowed.push(pageKey);
-            } else {
-                allowed.push(pageKey);
-            }
+            if (allowedBy(pageRules, user, { openByDefault: false })) allowed.push(pageKey);
         }
-        return anyRestricted ? allowed : null;
+        return allowed;
     }
 
     // coreApi.requirePage(pageKey) (bound to the calling module's own id by

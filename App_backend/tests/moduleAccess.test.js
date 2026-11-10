@@ -122,6 +122,46 @@ describe('filterModulesFor', () => {
     });
 });
 
+function pageSvc(pageRows, pageRoleRows = [], extra = {}) {
+    return createModuleAccessService({
+        query: async (sql) => (sql.includes('setup_module_page_access_roles') ? pageRoleRows : pageRows),
+        superuserRole: '',
+        ...extra
+    });
+}
+const pageRule = (module_id, page_key, subject_type, subject_id) => ({ module_id, page_key, subject_type, subject_id });
+const pageRoleRule = (module_id, page_key, role) => ({ module_id, page_key, role });
+
+describe('allowedPagesFor / canAccessPage (page-level default differs from whole-module)', () => {
+    test('a declared page with no grants yet is developer/administrator-only, not open to everyone', async () => {
+        const s = pageSvc([]);
+        expect(await s.allowedPagesFor(alice, 'm', ['setup'])).toEqual([]);
+        expect(await s.allowedPagesFor(admin, 'm', ['setup'])).toEqual(['setup']);
+        expect(await s.allowedPagesFor(null, 'm', ['setup'])).toEqual([]);
+        expect(await s.canAccessPage(alice, 'm', 'setup')).toBe(false);
+        expect(await s.canAccessPage(admin, 'm', 'setup')).toBe(true);
+    });
+
+    test('granting a role opens that page to exactly that role, same as before', async () => {
+        const otherRole = { id: 5, group_id: null, roles: ['facility_staff'] };
+        const s = pageSvc([], [pageRoleRule('m', 'setup', 'facility_user')]);
+        expect(await s.allowedPagesFor(alice, 'm', ['setup'])).toEqual(['setup']);
+        expect(await s.allowedPagesFor(otherRole, 'm', ['setup'])).toEqual([]);
+        expect(await s.allowedPagesFor(admin, 'm', ['setup'])).toEqual(['setup']);
+    });
+
+    test('granting a specific user opens just that page for them, others still locked', async () => {
+        const s = pageSvc([pageRule('m', 'setup', 'user', 1)]);
+        expect(await s.allowedPagesFor(alice, 'm', ['setup'])).toEqual(['setup']);
+        expect(await s.allowedPagesFor(bob, 'm', ['setup'])).toEqual([]);
+    });
+
+    test('a module with no declared pages reports pages as null, not an empty array', async () => {
+        const s = pageSvc([]);
+        expect(await s.allowedPagesFor(alice, 'm', [])).toBeNull();
+    });
+});
+
 describe('moduleAccessGate', () => {
     const run = async (service, moduleId, user) => {
         const authenticate = (req, res, next) => {

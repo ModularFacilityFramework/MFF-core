@@ -41,7 +41,7 @@ The same open-by-default/grant-restricts model, scoped to one page of one module
 3. **Enforce** (backend): `coreApi.requirePage(pageKey)` on your own route, mounted after `authenticateToken` (it does not authenticate on its own — see `docs/MFF-Core_module-core-api.md`) — already bound to your own module's id, so you can't gate a page in a module that isn't yours. Takes an array for a route genuinely shared by more than one of your pages (any one granted page is enough). Answers `403` (not `404` — unlike the module-level gate, the caller is already past it and knows the route exists).
 4. **Admin UI**: Setup → Preferences → 🔐 Access, one tab per **installed** module (plus one for Core's own pages) — only an installed module gets a tab, and only its declared pages appear in it.
 
-A page with no grants is open to everyone who already has access to the module at all — restricting a page never widens access beyond the whole-module check.
+A page with no grants yet defaults to developer/administrator (and `SUPERUSER_ROLE`, if set) only — unlike whole-module access, a declared page starts locked down, not open. Granting roles/groups/users to it opens it up to exactly those, same editor as whole-module access; it never widens access beyond the whole-module check either way (a user still needs the module itself first).
 
 ## Admin API (developer/administrator only)
 

@@ -31,6 +31,38 @@ function getCacheKey(url, params) {
   return `${url}?${p}`;
 }
 
+// Routes under /auth/ that never carry the normal access/refresh token pair - either no
+// token at all (login, register, password reset, MFA verify/request-email - all pre-
+// session) or a separate short-lived mfa_session_token (register-init/confirm). A 401 from
+// any of these IS the direct answer to that specific request (wrong password, expired MFA
+// code, closed logins, ...), never a signal that an existing session's access token expired
+// - attempting a refresh-and-retry for one of these, as the interceptor below used to do
+// unconditionally, replaces that real error with a confusing, unrelated "Refresh token
+// expired or revoked" whenever this browser happens to still have a stale refresh token
+// sitting in storage from an earlier session. /auth/me and /auth/logout are deliberately
+// NOT here - those genuinely use the current access token and should still trigger a
+// refresh-and-retry on 401.
+const AUTH_REFRESH_RETRY_EXCLUDED_PATHS = [
+  '/auth/login',
+  '/auth/refresh',
+  '/auth/register-smtp',
+  '/auth/register-mail',
+  '/auth/reset-password-request',
+  '/auth/verify-reset-token/',
+  '/auth/reset-password',
+  '/auth/mfa/verify-totp',
+  '/auth/mfa/verify-recovery',
+  '/auth/mfa/verify-email',
+  '/auth/mfa/request-email',
+  '/auth/mfa/setup/register-init',
+  '/auth/mfa/setup/register-confirm'
+];
+
+function isRefreshRetryExcluded(url) {
+  if (!url) return false;
+  return AUTH_REFRESH_RETRY_EXCLUDED_PATHS.some((p) => url === p || url.startsWith(p));
+}
+
 let isRefreshing = false;
 let refreshQueue = [];
 
@@ -105,8 +137,9 @@ api.interceptors.response.use(
     const { response, config } = error || {};
     if (!response) return Promise.reject(error);
 
-    // If 401, attempt refresh once
-    if (response.status === 401 && !config.__isRetry) {
+    // If 401, attempt refresh once - but never for a pre-session auth request (see
+    // AUTH_REFRESH_RETRY_EXCLUDED_PATHS above), where the 401 is already the real answer.
+    if (response.status === 401 && !config.__isRetry && !isRefreshRetryExcluded(config.url)) {
       const refreshToken = localStorage.getItem(REFRESH_TOKEN_KEY);
       if (!refreshToken) {
         // No refresh token available: clear any stale tokens and notify app to redirect to /login

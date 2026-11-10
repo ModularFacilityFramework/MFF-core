@@ -16,6 +16,8 @@ const config = require('../../config/app');
 const {
     generatePredeterminedUsers,
     resetPredeterminedTesterPasswords,
+    getTesterLoginStatus,
+    setTesterLoginStatus,
     buildAutoLoginUrl,
     DEFAULT_ROLE
 } = require('../../services/predeterminedUsers');
@@ -125,6 +127,44 @@ router.post('/reset-passwords', ...staffOnly, async (req, res) => {
         await sendWorkbook(res, workbook);
     } catch (err) {
         console.error('Error resetting predetermined tester passwords:', err);
+        res.status(500).json({ success: false, message: err.message });
+    }
+});
+
+// Reports whether tester### logins are currently open - drives the on/off switch on the
+// Testers tab. Only ever touches tester### accounts (see predeterminedUsers.js), never any
+// other user.
+router.get('/logins-status', ...staffOnly, async (req, res) => {
+    try {
+        if (config.deploymentMode !== 'predetermined') {
+            return res.status(403).json({
+                success: false,
+                message: 'This deployment is not running in predetermined mode - see docs/MFF-Core_predetermined-mode.md.'
+            });
+        }
+        const status = await getTesterLoginStatus(pool);
+        res.json({ success: true, ...status });
+    } catch (err) {
+        console.error('Error reading tester login status:', err);
+        res.status(500).json({ success: false, message: err.message });
+    }
+});
+
+router.post('/logins', ...staffOnly, async (req, res) => {
+    try {
+        if (config.deploymentMode !== 'predetermined') {
+            return res.status(403).json({
+                success: false,
+                message: 'This deployment is not running in predetermined mode - see docs/MFF-Core_predetermined-mode.md.'
+            });
+        }
+        if (typeof req.body.enabled !== 'boolean') {
+            return res.status(400).json({ success: false, message: 'enabled must be true or false' });
+        }
+        const result = await setTesterLoginStatus(pool, req.body.enabled);
+        res.json({ success: true, ...result });
+    } catch (err) {
+        console.error('Error setting tester login status:', err);
         res.status(500).json({ success: false, message: err.message });
     }
 });

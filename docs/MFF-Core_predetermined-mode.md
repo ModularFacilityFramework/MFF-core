@@ -62,6 +62,16 @@ role, blank Email column) for them. It creates no accounts and deletes none — 
 account's password changes — but it does mean any tester still signed in, or about to sign in
 with their old password, needs the new one instead from this point on.
 
+## Opening/closing tester logins
+
+Setup → Preferences → 🧪 Testers has an on/off switch at the top: **"Tester logins: Open /
+Closed"**. It flips every existing `tester###` account's `status` between `active` and
+`inactive` — the exact same column/check `POST /auth/login` already enforces for every
+account in the app, so closing it just makes every tester see "Account is not active" at
+login, same as a suspended account would. It only ever matches usernames against the
+`tester###` pattern, so no other account — including the administrator using this switch —
+is ever affected. No accounts are created, deleted, or have their passwords touched by this.
+
 ## The tester roster
 
 Each account is fully independent: its own username (`tester001`, `tester002`, ...), its own randomly-generated 12-character password (an alphabet that excludes visually-ambiguous characters — `0/O`, `1/l/I` — since a password might occasionally need to be typed by hand if a QR scan fails), created directly as `status: 'active'` (no approval step — these are pre-vetted testers, not self-registrants) with `totp_enabled` left at its schema default of `0`.

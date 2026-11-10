@@ -46,6 +46,21 @@ function buildAutoLoginUrl(loginUrl, username, password) {
     return url.toString();
 }
 
+// Shared by every function in this file that touches tester### accounts - refuses to run
+// against anything but a database whose core_deployment_mode row is 'predetermined', so
+// none of this can ever be pointed at a standard/production database by mistake.
+async function assertPredeterminedMode(conn, actionDescription) {
+    const modeRows = await conn.query('SELECT mode FROM core_deployment_mode WHERE id = 1');
+    const mode = modeRows[0]?.mode;
+    if (mode !== 'predetermined') {
+        throw new Error(
+            `Refusing to run: this database's deployment mode is '${mode || 'unset'}', not 'predetermined'. ` +
+            `This ${actionDescription} and must never be run against a standard/production database. ` +
+            `See docs/MFF-Core_predetermined-mode.md.`
+        );
+    }
+}
+
 /**
  * Bulk-creates `count` predetermined test accounts (tester001, tester002, ...), each its
  * own random password. Shared by install/generate-predetermined-users.js (CLI, writes QR
@@ -76,15 +91,7 @@ async function generatePredeterminedUsers(pool, { count, role = DEFAULT_ROLE } =
 
     const conn = await pool.getConnection();
     try {
-        const modeRows = await conn.query('SELECT mode FROM core_deployment_mode WHERE id = 1');
-        const mode = modeRows[0]?.mode;
-        if (mode !== 'predetermined') {
-            throw new Error(
-                `Refusing to run: this database's deployment mode is '${mode || 'unset'}', not 'predetermined'. ` +
-                `This bulk-creates test accounts and must never be run against a standard/production database. ` +
-                `See docs/MFF-Core_predetermined-mode.md.`
-            );
-        }
+        await assertPredeterminedMode(conn, 'bulk-creates test accounts');
 
         const roleRows = await conn.query('SELECT id FROM setup_roles WHERE role = ?', [role]);
         if (!roleRows.length) {
@@ -152,15 +159,7 @@ async function resetPredeterminedTesterPasswords(pool) {
 
     const conn = await pool.getConnection();
     try {
-        const modeRows = await conn.query('SELECT mode FROM core_deployment_mode WHERE id = 1');
-        const mode = modeRows[0]?.mode;
-        if (mode !== 'predetermined') {
-            throw new Error(
-                `Refusing to run: this database's deployment mode is '${mode || 'unset'}', not 'predetermined'. ` +
-                `This resets test-account passwords and must never be run against a standard/production database. ` +
-                `See docs/MFF-Core_predetermined-mode.md.`
-            );
-        }
+        await assertPredeterminedMode(conn, 'resets test-account passwords');
 
         const testers = await conn.query(
             `SELECT u.id, u.username, r.role AS role
@@ -190,9 +189,54 @@ async function resetPredeterminedTesterPasswords(pool) {
     }
 }
 
+/**
+ * Reports whether tester### logins are currently open, by checking setup_users.status
+ * (the exact column/values authRoutes.js's own POST /login already checks - 'active' lets
+ * a login through, anything else is rejected with "Account is not active") across every
+ * existing tester### account. Reuses that existing enforcement instead of adding a second,
+ * separate login-blocking mechanism.
+ */
+async function getTesterLoginStatus(pool) {
+    const conn = await pool.getConnection();
+    try {
+        await assertPredeterminedMode(conn, 'reads/controls tester-account login status');
+        const rows = await conn.query(
+            "SELECT COUNT(*) AS total, SUM(status = 'active') AS activeCount FROM setup_users WHERE username REGEXP '^tester[0-9]+$'"
+        );
+        const total = Number(rows[0]?.total || 0);
+        const activeCount = Number(rows[0]?.activeCount || 0);
+        return { enabled: total > 0 && activeCount === total, total };
+    } finally {
+        conn.release();
+    }
+}
+
+/**
+ * Opens or closes logins for every existing tester### account, by flipping that same
+ * setup_users.status column between 'active' and 'inactive'. Matches only usernames
+ * against the tester### pattern, so no other account - including the administrator
+ * running this - is ever touched by it.
+ */
+async function setTesterLoginStatus(pool, enabled) {
+    const conn = await pool.getConnection();
+    try {
+        await assertPredeterminedMode(conn, 'controls tester-account login status');
+        const status = enabled ? 'active' : 'inactive';
+        const result = await conn.query(
+            "UPDATE setup_users SET status = ? WHERE username REGEXP '^tester[0-9]+$'",
+            [status]
+        );
+        return { enabled, affected: Number(result.affectedRows || 0) };
+    } finally {
+        conn.release();
+    }
+}
+
 module.exports = {
     generatePredeterminedUsers,
     resetPredeterminedTesterPasswords,
+    getTesterLoginStatus,
+    setTesterLoginStatus,
     getLoginUrl,
     buildAutoLoginUrl,
     generatePassword,

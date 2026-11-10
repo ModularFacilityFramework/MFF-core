@@ -504,6 +504,37 @@ function PreferencesTab({ userData, accessiblePages = {} }) {
         downloadTestersXlsx('/predetermined-testers/reset-passwords', {}, setResetBusy, setResetError);
     };
 
+    // Whether tester### accounts can currently log in - toggled independently of the rest
+    // of the app, only ever touching tester### usernames (see predeterminedUsers.js), never
+    // any other account.
+    const [testerLoginsEnabled, setTesterLoginsEnabled] = useState(null);
+    const [testerLoginsBusy, setTesterLoginsBusy] = useState(false);
+    const [testerLoginsError, setTesterLoginsError] = useState('');
+
+    const fetchTesterLoginsStatus = () => {
+        if (!isPredeterminedMode) return;
+        api.get('/predetermined-testers/logins-status')
+            .then(res => setTesterLoginsEnabled(!!res.data?.enabled))
+            .catch(err => setTesterLoginsError(err.response?.data?.message || err.message));
+    };
+
+    useEffect(() => {
+        if (activeSubTab === 'testers') {
+            fetchTesterLoginsStatus();
+        }
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [activeSubTab]);
+
+    const handleToggleTesterLogins = () => {
+        const nextEnabled = !testerLoginsEnabled;
+        setTesterLoginsBusy(true);
+        setTesterLoginsError('');
+        api.post('/predetermined-testers/logins', { enabled: nextEnabled })
+            .then(res => setTesterLoginsEnabled(!!res.data?.enabled))
+            .catch(err => setTesterLoginsError(err.response?.data?.message || err.message))
+            .finally(() => setTesterLoginsBusy(false));
+    };
+
     const fetchInstalledModules = () => {
         setModulesLoading(true);
         // Always bypasses config/modules.js's page-load cache: Layout.js/App.js
@@ -807,6 +838,42 @@ function PreferencesTab({ userData, accessiblePages = {} }) {
 
     const renderTestersSection = () => (
         <div>
+            <div style={{
+                display: 'flex', alignItems: 'center', gap: '14px', marginBottom: '20px',
+                padding: '12px 16px', backgroundColor: '#f8f9fa', border: '1px solid #dee2e6', borderRadius: '6px'
+            }}>
+                <label style={{ position: 'relative', display: 'inline-block', width: '46px', height: '26px', flexShrink: 0 }}>
+                    <input
+                        type="checkbox"
+                        checked={!!testerLoginsEnabled}
+                        disabled={testerLoginsBusy || testerLoginsEnabled === null}
+                        onChange={handleToggleTesterLogins}
+                        style={{ opacity: 0, width: 0, height: 0 }}
+                    />
+                    <span style={{
+                        position: 'absolute', inset: 0, borderRadius: '26px', transition: '0.2s',
+                        backgroundColor: testerLoginsEnabled ? '#28a745' : '#aaa',
+                        cursor: (testerLoginsBusy || testerLoginsEnabled === null) ? 'default' : 'pointer'
+                    }}>
+                        <span style={{
+                            position: 'absolute', top: '3px', left: testerLoginsEnabled ? '23px' : '3px',
+                            width: '20px', height: '20px', borderRadius: '50%', backgroundColor: 'white', transition: '0.2s'
+                        }} />
+                    </span>
+                </label>
+                <div>
+                    <div style={{ fontWeight: 'bold', fontSize: '14px' }}>
+                        Tester logins: {testerLoginsEnabled === null ? 'checking...' : (testerLoginsEnabled ? 'Open' : 'Closed')}
+                    </div>
+                    <div style={{ fontSize: '13px', color: '#666' }}>
+                        Turns sign-in on/off for every <code>tester###</code> account at once — nobody else's account is
+                        affected. Closed testers see "Account is not active" at login, exactly as a suspended account
+                        would.
+                    </div>
+                </div>
+            </div>
+            {testerLoginsError && <div style={{ color: '#dc3545', fontSize: '13px', marginBottom: '15px' }}>{testerLoginsError}</div>}
+
             <p style={{ color: '#666', fontSize: '14px', marginBottom: '15px' }}>
                 Bulk-create a batch of predetermined test accounts (<code>tester001</code>, <code>tester002</code>, ...)
                 and download them as a single Excel file — one row per account with its QR code (login link +

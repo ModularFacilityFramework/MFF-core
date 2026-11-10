@@ -32,13 +32,15 @@ async function generatePredeterminedUsers(pool, { count, role = DEFAULT_ROLE, ou
     }
 
     for (const { username, password, role: createdRole } of created) {
-        // The link itself has the username/password embedded in it (?username=...&password=...)
-        // so opening it logs the tester straight in - the plain username/password lines below
-        // it are only a fallback for a QR reader that shows/copies text instead of opening links.
+        // QR payload is the bare URL and nothing else - a phone's built-in scanner only
+        // offers to open a QR as a link when the whole payload is a valid URL; appending
+        // extra text makes most scanners show it as plain text instead of a tappable
+        // link. credentials.csv below already has username/password for anyone who needs
+        // to type them in by hand.
         const autoLoginUrl = buildAutoLoginUrl(loginUrl, username, password);
         await QRCode.toFile(
             path.join(outputDir, `${username}.png`),
-            `${autoLoginUrl}\nUsername: ${username}\nPassword: ${password}`,
+            autoLoginUrl,
             { width: 300, margin: 2 }
         );
         fs.appendFileSync(csvPath, `${username},${password},${createdRole}\n`);

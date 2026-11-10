@@ -51,13 +51,13 @@ async function buildTestersWorkbook(accounts, loginUrl) {
         sheet.getCell(`E${rowNumber}`).value = role;
         sheet.getCell(`F${rowNumber}`).value = '';
 
-        // The link itself logs the tester straight in - no form to fill in - with the
-        // plain username/password repeated below it only as a fallback for a QR reader
-        // that shows/copies text instead of opening the link.
-        const qrBuffer = await QRCode.toBuffer(
-            `${autoLoginUrl}\nUsername: ${username}\nPassword: ${password}`,
-            { width: 200, margin: 1 }
-        );
+        // The QR payload is the bare URL and nothing else - a phone camera's built-in
+        // scanner only offers to open a QR as a link when the whole payload is a valid
+        // URL; appending extra text (as this used to) makes most scanners show it as
+        // plain text instead and also lengthens the payload, shrinking the module size
+        // at a given image size. Username/password are already in their own columns for
+        // anyone who needs to type them in by hand.
+        const qrBuffer = await QRCode.toBuffer(autoLoginUrl, { width: 300, margin: 2 });
         const imageId = workbook.addImage({ buffer: qrBuffer, extension: 'png' });
         sheet.addImage(imageId, {
             tl: { col: 0, row: rowNumber - 1 },

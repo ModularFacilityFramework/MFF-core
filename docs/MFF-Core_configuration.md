@@ -28,7 +28,7 @@ Database
 Uploads
 - `UPLOADS_BASE_PATH` — external URL base for files
 - `UPLOAD_DIR_NAME` (default `uploads`) — private, authenticated, encrypted-at-rest uploads directory name under `App_backend/`
-- `PUBLIC_UPLOAD_DIR_NAME` (default `public-uploads`) — public, unauthenticated directory for the three branding assets (favicon, login logo, faculty logo), served at `/public-files`
+- `PUBLIC_UPLOAD_DIR_NAME` (default `public-uploads`) — public, unauthenticated directory for the three branding assets (favicon, login logo, faculty logo), served at `<API_BASE_PATH>/public-files` (nested under this deployment's own base path so it can't collide with another MFF-core deployment sharing the same Apache vhost)
 - `REACT_APP_UPLOADS_BASE_PATH`, `REACT_APP_FILE_DOWNLOAD_PATH` — frontend file-URL defaults, served via `/api/config`
 
 Frontend links and CORS

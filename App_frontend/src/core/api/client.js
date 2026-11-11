@@ -220,7 +220,9 @@ export function buildFileUrl(pathOrFilename) {
 
 /**
  * Build a URL for a public branding asset (favicon, login logo, faculty logo).
- * No authentication — served from the backend's public-uploads static directory.
+ * No authentication — served from the backend's public-uploads static directory, nested
+ * under this deployment's own apiBasePath (see index.js's app.use for /public-files) so
+ * it never collides with another MFF-core deployment sharing the same Apache vhost.
  * @param {string} pathOrFilename - A stored file_path/file_name, or bare filename
  * @returns {string}
  */
@@ -229,5 +231,6 @@ export function buildPublicAssetUrl(pathOrFilename) {
   const s = String(pathOrFilename).trim();
   if (!s || /^https?:\/\//i.test(s)) return s;
   const filename = s.split('/').pop();
-  return `/public-files/${filename}`;
+  const base = getBaseURL();
+  return `${base}/public-files/${filename}`;
 }

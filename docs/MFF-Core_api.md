@@ -125,7 +125,7 @@ GET /app-branding
 PUT /app-branding
 - Access: Protected, `developer`/`administrator` only (or `SUPERUSER_ROLE`)
 - Body: `{ faculty_logo_file_id?, favicon_file_id?, login_logo_file_id? }`
-- Sets the facility-wide app logo, browser-tab favicon, and login-page logo. Any file id given is copied into the public, unauthenticated `public-uploads/` directory (served at `/public-files/...`), since these assets render before login or via tags that can't send an auth header. Restricted to admin-capable roles because every user reads these back globally — an unrestricted write would let any logged-in user overwrite the whole facility's branding, not just their own.
+- Sets the facility-wide app logo, browser-tab favicon, and login-page logo. Any file id given is copied into the public, unauthenticated `public-uploads/` directory (served at `<API_BASE_PATH>/public-files/...`), since these assets render before login or via tags that can't send an auth header. Restricted to admin-capable roles because every user reads these back globally — an unrestricted write would let any logged-in user overwrite the whole facility's branding, not just their own.
 - Response: `{ success, faviconPath, facultyLogoPath, loginLogoPath }` — the resulting global values.
 
 GET /login-logo

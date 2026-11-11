@@ -133,7 +133,7 @@ Production only:
    | `LOG_LEVEL` | Log verbosity | `trace` \| `debug` \| `info` \| `warn` \| `error` \| `fatal`. Optional | `debug` in dev, `info` in prod if unset |
    | `ENABLE_METRICS` | Expose a Prometheus-format `/metrics` endpoint | `true`/`false`. Optional | `false` |
    | `UPLOAD_DIR_NAME` | Directory (under `App_backend/`) for private, authenticated, encrypted-at-rest uploads | Optional, defaults to `uploads` | `uploads` |
-   | `PUBLIC_UPLOAD_DIR_NAME` | Directory (under `App_backend/`) for public branding assets (favicon, login logo, faculty logo), served at `/public-files` | Optional, defaults to `public-uploads` | `public-uploads` |
+   | `PUBLIC_UPLOAD_DIR_NAME` | Directory (under `App_backend/`) for public branding assets (favicon, login logo, faculty logo), served at `<API_BASE_PATH>/public-files` | Optional, defaults to `public-uploads` | `public-uploads` |
    | `DATA_ENCRYPTION_KEY` | AES-256-GCM key encrypting MFA secrets and private file contents at rest | Must be exactly 32 bytes, base64 or hex encoded. No fallback — the app refuses to start without a valid key. **Back this up** — losing it makes every already-encrypted file permanently unrecoverable | `openssl rand -base64 32` |
    | `JWT_ACCESS_SECRET` | Access token signing secret | Required — the app refuses to start without it, in every environment | `openssl rand -base64 48` |
    | `JWT_REFRESH_SECRET` | Refresh token signing secret | Required — same as above | `openssl rand -base64 48` |
@@ -198,14 +198,13 @@ Run from the repo root — it reads `PUBLIC_URL_PATH` from `App_backend/.env` au
 Edit your HTTPS vhost (typically `/etc/apache2/sites-available/yourdomain-ssl.conf`) and add, inside `<VirtualHost *:443>`:
 
 ```apache
-# Backend API
+# Backend API — public branding assets (favicon, login logo, faculty logo) are served
+# by the backend at <API_BASE_PATH>/public-files, so this one rule covers both; no
+# separate ProxyPass is needed for them. (On a server hosting more than one MFF-core
+# deployment, each must have its own distinct API_BASE_PATH for exactly this reason —
+# a bare, unprefixed /public-files could only ever be routed to one of them.)
 ProxyPass /api http://localhost:BACKEND_PORT/api
 ProxyPassReverse /api http://localhost:BACKEND_PORT/api
-
-# Public branding assets (favicon, login logo, faculty logo) — served by the
-# backend at a fixed path outside API_BASE_PATH, not under /api
-ProxyPass /public-files http://localhost:BACKEND_PORT/public-files
-ProxyPassReverse /public-files http://localhost:BACKEND_PORT/public-files
 
 # Frontend — static build, served directly by Apache (no proxy, no Node process)
 Alias / /path/to/mff-core/App_frontend/build/
@@ -309,7 +308,7 @@ sudo journalctl -u mff-core-backend -n 100 --no-pager
 
 **Production: routes other than `/` 404 on refresh, or reload lands on Apache's default page instead of the app:** either the `FallbackResource` directive is missing from the `<Directory>` block, or it doesn't match your `Alias` prefix. Deployed under a subpath? `FallbackResource` must repeat it (`/mff-core/index.html`, not `/index.html`) — it resolves from the server root, not from the aliased directory, so a mismatch here silently falls through to whatever's actually at the server root (often Apache's own default welcome page).
 
-**Production: branding images/logos broken:** confirm the `/public-files` `ProxyPass` block is present — it's easy to miss since it's outside `API_BASE_PATH` and wasn't in earlier versions of this doc.
+**Production: branding images/logos broken:** `/public-files` is served at `<API_BASE_PATH>/public-files`, so it's covered by the same `ProxyPass` as the rest of the API — no separate rule needed. If this server hosts more than one MFF-core deployment behind the same vhost, confirm each one has a genuinely distinct `API_BASE_PATH`; two deployments sharing one would collide here too.
 
 ## Architecture
 

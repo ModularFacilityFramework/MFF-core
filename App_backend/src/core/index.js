@@ -79,6 +79,16 @@ initializeUploadsDirectory()
 
 // Initialize and serve the public (unauthenticated) uploads directory — branding
 // assets only (favicon, login logo, faculty logo). Never put private files here.
+//
+// Mounted under this deployment's own apiBasePath, not at the bare server root. A
+// server hosting more than one MFF-core deployment behind one Apache vhost (several
+// checkouts, each with its own subpath API_BASE_PATH, same pattern as /pandda2-inspect)
+// can only have ONE unambiguous proxy rule for an unprefixed path like plain
+// /public-files - so it inevitably routes to just one of them, and every other
+// deployment's branding assets silently 404 forever, no matter what's on their disk.
+// Nesting this under apiBasePath means it's automatically covered by whatever proxy
+// rule already forwards that deployment's own API calls (which, by construction, is
+// already unique per deployment) - no separate Apache rule needed at all anymore.
 initializePublicUploadsDirectory()
     .then(() => {
         console.log('Public uploads directory initialized');
@@ -86,7 +96,7 @@ initializePublicUploadsDirectory()
     .catch((err) => {
         console.error('Error initializing public uploads directory:', err);
     });
-app.use('/public-files', express.static(getPublicUploadsDir()));
+app.use(`${config.apiBasePath}/public-files`, express.static(getPublicUploadsDir()));
 
 // Apply routes
 app.use(`${config.apiBasePath}/auth`, authRoutes);

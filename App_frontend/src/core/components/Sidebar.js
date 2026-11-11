@@ -1,6 +1,6 @@
-import React from 'react';
+import React, { useEffect, useState } from 'react';
 import { useNavigate, useLocation } from 'react-router-dom';
-import { buildFileUrl } from '../api/client';
+import api, { buildFileUrl } from '../api/client';
 import { getMenuPages, getDashboardTabs, isPageAllowed } from '../moduleSlots';
 import { nsKey } from '../config/storageKeys';
 import styles from '../styles/Sidebar.module.css';
@@ -16,6 +16,32 @@ const normalizePath = (val) => {
 function Sidebar({ userData, isDeveloper, activeModules, viewAsRole, setViewAsRole, viewAsUser, setViewAsUser, availableRoles, allUsers }) {
     const navigate = useNavigate();
     const location = useLocation();
+
+    // This viewer's own profile picture - lazy-initialized from localStorage (already a
+    // built URL) only so there's something to paint before the fetch below resolves; the
+    // fetch is what makes it show up even when this is the first page this session has
+    // rendered, instead of depending on PreferencesTab having already run once to
+    // populate that cache.
+    const [userImageUrl, setUserImageUrl] = useState(() => buildFileUrl(normalizePath(localStorage.getItem(nsKey('userImage')))));
+
+    useEffect(() => {
+        let cancelled = false;
+        api.get('/user-preferences')
+            .then((res) => {
+                if (cancelled) return;
+                const path = res.data?.user_image_path;
+                if (path) {
+                    const url = buildFileUrl(path);
+                    localStorage.setItem(nsKey('userImage'), url);
+                    setUserImageUrl(url);
+                } else {
+                    localStorage.removeItem(nsKey('userImage'));
+                    setUserImageUrl('');
+                }
+            })
+            .catch((err) => console.error('Error loading profile picture:', err));
+        return () => { cancelled = true; };
+    }, []);
 
     const menuPages = getMenuPages().filter(page => {
         const mod = activeModules.find(m => m.id === page.moduleId);
@@ -56,9 +82,9 @@ function Sidebar({ userData, isDeveloper, activeModules, viewAsRole, setViewAsRo
         }}>
             <div style={{ textAlign: 'center', marginBottom: '10px' }}>
                 {/* User Image */}
-                {buildFileUrl(normalizePath(localStorage.getItem(nsKey('userImage')))) ? (
+                {userImageUrl ? (
                     <img
-                        src={buildFileUrl(normalizePath(localStorage.getItem(nsKey('userImage'))))}
+                        src={userImageUrl}
                         alt="User Profile"
                         style={{
                             width: '40px',
@@ -82,7 +108,7 @@ function Sidebar({ userData, isDeveloper, activeModules, viewAsRole, setViewAsRo
                     borderRadius: '50%',
                     backgroundColor: '#007bff',
                     color: 'white',
-                    display: localStorage.getItem(nsKey('userImage')) ? 'none' : 'flex',
+                    display: userImageUrl ? 'none' : 'flex',
                     alignItems: 'center',
                     justifyContent: 'center',
                     fontSize: '14px',

@@ -41,6 +41,12 @@ function Layout({ userData, onLogout }) {
     const [viewAsUser, setViewAsUser] = useState('');
     const [allUsers, setAllUsers] = useState([]);
     const [availableRoles, setAvailableRoles] = useState([]);
+    // Facility-wide header logo - hydrated from GET /app-branding below, not from this
+    // viewer's own preferences. Lazy-initialized from localStorage (already a built URL,
+    // see nsKey('facultyLogo')) only so there's something to paint before that fetch
+    // resolves; the fetch below is what keeps it correct for a user who never set it
+    // themselves.
+    const [facultyLogoUrl, setFacultyLogoUrl] = useState(() => normalizePath(localStorage.getItem(nsKey('facultyLogo'))));
 
     const isDeveloper = userData?.roles?.some(role =>
         (typeof role === 'string' ? role : role.role) === 'developer'
@@ -62,9 +68,13 @@ function Layout({ userData, onLogout }) {
             });
     }, []);
 
-    // Load custom favicon if saved
+    // Load facility-wide branding: browser-tab favicon and the header logo. These are
+    // facility settings an admin sets once for everyone (GET /app-branding, public,
+    // unauthenticated), not this viewer's own preferences - fetching the viewer's own
+    // GET /user-preferences here used to mean nobody but the admin who personally set it
+    // on their own account ever actually saw it.
     useEffect(() => {
-        const updateFavicon = (url) => {
+        const updateFaviconLink = (url) => {
             const existingLinks = document.querySelectorAll('link[rel*="icon"]');
             existingLinks.forEach(link => link.remove());
 
@@ -79,28 +89,40 @@ function Layout({ userData, onLogout }) {
             document.head.appendChild(appleLink);
         };
 
-        const loadFavicon = async () => {
+        const loadBranding = async () => {
             try {
                 const cachedFavicon = localStorage.getItem(nsKey('faviconUrl'));
                 if (cachedFavicon) {
-                    updateFavicon(cachedFavicon);
+                    updateFaviconLink(cachedFavicon);
                 }
 
-                const response = await api.get('/user-preferences');
-                if (response.data?.favicon_path) {
-                    const url = buildPublicAssetUrl(response.data.favicon_path);
+                const response = await api.get('/app-branding');
+                const data = response.data || {};
 
+                if (data.faviconPath) {
+                    const url = buildPublicAssetUrl(data.faviconPath);
                     if (url !== cachedFavicon) {
                         localStorage.setItem(nsKey('faviconUrl'), url);
-                        updateFavicon(url);
+                        updateFaviconLink(url);
                     }
+                } else {
+                    localStorage.removeItem(nsKey('faviconUrl'));
+                }
+
+                if (data.facultyLogoPath) {
+                    const url = buildPublicAssetUrl(data.facultyLogoPath);
+                    localStorage.setItem(nsKey('facultyLogo'), url);
+                    setFacultyLogoUrl(url);
+                } else {
+                    localStorage.removeItem(nsKey('facultyLogo'));
+                    setFacultyLogoUrl('');
                 }
             } catch (err) {
-                console.error('Error loading favicon:', err);
+                console.error('Error loading app branding:', err);
             }
         };
 
-        loadFavicon();
+        loadBranding();
     }, []);
 
     // Fetch active modules (module registry) — [] when none are installed
@@ -209,9 +231,9 @@ function Layout({ userData, onLogout }) {
             <header className={styles.appHeader}>
                 <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
                     {/* Faculty Logo in top left */}
-                    {buildPublicAssetUrl(normalizePath(localStorage.getItem(nsKey('facultyLogo')))) ? (
+                    {facultyLogoUrl ? (
                         <img
-                            src={buildPublicAssetUrl(normalizePath(localStorage.getItem(nsKey('facultyLogo'))))}
+                            src={facultyLogoUrl}
                             alt="Faculty Logo"
                             style={{
                                 height: '24px',

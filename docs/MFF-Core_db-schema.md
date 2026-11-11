@@ -58,7 +58,7 @@ Normalized many-to-many between users and roles — `role_id` is a foreign key, 
 ### setup_user_preferences
 - id BIGINT PK
 - user_id BIGINT UNIQUE NOT NULL REFERENCES setup_users(id) ON DELETE CASCADE
-- faculty_logo_file_id, user_image_file_id, favicon_file_id, login_logo_file_id BIGINT NULL (reference `core_file_uploads(id)` informally — not FK-constrained, since favicon/login_logo/faculty_logo may point at files copied into the public, non-database-tracked `public-uploads/` directory)
+- faculty_logo_file_id, user_image_file_id, favicon_file_id, login_logo_file_id BIGINT NULL (reference `core_file_uploads(id)` informally — not FK-constrained, since favicon/login_logo/faculty_logo may point at files copied into the public, non-database-tracked `public-uploads/` directory). Despite living on this per-user table, faculty_logo/favicon/login_logo are facility-wide settings, not personal preferences — they're only ever written via `PUT /app-branding` (admin-only) and read back globally via `GET /app-branding`/`GET /login-logo` (whichever row most recently set that field wins), never via this table's own per-user routes. Only `user_image_file_id` is genuinely per-user.
 - theme VARCHAR(32) DEFAULT 'light'
 - language VARCHAR(8) DEFAULT 'en'
 - notifications TINYINT(1) DEFAULT 1

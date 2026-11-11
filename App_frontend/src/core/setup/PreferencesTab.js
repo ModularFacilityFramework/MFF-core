@@ -102,11 +102,36 @@ function PreferencesTab({ userData, accessiblePages = {} }) {
             const response = await api.get('/user-preferences');
             const prefs = response.data;
 
+            // Faculty logo / favicon / login logo are facility-wide branding, not this
+            // viewer's own preferences (see GET /app-branding, GET /login-logo on the
+            // backend) - fetched separately here so the Appearance tab shows what's
+            // actually active for everyone, not just whatever this admin's own
+            // setup_user_preferences row happens to hold (which may be nothing, even
+            // while a different admin's branding is the one actually live).
+            let branding = { faviconPath: null, facultyLogoPath: null };
+            let loginLogoPath = null;
+            try {
+                const brandingRes = await api.get('/app-branding');
+                branding = brandingRes.data || branding;
+            } catch (brandingErr) {
+                console.error('Error fetching app branding:', brandingErr);
+            }
+            try {
+                const loginLogoRes = await api.get('/login-logo');
+                loginLogoPath = loginLogoRes.data?.loginLogoPath || null;
+            } catch (loginLogoErr) {
+                console.error('Error fetching login logo:', loginLogoErr);
+            }
+
             setPreferences({
-                faculty_logo_file_id: prefs.faculty_logo_file_id,
+                // Not sourced from prefs.*_file_id: that's this viewer's own row, which has
+                // no reliable relationship to which file is globally active (see the
+                // branding fetch above) - the dropdowns below start unselected and only
+                // reflect a file actually picked this session (handleFileSelection).
+                faculty_logo_file_id: null,
                 user_image_file_id: prefs.user_image_file_id,
-                favicon_file_id: prefs.favicon_file_id,
-                login_logo_file_id: prefs.login_logo_file_id,
+                favicon_file_id: null,
+                login_logo_file_id: null,
                 theme: prefs.theme || 'light',
                 language: prefs.language || 'en',
                 notifications: prefs.notifications !== undefined ? prefs.notifications : true,
@@ -127,8 +152,8 @@ function PreferencesTab({ userData, accessiblePages = {} }) {
             setFavicon('');
             setLoginLogo('');
 
-            if (prefs.faculty_logo_path) {
-                const url = buildPublicAssetUrl(prefs.faculty_logo_path);
+            if (branding.facultyLogoPath) {
+                const url = buildPublicAssetUrl(branding.facultyLogoPath);
                 setFacultyLogo(url);
                 localStorage.setItem(nsKey('facultyLogo'), url);
             }
@@ -139,15 +164,15 @@ function PreferencesTab({ userData, accessiblePages = {} }) {
                 localStorage.setItem(nsKey('userImage'), url);
             }
 
-            if (prefs.favicon_path) {
-                const url = buildPublicAssetUrl(prefs.favicon_path);
+            if (branding.faviconPath) {
+                const url = buildPublicAssetUrl(branding.faviconPath);
                 setFavicon(url);
                 localStorage.setItem(nsKey('faviconUrl'), url);
                 updateFavicon(url);
             }
 
-            if (prefs.login_logo_path) {
-                const url = buildPublicAssetUrl(prefs.login_logo_path);
+            if (loginLogoPath) {
+                const url = buildPublicAssetUrl(loginLogoPath);
                 setLoginLogo(url);
                 localStorage.setItem(nsKey('loginLogoUrl'), url);
             }
@@ -207,8 +232,18 @@ function PreferencesTab({ userData, accessiblePages = {} }) {
 
             setPreferences(updatedPreferences);
 
-            // Auto-save the preference
-            await savePreferences(updatedPreferences);
+            // Auto-save the preference. Facility-wide branding (faculty/favicon/login)
+            // goes through the admin-only /app-branding endpoint, never /user-preferences
+            // - see saveAppBranding's own comment for why.
+            if (type === 'faculty' || type === 'favicon' || type === 'login') {
+                await saveAppBranding({
+                    faculty_logo_file_id: updatedPreferences.faculty_logo_file_id,
+                    favicon_file_id: updatedPreferences.favicon_file_id,
+                    login_logo_file_id: updatedPreferences.login_logo_file_id
+                });
+            } else {
+                await savePreferences(updatedPreferences);
+            }
 
             // Trigger a page refresh to update the dashboard (except for favicon and login logo)
             if (type !== 'favicon' && type !== 'login') {
@@ -244,12 +279,39 @@ function PreferencesTab({ userData, accessiblePages = {} }) {
 
         setPreferences(updatedPreferences);
 
-        // Auto-save the preference
-        await savePreferences(updatedPreferences);
+        // Auto-save the preference (see handleFileSelection's comment above re: branding)
+        if (type === 'faculty' || type === 'favicon' || type === 'login') {
+            await saveAppBranding({
+                faculty_logo_file_id: updatedPreferences.faculty_logo_file_id,
+                favicon_file_id: updatedPreferences.favicon_file_id,
+                login_logo_file_id: updatedPreferences.login_logo_file_id
+            });
+        } else {
+            await savePreferences(updatedPreferences);
+        }
 
         // Trigger a page refresh to update the dashboard (except for favicon and login logo)
         if (type !== 'favicon' && type !== 'login') {
             window.location.reload();
+        }
+    };
+
+    // Facility-wide branding (app logo, favicon, login logo) - restricted server-side to
+    // admin-capable roles, since every user reads these back globally (GET /app-branding,
+    // GET /login-logo), not just the person who set them.
+    const saveAppBranding = async (branding) => {
+        try {
+            await api.put('/app-branding', branding);
+            setError('');
+            return true;
+        } catch (err) {
+            if (err.response?.status === 403) {
+                setError('Only administrators can change the app logo, favicon, or login logo.');
+            } else {
+                setError('Failed to save branding. Please try again.');
+            }
+            console.error('Error saving app branding:', err);
+            return false;
         }
     };
 

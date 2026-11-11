@@ -301,7 +301,15 @@ function PreferencesTab({ userData, accessiblePages = {} }) {
     // GET /login-logo), not just the person who set them.
     const saveAppBranding = async (branding) => {
         try {
-            await api.put('/app-branding', branding);
+            const res = await api.put('/app-branding', branding);
+            if (res.data?.copyErrors?.length) {
+                // The ids saved fine, but the server could not publish the actual file into
+                // the public uploads directory it's served from - the preview here would be
+                // lying if it showed success. getMostRecentBrandingFile's self-heal retries
+                // this on the next load, but say so now rather than pretending it worked.
+                setError(`Saved, but the selected file could not be published (${res.data.copyErrors.join(', ')}) - it may still appear broken until this is retried.`);
+                return false;
+            }
             setError('');
             return true;
         } catch (err) {

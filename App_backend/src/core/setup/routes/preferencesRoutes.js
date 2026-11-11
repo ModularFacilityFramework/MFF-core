@@ -1,8 +1,10 @@
 const express = require('express');
 const router = express.Router();
+const fs = require('fs');
+const path = require('path');
 const pool = require('../../config/database');
 const { authenticateToken, checkRole } = require('../../middleware/auth');
-const { copyToPublicUploads } = require('../../services/fileService');
+const { copyToPublicUploads, getPublicUploadsDir } = require('../../services/fileService');
 
 // faculty_logo_file_id/favicon_file_id/login_logo_file_id are facility-wide branding,
 // not personal preferences, even though (no-migrations constraint) they're still stored
@@ -196,6 +198,27 @@ router.put('/user-preferences', authenticateToken, async (req, res) => {
   }
 });
 
+// Self-heals a gap where a branding file's id was saved onto a setup_user_preferences
+// row (so GET /app-branding or /login-logo resolves to it) but the actual copy into
+// public-uploads/ never completed - e.g. PUT /app-branding's own copy attempt failed
+// (decrypt error on a legacy/orphaned file, disk issue, ...) and was only logged, never
+// surfaced, or the file was selected back when PUT /user-preferences did this same copy
+// under the old per-user design. Without this, a branding selection can look saved
+// (the DB id is set, the GET route returns a path) while the asset 404s forever, with no
+// way to notice short of re-selecting the exact same file. Cheap: only touches disk when
+// the public copy is actually missing.
+async function ensurePublishedToPublicUploads(filename) {
+  if (!filename) return;
+  const dest = path.join(getPublicUploadsDir(), filename);
+  if (fs.existsSync(dest)) return;
+  try {
+    await copyToPublicUploads(filename);
+    console.log(`Self-healed missing public copy of branding asset: ${filename}`);
+  } catch (err) {
+    console.error(`Failed to self-heal public copy of ${filename}:`, err);
+  }
+}
+
 // GET /login-logo - public endpoint to fetch login logo (no auth required)
 router.get('/login-logo', async (req, res) => {
   let conn;
@@ -219,6 +242,8 @@ router.get('/login-logo', async (req, res) => {
       return res.json({ loginLogoUrl: null });
     }
 
+    await ensurePublishedToPublicUploads(rows[0].login_logo_filename);
+
     const filename = String(rows[0].login_logo_path).split('/').pop();
     return res.json({
       loginLogoUrl: filename,
@@ -239,14 +264,16 @@ router.get('/login-logo', async (req, res) => {
 // the favicon never affects which row "wins" for the faculty logo).
 async function getMostRecentBrandingFile(conn, fileIdColumn) {
   const rows = await conn.query(`
-    SELECT f.file_path AS path
+    SELECT f.file_path AS path, f.file_name AS filename
     FROM setup_user_preferences up
     LEFT JOIN core_file_uploads f ON up.${fileIdColumn} = f.id
     WHERE up.${fileIdColumn} IS NOT NULL
     ORDER BY up.updated_at DESC
     LIMIT 1
   `);
-  return rows.length ? rows[0].path : null;
+  if (!rows.length || !rows[0].path) return null;
+  await ensurePublishedToPublicUploads(rows[0].filename);
+  return rows[0].path;
 }
 
 // GET /app-branding - public, unauthenticated: the facility-wide favicon and app/header
@@ -299,8 +326,13 @@ router.put('/app-branding', authenticateToken, checkRole(BRANDING_ROLES), async 
       `, [req.user.id, faculty_logo_file_id || null, favicon_file_id || null, login_logo_file_id || null]);
     }
 
-    // Copy any newly-set branding assets into the public (unauthenticated) uploads directory
+    // Copy any newly-set branding assets into the public (unauthenticated) uploads
+    // directory. A failure here is also caught (and retried) by getMostRecentBrandingFile
+    // below via ensurePublishedToPublicUploads - tracked separately here too so the
+    // response can tell the admin outright if a file could not be published, instead of
+    // silently reporting success while the asset 404s.
     const ids = { faculty_logo_file_id, favicon_file_id, login_logo_file_id };
+    const copyErrors = [];
     for (const field of Object.keys(ids)) {
       const id = ids[field];
       if (!id) continue;
@@ -309,6 +341,7 @@ router.put('/app-branding', authenticateToken, checkRole(BRANDING_ROLES), async 
         if (rows.length) await copyToPublicUploads(rows[0].file_name);
       } catch (copyErr) {
         console.error(`Failed to copy ${field} to public uploads:`, copyErr);
+        copyErrors.push(field);
       }
     }
 
@@ -317,7 +350,7 @@ router.put('/app-branding', authenticateToken, checkRole(BRANDING_ROLES), async 
       getMostRecentBrandingFile(conn, 'faculty_logo_file_id'),
       getMostRecentBrandingFile(conn, 'login_logo_file_id')
     ]);
-    return res.json({ success: true, faviconPath, facultyLogoPath, loginLogoPath });
+    return res.json({ success: copyErrors.length === 0, copyErrors, faviconPath, facultyLogoPath, loginLogoPath });
   } catch (err) {
     console.error('Error updating app branding:', err);
     return res.status(500).json({ error: 'Failed to update app branding' });

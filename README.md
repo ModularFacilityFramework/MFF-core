@@ -13,7 +13,7 @@ MFF-core is the minimum required to run any MFF deployment: authentication, user
 ├── App_backend/                # Node.js/Express backend API
 ├── App_frontend/               # React frontend application
 ├── services/                   # systemd service files for deployment
-├── docs/                       # Additional documentation
+├── docs -> ../MFF-docs/docs    # Link only — all documentation lives in the separate MFF-docs repo
 └── README.md                   # This file
 ```
 
@@ -330,15 +330,18 @@ sudo journalctl -u mff-core-backend -n 100 --no-pager
 
 - [Backend README](App_backend/README.md) - Backend API documentation and setup
 - [Frontend README](App_frontend/README.md) - Frontend development guide
-- [API Documentation](docs/MFF-Core_api.md) - Complete API reference
-- [Database Schema](docs/MFF-Core_db-schema.md) - Database tables, naming convention, and relationships
-- [Configuration Reference](docs/MFF-Core_configuration.md) - Every environment variable, in detail
-- [Developer Setup](docs/MFF-Core_dev-setup.md) - Local dev environment, linting, tests
-- [Administrator Guide](docs/MFF-Core_admin-guide.md) - Managing users, roles, and day-to-day operation
-- [User Guide](docs/MFF-Core_user-guide.md) - End-user walkthrough
-- [Backup & Recovery](docs/MFF-Core_backup-recovery.md) - Database and file backup scripts
-- [Troubleshooting](docs/MFF-Core_troubleshooting.md) - Common issues and fixes
-- [Release Process](docs/MFF-Core_release-process.md) - Versioning and release steps
+
+All other documentation lives in the separate `MFF-docs` repo, not in this one. `docs` in this repo is only a link to `../MFF-docs/docs`, so it resolves once `MFF-docs` is checked out alongside this repo (in the same parent folder); without that checkout the link points nowhere. MFF-core's own files there:
+
+- `docs/MFF-Core_api.md` - API Documentation: complete API reference
+- `docs/MFF-Core_db-schema.md` - Database Schema: database tables, naming convention, and relationships
+- `docs/MFF-Core_configuration.md` - Configuration Reference: every environment variable, in detail
+- `docs/MFF-Core_dev-setup.md` - Developer Setup: local dev environment, linting, tests
+- `docs/MFF-Core_admin-guide.md` - Administrator Guide: managing users, roles, and day-to-day operation
+- `docs/MFF-Core_user-guide.md` - User Guide: end-user walkthrough
+- `docs/MFF-Core_backup-recovery.md` - Backup & Recovery: database and file backup scripts
+- `docs/MFF-Core_troubleshooting.md` - Troubleshooting: common issues and fixes
+- `docs/MFF-Core_release-process.md` - Release Process: versioning and release steps
 
 ## Changelog
 

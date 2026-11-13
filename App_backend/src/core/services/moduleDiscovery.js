@@ -61,6 +61,17 @@ async function discoverModules({ forceRefresh = false } = {}) {
             r.name.toLowerCase().startsWith(MODULE_REPO_PREFIX.toLowerCase())
         );
 
+        // Concrete numbers, not a guess - this is what actually distinguishes
+        // "the token can't see all the repos" (totalReposSeen is too low) from
+        // "the prefix filter excluded real repos" (totalReposSeen is right but
+        // matchedModuleRepos is short) from "manifests failed" (covered by the
+        // per-repo 'Skipped module repo' log below).
+        console.log(
+            `moduleDiscovery: token can see ${repos.length} repo(s) in ${GITHUB_ORG} total, ` +
+            `${moduleRepos.length} match the '${MODULE_REPO_PREFIX}' prefix: ` +
+            `[${moduleRepos.map((r) => r.name).join(', ')}]`
+        );
+
         const modules = await Promise.all(moduleRepos.map(async (r) => {
             try {
                 const manifest = await fetchManifest(r.name);

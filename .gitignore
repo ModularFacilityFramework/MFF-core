@@ -69,3 +69,8 @@ App_frontend/build.next/
 App_frontend/build.prev/
 App_backend/.module-job.json
 App_backend/.module-job.json.tmp
+
+# Claude Code files - local to this machine, never committed
+CLAUDE.md
+CLAUDE.local.md
+.claude/

@@ -17,19 +17,28 @@ App_frontend/
 │       │   └── client.js          # Axios instance; auth header, token refresh, file URL builders
 │       ├── components/
 │       │   ├── ErrorBoundary.js
-│       │   └── ProtectedRoute.js
+│       │   ├── Layout.js
+│       │   ├── ProtectedRoute.js
+│       │   └── Sidebar.js         # Left-hand navigation
 │       ├── config/
-│       │   └── appConfig.js       # Fetches config from /api/config at startup
+│       │   ├── appConfig.js       # Fetches config from /api/config at startup
+│       │   ├── modules.js         # Fetches the active module list from /api/modules
+│       │   └── storageKeys.js
 │       ├── context/
 │       │   └── AuthContext.js     # Auth state, login/logout/MFA flow
 │       ├── hooks/
+│       │   ├── useModuleAccess.js
 │       │   └── useRoles.js
 │       ├── styles/
-│       │   └── AppLayout.module.css
+│       │   ├── AppLayout.module.css
+│       │   └── Sidebar.module.css
+│       ├── moduleLoader.js
+│       ├── moduleSlots.js         # registerDashboardTab / registerMenuPage for modules
 │       ├── App.js                 # Root component, router
 │       ├── Dashboard.js
 │       ├── LoginPage.js           # Includes MFA challenge screen
 │       ├── RegisterPage.js        # Includes post-registration MFA setup
+│       ├── ForceMfaSetup.js       # Mandatory MFA enrollment screen
 │       ├── ResetPasswordPage.js
 │       ├── AnnouncementsTab.js
 │       ├── Tickets.js
@@ -42,7 +51,8 @@ App_frontend/
 │           ├── UserTab.js
 │           ├── UsersManagement.js
 │           ├── GroupsTab.js
-│           └── PreferencesTab.js  # Includes MFA management (Security tab)
+│           ├── PreferencesTab.js  # Includes MFA management (Security tab)
+│           └── access/            # Module access editor (AccessEditor.js, AccessSummary.js, types.js)
 ├── package.json
 └── README.md
 ```

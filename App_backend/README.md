@@ -1,6 +1,6 @@
 # Backend
 
-Node.js/Express backend for MFF-core, following a modular architecture: config, middleware, models, routes, services.
+Node.js/Express backend for MFF-core, following a modular architecture: config, middleware, routes, services.
 
 ## Project Structure
 
@@ -11,7 +11,9 @@ App_backend/
 ├── install/
 │   ├── schema.sql             # Canonical database schema — no migrations, this is the single source of truth
 │   ├── setup-database.js      # Creates the database/user and imports schema.sql
-│   └── create-admin-user.js   # Interactive first admin creation
+│   ├── setup-provisioner.js   # One-time setup of the account that provisions module databases
+│   ├── create-admin-user.js   # Interactive first admin creation
+│   └── generate-predetermined-users.js
 ├── src/
 │   └── core/
 │       ├── config/
@@ -40,19 +42,29 @@ App_backend/
 │       │       ├── mfaRoutes.js
 │       │       ├── groupsRoutes.js
 │       │       ├── preferencesRoutes.js
-│       │       └── pageAccessRoutes.js
+│       │       ├── pageAccessRoutes.js
+│       │       ├── modulesManagementRoutes.js   # Install/Update/Remove modules
+│       │       ├── databaseManagementRoutes.js
+│       │       └── predeterminedTestersRoutes.js
 │       ├── services/
 │       │   ├── cache.js
 │       │   ├── cryptoService.js  # AES-256-GCM encryption (secrets + file contents)
 │       │   ├── emailService.js
 │       │   ├── fileService.js
 │       │   ├── jwtService.js
-│       │   └── logger.js
+│       │   ├── logger.js
+│       │   ├── coreEnvService.js, dbOpsService.js, schemaSyncService.js
+│       │   ├── rolesService.js, usersService.js, predeterminedUsers.js, workspaceService.js
+│       │   └── module*.js        # Module support: moduleRegistry, moduleLoader, moduleBridge,
+│       │                         # moduleDiscovery, moduleManifestFetcher, moduleConfigService,
+│       │                         # moduleAccessService, moduleDatabaseProvisioner, moduleFinalizeJob
 │       ├── templates/
 │       │   └── emailTemplates.js
 │       ├── utils/
+│       │   ├── emailLinks.js
 │       │   └── validator.js
 │       └── index.js              # Application entry point
+├── tests/                    # Jest tests (`npm test`)
 ├── uploads/                  # Private, authenticated, encrypted-at-rest file storage
 ├── public-uploads/           # Public, unauthenticated branding assets (favicon, logos)
 ├── .env.example
@@ -70,9 +82,11 @@ App_backend/
 
 ## Database
 
-One MariaDB database, shared by core and every installed module. `install/schema.sql` is the single source of truth for every table — there are no migrations; changing the schema means editing `schema.sql` directly.
+Core has its own MariaDB database (`DB_NAME` in `.env`). `install/schema.sql` is the single source of truth for every core table — there are no migrations; changing the schema means editing `schema.sql` directly.
 
-Every core table is prefixed `core_` or `setup_`, matching the same domain split as the route files above (`setup_users`, `setup_roles`, `core_tickets`, `core_file_uploads`, etc.). A module prefixes its own tables with its module ID (e.g. `chem_`, `slurm_`) and ships its own one-time setup script. See `MFF-Core_db-schema.md` (in the `MFF-docs` repo — see [Further Documentation](#further-documentation)) for the full table list, columns, and relationships.
+Each installed module gets its own separate database and database user (`mff_module_<id>`), never shared with core's database or another module's. Install/Update on Preferences → Modules provisions it automatically and applies the module's own `db/schema.sql`, using the provisioning account (`DB_PROVISION_USER`/`DB_PROVISION_PASSWORD` in `.env`) that `install/setup-provisioner.js` sets up once per deployment. A module has no `.env` of its own: it gets its database credentials through `coreApi.getModuleConfig()`. Details are in `MFF-Core_module-database-provisioning.md` (in the `MFF-docs` repo).
+
+Every core table is prefixed `core_` or `setup_`, matching the same domain split as the route files above (`setup_users`, `setup_roles`, `core_tickets`, `core_file_uploads`, etc.). A module conventionally prefixes its own tables with its module ID (e.g. `chem_`, `slurm_`); that is a consistency convention only, since the separate database is what keeps modules apart. See `MFF-Core_db-schema.md` (in the `MFF-docs` repo — see [Further Documentation](#further-documentation)) for the full table list, columns, and relationships.
 
 ## API Endpoints
 

@@ -1,1 +1,0 @@
-../../MFF-Module-Pandda2.inspect/own-docs/MFF-Module-Pandda2Inspect_config.md

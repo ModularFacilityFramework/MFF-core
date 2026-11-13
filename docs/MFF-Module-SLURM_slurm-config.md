@@ -1,1 +1,0 @@
-../../MFF-Module-SLURM/own-docs/MFF-Module-SLURM_slurm-config.md

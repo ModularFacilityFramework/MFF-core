@@ -1,1 +1,0 @@
-../../MFF-Module-Doppio/own-docs/MFF-Module-Doppio_config.md

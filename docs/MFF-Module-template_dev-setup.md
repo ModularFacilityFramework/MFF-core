@@ -1,1 +1,0 @@
-../../MFF-Module-template/own-docs/MFF-Module-template_dev-setup.md

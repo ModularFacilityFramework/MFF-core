@@ -1,1 +1,0 @@
-../../MFF-Module-ABCFold/own-docs/MFF-Module_ABCFold_dev-setup.md

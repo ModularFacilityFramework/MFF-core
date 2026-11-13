@@ -2,7 +2,6 @@ const express = require('express');
 const router = express.Router();
 const pool = require('../config/database');
 const { authenticateToken } = require('../middleware/auth');
-const { param } = require('express-validator');
 
 // GET /notifications (list latest, unread first)
 router.get('/', authenticateToken, async (req, res) => {

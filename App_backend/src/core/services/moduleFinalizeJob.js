@@ -111,6 +111,8 @@ function createFinalizeJob(deps = {}) {
     function addLog(text) {
         for (const line of String(text).split('\n')) {
             if (line.trim() === '') continue;
+            // Strips ANSI colour codes from build output - the control character is the point.
+            // eslint-disable-next-line no-control-regex
             current.log.push(line.replace(/\u001b\[[0-9;]*m/g, '').slice(0, 400));
         }
         if (current.log.length > MAX_LOG_LINES) current.log.splice(0, current.log.length - MAX_LOG_LINES);

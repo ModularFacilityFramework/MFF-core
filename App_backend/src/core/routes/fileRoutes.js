@@ -1,6 +1,5 @@
 const express = require('express');
 const router = express.Router();
-const path = require('path');
 const fs = require('fs').promises;
 const { authenticateToken, authenticateTokenFromHeaderOrQuery } = require('../middleware/auth');
 const { upload, deleteFile, getFilePath, saveEncryptedUpload, readEncryptedUpload } = require('../services/fileService');

@@ -2,7 +2,7 @@ const express = require('express');
 const router = express.Router();
 const pool = require('../config/database');
 const { authenticateToken } = require('../middleware/auth');
-const { body, query, param, validationResult } = require('express-validator');
+const { body, validationResult } = require('express-validator');
 
 // GET /shares?entity=&entityId=
 router.get('/', authenticateToken, async (req, res) => {

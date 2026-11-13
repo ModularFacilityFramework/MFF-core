@@ -3,7 +3,6 @@ const router = express.Router();
 const pool = require('../../config/database');
 const { authenticateToken, checkRole } = require('../../middleware/auth');
 const { sendEmail } = require('../../services/emailService');
-const config = require('../../config/app');
 const cache = require('../../services/cache');
 const { loginUrl, escapeHtml, linkHtml } = require('../../utils/emailLinks');
 

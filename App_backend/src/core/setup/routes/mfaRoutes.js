@@ -44,6 +44,9 @@ function buildOtpauthUrl(secretBase32, username) {
   });
 }
 
+// Counterpart of verifyMfaSessionToken below. Not called today: login signs
+// its MFA session token inline in routes/authRoutes.js.
+// eslint-disable-next-line no-unused-vars
 function signMfaSessionToken(userId, username) {
   return jwt.sign(
     { sub: Number(userId), username, mfa_pending: true },

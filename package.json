@@ -22,6 +22,25 @@
     "lint-staged": "^15.2.10",
     "prettier": "^3.3.3"
   },
+  "eslintConfig": {
+    "root": true,
+    "overrides": [
+      {
+        "files": [
+          "scripts/**/*.js"
+        ],
+        "extends": "eslint:recommended",
+        "env": {
+          "node": true,
+          "es2022": true
+        },
+        "parserOptions": {
+          "ecmaVersion": "latest",
+          "sourceType": "script"
+        }
+      }
+    ]
+  },
   "lint-staged": {
     "*.{js,jsx,ts,tsx}": [
       "eslint --fix",

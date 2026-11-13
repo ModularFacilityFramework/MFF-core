@@ -1,8 +1,7 @@
 const express = require('express');
 const router = express.Router();
 const bcrypt = require('bcrypt');
-const crypto = require('crypto');
-const { body, validationResult } = require('express-validator');
+const { body } = require('express-validator');
 const pool = require('../config/database');
 const { sendEmail, sendLocalMail } = require('../services/emailService');
 const config = require('../config/app');
@@ -39,7 +38,7 @@ router.post('/register-smtp',
         username, password, first_name, last_name, email,
         university, company, faculty, institute, building, room,
         phone_number, profile_link, photo_link, linkedin_link,
-        group_website, requested_role
+        group_website
     } = req.body;
 
     // Validate required fields
@@ -177,7 +176,7 @@ router.post('/register-mail',
         username, password, first_name, last_name, email,
         university, company, faculty, institute, building, room,
         phone_number, profile_link, photo_link, linkedin_link,
-        group_website, requested_role
+        group_website
     } = req.body;
 
     // Validate required fields

@@ -1,7 +1,7 @@
 const express = require('express');
 const router = express.Router();
 const pool = require('../config/database');
-const { authenticateToken, checkRole } = require('../middleware/auth');
+const { authenticateToken } = require('../middleware/auth');
 const { body, query, param, validationResult } = require('express-validator');
 const config = require('../config/app');
 

@@ -2,8 +2,7 @@ const express = require('express');
 const router = express.Router();
 const { authenticateToken, checkRole } = require('../middleware/auth');
 const pool = require('../config/database');
-const { sendEmail, sendLocalMail } = require('../services/emailService');
-const { createEmailTemplate } = require('../templates/emailTemplates');
+const { sendLocalMail } = require('../services/emailService');
 const { supportUrl } = require('../utils/emailLinks');
 
 // Link line for the plain-text ticket emails (sendLocalMail). Empty when

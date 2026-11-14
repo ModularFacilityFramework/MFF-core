@@ -240,14 +240,21 @@ Then open the site in a browser and log in with the admin user from step 5 of In
 
 ### Deploying an update
 
+Every `npm` command that installs or builds must run under Node 20 (see `.nvmrc`). Do not assume the shell already has it: if another Node is ahead of nvm's on `PATH`, `npm ci` stops with `EBADENGINE`, and `npm run build` does not check the Node version at all. `nvm exec 20 <command>` runs one command under Node 20 whatever the shell has selected, so the steps below use it. Run them from the repo root:
+
 ```bash
 git pull
-cd App_backend && npm install && cd ..            # only if dependencies changed
-cd App_frontend && npm install && cd ..           # only if frontend dependencies changed
-npm run build                                      # only if frontend changed - run from repo root
-npm run restart-backend                              # only if backend changed - finds this checkout's own service, whatever it is named
-sudo systemctl reload apache2                      # only if the vhost config changed
+nvm exec 20 npm --prefix App_backend ci        # only if App_backend/package.json or package-lock.json changed
+nvm exec 20 npm --prefix App_frontend ci       # only if App_frontend/package.json or package-lock.json changed
+nvm exec 20 npm run build                      # only if frontend changed (code or dependencies)
+npm run restart-backend                        # only if backend changed (code or dependencies) - finds this checkout's own service, whatever it is named
+sudo systemctl reload apache2                  # only if the vhost config changed
 ```
+
+- `npm ci` installs exactly what the committed `package-lock.json` says and never rewrites it, so the checkout stays clean for the next `git pull`. It replaces that folder's `node_modules` each time.
+- Skipping the install after a pull that changed dependencies leaves the backend failing at startup with `Cannot find module '...'`.
+- If `nvm` itself is "command not found" (a shell that does not load your profile, e.g. a script or cron job), load it first: `export NVM_DIR="$HOME/.nvm" && . "$NVM_DIR/nvm.sh"`.
+- No nvm, Node 20 installed system-wide: drop the `nvm exec 20` prefix, after confirming `node --version` prints v20.
 
 ## Running in Development
 

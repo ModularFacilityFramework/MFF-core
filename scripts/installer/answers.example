@@ -1,0 +1,79 @@
+# Example answers file for unattended installs:
+#   bash scripts/install.sh --answers my-answers.env
+# Copy this file, edit it, and keep it private (it can contain passwords - it is not read after the install).
+# Every key is optional: a missing one falls back to the value already in App_backend/.env, then to the
+# default the question offers. Keys use the setting names because there is no question text in a file.
+# Lines starting with # are ignored. yes/no answers: yes or no.
+
+# --- Add-on modules (yes also needs the three module lines further down)
+MODULES_WANTED=no
+
+# --- Where people open the app
+PUBLIC_ORIGIN=https://facility.example.org      # scheme + host (+port), no path
+PUBLIC_URL_PATH=/MFF-cloud                      # / for the root of the address, or a sub-folder
+API_BASE_PATH=/MFF-cloud-api                    # different for every MFF deployment on one server
+EXTRA_ORIGINS=                                  # comma-separated extra allowed addresses, or empty
+BACKEND_PORT=5000
+
+# --- Name and look
+APP_NAME=MFF
+APP_BANNER_TITLE=Modular Facility Framework
+FACILITY_NAME=Facility Management
+
+# --- Kind of installation: standard | predetermined.   PERMANENT once the database exists.
+DEPLOYMENT_MODE=standard
+
+# --- Database (installer creates both).  DB_PASSWORD empty/absent = generate (or keep the existing one)
+DB_NAME=mff_core
+DB_USER=mff_core_user
+# DB_PASSWORD=
+
+# --- Email
+EMAIL_ENABLED=yes
+SMTP_HOST=smtp.example.org
+SMTP_CONNECTION=starttls                        # starttls (587) | ssl (465) | plain (25)
+SMTP_PORT=587
+SMTP_AUTH=yes
+SMTP_USER=noreply@example.org
+SMTP_PASS=change-me
+SMTP_REJECT_UNAUTHORIZED=yes                    # yes = the mail server's certificate is trusted
+FROM_EMAIL=noreply@example.org
+SYSTEM_EMAIL=support@example.org
+MAIL_ADMIN_EMAIL=admin@example.org
+
+# --- Security
+SUPERUSER_ENABLED=no                            # yes + SUPERUSER_ROLE=developer for a break-glass role
+# SUPERUSER_ROLE=developer
+# Secrets are generated when absent and kept on re-runs. Only set these to restore an existing deployment:
+# DATA_ENCRYPTION_KEY=
+# JWT_ACCESS_SECRET=
+# JWT_REFRESH_SECRET=
+
+# --- Module support (only read when MODULES_WANTED=yes)
+# DB_PROVISION_USER=mff_core_provisioner
+# DB_PROVISION_PASSWORD=
+# GITHUB_TOKEN=
+# WORKSPACE_BASE_DIR=/data/mff-workspaces
+
+# --- Web server and service: WEBSERVER = apache-rules | apache-site | none
+WEBSERVER=apache-rules
+# SERVER_NAME=facility.example.org              # only for apache-site
+SERVICE_NAME=mff-core-backend
+
+# --- Advanced (only read when ADVANCED=yes)
+ADVANCED=no
+# JWT_ACCESS_EXPIRES_IN=15m
+# JWT_REFRESH_EXPIRES_IN=7d
+# LOG_LEVEL=info
+# ENABLE_METRICS=no
+# DB_CONNECTION_LIMIT=5
+# UPLOAD_DIR_NAME=uploads
+# PUBLIC_UPLOAD_DIR_NAME=public-uploads
+
+# --- First administrator (used by the admin step; password is required)
+ADMIN_USERNAME=admin
+ADMIN_FIRST_NAME=Alex
+ADMIN_LAST_NAME=Smith
+ADMIN_EMAIL=admin@example.org
+ADMIN_ROLE=administrator
+ADMIN_PASSWORD=change-this-long-password

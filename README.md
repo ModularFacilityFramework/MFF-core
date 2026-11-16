@@ -19,12 +19,83 @@ MFF-core is the minimum required to run any MFF deployment: authentication, user
 
 ## Quick Start
 
+### Install with the installer (recommended for a production server)
+
+`scripts/install.sh` takes a fresh **Debian 12 or 13** machine to a running production deployment. It asks plain-English questions (each one says what your answer changes, and offers a sensible default), then does everything below in order. It is safe to run again.
+
+What it sets up:
+
+1. System tools (`git`, `curl`, `openssl`), then **nvm and Node 20** — every `npm` command it runs goes through `nvm exec 20`.
+2. **MariaDB** and **Apache** (with the `proxy`, `proxy_http`, `headers`, `ssl` and `rewrite` modules).
+3. `App_backend/.env`, with freshly generated JWT secrets and data-encryption key. It shows you the encryption key once and asks you to back it up. An existing `.env` is copied to `.env.bak-<date>` first, its values are offered as defaults, its secrets are kept, and lines it does not manage (for example module credentials) are preserved.
+4. `npm ci` for backend and frontend, then the core database (`setup-database.js`), and — if you want modules — the module database account (`setup-provisioner.js`).
+5. The **first administrator** account, then the frontend build (`npm run build`).
+6. A **systemd service** for the backend (running the Node 20 it found, as your user, `Restart=always`) and the **Apache rules** for your chosen address and sub-folder, followed by `apache2ctl configtest` and a reload.
+7. Final checks: backend health page, `/config`, and the website through Apache (including `manifest.json`, which is what breaks when a sub-folder build is wrong).
+
+```bash
+sudo apt install -y git                 # only if git is not installed yet
+git clone git@github.com:ModularFacilityFramework/MFF-core.git
+cd MFF-core
+bash scripts/install.sh --dry-run       # optional: shows every step and every file it would write, changes nothing
+bash scripts/install.sh
+```
+
+Run it as your normal user, not root; it asks for your `sudo` password once. Questions are grouped as: add-on modules (asked first), where people open the app, name and look, kind of installation, database, email, security, module support (only if you want modules), web server and service, and optional advanced settings. Values are checked as you type (allowed characters, port range, address format, a 32-byte key) and a wrong answer is explained and asked again.
+
+**The kind of installation cannot be changed later.** *Normal* (self-registration with approval, mandatory two-factor sign-in) or *temporary test* (generated accounts, no self-registration) is recorded in the database; switching means deleting the database and installing again.
+
+**Worked example — the app in a sub-folder.** You want `https://lab.example.org/MFF-cloud`, and other things already live at the root of `lab.example.org`:
+
+| Question | Answer |
+|---|---|
+| web address people type | `https://lab.example.org` |
+| root or sub-folder | `/MFF-cloud` |
+| path forwarded to the backend | `/MFF-cloud-api` (must differ for every MFF deployment on the server) |
+| other addresses | the server's IP, e.g. `http://192.0.2.10`, if people also use it |
+| web server | *Add the rules to every Apache site* — they then apply to your existing HTTPS site too |
+
+The installer then writes this (shown with the paths it uses; `ProxyPass` is matched before `Alias`, so the API path never reaches the file rules):
+
+```apache
+ProxyPass /MFF-cloud-api http://127.0.0.1:5000/MFF-cloud-api
+ProxyPassReverse /MFF-cloud-api http://127.0.0.1:5000/MFF-cloud-api
+Alias /MFF-cloud /home/you/MFF-core/App_frontend/build
+<Directory /home/you/MFF-core/App_frontend/build>
+    Options -Indexes +FollowSymLinks
+    AllowOverride None
+    Require all granted
+    FallbackResource /MFF-cloud/index.html     # same prefix as the Alias, not /index.html
+</Directory>
+```
+
+Sign-in uses the origin exactly as typed, so `CORS_ORIGINS` contains `https://lab.example.org` (and any extra address you listed) and the links in emails start with `https://lab.example.org/MFF-cloud`.
+
+**Add-on modules.** The first question is whether you want to install modules later (Preferences → Modules). If yes, the installer also asks for the database account that creates one database per module (it can only touch `mff_module_*` databases), a GitHub token with read-only access to the module repositories (optional — without it the "Available to install" list shows an error), and an optional shared folder for per-user job files (cluster modules such as SLURM/ABCFold). It then runs `setup-provisioner.js`. Installing a module afterwards needs nothing else on the command line: Preferences → Modules → Install clones it, provisions its database, rebuilds the website and restarts the service. If you said no and change your mind, run the installer again and answer yes.
+
+**Running it again** is safe and is how you change a setting or add modules: it offers your current values, keeps your secrets, skips a database that already exists (never re-imports it), only rewrites the service or Apache files if their content changed (backing up the old ones as `*.bak-<date>`), and asks before creating another administrator. To update the code later, use *Deploying an update* below.
+
+**Options** (`bash scripts/install.sh --help`):
+
+| Option | Effect |
+|---|---|
+| `--dry-run` | Show every step and the files it would write (secrets hidden); change nothing |
+| `--answers FILE` / `--yes` | No questions: use an answers file (template: `scripts/installer/answers.example`), the existing settings, or the defaults |
+| `--stage-dir DIR` | Write the systemd and Apache files under `DIR` instead of `/etc` and start nothing — for trying the installer out |
+| `--skip-packages`, `--skip-database`, `--skip-admin`, `--skip-npm`, `--skip-build`, `--no-start` | Leave that part out (for example when you installed MariaDB or Node yourself) |
+
+Not done by the installer: TLS certificates (for a new site: `sudo apt install certbot python3-certbot-apache && sudo certbot --apache`), nginx (use the manual steps below), firewall rules, and backups (see `docs/MFF-Core_backup-recovery.md`). It writes only the ProxyPass/Alias rules — if Apache already proxies the same path from another configuration it warns you, because two rules for one path conflict.
+
+### Manual installation (fallback)
+
+Use these steps if you cannot use the installer (another distribution, nginx, or a setup you want to control completely). Everything the installer does is these same steps.
+
 ### Prerequisites
 
 Common to both development and production:
 - Node.js 20.x (see `.nvmrc`; run `nvm use` if you use nvm)
-- MariaDB/MySQL database
-- npm
+- MariaDB (10.4.3 or newer) with the `mysql` command-line client, and `sudo` rights to run `sudo mysql` (the database setup scripts use it)
+- git, openssl, npm
 
 Production only:
 - Apache2 (or nginx) with a domain and, for a real deployment, an SSL certificate — see [Running in Production](#running-in-production) below for the actual install/setup steps
@@ -54,17 +125,10 @@ Production only:
    ```
    No `nvm`? Install Node 20.x directly for your OS instead.
 
-4. **Install dependencies:**
+4. **Install dependencies** (`npm ci` installs exactly what the lockfiles say; every npm command must run under Node 20 — `nvm exec 20 <command>` does that whatever the shell has selected):
    ```bash
-   # Backend
-   cd App_backend
-   npm install
-
-   # Frontend
-   cd ../App_frontend
-   npm install
-
-   cd ..
+   nvm exec 20 npm --prefix App_backend ci
+   nvm exec 20 npm --prefix App_frontend ci
    ```
 
 ### Configuration (both modes)
@@ -106,7 +170,7 @@ Production only:
    | `SMTP_AUTH` | Authenticate using `SMTP_USER`/`SMTP_PASS` | `true`/`false` — `false` only for unauthenticated internal relays | `true` |
    | `SMTP_USER` | SMTP auth username | | your provider's credentials |
    | `SMTP_PASS` | SMTP auth password | | your provider's credentials |
-   | `SMTP_REJECT_UNAUTHORIZED` | Reject SMTP servers with invalid/self-signed TLS certs | `false` only for internal/test relays with self-signed certs — never for a real provider | `false` in dev, `true` (or unset) in production |
+   | `SMTP_REJECT_UNAUTHORIZED` | Reject SMTP servers with invalid/self-signed TLS certs | `false` only for internal/test relays with self-signed certs — never for a real provider. Unset counts as `true` | `true` |
    | `FROM_EMAIL` | "From" address for outbound SMTP mail | | `noreply@your-domain.com` |
    | `SYSTEM_EMAIL` | Contact address shown in some email templates | Optional, defaults to `system@example.com` | your support address |
    | `MAIL_ADMIN_EMAIL` | Receives admin-facing notifications (e.g. new registration alerts) when no other recipients are configured | | an admin's address |
@@ -120,6 +184,16 @@ Production only:
    | `FACILITY_NAME` | Shown in ticket notification emails | Optional, defaults to "Facility Management" | your facility's name |
    | `REACT_APP_UPLOADS_BASE_PATH` | Frontend default for building upload URLs | Optional, defaults to `${API_BASE_PATH}/files` — only override for unusual proxy setups | leave unset |
    | `REACT_APP_FILE_DOWNLOAD_PATH` | Frontend default for building download URLs | Optional, defaults to `${API_BASE_PATH}/files` — only override for unusual proxy setups | leave unset |
+| `PUBLIC_URL_PATH` | Where the frontend is served: `/` for the domain root, or a sub-folder such as `/MFF-cloud` | Read when the frontend is **built** (`npm run build` at the repo root passes it on), not at runtime. Must match the Apache/nginx `Alias`. Wrong or missing = scripts and `manifest.json` 404, or the router shows the wrong page. Changing it means rebuilding | `/` |
+
+   **Module support** — only needed if you will install modules from Preferences → Modules (see "Modules" after step 8).
+
+   | Variable | What it is | Options / notes | Suggested default |
+   |---|---|---|---|
+   | `DB_PROVISION_USER` | MariaDB account used to create one database per installed module | Created by `setup-provisioner.js`; can only touch `mff_module_%` databases. Unset = Install/Update on the Modules page returns a clear error. Use a name no other MFF-core on this MariaDB server uses | `mff_provisioner` (or `mff_provisioner_<deployment>`) |
+   | `DB_PROVISION_PASSWORD` | Password for that account | Must not contain `'`, `\\` or a line break | `openssl rand -base64 24` |
+   | `GITHUB_TOKEN` | Fine-grained GitHub token, read-only (Contents, Metadata) on the module organisation's repositories | Unset = the "Available to install" list shows an error | your token |
+   | `MODULE_<ID>_*` | A module's own settings, namespaced by its upper-cased id (for example `MODULE_SLURM_...`) | Core also appends each module's database credentials here as `MODULE_<ID>_DB_*` on Install. A module never has an `.env` of its own. Needs a backend restart to take effect | per module |
 
    **Backend** — server operation, storage, and security.
 
@@ -140,6 +214,9 @@ Production only:
    | `JWT_ACCESS_EXPIRES_IN` | How long an access token stays valid before needing a refresh | Optional | `15m` |
    | `JWT_REFRESH_EXPIRES_IN` | How long a refresh token stays valid before requiring a full re-login | Optional | `7d` |
    | `SUPERUSER_ROLE` | Role name that bypasses every `checkRole()` permission check (break-glass superuser) | Leave empty/unset to disable the bypass entirely | `developer` in dev, empty in production |
+| `WORKSPACE_BASE_DIR` | Absolute path of a shared folder where core creates one sub-folder per user for modules' job files (cluster modules such as SLURM/ABCFold) | Optional. Unset = the feature is off. Must be readable and writable by this machine **and** the compute nodes | leave unset unless you run cluster modules |
+| `DEPLOYMENT_MODE` | `standard` (self-registration with approval, mandatory MFA) or `predetermined` (generated test accounts, no self-registration) | Recorded in the database by `setup-database.js` and **permanent**: a different value later, without a fresh database, makes the backend refuse to start | `standard` |
+| `SYSTEMD_SERVICE_NAME` | Name of this deployment's systemd unit | Only used for the manual-restart hint shown after a module Install/Update when the backend cannot restart itself | `mff-core-backend.service` |
 
 7. **Set up the database:**
    ```bash
@@ -154,6 +231,13 @@ Production only:
    node create-admin-user.js
    ```
    Prompts for username/name/email/password and a role (`developer`, `administrator`, `facility_manager`, `facility_staff`, `facility_superuser`, `facility_user`) — this is the account you'll log in with first.
+
+9. **Modules (optional).** Skip this if you will not install modules. Set `DB_PROVISION_USER`, `DB_PROVISION_PASSWORD` and `GITHUB_TOKEN` in `App_backend/.env` (and `WORKSPACE_BASE_DIR` for cluster modules), then, once per deployment:
+   ```bash
+   cd App_backend/install
+   node setup-provisioner.js
+   ```
+   It asks for `sudo`, creates the provisioning account, and ends with a self-test that creates and drops a scratch module database. Afterwards an administrator installs modules from Preferences → Modules → Install: core clones the module, provisions its database, rebuilds the frontend and restarts the backend. The restart only happens by itself when the backend runs as a systemd service with `Restart=always` (as in step 2 of production below); otherwise the page shows the command to run.
 
 Everything above is identical for development and production. What differs is how the two processes are actually run — covered below.
 
@@ -181,7 +265,7 @@ sudo systemctl enable --now mff-core-backend.service
 sudo systemctl status mff-core-backend.service
 ```
 
-If `systemctl status` shows `217/USER`, `User=` is still the placeholder (or wrong) — set it to your real username. If it shows `203/EXEC ... No such file or directory`, `ExecStart=/usr/bin/npm` doesn't exist because you installed Node via `nvm` rather than system-wide — systemd doesn't source your shell profile, so `nvm`'s `PATH` never applies here. Find your real path (`nvm use && which npm`) and put that exact path in `ExecStart=` instead — see the comment in the `.service.example` file itself.
+If `systemctl status` shows `217/USER`, `User=` is still the placeholder (or wrong) — set it to your real username. If it shows `203/EXEC ... No such file or directory`, `ExecStart=/usr/bin/npm` doesn't exist because you installed Node via `nvm` rather than system-wide — systemd doesn't source your shell profile, so `nvm`'s `PATH` never applies here. Find your real path (`nvm use && which npm`) and put that exact path in `ExecStart=` instead — see the comment in the `.service.example` file itself. (The installer avoids this by running `<node 20 path>/node src/core/index.js` directly and putting that Node on the service's `PATH`, so the module installer's `npm` calls also find it.)
 
 ### Step 3 — Build the frontend
 
@@ -222,6 +306,22 @@ Alias / /path/to/mff-core/App_frontend/build/
 
 Replace `/api` with your real `API_BASE_PATH` if you changed it from the default, and `BACKEND_PORT` with the value from `.env`. If deploying under a subpath (e.g. `/mff-core`), change **both** `Alias /` → `Alias /mff-core` **and** `FallbackResource /index.html` → `FallbackResource /mff-core/index.html` — they have to match each other, and match what you built with in Step 3.
 
+**Sub-folder example** (`https://lab.example.org/MFF-cloud`, `API_BASE_PATH=/MFF-cloud-api`, `PUBLIC_URL_PATH=/MFF-cloud`, `BACKEND_PORT=5000`):
+
+```apache
+ProxyPass /MFF-cloud-api http://localhost:5000/MFF-cloud-api
+ProxyPassReverse /MFF-cloud-api http://localhost:5000/MFF-cloud-api
+Alias /MFF-cloud /path/to/mff-core/App_frontend/build
+<Directory /path/to/mff-core/App_frontend/build>
+    Options -Indexes +FollowSymLinks
+    AllowOverride None
+    Require all granted
+    FallbackResource /MFF-cloud/index.html
+</Directory>
+```
+
+In `.env`: `PUBLIC_URL_PATH=/MFF-cloud`, `FRONTEND_URL=https://lab.example.org/MFF-cloud`, `CORS_ORIGINS=https://lab.example.org` (the exact origin: scheme and host, no path; add every other address people use, comma-separated). `Alias` and `FallbackResource` both carry `/MFF-cloud`; a root deployment uses `Alias /` with a trailing slash on both paths. If Apache's user (`www-data`) cannot read the `build/` folder (a 403), a parent folder such as your home directory lacks `o+x`.
+
 ```bash
 sudo apache2ctl configtest
 sudo systemctl reload apache2
@@ -236,7 +336,7 @@ curl http://localhost:BACKEND_PORT/api/health     # {"status":"ok",...}
 curl http://localhost/api/config                  # through Apache — JSON config
 ```
 
-Then open the site in a browser and log in with the admin user from step 5 of Installation.
+Then open the site in a browser and log in with the admin user from step 8 of Installation.
 
 ### Deploying an update
 

@@ -74,3 +74,7 @@ App_backend/.module-job.json.tmp
 CLAUDE.md
 CLAUDE.local.md
 .claude/
+
+# Installer (scripts/install.sh): its remembered answers, and backups of the settings file it rewrites
+App_backend/.install-choices
+App_backend/.env.bak-*

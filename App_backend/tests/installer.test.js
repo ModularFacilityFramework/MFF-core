@@ -1,0 +1,260 @@
+// Tests for scripts/install.sh's Node helper (scripts/installer/*). No database, no network, no sudo:
+// pure validation, rendering and the interview engine driven by a scripted "terminal".
+const path = require('path');
+const fs = require('fs');
+const os = require('os');
+
+const dir = path.join(__dirname, '..', '..', 'scripts', 'installer');
+const v = require(path.join(dir, 'validators'));
+const env = require(path.join(dir, 'envfile'));
+const render = require(path.join(dir, 'render'));
+const { buildQuestions, ADMIN_QUESTIONS } = require(path.join(dir, 'questions'));
+const interview = require(path.join(dir, 'interview'));
+
+const baseCtx = (existing = {}, prev = {}) => ({
+    existing, prev, hostname: 'testhost', dbReady: false, gen: { password: () => 'GeneratedPassw0rd+/=' }
+});
+
+const goodAnswers = {
+    MODULES_WANTED: 'no',
+    PUBLIC_ORIGIN: 'https://facility.example.org',
+    PUBLIC_URL_PATH: '/MFF-cloud',
+    EMAIL_ENABLED: 'no',
+    SUPERUSER_ENABLED: 'no',
+    DEPLOYMENT_MODE: 'standard'
+};
+
+describe('validators', () => {
+    test('origin: scheme+host(+port) only', () => {
+        expect(v.validateOrigin('https://facility.example.org')).toBeNull();
+        expect(v.validateOrigin('http://10.1.2.3:8080')).toBeNull();
+        expect(v.validateOrigin('http://localhost:3000')).toBeNull();
+        for (const bad of ['facility.example.org', 'https://x.org/', 'https://x.org/path', 'ftp://x.org', 'https://', 'http://x.org:99999', 'https://bad_host.org']) {
+            expect(v.validateOrigin(bad)).not.toBeNull();
+        }
+        expect(v.normalizeOrigin('HTTPS://Facility.Example.ORG')).toBe('https://facility.example.org');
+    });
+
+    test('web paths', () => {
+        expect(v.validateWebPath('/', { allowRoot: true })).toBeNull();
+        expect(v.validateWebPath('/', { allowRoot: false })).not.toBeNull();
+        expect(v.validateWebPath('/MFF-cloud', { allowRoot: true })).toBeNull();
+        expect(v.validateWebPath('/MFF-cloud/', { allowRoot: true })).not.toBeNull();
+        expect(v.validateWebPath('/has space', { allowRoot: true })).not.toBeNull();
+        expect(v.normalizeWebPath('MFF-cloud/')).toBe('/MFF-cloud');
+    });
+
+    test('32-byte key accepts base64 or hex only', () => {
+        expect(v.validate32ByteKey(Buffer.alloc(32, 1).toString('base64'))).toBeNull();
+        expect(v.validate32ByteKey(Buffer.alloc(32, 1).toString('hex'))).toBeNull();
+        expect(v.validate32ByteKey(Buffer.alloc(16, 1).toString('base64'))).not.toBeNull();
+        expect(v.validate32ByteKey('short')).not.toBeNull();
+    });
+
+    test('identifiers, ports, emails, yes/no', () => {
+        expect(v.validateIdentifier('mff_core')).toBeNull();
+        expect(v.validateIdentifier('mff-core')).not.toBeNull();
+        expect(v.validatePort('5000')).toBeNull();
+        expect(v.validatePort('80')).not.toBeNull();
+        expect(v.validateEmail('a.b@example.org')).toBeNull();
+        expect(v.validateEmail('nope')).not.toBeNull();
+        expect(v.parseYesNo('Yes')).toBe(true);
+        expect(v.parseYesNo('n')).toBe(false);
+        expect(v.parseYesNo('maybe')).toBeNull();
+        expect(v.validateSqlPassword("it's-a-quote-12345")).not.toBeNull();
+        expect(v.validateSqlPassword('Abcdefghijk1+/=')).toBeNull();
+    });
+});
+
+describe('envfile', () => {
+    test('round trip, quoting and unmanaged lines', () => {
+        const parsed = env.parseEnvText('A=1\n# c\nB="x y"\nMODULE_FOO_DB_PASSWORD=sekret\nA=2\n');
+        expect(parsed.map).toEqual({ A: '2', B: 'x y', MODULE_FOO_DB_PASSWORD: 'sekret' });
+        expect(env.formatEnvValue('plain value')).toBe('plain value');
+        expect(env.formatEnvValue('has#hash')).toBe('"has#hash"');
+        expect(env.unmanagedLines(parsed.lines, new Set(['A', 'B']))).toEqual(['MODULE_FOO_DB_PASSWORD=sekret']);
+    });
+
+    test('shell state file round trip with quotes', () => {
+        const text = env.formatShellState({ X: "it's", Y: '/MFF-cloud' });
+        expect(env.parseShellState(text)).toEqual({ X: "it's", Y: '/MFF-cloud' });
+    });
+
+    test('answers file: comments and quotes', () => {
+        const f = path.join(os.tmpdir(), `answers-${process.pid}.env`);
+        fs.writeFileSync(f, '# top\nA=one   # trailing\nB="two # kept"\n\nC=\n');
+        try { expect(env.parseAnswersFile(f)).toEqual({ A: 'one', B: 'two # kept', C: '' }); } finally { fs.unlinkSync(f); }
+    });
+});
+
+describe('interview (unattended)', () => {
+    test('defaults + answers produce a complete, valid configuration', async () => {
+        const ctx = baseCtx();
+        const a = await interview.runQuestions({ questions: buildQuestions(), ctx, answers: goodAnswers, unattended: true });
+        expect(a.API_BASE_PATH).toBe('/MFF-cloud-api');
+        expect(a.DB_NAME).toBe('mff_core');
+        expect(a.DB_USER).toBe('mff_core_user');
+        const secrets = interview.resolveSecrets(a, ctx, {});
+        expect(secrets.fresh).toEqual(['JWT_ACCESS_SECRET', 'JWT_REFRESH_SECRET', 'DATA_ENCRYPTION_KEY']);
+        expect(v.validate32ByteKey(secrets.DATA_ENCRYPTION_KEY)).toBeNull();
+        const values = interview.buildValues(a, ctx, secrets);
+        expect(values.NODE_ENV).toBe('production');
+        expect(values.FRONTEND_URL).toBe('https://facility.example.org/MFF-cloud');
+        expect(values.CORS_ORIGINS).toBe('https://facility.example.org');
+        expect(values.SUPERUSER_ROLE).toBe('');
+        expect(values.SMTP_HOST).toBe('');
+        expect(values.SYSTEMD_SERVICE_NAME).toBe('mff-core-backend.service');
+        expect(values.DB_PASSWORD).toBe('GeneratedPassw0rd+/=');
+        const text = render.buildEnvText(values, [], { stamp: 'now' });
+        expect(text).toMatch(/^PUBLIC_URL_PATH=\/MFF-cloud$/m);
+        expect(text).toMatch(/^DEPLOYMENT_MODE=standard$/m);
+        expect(render.maskEnvText(text)).not.toContain(secrets.DATA_ENCRYPTION_KEY);
+    });
+
+    test('a bad answer names the question and says what is wrong', async () => {
+        await expect(interview.runQuestions({
+            questions: buildQuestions(), ctx: baseCtx(), answers: { ...goodAnswers, PUBLIC_ORIGIN: 'facility.example.org/x' }, unattended: true
+        })).rejects.toThrow(/web address/);
+        await expect(interview.runQuestions({
+            questions: buildQuestions(), ctx: baseCtx(), answers: { ...goodAnswers, DB_NAME: 'bad-name' }, unattended: true
+        })).rejects.toThrow(/underscores/);
+    });
+
+    test('module and email answers are only used when wanted', async () => {
+        const answers = {
+            ...goodAnswers, MODULES_WANTED: 'yes', DB_PROVISION_USER: 'prov_user', GITHUB_TOKEN: 'github_pat_' + 'a'.repeat(30),
+            EMAIL_ENABLED: 'yes', SMTP_HOST: 'smtp.example.org', SMTP_CONNECTION: 'ssl', SMTP_AUTH: 'yes', SMTP_USER: 'u', SMTP_PASS: 'p#ss',
+            FROM_EMAIL: 'noreply@example.org', SYSTEM_EMAIL: 'support@example.org', MAIL_ADMIN_EMAIL: 'admin@example.org',
+            SUPERUSER_ENABLED: 'yes', SUPERUSER_ROLE: 'developer', WEBSERVER: 'apache-site'
+        };
+        const ctx = baseCtx();
+        const a = await interview.runQuestions({ questions: buildQuestions(), ctx, answers, unattended: true });
+        const values = interview.buildValues(a, ctx, interview.resolveSecrets(a, ctx, {}));
+        expect(values.DB_PROVISION_USER).toBe('prov_user');
+        expect(values.DB_PROVISION_PASSWORD).toBe('GeneratedPassw0rd+/=');
+        expect(values.SMTP_PORT).toBe('465');
+        expect(values.SMTP_SECURE).toBe('true');
+        expect(values.SUPERUSER_ROLE).toBe('developer');
+        expect(render.buildEnvText(values, [], { stamp: 'now' })).toMatch(/^SMTP_PASS="p#ss"$/m);
+        expect(a.SERVER_NAME).toBe('facility.example.org');
+    });
+
+    test('re-run keeps existing secrets and the locked deployment mode; unmanaged lines survive', async () => {
+        const key = Buffer.alloc(32, 7).toString('base64');
+        const existing = {
+            DB_PASSWORD: 'OldPassword1234+', JWT_ACCESS_SECRET: 'a'.repeat(40), JWT_REFRESH_SECRET: 'b'.repeat(40),
+            DATA_ENCRYPTION_KEY: key, DEPLOYMENT_MODE: 'predetermined', DB_NAME: 'olddb'
+        };
+        const ctx = { ...baseCtx(existing), dbReady: true };
+        const a = await interview.runQuestions({
+            questions: buildQuestions(), ctx, answers: { ...goodAnswers, DEPLOYMENT_MODE: 'standard' }, unattended: true
+        });
+        expect(a.DEPLOYMENT_MODE).toBe('predetermined');
+        expect(a.DB_PASSWORD).toBe('OldPassword1234+');
+        const secrets = interview.resolveSecrets(a, ctx, {});
+        expect(secrets.DATA_ENCRYPTION_KEY).toBe(key);
+        expect(secrets.fresh).toEqual([]);
+        const parsed = env.parseEnvText('MODULE_X_DB_PASSWORD=keepme\nDB_NAME=olddb\n');
+        const text = render.buildEnvText(interview.buildValues(a, ctx, secrets), parsed.lines, { stamp: 'now' });
+        expect(text).toMatch(/^MODULE_X_DB_PASSWORD=keepme$/m);
+    });
+
+    test('an invalid existing key on a live database is refused, never silently replaced', () => {
+        const ctx = { ...baseCtx({ DATA_ENCRYPTION_KEY: 'not-a-key' }), dbReady: true };
+        expect(() => interview.resolveSecrets({}, ctx, {})).toThrow(/not valid/);
+    });
+});
+
+describe('interview (interactive, scripted terminal)', () => {
+    function fakeIo(lines) {
+        const out = [];
+        const next = () => { if (!lines.length) throw new Error('ran out of scripted input'); return lines.shift(); };
+        return { out, say: (t) => out.push(t), ask: async (p) => { out.push(p); return next(); }, askSecret: async (p) => { out.push(p); return next(); } };
+    }
+
+    test('re-asks after a bad answer and shows a plain-English question, never a variable name', async () => {
+        // Walk only the first three questions of the real list.
+        const qs = buildQuestions().slice(0, 3);
+        // MODULES_WANTED: Enter (default no); PUBLIC_ORIGIN: bad then good; PUBLIC_URL_PATH: Enter -> '/'
+        const io = fakeIo(['', 'not-an-address', 'https://x.example.org', '']);
+        const a = await interview.runQuestions({ questions: qs, ctx: baseCtx(), io, answers: {}, unattended: false });
+        expect(a).toMatchObject({ MODULES_WANTED: 'no', PUBLIC_ORIGIN: 'https://x.example.org', PUBLIC_URL_PATH: '/' });
+        const shown = io.out.join('\n');
+        expect(shown).toContain('Use the form https://host');
+        expect(shown).toContain('What web address will people type');
+        expect(shown).not.toMatch(/PUBLIC_ORIGIN|PUBLIC_URL_PATH|MODULES_WANTED/);
+    });
+
+    test('every question text avoids bare setting names', () => {
+        const names = /\b[A-Z]{2,}(?:_[A-Z0-9]+)+\b/;
+        for (const q of [...buildQuestions(), ...ADMIN_QUESTIONS]) {
+            const text = [q.title, q.explain, ...(q.choices || []).map((c) => c.label)].join(' ');
+            // Allowed in explanations: none of the .env-style names. (Words like HTTP/CORS/URL are fine.)
+            const hit = names.exec(text);
+            expect({ id: q.id, hit: hit && hit[0] }).toEqual({ id: q.id, hit: null });
+        }
+    });
+});
+
+describe('administrator questions', () => {
+    const admin = { ADMIN_USERNAME: 'root_admin', ADMIN_FIRST_NAME: 'A', ADMIN_LAST_NAME: 'B', ADMIN_EMAIL: 'a@example.org', ADMIN_ROLE: 'administrator', ADMIN_PASSWORD: 'a-long-password-1' };
+
+    test('unattended answers are validated and returned', async () => {
+        const a = await interview.runQuestions({ questions: ADMIN_QUESTIONS, ctx: { userCount: 0 }, answers: admin, unattended: true });
+        expect(a).toMatchObject({ ADMIN_USERNAME: 'root_admin', ADMIN_ROLE: 'administrator', ADMIN_PASSWORD: 'a-long-password-1' });
+        expect(a.ADD_ADMIN).toBeUndefined();
+    });
+
+    test('a short password is refused', async () => {
+        await expect(interview.runQuestions({
+            questions: ADMIN_QUESTIONS, ctx: { userCount: 0 }, answers: { ...admin, ADMIN_PASSWORD: 'short' }, unattended: true
+        })).rejects.toThrow(/at least 12/);
+    });
+
+    test('existing accounts: answering no skips every other question', async () => {
+        const a = await interview.runQuestions({ questions: ADMIN_QUESTIONS, ctx: { userCount: 3 }, answers: {}, unattended: true });
+        expect(a.ADD_ADMIN).toBe('no');
+        expect(a.ADMIN_USERNAME).toBeUndefined();
+    });
+
+    test('interactive: password must be typed twice identically', async () => {
+        const lines = ['admin', 'Alex', 'Smith', 'alex@example.org', '', 'long-enough-pass-1', 'different-pass-123', 'long-enough-pass-1', 'long-enough-pass-1'];
+        const io = { out: [], say() {}, ask: async () => lines.shift(), askSecret: async () => lines.shift() };
+        const a = await interview.runQuestions({ questions: ADMIN_QUESTIONS, ctx: { userCount: 0 }, io, answers: {}, unattended: false });
+        expect(a.ADMIN_PASSWORD).toBe('long-enough-pass-1');
+        expect(a.ADMIN_ROLE).toBe('administrator');
+    });
+});
+
+describe('rendering', () => {
+    const base = { unitName: 'mff-core-backend', subpath: '/MFF-cloud', api: '/MFF-cloud-api', port: '5000', buildDir: '/srv/mff/App_frontend/build', serverName: 'facility.example.org' };
+
+    test('systemd unit runs node 20 directly, as the user, with Restart=always', () => {
+        const u = render.renderUnit({ unitName: 'mff-core-backend', user: 'alice', workDir: '/srv/mff/App_backend', nodeBin: '/home/alice/.nvm/versions/node/v20.20.2/bin/node' });
+        expect(u).toContain('User=alice');
+        expect(u).toContain('WorkingDirectory=/srv/mff/App_backend');
+        expect(u).toContain('ExecStart=/home/alice/.nvm/versions/node/v20.20.2/bin/node src/core/index.js');
+        expect(u).toContain('Environment=PATH=/home/alice/.nvm/versions/node/v20.20.2/bin:');
+        expect(u).toContain('Restart=always');
+    });
+
+    test('apache rules for a sub-folder repeat the prefix in Alias and FallbackResource', () => {
+        const c = render.renderApache({ mode: 'apache-rules', ...base });
+        expect(c).toContain('ProxyPass /MFF-cloud-api http://127.0.0.1:5000/MFF-cloud-api');
+        expect(c).toContain('Alias /MFF-cloud /srv/mff/App_frontend/build\n');
+        expect(c).toContain('FallbackResource /MFF-cloud/index.html');
+        expect(c).not.toContain('<VirtualHost');
+    });
+
+    test('apache rules at the root use trailing slashes and /index.html', () => {
+        const c = render.renderApache({ mode: 'apache-rules', ...base, subpath: '/', api: '/api' });
+        expect(c).toContain('Alias / /srv/mff/App_frontend/build/');
+        expect(c).toContain('FallbackResource /index.html');
+    });
+
+    test('apache site wraps the rules in a virtual host', () => {
+        const c = render.renderApache({ mode: 'apache-site', ...base });
+        expect(c).toContain('<VirtualHost *:80>');
+        expect(c).toContain('ServerName facility.example.org');
+    });
+});

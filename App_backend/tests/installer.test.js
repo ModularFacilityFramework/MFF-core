@@ -235,18 +235,18 @@ describe('interview (interactive, scripted terminal)', () => {
 });
 
 describe('administrator questions', () => {
-    const admin = { ADMIN_USERNAME: 'root_admin', ADMIN_FIRST_NAME: 'A', ADMIN_LAST_NAME: 'B', ADMIN_EMAIL: 'a@example.org', ADMIN_ROLE: 'administrator', ADMIN_PASSWORD: 'a-long-password-1' };
+    const admin = { ADMIN_USERNAME: 'root_admin', ADMIN_FIRST_NAME: 'A', ADMIN_LAST_NAME: 'B', ADMIN_EMAIL: 'a@example.org', ADMIN_ROLE: 'administrator', ADMIN_PASSWORD: 'A-long-password-1' };
 
     test('unattended answers are validated and returned', async () => {
         const a = await interview.runQuestions({ questions: ADMIN_QUESTIONS, ctx: { userCount: 0 }, answers: admin, unattended: true });
-        expect(a).toMatchObject({ ADMIN_USERNAME: 'root_admin', ADMIN_ROLE: 'administrator', ADMIN_PASSWORD: 'a-long-password-1' });
+        expect(a).toMatchObject({ ADMIN_USERNAME: 'root_admin', ADMIN_ROLE: 'administrator', ADMIN_PASSWORD: 'A-long-password-1' });
         expect(a.ADD_ADMIN).toBeUndefined();
     });
 
     test('a short password is refused', async () => {
         await expect(interview.runQuestions({
             questions: ADMIN_QUESTIONS, ctx: { userCount: 0 }, answers: { ...admin, ADMIN_PASSWORD: 'short' }, unattended: true
-        })).rejects.toThrow(/at least 12/);
+        })).rejects.toThrow(/at least 8 characters/);
     });
 
     test('existing accounts: answering no skips every other question', async () => {
@@ -256,10 +256,10 @@ describe('administrator questions', () => {
     });
 
     test('interactive: password must be typed twice identically', async () => {
-        const lines = ['admin', 'Alex', 'Smith', 'alex@example.org', '', 'long-enough-pass-1', 'different-pass-123', 'long-enough-pass-1', 'long-enough-pass-1'];
+        const lines = ['admin', 'Alex', 'Smith', 'alex@example.org', '', 'Long-enough-pass-1', 'Different-pass-123', 'Long-enough-pass-1', 'Long-enough-pass-1'];
         const io = { out: [], say() {}, ask: async () => lines.shift(), askSecret: async () => lines.shift() };
         const a = await interview.runQuestions({ questions: ADMIN_QUESTIONS, ctx: { userCount: 0 }, io, answers: {}, unattended: false });
-        expect(a.ADMIN_PASSWORD).toBe('long-enough-pass-1');
+        expect(a.ADMIN_PASSWORD).toBe('Long-enough-pass-1');
         expect(a.ADMIN_ROLE).toBe('administrator');
     });
 });
@@ -878,15 +878,15 @@ describe('create-admin-user.js: details from flags or questions, validated, noth
     });
 
     test('everything given as flags: only the password is asked, hidden and typed twice', async () => {
-        const io = fakeIo(['a-long-enough-password', 'a-long-enough-password']);
+        const io = fakeIo(['Long-enough-pw-1', 'Long-enough-pw-1']);
         const d = await cau.collectDetails(io, { username: 'ada', firstName: 'Ada', lastName: 'Lovelace', email: 'ada@example.org', role: 'administrator' }, v);
-        expect(d).toEqual({ username: 'ada', firstName: 'Ada', lastName: 'Lovelace', email: 'ada@example.org', role: 'administrator', password: 'a-long-enough-password' });
+        expect(d).toEqual({ username: 'ada', firstName: 'Ada', lastName: 'Lovelace', email: 'ada@example.org', role: 'administrator', password: 'Long-enough-pw-1' });
         expect(io.out.filter((x) => /Password|Type it again/.test(x)).length).toBe(2);
         expect(io.out.join('\n')).not.toMatch(/Username:|Email:/);
     });
 
     test('a missing field is asked; a mistyped email (a " instead of @) is refused and asked again', async () => {
-        const io = fakeIo(['ada@example.org'.replace('@', '"'), 'ada@example.org', 'short', 'a-long-enough-password', 'other-long-enough-pw', 'a-long-enough-password', 'a-long-enough-password']);
+        const io = fakeIo(['ada@example.org'.replace('@', '"'), 'ada@example.org', 'short', 'Long-enough-pw-1', 'Other-long-enough-pw-1', 'Long-enough-pw-1', 'Long-enough-pw-1']);
         const d = await cau.collectDetails(io, { username: 'ada', firstName: 'Ada', lastName: 'L', role: 'administrator' }, v);
         expect(d.email).toBe('ada@example.org');
         expect(io.out.filter((x) => x.startsWith('  ! ')).length).toBe(3); // bad email, short password, mismatched confirmation
@@ -906,5 +906,19 @@ describe('create-admin-user.js: details from flags or questions, validated, noth
         const mail = spawnSync(process.execPath, [script, '--username', 'ada', '--first-name', 'A', '--last-name', 'L', '--email', 'ada"example.org', '--role', 'administrator'], { encoding: 'utf8', input: '' });
         expect(mail.status).toBe(1);
         expect(mail.stderr).toMatch(/Email.*\n?.*Nothing was created/s);
+    });
+});
+
+describe('the admin password rule is the app\'s own, nothing stricter', () => {
+    test('same as registration and password reset: 8+ characters, upper, lower and a digit', () => {
+        const authRoutes = fs.readFileSync(path.join(__dirname, '..', 'src', 'core', 'routes', 'authRoutes.js'), 'utf8');
+        expect(authRoutes).toMatch(/isLength\(\{ min: 8 \}\)\.matches\(\/\[A-Z\]\/\)\.matches\(\/\[a-z\]\/\)\.matches\(\/\[0-9\]\/\)/);
+        expect(v.validateAdminPassword('Abcdefg1')).toBeNull();      // exactly 8, accepted - no 12-character minimum
+        expect(v.validateAdminPassword('Password123')).toBeNull();
+        expect(v.validateAdminPassword('Abcdef1')).toMatch(/at least 8/);
+        expect(v.validateAdminPassword('abcdefgh1')).not.toBeNull();  // no upper-case
+        expect(v.validateAdminPassword('ABCDEFGH1')).not.toBeNull();  // no lower-case
+        expect(v.validateAdminPassword('Abcdefghi')).not.toBeNull();  // no digit
+        expect(v.validateAdminPassword('')).not.toBeNull();
     });
 });

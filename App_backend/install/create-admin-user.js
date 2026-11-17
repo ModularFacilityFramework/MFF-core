@@ -43,7 +43,7 @@ async function insertAdminUser(pool, { username, firstName, lastName, email, pas
 const USAGE = `Usage: node create-admin-user.js [--username NAME] [--first-name NAME] [--last-name NAME] [--email ADDRESS] [--role ROLE]
 
 Creates a user account and gives it a role. Anything not given on the command line is asked for;
-the password is always asked for (hidden, typed twice). Run from any folder.
+the password is always asked for (hidden, typed twice; the app's own rule: 8+ characters with upper-case, lower-case and a digit). Run from any folder.
 Roles: ${ROLES.join(', ')}`;
 
 const FLAGS = { '--username': 'username', '--first-name': 'firstName', '--last-name': 'lastName', '--email': 'email', '--role': 'role' };
@@ -104,7 +104,7 @@ async function collectDetails(io, given, v) {
     io.say(`\nCreating: ${username} (${firstName} ${lastName}), ${email}, role ${role}`);
     let password;
     for (;;) {
-        password = await io.askSecret('Password (hidden, at least 12 characters): ');
+        password = await io.askSecret('Password (hidden): ');
         const err = v.validateAdminPassword(password);
         if (err) { io.say(`  ! ${err}`); continue; }
         if ((await io.askSecret('Type it again (hidden): ')) !== password) { io.say('  ! The two entries differ - please try again.'); continue; }

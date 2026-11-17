@@ -165,8 +165,10 @@ function validateUsername(v) {
     return /^[A-Za-z0-9._-]{3,64}$/.test(v || '') ? null : 'Use 3-64 letters, digits, dots, hyphens or underscores.';
 }
 
+// The rule the app itself enforces when someone registers or resets a password (authRoutes.js, passwordRoutes.js):
+// at least 8 characters with an upper-case letter, a lower-case letter and a digit - nothing stricter.
 function validateAdminPassword(v) {
-    if (!v || v.length < 12) return 'Use at least 12 characters.';
+    if (!v || v.length < 8 || !/[A-Z]/.test(v) || !/[a-z]/.test(v) || !/[0-9]/.test(v)) return 'Use at least 8 characters, with an upper-case letter, a lower-case letter and a digit.';
     if (/[\r\n\0]/.test(v)) return 'A password cannot contain a line break.';
     return null;
 }

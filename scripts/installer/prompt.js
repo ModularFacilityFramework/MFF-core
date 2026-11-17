@@ -47,10 +47,11 @@ class Prompter {
     }
 
     async askSecret(promptText) {
-        this.output.write(promptText);
-        this.rl.setPrompt('');
-        this.muted = true;
+        // Print the label first (readline redraws the line when it prompts, which used to wipe a label written
+        // beforehand), and only then stop echoing what is typed.
+        this.rl.setPrompt(promptText);
         this.rl.prompt();
+        this.muted = true;
         let line;
         try {
             line = await this._next();

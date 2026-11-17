@@ -429,7 +429,7 @@ const ADMIN_QUESTIONS = [
     {
         id: 'ADMIN_PASSWORD', kind: 'confirmedsecret', when: (a) => a.ADD_ADMIN !== 'no',
         title: 'Choose a password for this account.',
-        explain: 'At least 8 characters with an upper-case letter, a lower-case letter and a digit (the same rule the app uses). Typing is hidden and you will be asked to type it twice. The first sign-in then walks you through setting up two-factor authentication.',
+        explain: 'Typing is hidden and you will be asked to type it twice. The first sign-in then walks you through setting up two-factor authentication.',
         validate: v.validateAdminPassword
     }
 ];

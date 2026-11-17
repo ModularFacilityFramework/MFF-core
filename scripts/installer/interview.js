@@ -99,10 +99,10 @@ async function resolveQuestion(q, a, ctx, io, answers, unattended, saved) {
             raw = await io.askSecret(`    Value (hidden; Enter = ${have ? 'keep the existing one' : q.optional ? 'skip' : 'required'}) > `);
             if (raw === '') raw = have || '';
         } else if (q.kind === 'confirmedsecret') {
-            raw = await io.askSecret('    Password (hidden) > ');
+            raw = await io.askSecret('    Password: ');
             const err = q.validate(raw);
             if (err) { io.say(`    ! ${err}`); continue; }
-            const again = await io.askSecret('    Type it again (hidden) > ');
+            const again = await io.askSecret('    Repeat password: ');
             if (again !== raw) { io.say('    ! The two entries differ - please try again.'); continue; }
         } else {
             const shown = def !== undefined && def !== '' ? def : '';

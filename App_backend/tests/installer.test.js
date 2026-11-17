@@ -243,10 +243,12 @@ describe('administrator questions', () => {
         expect(a.ADD_ADMIN).toBeUndefined();
     });
 
-    test('a short password is refused', async () => {
+    test('an empty password is refused, a short or simple one is accepted', async () => {
         await expect(interview.runQuestions({
-            questions: ADMIN_QUESTIONS, ctx: { userCount: 0 }, answers: { ...admin, ADMIN_PASSWORD: 'short' }, unattended: true
-        })).rejects.toThrow(/at least 8 characters/);
+            questions: ADMIN_QUESTIONS, ctx: { userCount: 0 }, answers: { ...admin, ADMIN_PASSWORD: '' }, unattended: true
+        })).rejects.toThrow(/cannot be empty/);
+        const a = await interview.runQuestions({ questions: ADMIN_QUESTIONS, ctx: { userCount: 0 }, answers: { ...admin, ADMIN_PASSWORD: 'x' }, unattended: true });
+        expect(a.ADMIN_PASSWORD).toBe('x');
     });
 
     test('existing accounts: answering no skips every other question', async () => {
@@ -881,15 +883,17 @@ describe('create-admin-user.js: details from flags or questions, validated, noth
         const io = fakeIo(['Long-enough-pw-1', 'Long-enough-pw-1']);
         const d = await cau.collectDetails(io, { username: 'ada', firstName: 'Ada', lastName: 'Lovelace', email: 'ada@example.org', role: 'administrator' }, v);
         expect(d).toEqual({ username: 'ada', firstName: 'Ada', lastName: 'Lovelace', email: 'ada@example.org', role: 'administrator', password: 'Long-enough-pw-1' });
-        expect(io.out.filter((x) => /Password|Type it again/.test(x)).length).toBe(2);
+        expect(io.out.filter((x) => /^(Password|Repeat password): /.test(x)).length).toBe(2);
         expect(io.out.join('\n')).not.toMatch(/Username:|Email:/);
     });
 
     test('a missing field is asked; a mistyped email (a " instead of @) is refused and asked again', async () => {
-        const io = fakeIo(['ada@example.org'.replace('@', '"'), 'ada@example.org', 'short', 'Long-enough-pw-1', 'Other-long-enough-pw-1', 'Long-enough-pw-1', 'Long-enough-pw-1']);
+        const io = fakeIo(['ada@example.org'.replace('@', '"'), 'ada@example.org', '', 'pw', 'other', 'pw', 'pw']);
         const d = await cau.collectDetails(io, { username: 'ada', firstName: 'Ada', lastName: 'L', role: 'administrator' }, v);
         expect(d.email).toBe('ada@example.org');
-        expect(io.out.filter((x) => x.startsWith('  ! ')).length).toBe(3); // bad email, short password, mismatched confirmation
+        expect(io.out.filter((x) => x.startsWith('  ! ')).length).toBe(3); // bad email, empty password, mismatched confirmation
+        expect(d.password).toBe('pw');
+        expect(io.out).toEqual(expect.arrayContaining(['Password: ', 'Repeat password: ']));
     });
 
     test('a wrong value given as a flag is refused outright, with nothing created', async () => {
@@ -909,16 +913,33 @@ describe('create-admin-user.js: details from flags or questions, validated, noth
     });
 });
 
-describe('the admin password rule is the app\'s own, nothing stricter', () => {
-    test('same as registration and password reset: 8+ characters, upper, lower and a digit', () => {
-        const authRoutes = fs.readFileSync(path.join(__dirname, '..', 'src', 'core', 'routes', 'authRoutes.js'), 'utf8');
-        expect(authRoutes).toMatch(/isLength\(\{ min: 8 \}\)\.matches\(\/\[A-Z\]\/\)\.matches\(\/\[a-z\]\/\)\.matches\(\/\[0-9\]\/\)/);
-        expect(v.validateAdminPassword('Abcdefg1')).toBeNull();      // exactly 8, accepted - no 12-character minimum
-        expect(v.validateAdminPassword('Password123')).toBeNull();
-        expect(v.validateAdminPassword('Abcdef1')).toMatch(/at least 8/);
-        expect(v.validateAdminPassword('abcdefgh1')).not.toBeNull();  // no upper-case
-        expect(v.validateAdminPassword('ABCDEFGH1')).not.toBeNull();  // no lower-case
-        expect(v.validateAdminPassword('Abcdefghi')).not.toBeNull();  // no digit
-        expect(v.validateAdminPassword('')).not.toBeNull();
+describe('the admin password: any non-empty one, and the hidden prompts show their label', () => {
+    const { PassThrough } = require('stream');
+    const { Prompter } = require(path.join(dir, 'prompt'));
+
+    test('only an empty password is refused', () => {
+        expect(v.validateAdminPassword('a')).toBeNull();
+        expect(v.validateAdminPassword('simple')).toBeNull();
+        expect(v.validateAdminPassword('With spaces and ünïcode 12')).toBeNull();
+        expect(v.validateAdminPassword('')).toMatch(/empty/);
+    });
+
+    test('on a real terminal the label is printed and stays, what is typed is not echoed', async () => {
+        const input = new PassThrough(); input.isTTY = true; input.setRawMode = () => {};
+        const output = new PassThrough(); output.isTTY = true; output.columns = 80;
+        let shown = '';
+        output.on('data', (d) => { shown += d.toString(); });
+        const io = new Prompter({ input, output });
+        const pending = io.askSecret('Password: ');
+        await new Promise((r) => setImmediate(r));
+        input.write('hunter2\r');
+        const got = await pending;
+        io.close();
+        expect(got).toBe('hunter2');
+        expect(shown).toMatch(/Password: /);
+        expect(shown).not.toMatch(/hunter2/);
+        // the label must be the last thing drawn on the line: nothing may clear the line after it (that is how it vanished)
+        const clearAt = Math.max(shown.lastIndexOf('\x1b[0J'), shown.lastIndexOf('\x1b[2K'));
+        expect(shown.indexOf('Password: ', clearAt < 0 ? 0 : clearAt)).toBeGreaterThanOrEqual(0);
     });
 });

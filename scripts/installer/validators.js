@@ -165,12 +165,9 @@ function validateUsername(v) {
     return /^[A-Za-z0-9._-]{3,64}$/.test(v || '') ? null : 'Use 3-64 letters, digits, dots, hyphens or underscores.';
 }
 
-// The rule the app itself enforces when someone registers or resets a password (authRoutes.js, passwordRoutes.js):
-// at least 8 characters with an upper-case letter, a lower-case letter and a digit - nothing stricter.
+// The first administrator's password: any non-empty password. (Typing it twice identically is checked where it is asked.)
 function validateAdminPassword(v) {
-    if (!v || v.length < 8 || !/[A-Z]/.test(v) || !/[a-z]/.test(v) || !/[0-9]/.test(v)) return 'Use at least 8 characters, with an upper-case letter, a lower-case letter and a digit.';
-    if (/[\r\n\0]/.test(v)) return 'A password cannot contain a line break.';
-    return null;
+    return v ? null : 'The password cannot be empty.';
 }
 
 // y/yes/n/no (any case) -> true/false, or null when unrecognised.

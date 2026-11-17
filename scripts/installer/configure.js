@@ -29,6 +29,7 @@ const { buildEnvText, maskEnvText, renderUnit, renderApache } = require('./rende
 const { collectTakenPorts } = require('./ports');
 const { collectServerNames } = require('./dbnames');
 const { detectMail } = require('./mailfound');
+const { collectSystem } = require('./sysnames');
 
 function parseArgs(argv) {
     const opts = { _: [] };
@@ -83,6 +84,7 @@ async function cmdInterview(opts) {
         gen: { password: newPassword },
         folder: path.basename(root),
         mail: detectMail({ scanRoot: opts['scan-root'] || '/' }),
+        system: collectSystem({ scanRoot: opts['scan-root'] || '/', root }),
         server: collectServerNames({
             dryRun, fixture: opts['server-names'] ? JSON.parse(fs.readFileSync(opts['server-names'], 'utf8')) : null
         }),

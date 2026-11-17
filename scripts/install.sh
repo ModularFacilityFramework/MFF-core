@@ -240,7 +240,7 @@ else
     note "[dry-run] Node 20 is not installed yet, so the questions cannot be shown here. On the real run they are asked now,"
     note "and the settings file App_backend/.env is written (an existing one is backed up first)."
     # Placeholders so the remaining dry-run steps can describe themselves.
-    WEBSERVER=apache-rules; SERVICE_NAME=mff-core-backend; BACKEND_PORT=5000
+    WEBSERVER=apache-rules; SERVICE_NAME="$(basename "$ROOT_DIR" | tr -c 'A-Za-z0-9_\n-' '-')-backend"; BACKEND_PORT=5000
     API_BASE_PATH=/api; PUBLIC_URL_PATH=/; PUBLIC_ORIGIN="https://$(hostname)"; SERVER_NAME=""
 fi
 ASSUME_ARGS=(); [ "$SKIP_DATABASE" = 0 ] || ASSUME_ARGS=(--assume-db unknown)

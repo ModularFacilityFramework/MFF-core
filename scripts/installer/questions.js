@@ -15,6 +15,16 @@ const ownMail = (c, k) => (realMail(c.existing[k]) ? c.existing[k] : undefined);
 const mailExplain = (text, key) => (a, c) => [text, mail.sourceNote(a, c, key)].filter(Boolean).join(' ');
 // The found setup's port, only while the connection type chosen still matches the one it uses.
 const foundPort = (a, c) => (ownMail(c, 'SMTP_HOST') || mail.suggested(a, c, 'SMTP_CONNECTION') !== a.SMTP_CONNECTION ? undefined : mail.suggested(a, c, 'SMTP_PORT'));
+// c.system = what the machine already has (sysnames.js): systemd units, Apache config files and web paths.
+const system = (c) => c.system || { units: new Map(), confs: new Map(), paths: [], installerFiles: [] };
+const defaultPublicPath = (c) => first(c.existing.PUBLIC_URL_PATH,
+    sysn.rootIsFree(system(c)) ? '/' : sysn.freePath(system(c), `/${sysn.webSegment(c.folder)}`, 'path'));
+const defaultApiPath = (a, c) => {
+    const sys = system(c);
+    const base = a.PUBLIC_URL_PATH === '/' ? '/api' : `${a.PUBLIC_URL_PATH}-api`;
+    const own = a.PUBLIC_URL_PATH === '/' && sysn.pathClash(sys, base, 'path') ? `/${sysn.webSegment(c.folder)}-api` : base;
+    return first(c.existing.API_BASE_PATH, sysn.freePath(sys, own, 'path'));
+};
 const takenPorts = (c) => c.ports || { entries: [], notes: [] };
 // c.folder = name of the folder this installation lives in; c.server = names already on the MariaDB server.
 const serverNames = (c) => c.server || { known: false, databases: new Set(), users: new Set() };
@@ -28,6 +38,7 @@ const { originHost } = v;
 const ports = require('./ports');
 const dbn = require('./dbnames');
 const mail = require('./mailfound');
+const sysn = require('./sysnames');
 
 const first = (...xs) => xs.find((x) => x !== undefined && x !== null && x !== '');
 const yn = (b) => (b ? 'yes' : 'no');
@@ -63,19 +74,24 @@ function buildQuestions() {
         {
             id: 'PUBLIC_URL_PATH', section: 'Where people will open the app', kind: 'text',
             title: 'Should the app live at the root of that address, or inside a sub-folder?',
-            explain: 'Type / to serve the app at the root (https://facility.example.org/). Type a sub-folder such as /MFF-cloud to serve it at https://facility.example.org/MFF-cloud - choose this when the address already hosts something else or several MFF deployments share one server. The choice is built into the website files and must match the web-server rules this installer writes; changing it later means rebuilding the website.',
+            explain: (a, c) => ['Type / to serve the app at the root (https://facility.example.org/). Type a sub-folder such as /MFF-cloud to serve it at https://facility.example.org/MFF-cloud - choose this when the address already hosts something else or several MFF deployments share one server. The choice is built into the website files and must match the web-server rules this installer writes; changing it later means rebuilding the website.',
+                c.existing.PUBLIC_URL_PATH ? '' : (sysn.rootIsFree(system(c))
+                    ? 'The root is free on this machine, so it is suggested.'
+                    : `The root of this address is already taken on this machine (${[...sysn.pathHolders(system(c), '/'), ...system(c).installerFiles.filter((f) => !f.own).map((f) => `another copy of this app is already served by Apache (${f.what})`)].join('; ')}), so a sub-folder named after this installation's folder is suggested instead.`)
+            ].filter(Boolean).join(' '),
             example: '/MFF-cloud   (or just /)',
-            default: (a, c) => first(c.existing.PUBLIC_URL_PATH, '/'),
-            validate: (x) => v.validateWebPath(x, { allowRoot: true }), normalize: v.normalizeWebPath
+            default: (a, c) => defaultPublicPath(c),
+            validate: (x, a, c) => v.validateWebPath(x, { allowRoot: true }) || sysn.pathClash(system(c || {}), x, 'path'), normalize: v.normalizeWebPath
         },
         {
             id: 'API_BASE_PATH', section: 'Where people will open the app', kind: 'text',
             title: 'Under which path should the web server forward requests to the backend?',
-            explain: 'The web server sends every request that starts with this path to the backend program instead of looking for a file. It must start with / and cannot be just /. Every MFF deployment on the same server needs its own different path, otherwise they would collide. It is also built into the website files.',
+            explain: 'The web server sends every request that starts with this path to the backend program instead of looking for a file. It must start with / and cannot be just /. Every MFF deployment on the same server needs its own different path, otherwise they would collide - the suggestion is built from the app path above and skips any path that Apache already uses here. It is also built into the website files.',
             example: '/api   (or /MFF-cloud-api)',
-            default: (a, c) => first(c.existing.API_BASE_PATH, a.PUBLIC_URL_PATH === '/' ? '/api' : `${a.PUBLIC_URL_PATH}-api`),
-            validate: (x, a) => v.validateWebPath(x, { allowRoot: false })
-                || (x === a.PUBLIC_URL_PATH ? 'This must differ from the app path above.' : null),
+            default: (a, c) => defaultApiPath(a, c),
+            validate: (x, a, c) => v.validateWebPath(x, { allowRoot: false })
+                || (x === a.PUBLIC_URL_PATH ? 'This must differ from the app path above.' : null)
+                || sysn.pathClash(system(c || {}), x, 'path'),
             normalize: v.normalizeWebPath
         },
         {
@@ -301,10 +317,18 @@ function buildQuestions() {
         {
             id: 'SERVICE_NAME', section: 'Web server and background service', kind: 'text',
             title: 'What should the background service that runs the backend be called?',
-            explain: 'The backend runs as a systemd service so it starts at boot and restarts if it stops. You will use this name with systemctl and journalctl. Two deployments on one machine need different names.',
-            example: 'mff-core-backend',
-            default: (a, c) => first(c.prev.SERVICE_NAME, (c.existing.SYSTEMD_SERVICE_NAME || '').replace(/\.service$/, ''), 'mff-core-backend'),
-            validate: v.validateUnitName
+            explain: (a, c) => {
+                const own = first(c.prev.SERVICE_NAME, (c.existing.SYSTEMD_SERVICE_NAME || '').replace(/\.service$/, ''));
+                const base = sysn.serviceBase(c.folder);
+                const chosen = first(own, sysn.freeService(system(c), base));
+                return ['The backend runs as a systemd service so it starts at boot and restarts if it stops. You will use this name with systemctl and journalctl. Two deployments on one machine need different names; the Apache configuration file gets the same name plus "-web".',
+                    own ? 'This installation already uses the name shown, so it is offered again.'
+                        : `The suggestion is built from the folder this installation lives in ("${c.folder || 'mff-core'}").${chosen !== base ? ` ${sysn.serviceClash(system(c), base)} So "${chosen}" is suggested instead.` : ''}`
+                ].join(' ');
+            },
+            example: 'MFF-core-EAST-backend',
+            default: (a, c) => first(c.prev.SERVICE_NAME, (c.existing.SYSTEMD_SERVICE_NAME || '').replace(/\.service$/, ''), sysn.freeService(system(c), sysn.serviceBase(c.folder))),
+            validate: (x, a, c) => v.validateUnitName(x) || sysn.serviceClash(system(c || {}), x)
         },
 
         // ------------------------------------------------------------------ advanced

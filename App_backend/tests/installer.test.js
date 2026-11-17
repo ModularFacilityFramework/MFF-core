@@ -13,6 +13,7 @@ const interview = require(path.join(dir, 'interview'));
 const ports = require(path.join(dir, 'ports'));
 const dbn = require(path.join(dir, 'dbnames'));
 const mailfound = require(path.join(dir, 'mailfound'));
+const sysn = require(path.join(dir, 'sysnames'));
 
 const baseCtx = (existing = {}, prev = {}) => ({
     existing, prev, hostname: 'testhost', dbReady: false, gen: { password: () => 'GeneratedPassw0rd+/=' }
@@ -221,6 +222,8 @@ describe('interview (interactive, scripted terminal)', () => {
                 ports: { entries: [{ port: 5000, what: 'in use right now by "node"' }, { port: 5001, what: 'forwarded to by Apache (sites-enabled/a.conf)' }], notes: ['Could not run "ss".'] } };
             ctx.mail = { summary: 'Mail services found on this server - installed: Postfix (running), listening here: port 25 (master). The suggestion below is based on this.', notes: ['Could not run "ss".'],
                 suggestion: { host: 'localhost', port: '25', connection: 'plain', auth: 'no', rejectUnauthorized: 'false', why: 'a mail server on this machine is listening on port 25' } };
+            ctx.system = { units: new Map([['MFF-core-EAST-backend', { own: false, file: '/etc/systemd/system/MFF-core-EAST-backend.service' }]]), confs: new Map(),
+                paths: [{ path: '/', directive: 'Alias', what: 'Apache (conf-enabled/a.conf: Alias /)', own: false }], installerFiles: [{ what: 'conf-enabled/a.conf', own: false }] };
             const ans = { DB_NAME: 'mff_core_east', EMAIL_ENABLED: 'yes', SMTP_HOST: 'localhost', SMTP_CONNECTION: 'plain', SMTP_AUTH: 'no' };
             const dyn = (k) => (typeof q[k] === 'function' ? q[k](ans, ctx) : q[k]);
             const text = [dyn('title'), dyn('explain'), ...(dyn('choices') || []).map((c) => c.label)].join(' ');
@@ -610,5 +613,102 @@ describe('real runs look at the real /etc, not a folder relative to the current 
         const m = mailfound.detectMail({ scanRoot: decoy, run: quiet });
         expect(m.services.map((s) => s.name)).toEqual(['Postfix']);
         expect(m.suggestion).toMatchObject({ host: 'decoy-relay.example.org', port: '25' });
+    });
+});
+
+describe('names and paths that must differ between installs on one machine', () => {
+    let root;
+    const CHECKOUT = '/srv/MFF-core-EAST';
+    const mk = (p, text = '') => { fs.mkdirSync(path.dirname(p), { recursive: true }); fs.writeFileSync(p, text); };
+    beforeEach(() => { root = fs.mkdtempSync(path.join(os.tmpdir(), 'mff-sys-')); });
+    afterEach(() => fs.rmSync(root, { recursive: true, force: true }));
+
+    const system = () => sysn.collectSystem({ scanRoot: root, root: CHECKOUT });
+    const ctx = (over = {}) => ({ ...baseCtx(over.existing || {}, over.prev || {}), folder: 'MFF-core-EAST', system: system() });
+    const ask = (c, answers = {}) => interview.runQuestions({ questions: buildQuestions(), ctx: c, answers: { ...goodAnswers, PUBLIC_URL_PATH: undefined, ...answers }, unattended: true });
+    const q = (id) => buildQuestions().find((x) => x.id === id);
+
+    test('the service name is built from the folder, keeping its spelling', async () => {
+        expect(sysn.serviceBase('MFF-core-EAST')).toBe('MFF-core-EAST-backend');
+        expect(sysn.serviceBase('my folder.v2')).toBe('my-folder-v2-backend');
+        expect(sysn.serviceBase('')).toBe('mff-core-backend');
+        const a = await ask(ctx());
+        expect(a.SERVICE_NAME).toBe('MFF-core-EAST-backend');
+        expect(q('SERVICE_NAME').explain({}, ctx())).toMatch(/built from the folder this installation lives in \("MFF-core-EAST"\)/);
+    });
+
+    test('a service or Apache file of that name that is not this install\'s is skipped, warned about and refused', async () => {
+        mk(path.join(root, 'etc/systemd/system/MFF-core-EAST-backend.service'), '[Service]\nWorkingDirectory=/srv/other/App_backend\n');
+        const c = ctx();
+        expect((await ask(c)).SERVICE_NAME).toBe('MFF-core-EAST-backend-2');
+        expect(q('SERVICE_NAME').explain({}, c)).toMatch(/already exists \(.*MFF-core-EAST-backend\.service\) and does not belong to this installation\. So "MFF-core-EAST-backend-2" is suggested/);
+        await expect(ask(c, { SERVICE_NAME: 'MFF-core-EAST-backend' })).rejects.toThrow(/service called "MFF-core-EAST-backend" already exists/);
+        mk(path.join(root, 'etc/apache2/conf-available/MFF-core-EAST-backend-2-web.conf'), 'Alias /x /elsewhere\n');
+        expect((await ask(ctx())).SERVICE_NAME).toBe('MFF-core-EAST-backend-3');
+        await expect(ask(ctx(), { SERVICE_NAME: 'MFF-core-EAST-backend-2' })).rejects.toThrow(/Apache configuration file called "MFF-core-EAST-backend-2-web\.conf" already exists/);
+    });
+
+    test('this install\'s own unit and Apache file (a re-run) count as free', async () => {
+        mk(path.join(root, 'etc/systemd/system/MFF-core-EAST-backend.service'), `[Service]\nWorkingDirectory=${CHECKOUT}/App_backend\n`);
+        mk(path.join(root, 'etc/apache2/conf-available/MFF-core-EAST-backend-web.conf'), `Alias /MFF-core-EAST ${CHECKOUT}/App_frontend/build\n`);
+        mk(path.join(root, 'etc/apache2/conf-enabled/MFF-core-EAST-backend-web.conf'), `# Generated by scripts/install.sh for "x".\nProxyPass /MFF-core-EAST-api http://127.0.0.1:5000/x\nAlias /MFF-core-EAST ${CHECKOUT}/App_frontend/build\n`);
+        expect((await ask(ctx())).SERVICE_NAME).toBe('MFF-core-EAST-backend');
+        const a = await ask(ctx(), { SERVICE_NAME: 'MFF-core-EAST-backend', PUBLIC_URL_PATH: '/MFF-core-EAST', API_BASE_PATH: '/MFF-core-EAST-api' });
+        expect(a).toMatchObject({ SERVICE_NAME: 'MFF-core-EAST-backend', PUBLIC_URL_PATH: '/MFF-core-EAST', API_BASE_PATH: '/MFF-core-EAST-api' });
+        expect(sysn.rootIsFree(system())).toBe(true); // its own installer file does not count against the root
+    });
+
+    test('a clean machine: the root and /api are suggested', async () => {
+        const a = await ask(ctx());
+        expect(a).toMatchObject({ PUBLIC_URL_PATH: '/', API_BASE_PATH: '/api' });
+    });
+
+    test('the root is taken by an Alias at /: a sub-folder named after the folder is suggested, with the reason', async () => {
+        mk(path.join(root, 'etc/apache2/sites-enabled/site.conf'), 'Alias / /var/www/other/\n');
+        const a = await ask(ctx());
+        expect(a).toMatchObject({ PUBLIC_URL_PATH: '/MFF-core-EAST', API_BASE_PATH: '/MFF-core-EAST-api' });
+        expect(q('PUBLIC_URL_PATH').explain({}, ctx())).toMatch(/root of this address is already taken on this machine \(Apache \(sites-enabled\/site\.conf: Alias \/\)\), so a sub-folder named after this installation's folder is suggested/);
+    });
+
+    test('another installer-made Apache config on the machine also moves the suggestion to a sub-folder', async () => {
+        mk(path.join(root, 'etc/apache2/conf-enabled/other-web.conf'), '# Generated by scripts/install.sh for "other".\nProxyPass /api http://127.0.0.1:5000/api\nAlias / /srv/other/App_frontend/build/\n');
+        const a = await ask(ctx());
+        expect(a.PUBLIC_URL_PATH).toBe('/MFF-core-EAST');
+        expect(a.API_BASE_PATH).toBe('/MFF-core-EAST-api');
+    });
+
+    test('another copy of this app served by Apache (an Alias to .../App_frontend/build, hand-made or not) also moves the suggestion to a sub-folder', async () => {
+        mk(path.join(root, 'etc/apache2/sites-enabled/site.conf'), 'ProxyPass /mff-api http://127.0.0.1:5000/mff-api\nAlias /MFF-cloud /srv/other/App_frontend/build\n');
+        const a = await ask(ctx());
+        expect(a).toMatchObject({ PUBLIC_URL_PATH: '/MFF-core-EAST', API_BASE_PATH: '/MFF-core-EAST-api' });
+        expect(q('PUBLIC_URL_PATH').explain({}, ctx())).toMatch(/another copy of this app is already served by Apache \(sites-enabled\/site\.conf\)/);
+    });
+
+    test('a taken API path is skipped, and a taken path typed by hand is refused with who holds it', async () => {
+        mk(path.join(root, 'etc/apache2/conf-enabled/b.conf'), 'ProxyPass /api http://127.0.0.1:5000/api\nProxyPass /MFF-core-EAST-api http://127.0.0.1:5001/x\n');
+        const a = await ask(ctx());
+        expect(a).toMatchObject({ PUBLIC_URL_PATH: '/', API_BASE_PATH: '/MFF-core-EAST-api-2' });
+        await expect(ask(ctx(), { PUBLIC_URL_PATH: '/', API_BASE_PATH: '/api' })).rejects.toThrow(/The path \/api is already used by Apache \(conf-enabled\/b\.conf: ProxyPass \/api\)/);
+        await expect(ask(ctx(), { PUBLIC_URL_PATH: '/MFF-core-EAST-api' })).rejects.toThrow(/already used by Apache/);
+    });
+
+    test('paths and unit names are read from Apache and systemd files only, never an .env', () => {
+        mk(path.join(root, 'etc/apache2/sites-enabled/x.conf'), 'Alias /x /y\n');
+        mk(path.join(root, 'etc/systemd/system/x.service'), '[Service]\nWorkingDirectory=/srv/x/App_backend\n');
+        mk(path.join(root, 'srv/x/App_backend/.env'), 'SMTP_PASS=Sup3rSecret-pass\n');
+        const spy = jest.spyOn(fs, 'readFileSync');
+        try {
+            system();
+            expect(spy.mock.calls.map((c) => String(c[0])).filter((p) => /\.env$/.test(p))).toEqual([]);
+        } finally {
+            spy.mockRestore();
+        }
+    });
+
+    test('parsers: Alias, ScriptAlias and ProxyPass paths, not comments or regex forms', () => {
+        expect(sysn.parseApachePaths('Alias /a /x\n  ScriptAlias /cgi-bin/ /y\n# Alias /off /z\nProxyPass /api/ http://h/\nAliasMatch ^/m /w\nProxyPassReverse /api http://h/\n').map((p) => p.path))
+            .toEqual(['/a', '/cgi-bin', '/api']);
+        expect(sysn.normalizePath('/MFF-cloud/')).toBe('/MFF-cloud');
+        expect(sysn.normalizePath('/')).toBe('/');
     });
 });

@@ -11,6 +11,7 @@
 // Common options: --root DIR  --env-path FILE  --state-file FILE  --answers FILE
 //                 --unattended  --dry-run  --assume-db ready|empty
 //                 --scan-root DIR  look for Apache/systemd files under DIR/etc instead of /etc (testing)
+//                 --server-names FILE  JSON {databases:[..], users:[..]} used instead of asking MariaDB (testing)
 
 const fs = require('fs');
 const os = require('os');
@@ -26,6 +27,7 @@ const { buildQuestions, ADMIN_QUESTIONS } = require('./questions');
 const { runQuestions, resolveSecrets, buildValues, buildState, summaryLines, BAR } = require('./interview');
 const { buildEnvText, maskEnvText, renderUnit, renderApache } = require('./render');
 const { collectTakenPorts } = require('./ports');
+const { collectServerNames } = require('./dbnames');
 
 function parseArgs(argv) {
     const opts = { _: [] };
@@ -78,6 +80,10 @@ async function cmdInterview(opts) {
     const ctx = {
         existing: existing.map, prev, hostname: os.hostname(), dbReady: status === 'ready',
         gen: { password: newPassword },
+        folder: path.basename(root),
+        server: collectServerNames({
+            dryRun, fixture: opts['server-names'] ? JSON.parse(fs.readFileSync(opts['server-names'], 'utf8')) : null
+        }),
         ports: collectTakenPorts({
             scanRoot: opts['scan-root'] || '', ownDir: path.join(root, 'App_backend'), ownPort: existing.map.BACKEND_PORT || ''
         })

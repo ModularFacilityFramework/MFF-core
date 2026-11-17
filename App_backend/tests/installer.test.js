@@ -11,6 +11,7 @@ const render = require(path.join(dir, 'render'));
 const { buildQuestions, ADMIN_QUESTIONS } = require(path.join(dir, 'questions'));
 const interview = require(path.join(dir, 'interview'));
 const ports = require(path.join(dir, 'ports'));
+const dbn = require(path.join(dir, 'dbnames'));
 
 const baseCtx = (existing = {}, prev = {}) => ({
     existing, prev, hostname: 'testhost', dbReady: false, gen: { password: () => 'GeneratedPassw0rd+/=' }
@@ -214,7 +215,11 @@ describe('interview (interactive, scripted terminal)', () => {
     test('every question text avoids bare setting names', () => {
         const names = /\b[A-Z]{2,}(?:_[A-Z0-9]+)+\b/;
         for (const q of [...buildQuestions(), ...ADMIN_QUESTIONS]) {
-            const text = [q.title, q.explain, ...(q.choices || []).map((c) => c.label)].join(' ');
+            // explain may be a function: resolve it against a context that makes every conditional sentence appear.
+            const ctx = { ...baseCtx(), folder: 'MFF-core-EAST', server: { known: true, databases: new Set(['mff_core_east']), users: new Set(['mff_core_east_user']) },
+                ports: { entries: [{ port: 5000, what: 'in use right now by "node"' }, { port: 5001, what: 'forwarded to by Apache (sites-enabled/a.conf)' }], notes: ['Could not run "ss".'] } };
+            const explain = typeof q.explain === 'function' ? q.explain({ DB_NAME: 'mff_core_east' }, ctx) : q.explain;
+            const text = [q.title, explain, ...(q.choices || []).map((c) => c.label)].join(' ');
             // Allowed in explanations: none of the .env-style names. (Words like HTTP/CORS/URL are fine.)
             const hit = names.exec(text);
             expect({ id: q.id, hit: hit && hit[0] }).toEqual({ id: q.id, hit: null });
@@ -369,5 +374,69 @@ describe('backend port: taken ports are found, suggested around and refused', ()
     test('with nothing to scan the usual port is suggested and anything valid is accepted', async () => {
         const a = await interview.runQuestions({ questions: buildQuestions(), ctx: baseCtx(), answers: goodAnswers, unattended: true });
         expect(a.BACKEND_PORT).toBe('5000');
+    });
+});
+
+describe('database and user names: built from the deployment name, clashes avoided', () => {
+    const server = (databases = [], users = []) => ({ known: true, databases: new Set(databases), users: new Set(users) });
+    const ctxFor = (folder, over = {}) => ({ ...baseCtx(over.existing || {}), folder, server: over.server });
+    const ask = (ctx, answers = {}) => interview.runQuestions({ questions: buildQuestions(), ctx, answers: { ...goodAnswers, ...answers }, unattended: true });
+
+    test('names are lower-cased and cleaned: MFF-core-EAST -> mff_core_east', () => {
+        expect(dbn.baseDbName('MFF-core-EAST')).toBe('mff_core_east');
+        expect(dbn.baseDbName('lab prod.2')).toBe('mff_lab_prod_2');
+        expect(dbn.baseDbName('MFF')).toBe('mff');
+        expect(dbn.baseDbName('')).toBe('mff_core');
+        expect(dbn.baseDbName('MFF-' + 'x'.repeat(60)).length).toBeLessThanOrEqual(32);
+        expect(v.validateIdentifier(dbn.baseDbName('MFF-core-EAST'))).toBeNull();
+    });
+
+    test('free names count up: base, base_2, base_3 within 32 characters', () => {
+        expect(dbn.freeName('mff_core', new Set())).toBe('mff_core');
+        expect(dbn.freeName('mff_core', new Set(['mff_core']))).toBe('mff_core_2');
+        expect(dbn.freeName('mff_core', new Set(['mff_core', 'mff_core_2']))).toBe('mff_core_3');
+        const long = 'a'.repeat(32);
+        expect(dbn.freeName(long, new Set([long])).length).toBeLessThanOrEqual(32);
+    });
+
+    test('the defaults come from the folder name, for the database and the user', async () => {
+        const a = await ask(ctxFor('MFF-core-EAST'));
+        expect(a.DB_NAME).toBe('mff_core_east');
+        expect(a.DB_USER).toBe('mff_core_east_user');
+    });
+
+    test('a clashing database or user is skipped in the default, and says why', async () => {
+        const ctx = ctxFor('MFF-core-EAST', { server: server(['mff_core_east'], ['mff_core_east_user']) });
+        const a = await ask(ctx);
+        expect(a.DB_NAME).toBe('mff_core_east_2');
+        expect(a.DB_USER).toBe('mff_core_east_2_user');
+        const q = buildQuestions().find((x) => x.id === 'DB_NAME');
+        expect(q.explain({}, ctx)).toMatch(/"mff_core_east" already exists on this server and belongs to something else, so "mff_core_east_2" is suggested/);
+        expect(q.explain({}, ctx)).toContain('"MFF-core-EAST"');
+    });
+
+    test('a typed name that already exists is refused; an own name from a previous run is free', async () => {
+        const taken = ctxFor('MFF-core-EAST', { server: server(['shared_db'], ['shared_user']) });
+        await expect(ask(taken, { DB_NAME: 'shared_db' })).rejects.toThrow(/database called "shared_db" already exists.*"shared_db_2" is free/);
+        await expect(ask(taken, { DB_USER: 'shared_user' })).rejects.toThrow(/database user called "shared_user" already exists/);
+        const own = ctxFor('MFF-core-EAST', { existing: { DB_NAME: 'shared_db', DB_USER: 'shared_user' }, server: server(['shared_db'], ['shared_user']) });
+        const a = await ask(own);
+        expect(a).toMatchObject({ DB_NAME: 'shared_db', DB_USER: 'shared_user' });
+        expect((await ask(own, { DB_NAME: 'shared_db' })).DB_NAME).toBe('shared_db');
+    });
+
+    test('when the server cannot be asked the question says so and nothing is refused', async () => {
+        const ctx = ctxFor('MFF-core-EAST', { server: { known: false, databases: new Set(), users: new Set() } });
+        expect(buildQuestions().find((x) => x.id === 'DB_NAME').explain({}, ctx)).toMatch(/could not look at the databases/);
+        expect((await ask(ctx, { DB_NAME: 'anything_goes' })).DB_NAME).toBe('anything_goes');
+    });
+
+    test('server lookup parses mysql output and falls back to unknown on failure', () => {
+        const ok = dbn.collectServerNames({ run: (cmd, args) => ({ status: 0, stdout: args.join(' ').includes('mysql.user') ? 'root\napp_user\n' : 'mysql\nmff_core\n' }) });
+        expect(ok.known).toBe(true);
+        expect([...ok.databases]).toEqual(['mysql', 'mff_core']);
+        expect([...ok.users]).toEqual(['root', 'app_user']);
+        expect(dbn.collectServerNames({ run: () => ({ status: 1, stdout: '' }) }).known).toBe(false);
+        expect(dbn.collectServerNames({ dryRun: true }).known).toBe(false);
     });
 });

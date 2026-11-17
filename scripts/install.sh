@@ -231,6 +231,7 @@ if [ "$HAVE_NODE20" = 1 ]; then
     [ -z "$ANSWERS" ] || iargs+=(--answers "$ANSWERS")
     [ "$SKIP_DATABASE" = 0 ] || iargs+=(--assume-db unknown)
     [ -z "$STAGE_DIR" ] || iargs+=(--scan-root "$STAGE_DIR")   # staged runs look for Apache/systemd files there
+    [ -z "${MFF_TEST_SERVER_NAMES:-}" ] || iargs+=(--server-names "$MFF_TEST_SERVER_NAMES")   # tests only: fake list of database/user names
     rc=0; helper "${iargs[@]}" || rc=$?
     if [ "$rc" = 2 ]; then echo; echo "Stopped at your request. Nothing was changed."; exit 0; fi
     [ "$rc" = 0 ] || die "The questions did not finish. Nothing after this point was run."

@@ -75,6 +75,8 @@ Sign-in uses the origin exactly as typed, so `CORS_ORIGINS` contains `https://la
 
 **The backend port** is chosen so it cannot clash. Before asking, the installer collects the ports already taken: ports listening right now (`ss -ltn`), ports Apache forwards to on localhost (`ProxyPass` lines in `sites-enabled` and `conf-enabled`), and the `BACKEND_PORT` of other MFF-core deployments it can find through systemd units whose `WorkingDirectory` is an `App_backend` folder (only that one setting is read). It suggests 5000, or the next free port up if that is taken, says which ports are taken and by what, and warns and asks again if you type one that is taken. On a re-run its own current port counts as free.
 
+**Database names** are suggested from the name of the folder the checkout lives in, lower-cased (a folder `MFF-core-EAST` gives database `mff_core_east` and user `mff_core_east_user`), so several MFF-core installs on one MariaDB server can be told apart. If MariaDB is already running, the installer looks at the databases and users that exist; a name that belongs to something else is not suggested (the next free one, such as `mff_core_east_2`, is) and a typed name that is taken is refused. The names this installation already uses count as free on a re-run.
+
 **Running it again** is safe and is how you change a setting: it offers your current values, keeps your secrets, skips a database that already exists (never re-imports it), only rewrites the service or Apache files if their content changed (backing up the old ones as `*.bak-<date>`), and asks before creating another administrator. To update the code later, use *Deploying an update* below.
 
 **Options** (`bash scripts/install.sh --help`):

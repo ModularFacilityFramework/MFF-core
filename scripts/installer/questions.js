@@ -10,10 +10,17 @@
 //         ports (taken ports: { entries: [{port, what}], notes }) }
 // explain may be a function (a, ctx) => string; validate is called as (value, a, ctx).
 const takenPorts = (c) => c.ports || { entries: [], notes: [] };
+// c.folder = name of the folder this installation lives in; c.server = names already on the MariaDB server.
+const serverNames = (c) => c.server || { known: false, databases: new Set(), users: new Set() };
+const dbBase = (c) => dbn.baseDbName(c.folder);
+const userBase = (a, c) => `${(a.DB_NAME || dbBase(c)).slice(0, dbn.MAX_LEN - 5)}_user`;
+const dbDefault = (c) => first(c.existing.DB_NAME, dbn.freeName(dbBase(c), dbn.takenSet('db', serverNames(c), c.existing.DB_NAME)));
+const userDefault = (a, c) => first(c.existing.DB_USER, dbn.freeName(userBase(a, c), dbn.takenSet('user', serverNames(c), c.existing.DB_USER)));
 
 const v = require('./validators');
 const { originHost } = v;
 const ports = require('./ports');
+const dbn = require('./dbnames');
 
 const first = (...xs) => xs.find((x) => x !== undefined && x !== null && x !== '');
 const yn = (b) => (b ? 'yes' : 'no');
@@ -130,18 +137,25 @@ function buildQuestions() {
         {
             id: 'DB_NAME', section: 'Database', kind: 'text',
             title: 'What should the main database be called?',
-            explain: 'The installer creates this MariaDB database and a private user for the app, so nothing needs to exist beforehand. Letters, digits and underscores only. Two deployments sharing one MariaDB server need different names.',
-            example: 'mff_core',
-            default: (a, c) => first(c.existing.DB_NAME, 'mff_core'),
-            validate: v.validateIdentifier
+            explain: (a, c) => ['The installer creates this MariaDB database and a private user for the app, so nothing needs to exist beforehand. Letters, digits and underscores only, lower case. Two deployments sharing one MariaDB server need different names.',
+                c.existing.DB_NAME ? 'This installation already uses the name shown, so it is offered again.'
+                    : dbn.describeSuggestion({ folderName: c.folder, base: dbBase(c), chosen: dbDefault(c), kind: 'db' }),
+                serverNames(c).known ? '' : 'The installer could not look at the databases already on this server (MariaDB is not installed yet or could not be asked), so a name that is already taken is not detected here.'
+            ].filter(Boolean).join(' '),
+            example: 'mff_core_east',
+            default: (a, c) => dbDefault(c),
+            validate: (x, a, c) => v.validateIdentifier(x) || dbn.takenMessage('db', x, dbn.takenSet('db', serverNames(c || {}), (c || {}).existing && c.existing.DB_NAME))
         },
         {
             id: 'DB_USER', section: 'Database', kind: 'text',
             title: 'What should the database user that the app signs in as be called?',
-            explain: 'This user can only touch the database above. Letters, digits and underscores only.',
-            example: 'mff_core_user',
-            default: (a, c) => first(c.existing.DB_USER, `${a.DB_NAME}_user`.slice(0, 32)),
-            validate: v.validateIdentifier
+            explain: (a, c) => ['This user can only touch the database above. Letters, digits and underscores only. It is named after the database so the two are easy to match up; a user name must also be different from every other user on the server, because an existing user keeps its old password.',
+                !c.existing.DB_USER && userDefault(a, c) !== userBase(a, c)
+                    ? `A user called "${userBase(a, c)}" already exists on this server and belongs to something else, so "${userDefault(a, c)}" is suggested instead.` : ''
+            ].filter(Boolean).join(' '),
+            example: 'mff_core_east_user',
+            default: (a, c) => userDefault(a, c),
+            validate: (x, a, c) => v.validateIdentifier(x) || dbn.takenMessage('user', x, dbn.takenSet('user', serverNames(c || {}), (c || {}).existing && c.existing.DB_USER))
         },
         {
             id: 'DB_PASSWORD', section: 'Database', kind: 'secretgen',

@@ -22,9 +22,9 @@ const { createRequire } = require('module');
 
 const v = require('./validators');
 const { Prompter, EndOfInput, wrap } = require('./prompt');
-const { readEnvFile, parseShellState, formatShellState, parseAnswersFile } = require('./envfile');
+const { readEnvFile, parseShellState, formatShellState, parseAnswersFile, formatAnswersFile } = require('./envfile');
 const { buildQuestions, ADMIN_QUESTIONS } = require('./questions');
-const { runQuestions, resolveSecrets, buildValues, buildState, summaryLines, BAR } = require('./interview');
+const { runQuestions, saveableAnswers, resolveSecrets, buildValues, buildState, summaryLines, BAR } = require('./interview');
 const { buildEnvText, maskEnvText, renderUnit, renderApache } = require('./render');
 const { collectTakenPorts } = require('./ports');
 const { collectServerNames } = require('./dbnames');
@@ -67,6 +67,20 @@ function loadAnswers(opts) {
     return opts.answers ? parseAnswersFile(opts.answers) : {};
 }
 
+const SAVED_HEADER = 'Answers saved by scripts/install.sh - no passwords or keys are ever kept here.\nThe next run offers them as the defaults (dry runs save them too). To start from the\nsuggestions again, delete this file. It can also be given to --answers as it is.';
+
+// Answers saved by an earlier run (dry or real) in this checkout. Ignored once App_backend/.env is
+// newer than they are: the settings file was written (or changed by hand) after those answers.
+function loadSavedAnswers(savedPath, envFile) {
+    try {
+        const saved = fs.statSync(savedPath);
+        if (fs.existsSync(envFile) && fs.statSync(envFile).mtimeMs > saved.mtimeMs) return { map: {}, used: false };
+        return { map: parseAnswersFile(savedPath), used: true };
+    } catch (e) {
+        return { map: {}, used: false };
+    }
+}
+
 async function cmdInterview(opts) {
     const root = path.resolve(opts.root);
     const envFile = opts['env-path'] || path.join(root, 'App_backend', '.env');
@@ -75,6 +89,8 @@ async function cmdInterview(opts) {
     const unattended = Boolean(opts.unattended);
     const answers = loadAnswers(opts);
 
+    const savedPath = path.join(root, 'App_backend', '.install-answers');
+    const savedAnswers = loadSavedAnswers(savedPath, envFile);
     const existing = readEnvFile(envFile);
     const prevPath = path.join(root, 'App_backend', '.install-choices');
     const prev = fs.existsSync(prevPath) ? parseShellState(fs.readFileSync(prevPath, 'utf8')) : {};
@@ -109,7 +125,19 @@ async function cmdInterview(opts) {
             }
         }
 
-        const a = await runQuestions({ questions: buildQuestions(), ctx, io, answers, unattended });
+        if (!unattended && Object.keys(savedAnswers.map).length) {
+            say('');
+            say(wrap(`Your answers from the previous run (${savedPath}) are offered as the defaults. Passwords are never saved, so those are asked again.`, 2));
+        }
+        const questions = buildQuestions();
+        // Saved as they are given (dry runs too), so stopping half-way or answering "no" at the end loses nothing.
+        const keep = (answered) => {
+            try {
+                fs.mkdirSync(path.dirname(savedPath), { recursive: true });
+                fs.writeFileSync(savedPath, formatAnswersFile(saveableAnswers(questions, answered), SAVED_HEADER), { mode: 0o600 });
+            } catch (e) { /* not being able to save must never stop an install */ }
+        };
+        const a = await runQuestions({ questions, ctx, io, answers, unattended, saved: savedAnswers.map, onAnswer: keep });
         const secrets = resolveSecrets(a, ctx, answers);
         const values = buildValues(a, ctx, secrets);
         const dbPasswordNote = (answers.DB_PASSWORD && 'from the answers file')

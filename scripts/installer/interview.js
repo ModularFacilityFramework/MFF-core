@@ -29,9 +29,35 @@ function pickChoice(q, raw) {
     return hit ? hit.value : null;
 }
 
+const SECRET_KINDS = ['secret', 'secretgen', 'confirmedsecret'];
+
+// The default offered for a question: what this person answered on a previous run (saved, never a
+// secret) if it is still a valid answer today, else the question's own default.
+function defaultFor(q, a, ctx, saved) {
+    const d = q.default ? q.default(a, ctx) : undefined;
+    const s = saved ? saved[q.id] : undefined;
+    if (s === undefined || !q.default || SECRET_KINDS.includes(q.kind)) return d;
+    try {
+        finish(q, s, a, ctx, (msg) => { throw new Error(msg); }, true);
+        return s;
+    } catch (e) {
+        return d;
+    }
+}
+
+// The answers that are safe to keep on disk for the next run: everything except passwords and keys.
+function saveableAnswers(questions, a) {
+    const out = {};
+    for (const q of questions) {
+        if (SECRET_KINDS.includes(q.kind) || a[q.id] === undefined) continue;
+        out[q.id] = a[q.id];
+    }
+    return out;
+}
+
 // Resolves one question's value. Returns the normalised string.
-async function resolveQuestion(q, a, ctx, io, answers, unattended) {
-    const def = q.default ? q.default(a, ctx) : undefined;
+async function resolveQuestion(q, a, ctx, io, answers, unattended, saved) {
+    const def = defaultFor(q, a, ctx, saved);
     const given = answers[q.id];
     const label = q.title;
     const fail = (msg) => { throw new Error(`${label}\n    -> ${msg}`); };
@@ -129,7 +155,7 @@ function resolveDynamic(q, a, ctx) {
     return out;
 }
 
-async function runQuestions({ questions, ctx, io, answers = {}, unattended }) {
+async function runQuestions({ questions, ctx, io, answers = {}, unattended, saved = {}, onAnswer = null }) {
     const a = {};
     let section = null;
     for (const q0 of questions) {
@@ -138,7 +164,7 @@ async function runQuestions({ questions, ctx, io, answers = {}, unattended }) {
 
         if (q.advanced && a.ADVANCED !== 'yes') {
             // Not reviewed: silently take the existing or default value.
-            const d = q.default(a, ctx);
+            const d = defaultFor(q, a, ctx, saved);
             a[q.id] = q.kind === 'yesno' ? normalizeYesNo(d) : String(d);
             continue;
         }
@@ -159,7 +185,8 @@ async function runQuestions({ questions, ctx, io, answers = {}, unattended }) {
             }
             continue;
         }
-        a[q.id] = await resolveQuestion(q, a, ctx, io, answers, unattended);
+        a[q.id] = await resolveQuestion(q, a, ctx, io, answers, unattended, saved);
+        if (onAnswer) onAnswer(a);
     }
     return a;
 }
@@ -278,4 +305,4 @@ function summaryLines(a, values, secrets) {
     return L;
 }
 
-module.exports = { runQuestions, resolveSecrets, buildValues, buildState, summaryLines, BAR, show };
+module.exports = { runQuestions, saveableAnswers, resolveSecrets, buildValues, buildState, summaryLines, BAR, show };

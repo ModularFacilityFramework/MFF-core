@@ -82,6 +82,17 @@ function parseAnswersFile(file) {
     return out;
 }
 
+// Answers-file text for KEY=value pairs. Values are quoted when a bare value would be misread.
+function formatAnswersFile(obj, header = '') {
+    const quote = (val) => {
+        const s = String(val);
+        if (s === '' || (!/\s#/.test(s) && !/^["']/.test(s) && s === s.trim())) return s;
+        return s.includes('"') ? `'${s}'` : `"${s}"`;
+    };
+    const head = header ? header.split('\n').map((l) => `# ${l}`).join('\n') + '\n\n' : '';
+    return head + Object.keys(obj).map((k) => `${k}=${quote(obj[k])}`).join('\n') + '\n';
+}
+
 module.exports = {
-    parseEnvText, readEnvFile, formatEnvValue, unmanagedLines, formatShellState, parseShellState, parseAnswersFile
+    formatAnswersFile, parseEnvText, readEnvFile, formatEnvValue, unmanagedLines, formatShellState, parseShellState, parseAnswersFile
 };

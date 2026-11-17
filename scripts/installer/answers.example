@@ -4,6 +4,9 @@
 # Every key is optional: a missing one falls back to the value already in App_backend/.env, then to the
 # default the question offers. Keys use the setting names because there is no question text in a file.
 # Lines starting with # are ignored. yes/no answers: yes or no.
+# --answers is fully non-interactive: nothing is asked, so every secret you need must be in the file
+# (SMTP_PASS when email login is on, ADMIN_PASSWORD for the first administrator; DB_PASSWORD is generated if absent).
+# The installer itself keeps your non-secret answers in App_backend/.install-answers, in this same format.
 
 # --- Where people open the app
 PUBLIC_ORIGIN=https://facility.example.org      # scheme + host (+port), no path

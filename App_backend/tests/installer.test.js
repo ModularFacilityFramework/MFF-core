@@ -712,3 +712,69 @@ describe('names and paths that must differ between installs on one machine', () 
         expect(sysn.normalizePath('/')).toBe('/');
     });
 });
+
+describe('answers are saved (never secrets) and offered as the defaults next time, dry runs included', () => {
+    const { spawnSync } = require('child_process');
+    const configure = path.join(dir, 'configure.js');
+    let tmp;
+    beforeEach(() => {
+        tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'mff-saved-'));
+        fs.mkdirSync(path.join(tmp, 'App_backend'), { recursive: true });
+    });
+    afterEach(() => fs.rmSync(tmp, { recursive: true, force: true }));
+    const savedFile = () => path.join(tmp, 'App_backend', '.install-answers');
+    const run = (answersText, extra = []) => {
+        const answersPath = path.join(tmp, 'answers.env');
+        fs.writeFileSync(answersPath, answersText);
+        fs.writeFileSync(path.join(tmp, 'servers.json'), JSON.stringify({ databases: [], users: [] }));
+        return spawnSync(process.execPath, [configure, 'interview', '--root', tmp, '--unattended', '--scan-root', tmp,
+            '--server-names', path.join(tmp, 'servers.json'), '--state-file', path.join(tmp, 'state'), '--answers', answersPath, ...extra], { encoding: 'utf8' });
+    };
+
+    test('answers-file writer quotes what a bare value would break, and it reads back the same', () => {
+        const text = env.formatAnswersFile({ A: 'plain', B: 'has #hash', C: '', D: 'say "hi" #x', E: '/MFF-cloud' }, 'one\ntwo');
+        expect(text.startsWith('# one\n# two\n\n')).toBe(true);
+        const file = path.join(os.tmpdir(), `mff-af-${process.pid}.env`);
+        fs.writeFileSync(file, text);
+        try { expect(env.parseAnswersFile(file)).toEqual({ A: 'plain', B: 'has #hash', C: '', D: 'say "hi" #x', E: '/MFF-cloud' }); } finally { fs.rmSync(file); }
+    });
+
+    test('a dry run saves every non-secret answer and no secret', () => {
+        const r = run('PUBLIC_ORIGIN=https://one.example.org\nPUBLIC_URL_PATH=/one\nEMAIL_ENABLED=yes\nSMTP_HOST=smtp.example.org\nSMTP_AUTH=yes\nSMTP_USER=u@example.org\nSMTP_PASS=TopSecretMail1\nFROM_EMAIL=a@example.org\nSYSTEM_EMAIL=b@example.org\nMAIL_ADMIN_EMAIL=c@example.org\nDB_PASSWORD=TopSecretDb1234\nSUPERUSER_ENABLED=no\nDEPLOYMENT_MODE=standard\n', ['--dry-run']);
+        expect(r.status).toBe(0);
+        const text = fs.readFileSync(savedFile(), 'utf8');
+        const saved = env.parseAnswersFile(savedFile());
+        expect(saved).toMatchObject({ PUBLIC_ORIGIN: 'https://one.example.org', PUBLIC_URL_PATH: '/one', SMTP_HOST: 'smtp.example.org', SMTP_USER: 'u@example.org', DB_NAME: expect.any(String), SERVICE_NAME: expect.any(String) });
+        expect(text).not.toMatch(/TopSecret/);
+        for (const k of ['DB_PASSWORD', 'SMTP_PASS', 'ADMIN_PASSWORD', 'DATA_ENCRYPTION_KEY', 'JWT_ACCESS_SECRET', 'JWT_REFRESH_SECRET']) expect(saved).not.toHaveProperty(k);
+        expect(fs.statSync(savedFile()).mode & 0o777).toBe(0o600);
+        expect(fs.existsSync(path.join(tmp, 'App_backend', '.env'))).toBe(false); // the dry run still wrote no settings file
+    });
+
+    test('the next run offers the saved answers as defaults; the answers file still wins; a stale one is ignored', async () => {
+        run('PUBLIC_ORIGIN=https://one.example.org\nPUBLIC_URL_PATH=/one\nAPP_NAME=Saved Name\nEMAIL_ENABLED=no\nSUPERUSER_ENABLED=no\nDEPLOYMENT_MODE=standard\n', ['--dry-run']);
+        const saved = env.parseAnswersFile(savedFile());
+        const ctx = baseCtx();
+        const again = await interview.runQuestions({ questions: buildQuestions(), ctx, answers: {}, unattended: true, saved });
+        expect(again).toMatchObject({ PUBLIC_ORIGIN: 'https://one.example.org', PUBLIC_URL_PATH: '/one', APP_NAME: 'Saved Name' });
+        const over = await interview.runQuestions({ questions: buildQuestions(), ctx, answers: { APP_NAME: 'Typed Now' }, unattended: true, saved });
+        expect(over.APP_NAME).toBe('Typed Now');
+        // a saved value that is no longer valid falls back to the suggestion instead of failing the run
+        const bad = await interview.runQuestions({ questions: buildQuestions(), ctx, answers: {}, unattended: true, saved: { ...saved, PUBLIC_URL_PATH: 'not a path' } });
+        expect(bad.PUBLIC_URL_PATH).not.toBe('not a path');
+        // run through the real command: saved is used, and ignored once .env is newer
+        const out = run('SUPERUSER_ENABLED=no\n', ['--dry-run']);
+        expect(out.stdout).toMatch(/\/one/);
+        const envPath = path.join(tmp, 'App_backend', '.env');
+        fs.writeFileSync(envPath, 'PUBLIC_URL_PATH=/changed-by-hand\n');
+        fs.utimesSync(savedFile(), new Date(Date.now() - 60000), new Date(Date.now() - 60000));
+        const stale = run('SUPERUSER_ENABLED=no\n', ['--dry-run']);
+        expect(stale.stdout).not.toMatch(/Saved Name/);
+    });
+
+    test('saving never stops an install: an unwritable folder is ignored', () => {
+        fs.mkdirSync(savedFile()); // a directory where the file should go
+        const r = run('PUBLIC_ORIGIN=https://one.example.org\nPUBLIC_URL_PATH=/one\nEMAIL_ENABLED=no\nSUPERUSER_ENABLED=no\nDEPLOYMENT_MODE=standard\n', ['--dry-run']);
+        expect(r.status).toBe(0);
+    });
+});

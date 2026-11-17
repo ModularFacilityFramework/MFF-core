@@ -12,6 +12,7 @@ const { buildQuestions, ADMIN_QUESTIONS } = require(path.join(dir, 'questions'))
 const interview = require(path.join(dir, 'interview'));
 const ports = require(path.join(dir, 'ports'));
 const dbn = require(path.join(dir, 'dbnames'));
+const mailfound = require(path.join(dir, 'mailfound'));
 
 const baseCtx = (existing = {}, prev = {}) => ({
     existing, prev, hostname: 'testhost', dbReady: false, gen: { password: () => 'GeneratedPassw0rd+/=' }
@@ -218,8 +219,12 @@ describe('interview (interactive, scripted terminal)', () => {
             // explain may be a function: resolve it against a context that makes every conditional sentence appear.
             const ctx = { ...baseCtx(), folder: 'MFF-core-EAST', server: { known: true, databases: new Set(['mff_core_east']), users: new Set(['mff_core_east_user']) },
                 ports: { entries: [{ port: 5000, what: 'in use right now by "node"' }, { port: 5001, what: 'forwarded to by Apache (sites-enabled/a.conf)' }], notes: ['Could not run "ss".'] } };
-            const explain = typeof q.explain === 'function' ? q.explain({ DB_NAME: 'mff_core_east' }, ctx) : q.explain;
-            const text = [q.title, explain, ...(q.choices || []).map((c) => c.label)].join(' ');
+            ctx.mail = { candidates: [{ id: 'cand1', kind: 'mff', label: 'the email settings of another MFF-core deployment (a.service in /x)', short: 'a.service',
+                values: { SMTP_HOST: 'smtp.example.org', SMTP_PORT: '587', SMTP_USER: 'u', FROM_EMAIL: 'f@example.org' }, secret: { SMTP_PASS: 'p' } },
+            { id: 'cand2', kind: 'postfix', label: 'the Postfix relay', short: 'Postfix', values: { SMTP_HOST: 'relay.example.org', SMTP_PORT: '25' }, secret: {} }] };
+            const ans = { DB_NAME: 'mff_core_east', EMAIL_ENABLED: 'yes', MAIL_SOURCE: 'cand1', SMTP_HOST: 'smtp.example.org', SMTP_USER: 'u', SMTP_CONNECTION: 'starttls', SMTP_AUTH: 'yes' };
+            const dyn = (k) => (typeof q[k] === 'function' ? q[k](ans, ctx) : q[k]);
+            const text = [dyn('title'), dyn('explain'), ...(dyn('choices') || []).map((c) => c.label)].join(' ');
             // Allowed in explanations: none of the .env-style names. (Words like HTTP/CORS/URL are fine.)
             const hit = names.exec(text);
             expect({ id: q.id, hit: hit && hit[0] }).toEqual({ id: q.id, hit: null });
@@ -438,5 +443,117 @@ describe('database and user names: built from the deployment name, clashes avoid
         expect([...ok.users]).toEqual(['root', 'app_user']);
         expect(dbn.collectServerNames({ run: () => ({ status: 1, stdout: '' }) }).known).toBe(false);
         expect(dbn.collectServerNames({ dryRun: true }).known).toBe(false);
+    });
+});
+
+describe('email settings found on the server are suggested', () => {
+    const MFF_ENV = (host, extra = '') => `SMTP_HOST=${host}\nSMTP_PORT=465\nSMTP_SECURE=true\nSMTP_AUTH=true\nSMTP_USER=mailer@example.org\nSMTP_PASS=Sup3rSecret-pass\nFROM_EMAIL=noreply@example.org\nSYSTEM_EMAIL=help@example.org\nMAIL_ADMIN_EMAIL=boss@example.org\nSMTP_REJECT_UNAUTHORIZED=false\nJWT_ACCESS_SECRET=zzz-do-not-copy\n${extra}`;
+    let root;
+    const mk = (p, text) => { fs.mkdirSync(path.dirname(p), { recursive: true }); fs.writeFileSync(p, text); };
+    const deployment = (name, envText) => {
+        mk(path.join(root, name, 'App_backend/src/core/index.js'), '');
+        mk(path.join(root, name, 'App_backend/.env'), envText);
+        mk(path.join(root, 'etc/systemd/system', `${name}.service`), `[Service]\nWorkingDirectory=${path.join(root, name, 'App_backend')}\n`);
+    };
+    beforeEach(() => { root = fs.mkdtempSync(path.join(os.tmpdir(), 'mff-mail-')); });
+    afterEach(() => fs.rmSync(root, { recursive: true, force: true }));
+
+    const mailCtx = (over = {}) => ({ ...baseCtx(over.existing || {}), mail: mailfound.collectMailSettings({ scanRoot: root, ownDir: path.join(root, 'own', 'App_backend') }), unattended: over.unattended !== false });
+    const ask = (ctx, answers = {}) => interview.runQuestions({ questions: buildQuestions(), ctx, answers: { ...goodAnswers, EMAIL_ENABLED: 'yes', ...answers }, unattended: true });
+
+    test('reads only the mail keys of another deployment, and Postfix relayhost', () => {
+        deployment('other', MFF_ENV('smtp.example.org'));
+        mk(path.join(root, 'etc/postfix/main.cf'), 'myhostname = x\nrelayhost = [relay.example.org]:587\n');
+        const { candidates } = mailfound.collectMailSettings({ scanRoot: root, ownDir: '' });
+        expect(candidates.map((c) => c.kind)).toEqual(['mff', 'postfix']);
+        expect(Object.keys(candidates[0].values).sort()).toEqual(['FROM_EMAIL', 'MAIL_ADMIN_EMAIL', 'SMTP_AUTH', 'SMTP_HOST', 'SMTP_PORT', 'SMTP_REJECT_UNAUTHORIZED', 'SMTP_SECURE', 'SMTP_USER', 'SYSTEM_EMAIL']);
+        expect(JSON.stringify(candidates.map((c) => c.values))).not.toMatch(/Sup3rSecret|zzz-do-not-copy/);
+        expect(candidates[0].secret.SMTP_PASS).toBe('Sup3rSecret-pass');
+        expect(candidates[1].values).toEqual({ SMTP_HOST: 'relay.example.org', SMTP_PORT: '587', SMTP_SECURE: 'false' });
+        expect(mailfound.parsePostfixRelay('relayhost =\n')).toBeNull();
+        expect(mailfound.parsePostfixRelay('relayhost = mail.example.org')).toEqual({ host: 'mail.example.org', port: '25' });
+    });
+
+    test('a deployment with no real SMTP host, or the own install, is not offered', () => {
+        deployment('blank', 'SMTP_HOST=\nBACKEND_PORT=5000\n');
+        deployment('placeholder', 'SMTP_HOST=smtp.example.com\n');
+        deployment('own', MFF_ENV('smtp.example.org'));
+        expect(mailfound.collectMailSettings({ scanRoot: root, ownDir: path.join(root, 'own', 'App_backend') }).candidates).toEqual([]);
+    });
+
+    test('one found setup is suggested for every email question, with its source named', async () => {
+        deployment('other', MFF_ENV('smtp.example.org'));
+        const ctx = mailCtx();
+        const a = await ask(ctx, { SMTP_PASS_REUSE: 'yes' });
+        expect(a).toMatchObject({ SMTP_HOST: 'smtp.example.org', SMTP_CONNECTION: 'ssl', SMTP_PORT: '465', SMTP_AUTH: 'yes', SMTP_USER: 'mailer@example.org',
+            SMTP_REJECT_UNAUTHORIZED: 'no', FROM_EMAIL: 'noreply@example.org', SYSTEM_EMAIL: 'help@example.org', MAIL_ADMIN_EMAIL: 'boss@example.org' });
+        const q = buildQuestions().find((x) => x.id === 'SMTP_HOST');
+        expect(q.explain({}, ctx)).toMatch(/Suggested from the email settings of another MFF-core deployment \(other\.service in /);
+        expect(buildQuestions().find((x) => x.id === 'FROM_EMAIL').explain({}, ctx)).toMatch(/Suggested from/);
+    });
+
+    test('Postfix: host and port are suggested, auth stays at the normal default', async () => {
+        mk(path.join(root, 'etc/postfix/main.cf'), 'relayhost = [relay.example.org]:587\n');
+        const a = await ask(mailCtx(), { SMTP_USER: 'u@example.org', SMTP_PASS: 'typed-pass-123' });
+        expect(a).toMatchObject({ SMTP_HOST: 'relay.example.org', SMTP_CONNECTION: 'starttls', SMTP_PORT: '587', SMTP_AUTH: 'yes' });
+    });
+
+    test('several setups: the user picks one, or none', async () => {
+        deployment('other', MFF_ENV('smtp.example.org'));
+        mk(path.join(root, 'etc/postfix/main.cf'), 'relayhost = relay.example.org\n');
+        const ctx = mailCtx();
+        expect(ctx.mail.candidates).toHaveLength(2);
+        expect((await ask(ctx, { SMTP_PASS_REUSE: 'yes' })).MAIL_SOURCE).toBe('cand1');
+        expect((await ask(ctx, { MAIL_SOURCE: 'cand2', SMTP_USER: 'u@example.org', SMTP_PASS: 'typed-pass-123' })).SMTP_HOST).toBe('relay.example.org');
+        const none = await ask(ctx, { MAIL_SOURCE: 'none', SMTP_HOST: 'typed.example.org', SMTP_USER: 'me@example.org', SMTP_PASS: 'typed-pass-123' });
+        expect(none).toMatchObject({ SMTP_HOST: 'typed.example.org', SMTP_PORT: '587', FROM_EMAIL: 'noreply@facility.example.org' });
+    });
+
+    test('the existing mail settings of this install win over anything found', async () => {
+        deployment('other', MFF_ENV('smtp.example.org'));
+        const a = await ask(mailCtx({ existing: { SMTP_HOST: 'mine.example.org', SMTP_PORT: '587', SMTP_SECURE: 'false', SMTP_USER: 'me@example.org', SMTP_PASS: 'MinePass-12345' } }));
+        expect(a).toMatchObject({ SMTP_HOST: 'mine.example.org', SMTP_CONNECTION: 'starttls', SMTP_USER: 'me@example.org' });
+        expect(a.MAIL_SOURCE).toBeUndefined();
+    });
+
+    test('password: asked as yes/no, never shown; yes copies it, no lets you type one', async () => {
+        deployment('other', MFF_ENV('smtp.example.org'));
+        const ctx = mailCtx({ unattended: false });
+        const q = buildQuestions().find((x) => x.id === 'SMTP_PASS_REUSE');
+        const base = await ask(ctx);
+        expect(base.SMTP_PASS_REUSE).toBe('yes');
+        const yesAnswers = await ask(ctx, { SMTP_PASS_REUSE: 'yes' });
+        const values = interview.buildValues(yesAnswers, ctx, interview.resolveSecrets(yesAnswers, ctx, {}));
+        expect(values.SMTP_PASS).toBe('Sup3rSecret-pass');
+        const shown = [q.title(yesAnswers, ctx), q.explain(yesAnswers, ctx)].join(' ');
+        expect(shown).toMatch(/Use the same mail password as other\.service\?/);
+        expect(shown).not.toContain('Sup3rSecret');
+        const summary = interview.summaryLines(yesAnswers, values, { dbPasswordNote: 'x' }, ctx).flat().join(' ');
+        expect(summary).toContain('password copied from other.service');
+        expect(summary).not.toContain('Sup3rSecret');
+        expect(render.maskEnvText(render.buildEnvText(values, [], { stamp: 'now' }))).not.toContain('Sup3rSecret');
+        const typed = await ask(ctx, { SMTP_PASS_REUSE: 'no', SMTP_PASS: 'MyOwn-pass-1' });
+        expect(interview.buildValues(typed, ctx, interview.resolveSecrets(typed, ctx, {})).SMTP_PASS).toBe('MyOwn-pass-1');
+    });
+
+    test('password: not offered for a different user name, and unattended it defaults to no', async () => {
+        deployment('other', MFF_ENV('smtp.example.org'));
+        const other = await ask(mailCtx({ unattended: false }), { SMTP_USER: 'someone-else@example.org', SMTP_PASS: 'x-x-x-x-x-x' });
+        expect(other.SMTP_PASS_REUSE).toBeUndefined();
+        const unatt = await ask(mailCtx({ unattended: true }), { SMTP_PASS: 'typed-pass-123' });
+        expect(unatt.SMTP_PASS_REUSE).toBe('no');
+        expect(unatt.SMTP_PASS).toBe('typed-pass-123');
+    });
+
+    test('interactive: the password question is a yes/no and the password never appears on screen', async () => {
+        deployment('other', MFF_ENV('smtp.example.org'));
+        const ctx = mailCtx({ unattended: false });
+        const qs = buildQuestions().filter((x) => ['SMTP_PASS_REUSE', 'SMTP_PASS'].includes(x.id));
+        const out = [];
+        const io = { out, say: (t) => out.push(t), ask: async (p) => { out.push(p); return ''; }, askSecret: async () => '' };
+        const a = await interview.runQuestions({ questions: qs, ctx, io, answers: {}, unattended: false });
+        // runQuestions starts with no answers, so the "same server and user" test fails and nothing is offered.
+        expect(a.SMTP_PASS_REUSE).toBeUndefined();
+        expect(out.join('\n')).not.toContain('Sup3rSecret');
     });
 });

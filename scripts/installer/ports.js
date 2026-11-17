@@ -66,6 +66,21 @@ function listeningPorts(run) {
     return null; // ss missing or failing: unknown, not "nothing"
 }
 
+// Other MFF-core deployments on this machine: systemd units whose WorkingDirectory is an
+// App_backend folder that holds src/core/index.js. The one at ownDir is left out.
+function findOtherDeployments({ scanRoot = '', ownDir = '' } = {}) {
+    const out = [];
+    const unitDir = path.join(scanRoot, 'etc/systemd/system');
+    for (const file of listFiles(unitDir, (f) => f.endsWith('.service'))) {
+        const workDir = parseUnitWorkDir(readText(file));
+        if (!workDir || path.basename(workDir) !== 'App_backend') continue;
+        if (ownDir && path.resolve(workDir) === path.resolve(ownDir)) continue;
+        if (!fs.existsSync(path.join(workDir, 'src', 'core', 'index.js'))) continue;
+        out.push({ unit: path.basename(file), workDir });
+    }
+    return out;
+}
+
 // -> { entries: [{port, what}], notes: [string] }. The caller's own deployment is left out:
 // its current port (ownPort) and its own unit (ownDir) count as free on a re-run.
 function collectTakenPorts({ scanRoot = '', ownDir = '', ownPort = '', run } = {}) {
@@ -86,15 +101,10 @@ function collectTakenPorts({ scanRoot = '', ownDir = '', ownPort = '', run } = {
         }
     }
 
-    const unitDir = path.join(scanRoot, 'etc/systemd/system');
-    for (const file of listFiles(unitDir, (f) => f.endsWith('.service'))) {
-        const workDir = parseUnitWorkDir(readText(file));
-        if (!workDir || path.basename(workDir) !== 'App_backend') continue;
-        if (ownDir && path.resolve(workDir) === path.resolve(ownDir)) continue;
-        if (!fs.existsSync(path.join(workDir, 'src', 'core', 'index.js'))) continue;
-        const env = parseEnvText(readText(path.join(workDir, '.env'))).map;
+    for (const dep of findOtherDeployments({ scanRoot, ownDir })) {
+        const env = parseEnvText(readText(path.join(dep.workDir, '.env'))).map;
         if (/^\d+$/.test(env.BACKEND_PORT || '')) {
-            entries.push({ port: Number(env.BACKEND_PORT), what: `used by another MFF-core deployment (${path.basename(file)}, ${path.dirname(workDir)})` });
+            entries.push({ port: Number(env.BACKEND_PORT), what: `used by another MFF-core deployment (${dep.unit}, ${path.dirname(dep.workDir)})` });
         }
     }
 
@@ -142,6 +152,6 @@ function takenMessage(port, ports) {
 }
 
 module.exports = {
-    DEFAULT_START, parseSsListening, parseApachePorts, parseUnitWorkDir, collectTakenPorts,
+    findOtherDeployments, DEFAULT_START, parseSsListening, parseApachePorts, parseUnitWorkDir, collectTakenPorts,
     takenMap, nextFreePort, describeTaken, takenMessage
 };

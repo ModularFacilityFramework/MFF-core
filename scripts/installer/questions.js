@@ -9,6 +9,12 @@
 // ctx = { existing (previous .env values), prev (previous installer choices), hostname, dbReady,
 //         ports (taken ports: { entries: [{port, what}], notes }) }
 // explain may be a function (a, ctx) => string; validate is called as (value, a, ctx).
+// Email suggestions found on this server (other MFF-core deployments, Postfix): see mailfound.js.
+const realMail = (x) => x !== undefined && x !== '' && !['smtp.example.com', 'your_smtp_user', 'your_smtp_password', 'noreply@your-domain.com', 'admin@example.com'].includes(x);
+const ownMail = (c, k) => (realMail(c.existing[k]) ? c.existing[k] : undefined);
+const mailExplain = (text, key) => (a, c) => [text, mail.sourceNote(a, c, key)].filter(Boolean).join(' ');
+// The found setup's port, only while the connection type chosen still matches the one it uses.
+const foundPort = (a, c) => (ownMail(c, 'SMTP_HOST') || mail.suggested(a, c, 'SMTP_CONNECTION') !== a.SMTP_CONNECTION ? undefined : mail.suggested(a, c, 'SMTP_PORT'));
 const takenPorts = (c) => c.ports || { entries: [], notes: [] };
 // c.folder = name of the folder this installation lives in; c.server = names already on the MariaDB server.
 const serverNames = (c) => c.server || { known: false, databases: new Set(), users: new Set() };
@@ -21,6 +27,7 @@ const v = require('./validators');
 const { originHost } = v;
 const ports = require('./ports');
 const dbn = require('./dbnames');
+const mail = require('./mailfound');
 
 const first = (...xs) => xs.find((x) => x !== undefined && x !== null && x !== '');
 const yn = (b) => (b ? 'yes' : 'no');
@@ -169,49 +176,74 @@ function buildQuestions() {
         {
             id: 'EMAIL_ENABLED', section: 'Email', kind: 'yesno',
             title: 'Will the app send email through an outgoing mail (SMTP) server?',
-            explain: 'Email is used for registration confirmations, password resets, support-ticket notifications and the "send me a code" option for two-factor sign-in. If you answer no, people cannot recover a forgotten password by email. You can answer no now and run the installer again once you have a mail server.',
+            explain: (a, c) => {
+                const found = c.existing.SMTP_HOST ? [] : ((c.mail && c.mail.candidates) || []);
+                return ['Email is used for registration confirmations, password resets, support-ticket notifications and the "send me a code" option for two-factor sign-in. If you answer no, people cannot recover a forgotten password by email. You can answer no now and run the installer again once you have a mail server.',
+                    found.length ? `Email settings that already exist on this server were found (${found.map((x) => x.short).join('; ')}); they are offered as the suggested answers to the questions below.` : ''
+                ].filter(Boolean).join(' ');
+            },
             default: (a, c) => (c.existing.SMTP_HOST ? 'yes' : c.prev.EMAIL_ENABLED || 'yes')
+        },
+        {
+            id: 'MAIL_SOURCE', section: 'Email', kind: 'choice',
+            when: (a, c) => a.EMAIL_ENABLED === 'yes' && !c.existing.SMTP_HOST && ((c.mail && c.mail.candidates) || []).length > 1,
+            title: 'Several email setups were found on this server. Which one should be suggested for this installation?',
+            explain: 'Only the server address, port, user name and addresses are suggested; every question below still shows the suggestion and lets you change it. A password is never shown.',
+            choices: (a, c) => [...c.mail.candidates.map((x) => ({ value: x.id, label: `Use ${x.label} - server ${x.values.SMTP_HOST}` })),
+                { value: 'none', label: 'None of these - I will type my own' }],
+            default: (a, c) => c.mail.candidates[0].id
         },
         {
             id: 'SMTP_HOST', section: 'Email', kind: 'text', when: (a) => a.EMAIL_ENABLED === 'yes',
             title: 'What is the address of your outgoing mail server?',
-            explain: 'Your university or provider\'s SMTP server name.',
+            explain: mailExplain('Your university or provider\'s SMTP server name.', 'SMTP_HOST'),
             example: 'smtp.example.org',
-            default: (a, c) => c.existing.SMTP_HOST && c.existing.SMTP_HOST !== 'smtp.example.com' ? c.existing.SMTP_HOST : undefined,
+            default: (a, c) => first(ownMail(c, 'SMTP_HOST'), mail.suggested(a, c, 'SMTP_HOST')),
             validate: v.validateHostname
         },
         {
             id: 'SMTP_CONNECTION', section: 'Email', kind: 'choice', when: (a) => a.EMAIL_ENABLED === 'yes',
             title: 'How does that server want to be connected to?',
-            explain: 'Ask your mail administrator if you are not sure; the first option is right for most servers.',
+            explain: mailExplain('Ask your mail administrator if you are not sure; the first option is right for most servers.', 'SMTP_CONNECTION'),
             choices: SMTP_CHOICES,
-            default: (a, c) => (c.existing.SMTP_SECURE === 'true' ? 'ssl' : c.existing.SMTP_PORT === '25' ? 'plain' : 'starttls')
+            default: (a, c) => (ownMail(c, 'SMTP_HOST')
+                ? (c.existing.SMTP_SECURE === 'true' ? 'ssl' : c.existing.SMTP_PORT === '25' ? 'plain' : 'starttls')
+                : mail.suggested(a, c, 'SMTP_CONNECTION') || 'starttls')
         },
         {
             id: 'SMTP_PORT', section: 'Email', kind: 'text', when: (a) => a.EMAIL_ENABLED === 'yes',
             title: 'Which port should be used?',
-            explain: 'The standard port for the connection type you chose is already filled in; change it only if your mail administrator gave you a different one.',
+            explain: (a, c) => ['The standard port for the connection type you chose is already filled in; change it only if your mail administrator gave you a different one.',
+                foundPort(a, c) ? mail.sourceNote(a, c, 'SMTP_PORT') : ''].filter(Boolean).join(' '),
             example: '587',
             default: (a, c) => first(c.existing.SMTP_PORT && c.existing.SMTP_SECURE === (SMTP_CHOICES.find((x) => x.value === a.SMTP_CONNECTION) || {}).secure ? c.existing.SMTP_PORT : undefined,
+                foundPort(a, c),
                 (SMTP_CHOICES.find((x) => x.value === a.SMTP_CONNECTION) || SMTP_CHOICES[0]).port),
             validate: (x) => (/^\d+$/.test(x) && Number(x) >= 1 && Number(x) <= 65535 ? null : 'Type a port number between 1 and 65535.')
         },
         {
             id: 'SMTP_AUTH', section: 'Email', kind: 'yesno', when: (a) => a.EMAIL_ENABLED === 'yes',
             title: 'Does that server require a user name and password?',
-            explain: 'Almost every provider does. Answer no only for an internal relay that accepts mail from this machine without signing in.',
-            default: (a, c) => (c.existing.SMTP_AUTH === 'false' ? 'no' : 'yes')
+            explain: mailExplain('Almost every provider does. Answer no only for an internal relay that accepts mail from this machine without signing in.', 'SMTP_AUTH'),
+            default: (a, c) => (c.existing.SMTP_AUTH ? (c.existing.SMTP_AUTH === 'false' ? 'no' : 'yes') : mail.suggested(a, c, 'SMTP_AUTH') || 'yes')
         },
         {
             id: 'SMTP_USER', section: 'Email', kind: 'text', when: (a) => a.EMAIL_ENABLED === 'yes' && a.SMTP_AUTH === 'yes',
             title: 'What user name does the mail server expect?',
-            explain: 'Often the full email address of the sending account.',
+            explain: mailExplain('Often the full email address of the sending account.', 'SMTP_USER'),
             example: 'noreply@example.org',
-            default: (a, c) => (c.existing.SMTP_USER !== 'your_smtp_user' ? c.existing.SMTP_USER : undefined),
+            default: (a, c) => first(ownMail(c, 'SMTP_USER'), mail.suggested(a, c, 'SMTP_USER')),
             validate: (x) => v.validateText(x, { max: 200 })
         },
         {
-            id: 'SMTP_PASS', section: 'Email', kind: 'secret', when: (a) => a.EMAIL_ENABLED === 'yes' && a.SMTP_AUTH === 'yes',
+            id: 'SMTP_PASS_REUSE', section: 'Email', kind: 'yesno',
+            when: (a, c) => a.EMAIL_ENABLED === 'yes' && a.SMTP_AUTH === 'yes' && !realMail(c.existing.SMTP_PASS) && Boolean(mail.reusablePassword(a, c)),
+            title: (a, c) => `Use the same mail password as ${mail.reusablePassword(a, c).short}?`,
+            explain: (a) => `That installation signs in to ${a.SMTP_HOST} as the same user. Answer yes to copy its password into this installation's settings file (it is never shown or printed); answer no to type a different one.`,
+            default: (a, c) => (c.unattended ? 'no' : 'yes')
+        },
+        {
+            id: 'SMTP_PASS', section: 'Email', kind: 'secret', when: (a) => a.EMAIL_ENABLED === 'yes' && a.SMTP_AUTH === 'yes' && a.SMTP_PASS_REUSE !== 'yes',
             title: 'What is that account\'s password?',
             explain: 'Typing is hidden. It is stored only in the app\'s settings file (readable by your user only). Press Enter to keep the existing one if there is one.',
             existingValue: (a, c) => (c.existing.SMTP_PASS !== 'your_smtp_password' ? c.existing.SMTP_PASS : undefined),
@@ -220,32 +252,32 @@ function buildQuestions() {
         {
             id: 'SMTP_REJECT_UNAUTHORIZED', section: 'Email', kind: 'yesno', when: (a) => a.EMAIL_ENABLED === 'yes',
             title: 'Does the mail server have a proper, trusted security certificate?',
-            explain: 'Answer yes for any normal provider. Answer no only for an internal server with a self-signed certificate - the app will then accept that certificate without checking it, which is unsafe on the open internet.',
-            default: (a, c) => (c.existing.SMTP_REJECT_UNAUTHORIZED === 'false' ? 'no' : 'yes')
+            explain: mailExplain('Answer yes for any normal provider. Answer no only for an internal server with a self-signed certificate - the app will then accept that certificate without checking it, which is unsafe on the open internet.', 'SMTP_REJECT_UNAUTHORIZED'),
+            default: (a, c) => ((c.existing.SMTP_REJECT_UNAUTHORIZED || mail.suggested(a, c, 'SMTP_REJECT_UNAUTHORIZED')) === 'false' ? 'no' : 'yes')
         },
         {
             id: 'FROM_EMAIL', section: 'Email', kind: 'text', when: (a) => a.EMAIL_ENABLED === 'yes',
             title: 'Which "From" address should the app\'s emails come from?',
-            explain: 'What recipients see as the sender. Some mail servers only accept their own domain here.',
+            explain: mailExplain('What recipients see as the sender. Some mail servers only accept their own domain here.', 'FROM_EMAIL'),
             example: 'noreply@example.org',
-            default: (a, c) => first(c.existing.FROM_EMAIL !== 'noreply@your-domain.com' ? c.existing.FROM_EMAIL : undefined,
+            default: (a, c) => first(ownMail(c, 'FROM_EMAIL'), mail.suggested(a, c, 'FROM_EMAIL'),
                 `noreply@${originHost(a.PUBLIC_ORIGIN) || 'example.org'}`),
             validate: v.validateEmail
         },
         {
             id: 'SYSTEM_EMAIL', section: 'Email', kind: 'text', when: (a) => a.EMAIL_ENABLED === 'yes',
             title: 'Which address should people write to for support?',
-            explain: 'Shown as the contact address in some emails, for example the "Reply to team" link in support tickets.',
+            explain: mailExplain('Shown as the contact address in some emails, for example the "Reply to team" link in support tickets.', 'SYSTEM_EMAIL'),
             example: 'support@example.org',
-            default: (a, c) => first(c.existing.SYSTEM_EMAIL !== 'admin@example.com' ? c.existing.SYSTEM_EMAIL : undefined, a.FROM_EMAIL),
+            default: (a, c) => first(ownMail(c, 'SYSTEM_EMAIL'), mail.suggested(a, c, 'SYSTEM_EMAIL'), a.FROM_EMAIL),
             validate: v.validateEmail
         },
         {
             id: 'MAIL_ADMIN_EMAIL', section: 'Email', kind: 'text', when: (a) => a.EMAIL_ENABLED === 'yes',
             title: 'Which address should receive administrator alerts, such as new registrations awaiting approval?',
-            explain: 'Whoever approves new accounts should be reachable here.',
+            explain: mailExplain('Whoever approves new accounts should be reachable here.', 'MAIL_ADMIN_EMAIL'),
             example: 'admin@example.org',
-            default: (a, c) => first(c.existing.MAIL_ADMIN_EMAIL !== 'admin@example.com' ? c.existing.MAIL_ADMIN_EMAIL : undefined, a.SYSTEM_EMAIL),
+            default: (a, c) => first(ownMail(c, 'MAIL_ADMIN_EMAIL'), mail.suggested(a, c, 'MAIL_ADMIN_EMAIL'), a.SYSTEM_EMAIL),
             validate: v.validateEmail
         },
 

@@ -37,9 +37,9 @@ function buildQuestions() {
         {
             id: 'PUBLIC_ORIGIN', section: 'Where people will open the app', kind: 'text',
             title: 'What web address will people type to open the app?',
-            explain: 'Only the site address: scheme and host (and a port if it is not the standard one), with no path after it. It is used for the links in emails (password resets, registration approvals) and it is the only address the backend will accept requests from - a wrong value here makes the login page fail with "Not allowed by CORS". Use https:// if you have, or will add, a certificate.',
+            explain: 'Only the site address: scheme and host (and a port if it is not the standard one), with no path after it. It is used for the links in emails (password resets, registration approvals) and it is the only address the backend will accept requests from - a wrong value here makes the login page fail with "Not allowed by CORS". The suggestion is https:// (this machine\'s name); if there is no certificate yet, add one after the install (the installer reminds you how), or type http:// for a test machine.',
             example: 'https://facility.example.org',
-            default: (a, c) => first(existingOrigin(c), c.prev.PUBLIC_ORIGIN, `http://${c.hostname}`),
+            default: (a, c) => first(existingOrigin(c), c.prev.PUBLIC_ORIGIN, `https://${c.hostname}`),
             validate: v.validateOrigin, normalize: v.normalizeOrigin
         },
         {

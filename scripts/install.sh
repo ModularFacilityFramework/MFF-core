@@ -238,7 +238,7 @@ else
     note "and the settings file App_backend/.env is written (an existing one is backed up first)."
     # Placeholders so the remaining dry-run steps can describe themselves.
     WEBSERVER=apache-rules; SERVICE_NAME=mff-core-backend; BACKEND_PORT=5000
-    API_BASE_PATH=/api; PUBLIC_URL_PATH=/; PUBLIC_ORIGIN="http://$(hostname)"; SERVER_NAME=""
+    API_BASE_PATH=/api; PUBLIC_URL_PATH=/; PUBLIC_ORIGIN="https://$(hostname)"; SERVER_NAME=""
 fi
 ASSUME_ARGS=(); [ "$SKIP_DATABASE" = 0 ] || ASSUME_ARGS=(--assume-db unknown)
 DRY_ARGS=(); [ "$DRY_RUN" = 0 ] || DRY_ARGS=(--dry-run)

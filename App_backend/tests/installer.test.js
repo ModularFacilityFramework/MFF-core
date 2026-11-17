@@ -155,6 +155,18 @@ describe('interview (unattended)', () => {
         expect(text).toMatch(/^MODULE_X_DB_PASSWORD=keepme$/m);
     });
 
+    test('the suggested web address is https://<this machine\'s name>, and that is what CORS and the links use', async () => {
+        const rest = { ...goodAnswers };
+        delete rest.PUBLIC_ORIGIN;
+        const ctx = baseCtx();
+        const a = await interview.runQuestions({ questions: buildQuestions(), ctx, answers: rest, unattended: true });
+        expect(a.PUBLIC_ORIGIN).toBe('https://testhost');
+        const values = interview.buildValues(a, ctx, interview.resolveSecrets(a, ctx, {}));
+        expect(values.CORS_ORIGINS).toBe('https://testhost');
+        expect(values.FRONTEND_URL).toBe('https://testhost/MFF-cloud');
+        expect(values.CORS_ORIGINS).not.toMatch(/^http:/);
+    });
+
     test('module settings are never written fresh, but an existing .env keeps them untouched', async () => {
         const ctx = baseCtx();
         const a = await interview.runQuestions({ questions: buildQuestions(), ctx, answers: goodAnswers, unattended: true });

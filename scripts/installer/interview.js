@@ -49,7 +49,8 @@ async function resolveQuestion(q, a, ctx, io, answers, unattended) {
     // ---- interactive
     io.say('');
     io.say(`  ? ${q.title}`);
-    if (q.explain) io.say(wrap(q.explain, 4));
+    const explain = typeof q.explain === 'function' ? q.explain(a, ctx) : q.explain;
+    if (explain) io.say(wrap(explain, 4));
     if (q.example) io.say(`    Example: ${q.example}`);
     if (q.kind === 'choice') io.say(describeChoice(q));
 
@@ -110,12 +111,12 @@ function finish(q, raw, a, ctx, fail, unattended) {
     if (value !== '' && q.existingValue && value === q.existingValue(a, ctx)) return value;
     if (value === '' && q.optional) return '';
     if (value === '' && q.kind !== 'secret' && q.kind !== 'secretgen') {
-        if (q.validate) { const err = q.validate(value, a); if (err) fail(err); }
+        if (q.validate) { const err = q.validate(value, a, ctx); if (err) fail(err); }
         return value;
     }
     if (value === '' && q.kind === 'secret' && !q.optional) fail('This cannot be empty.');
     if (q.validate) {
-        const err = q.validate(value, a);
+        const err = q.validate(value, a, ctx);
         if (err) fail(err);
     }
     return q.normalize ? q.normalize(value) : value;

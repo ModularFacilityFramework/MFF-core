@@ -10,6 +10,7 @@ const env = require(path.join(dir, 'envfile'));
 const render = require(path.join(dir, 'render'));
 const { buildQuestions, ADMIN_QUESTIONS } = require(path.join(dir, 'questions'));
 const interview = require(path.join(dir, 'interview'));
+const ports = require(path.join(dir, 'ports'));
 
 const baseCtx = (existing = {}, prev = {}) => ({
     existing, prev, hostname: 'testhost', dbReady: false, gen: { password: () => 'GeneratedPassw0rd+/=' }
@@ -281,5 +282,92 @@ describe('rendering', () => {
         const c = render.renderApache({ mode: 'apache-site', ...base });
         expect(c).toContain('<VirtualHost *:80>');
         expect(c).toContain('ServerName facility.example.org');
+    });
+});
+
+describe('backend port: taken ports are found, suggested around and refused', () => {
+    const SS = [
+        'LISTEN 0 4096 127.0.0.1:3306 0.0.0.0:* users:(("mariadbd",pid=1,fd=1))',
+        'LISTEN 0 511 127.0.0.1:5000 0.0.0.0:* users:(("node",pid=2,fd=2))',
+        'LISTEN 0 511 [::]:80 [::]:*',
+        'LISTEN 0 511 *:5006 *:*'
+    ].join('\n');
+    let root;
+    const fakeRun = (cmd, args) => (args[0] === '-ltnpH' ? { status: 0, stdout: SS } : { status: 1, stdout: '' });
+
+    beforeAll(() => {
+        root = fs.mkdtempSync(path.join(os.tmpdir(), 'mff-ports-'));
+        const mk = (p, text) => { fs.mkdirSync(path.dirname(p), { recursive: true }); fs.writeFileSync(p, text); };
+        mk(path.join(root, 'etc/apache2/sites-enabled/a.conf'),
+            'ProxyPass /x http://127.0.0.1:5001/x\n# ProxyPass /off http://127.0.0.1:5009/off\nProxyPassReverse /x http://localhost:5001/x\nProxyPass /ext http://other.example.org:5010/\n');
+        mk(path.join(root, 'etc/apache2/conf-enabled/b.conf'), 'ProxyPass /y http://127.0.0.1:5002/y\n');
+        for (const [name, port] of [['other', 5003], ['own', 5004]]) {
+            mk(path.join(root, name, 'App_backend/src/core/index.js'), '');
+            mk(path.join(root, name, 'App_backend/.env'), `DB_PASSWORD=secret\nBACKEND_PORT=${port}\n`);
+            mk(path.join(root, 'etc/systemd/system', `${name}.service`), `[Service]\nWorkingDirectory=${path.join(root, name, 'App_backend')}\n`);
+        }
+    });
+    afterAll(() => fs.rmSync(root, { recursive: true, force: true }));
+
+    const collect = (extra = {}) => ports.collectTakenPorts({ scanRoot: root, ownDir: path.join(root, 'own', 'App_backend'), run: fakeRun, ...extra });
+
+    test('parsers read ss output and only real localhost ProxyPass targets', () => {
+        expect(ports.parseSsListening(SS).map((x) => x.port)).toEqual([3306, 5000, 80, 5006]);
+        expect(ports.parseSsListening(SS)[1].process).toBe('node');
+        expect(ports.parseApachePorts('ProxyPass / http://localhost:5001/\n  # ProxyPass / http://localhost:5002/\nProxyPass / http://example.org:5003/')).toEqual([5001]);
+    });
+
+    test('collects listening, Apache and other-deployment ports; the own unit is left out', () => {
+        const map = ports.takenMap(collect());
+        expect([...map.keys()].sort((x, y) => x - y)).toEqual([80, 3306, 5000, 5001, 5002, 5003, 5006]);
+        expect(map.get(5000).join()).toMatch(/node/);
+        expect(map.get(5001).join()).toMatch(/Apache \(sites-enabled\/a\.conf\)/);
+        expect(map.get(5002).join()).toMatch(/conf-enabled\/b\.conf/);
+        expect(map.get(5003).join()).toMatch(/another MFF-core deployment \(other\.service/);
+        expect(map.has(5004)).toBe(false);
+    });
+
+    test('the current port of this install counts as free on a re-run', () => {
+        expect(ports.takenMap(collect({ ownPort: '5000' })).has(5000)).toBe(false);
+    });
+
+    test('the suggested default is the next free port up from 5000', async () => {
+        const ctx = { ...baseCtx(), ports: collect() };
+        expect(ports.nextFreePort(ctx.ports)).toBe(5004);
+        const a = await interview.runQuestions({ questions: buildQuestions(), ctx, answers: goodAnswers, unattended: true });
+        expect(a.BACKEND_PORT).toBe('5004');
+    });
+
+    test('a re-run keeps its own port as the default even though it is listening', async () => {
+        const ctx = { ...baseCtx({ BACKEND_PORT: '5000' }), ports: collect({ ownPort: '5000' }) };
+        const a = await interview.runQuestions({ questions: buildQuestions(), ctx, answers: goodAnswers, unattended: true });
+        expect(a.BACKEND_PORT).toBe('5000');
+    });
+
+    test('a taken port in an answers file is refused with who has it', async () => {
+        const ctx = { ...baseCtx(), ports: collect() };
+        await expect(interview.runQuestions({ questions: buildQuestions(), ctx, answers: { ...goodAnswers, BACKEND_PORT: '5003' }, unattended: true }))
+            .rejects.toThrow(/Port 5003 is already taken \(used by another MFF-core deployment.*Choose another - 5004 is free/);
+    });
+
+    test('the question lists the taken ports and by what; a taken answer is warned about and asked again', async () => {
+        const ctx = { ...baseCtx(), ports: collect() };
+        const q = buildQuestions().filter((x) => x.id === 'BACKEND_PORT');
+        const out = [];
+        const lines = ['5000', '5004'];
+        const io = { out, say: (t) => out.push(t), ask: async (p) => { out.push(p); return lines.shift(); }, askSecret: async () => '' };
+        const a = await interview.runQuestions({ questions: q, ctx, io, answers: {}, unattended: false });
+        expect(a.BACKEND_PORT).toBe('5004');
+        const shown = out.join('\n').replace(/\s+/g, ' ');
+        expect(shown).toMatch(/The usual port 5000 is already taken/);
+        expect(shown).toMatch(/5000: in use right now by "node"/);
+        expect(shown).toMatch(/5003: used by another MFF-core deployment/);
+        expect(shown).toMatch(/! Port 5000 is already taken/);
+        expect(shown).not.toContain('secret');
+    });
+
+    test('with nothing to scan the usual port is suggested and anything valid is accepted', async () => {
+        const a = await interview.runQuestions({ questions: buildQuestions(), ctx: baseCtx(), answers: goodAnswers, unattended: true });
+        expect(a.BACKEND_PORT).toBe('5000');
     });
 });

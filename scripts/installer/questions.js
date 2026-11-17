@@ -6,10 +6,14 @@
 //
 // kind: text | yesno | choice | secret (typed, hidden) | secretgen (hidden; Enter keeps/generates)
 // a   = answers so far (normalised strings; yes/no questions hold 'yes' or 'no')
-// ctx = { existing (previous .env values), prev (previous installer choices), hostname, dbReady }
+// ctx = { existing (previous .env values), prev (previous installer choices), hostname, dbReady,
+//         ports (taken ports: { entries: [{port, what}], notes }) }
+// explain may be a function (a, ctx) => string; validate is called as (value, a, ctx).
+const takenPorts = (c) => c.ports || { entries: [], notes: [] };
 
 const v = require('./validators');
 const { originHost } = v;
+const ports = require('./ports');
 
 const first = (...xs) => xs.find((x) => x !== undefined && x !== null && x !== '');
 const yn = (b) => (b ? 'yes' : 'no');
@@ -71,10 +75,15 @@ function buildQuestions() {
         {
             id: 'BACKEND_PORT', section: 'Where people will open the app', kind: 'text',
             title: 'Which private port should the backend program listen on?',
-            explain: 'The backend only listens on this machine; the web server forwards to it and people never see the port. Pick any free port from 1024 up. Two deployments on one machine need different ports.',
+            explain: (a, c) => {
+                const taken = ports.describeTaken(takenPorts(c));
+                const notes = takenPorts(c).notes.join(' ');
+                return ['The backend only listens on this machine; the web server forwards to it and people never see the port. Pick any free port from 1024 up. Two deployments on one machine need different ports, and the installer checks the ports below so they do not clash.',
+                    taken || 'No ports from 1024 up were found to be taken.', notes].filter(Boolean).join(' ');
+            },
             example: '5000',
-            default: (a, c) => first(c.existing.BACKEND_PORT, '5000'),
-            validate: v.validatePort
+            default: (a, c) => first(c.existing.BACKEND_PORT, String(ports.nextFreePort(takenPorts(c)) || ports.DEFAULT_START)),
+            validate: (x, a, c) => v.validatePort(x) || ports.takenMessage(Number(x), takenPorts(c || {}))
         },
 
         // ------------------------------------------------------------------ identity

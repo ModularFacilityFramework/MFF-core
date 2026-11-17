@@ -10,6 +10,7 @@
 //
 // Common options: --root DIR  --env-path FILE  --state-file FILE  --answers FILE
 //                 --unattended  --dry-run  --assume-db ready|empty
+//                 --scan-root DIR  look for Apache/systemd files under DIR/etc instead of /etc (testing)
 
 const fs = require('fs');
 const os = require('os');
@@ -24,6 +25,7 @@ const { readEnvFile, parseShellState, formatShellState, parseAnswersFile } = req
 const { buildQuestions, ADMIN_QUESTIONS } = require('./questions');
 const { runQuestions, resolveSecrets, buildValues, buildState, summaryLines, BAR } = require('./interview');
 const { buildEnvText, maskEnvText, renderUnit, renderApache } = require('./render');
+const { collectTakenPorts } = require('./ports');
 
 function parseArgs(argv) {
     const opts = { _: [] };
@@ -75,7 +77,10 @@ async function cmdInterview(opts) {
     const status = existing.map.DB_NAME ? dbStatus(existing.map.DB_NAME, { dryRun, assume: opts['assume-db'] }) : (opts['assume-db'] || 'empty');
     const ctx = {
         existing: existing.map, prev, hostname: os.hostname(), dbReady: status === 'ready',
-        gen: { password: newPassword }
+        gen: { password: newPassword },
+        ports: collectTakenPorts({
+            scanRoot: opts['scan-root'] || '', ownDir: path.join(root, 'App_backend'), ownPort: existing.map.BACKEND_PORT || ''
+        })
     };
 
     const io = unattended ? null : new Prompter();

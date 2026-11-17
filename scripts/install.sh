@@ -12,7 +12,8 @@
 #   --yes              Do not ask questions: use --answers values, existing settings or defaults.
 #   --answers FILE     KEY=value answers (see scripts/installer/answers.example); implies --yes.
 #   --stage-dir DIR    Write the systemd/Apache files under DIR instead of /etc, and do not
-#                      enable, reload or start anything (for testing the installer itself).
+#                      enable, reload or start anything (for testing the installer itself). The
+#                      Apache/systemd files used to find taken ports are then looked up under DIR/etc too.
 #   --skip-packages    Do not install system packages with apt (MariaDB, Apache, git, curl...).
 #   --skip-database    Do not touch MariaDB: no database, no admin user.
 #   --skip-admin       Do not create the first administrator account.
@@ -229,6 +230,7 @@ if [ "$HAVE_NODE20" = 1 ]; then
     [ "$UNATTENDED" = 0 ] || iargs+=(--unattended)
     [ -z "$ANSWERS" ] || iargs+=(--answers "$ANSWERS")
     [ "$SKIP_DATABASE" = 0 ] || iargs+=(--assume-db unknown)
+    [ -z "$STAGE_DIR" ] || iargs+=(--scan-root "$STAGE_DIR")   # staged runs look for Apache/systemd files there
     rc=0; helper "${iargs[@]}" || rc=$?
     if [ "$rc" = 2 ]; then echo; echo "Stopped at your request. Nothing was changed."; exit 0; fi
     [ "$rc" = 0 ] || die "The questions did not finish. Nothing after this point was run."

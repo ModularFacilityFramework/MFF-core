@@ -73,6 +73,8 @@ Sign-in uses the origin exactly as typed, so `CORS_ORIGINS` contains `https://la
 
 **Add-on modules** are deliberately not part of the installer. Install the core first, check that you can sign in, then follow *After install: modules* below. If your `.env` already holds module settings (`DB_PROVISION_*`, `GITHUB_TOKEN`, `WORKSPACE_BASE_DIR`, `MODULE_<ID>_*`) the installer leaves those lines untouched and never writes them on a fresh install.
 
+**The backend port** is chosen so it cannot clash. Before asking, the installer collects the ports already taken: ports listening right now (`ss -ltn`), ports Apache forwards to on localhost (`ProxyPass` lines in `sites-enabled` and `conf-enabled`), and the `BACKEND_PORT` of other MFF-core deployments it can find through systemd units whose `WorkingDirectory` is an `App_backend` folder (only that one setting is read). It suggests 5000, or the next free port up if that is taken, says which ports are taken and by what, and warns and asks again if you type one that is taken. On a re-run its own current port counts as free.
+
 **Running it again** is safe and is how you change a setting: it offers your current values, keeps your secrets, skips a database that already exists (never re-imports it), only rewrites the service or Apache files if their content changed (backing up the old ones as `*.bak-<date>`), and asks before creating another administrator. To update the code later, use *Deploying an update* below.
 
 **Options** (`bash scripts/install.sh --help`):
@@ -200,7 +202,7 @@ Production only:
    | Variable | What it is | Options / notes | Suggested default |
    |---|---|---|---|
    | `NODE_ENV` | Deployment mode | `development` \| `production` — affects log format (pretty vs JSON) and whether API error responses include internal error details | `development` in dev, `production` in prod |
-   | `BACKEND_PORT` | Port the backend listens on | Not exposed directly — Apache/nginx proxies to it. Pick any free local port | `5000` (matches `App_frontend/package.json`'s dev-server proxy) |
+   | `BACKEND_PORT` | Port the backend listens on | Not exposed directly — Apache/nginx proxies to it. Pick any free local port; the installer picks one for you | `5000` (matches `App_frontend/package.json`'s dev-server proxy) |
    | `API_BASE_PATH` | URL path prefix for all API routes | Must match what Apache/nginx proxies to, and what the frontend is built/served with | `/api` |
    | `FRONTEND_URL` | Absolute URL of the frontend | Used to build every link in emails (password reset, registration approval, login, tickets); must include the subpath if deployed under one | `http://localhost:3000` in dev, your real `https://` domain in prod |
    | `CORS_ORIGINS` | Comma-separated list of allowed frontend origins for CORS | Empty/unset allows all origins — fine in dev, a real security gap in production | empty in dev, your real frontend origin(s) in prod |

@@ -1,17 +1,15 @@
 'use strict';
 // Finds the TCP ports already taken on this machine so the installer can suggest a free
-// backend port and refuse a taken one. Three sources:
+// backend port and refuse a taken one. Two sources, both generic - nothing is known in advance
+// about other installations and no other installation's files are read:
 //   - ports listening right now (ss -ltn),
 //   - ports that Apache forwards to on localhost (ProxyPass / ProxyPassReverse targets in
-//     sites-enabled and conf-enabled),
-//   - ports of other MFF-core deployments (systemd units whose WorkingDirectory is an
-//     App_backend folder; the BACKEND_PORT of its .env is read - nothing else from that file).
+//     sites-enabled and conf-enabled).
 // The parsers are pure so they can be tested; collectTakenPorts does the reading.
 
 const fs = require('fs');
 const path = require('path');
 const { spawnSync } = require('child_process');
-const { parseEnvText } = require('./envfile');
 
 const DEFAULT_START = 5000;
 
@@ -41,11 +39,6 @@ function parseApachePorts(text) {
     return out;
 }
 
-function parseUnitWorkDir(text) {
-    const m = /^\s*WorkingDirectory\s*=\s*(.+?)\s*$/m.exec(String(text || ''));
-    return m ? m[1] : null;
-}
-
 // Path of a system file under the scan root. The root is `/` for a real run (an empty root used to
 // make these paths relative to the current folder, so nothing was ever found); a tests/staging run
 // passes a folder that holds an etc/ tree.
@@ -65,16 +58,6 @@ function readText(file) {
     try { return fs.readFileSync(file, 'utf8'); } catch (e) { return ''; }
 }
 
-// Like readText, but reports a file that exists and cannot be read (permissions), so that is not a silent miss.
-function readTextNoting(file, notes, what) {
-    try {
-        return fs.readFileSync(file, 'utf8');
-    } catch (e) {
-        if (e.code === 'EACCES') notes.push(`${what} could not be read (permission denied on ${file}).`);
-        return '';
-    }
-}
-
 function listeningPorts(run) {
     for (const args of [['-ltnpH'], ['-ltnH']]) {
         const r = run('ss', args);
@@ -83,24 +66,9 @@ function listeningPorts(run) {
     return null; // ss missing or failing: unknown, not "nothing"
 }
 
-// Other MFF-core deployments on this machine: systemd units whose WorkingDirectory is an
-// App_backend folder that holds src/core/index.js. The one at ownDir is left out.
-function findOtherDeployments({ scanRoot = '/', ownDir = '' } = {}) {
-    const out = [];
-    const unitDir = etcPath(scanRoot, 'etc/systemd/system');
-    for (const file of listFiles(unitDir, (f) => f.endsWith('.service'))) {
-        const workDir = parseUnitWorkDir(readText(file));
-        if (!workDir || path.basename(workDir) !== 'App_backend') continue;
-        if (ownDir && path.resolve(workDir) === path.resolve(ownDir)) continue;
-        if (!fs.existsSync(path.join(workDir, 'src', 'core', 'index.js'))) continue;
-        out.push({ unit: path.basename(file), workDir });
-    }
-    return out;
-}
-
-// -> { entries: [{port, what}], notes: [string] }. The caller's own deployment is left out:
-// its current port (ownPort) and its own unit (ownDir) count as free on a re-run.
-function collectTakenPorts({ scanRoot = '/', ownDir = '', ownPort = '', run } = {}) {
+// -> { entries: [{port, what}], notes: [string] }. This installation's own current port (ownPort,
+// from its own .env) counts as free on a re-run.
+function collectTakenPorts({ scanRoot = '/', ownPort = '', run } = {}) {
     const runner = run || ((cmd, args) => spawnSync(cmd, args, { encoding: 'utf8' }));
     const entries = [];
     const notes = [];
@@ -115,13 +83,6 @@ function collectTakenPorts({ scanRoot = '/', ownDir = '', ownPort = '', run } = 
             for (const port of parseApachePorts(readText(file))) {
                 entries.push({ port, what: `forwarded to by Apache (${path.basename(dir)}/${path.basename(file)})` });
             }
-        }
-    }
-
-    for (const dep of findOtherDeployments({ scanRoot, ownDir })) {
-        const env = parseEnvText(readTextNoting(path.join(dep.workDir, '.env'), notes, `The port of ${dep.unit}`)).map;
-        if (/^\d+$/.test(env.BACKEND_PORT || '')) {
-            entries.push({ port: Number(env.BACKEND_PORT), what: `used by another MFF-core deployment (${dep.unit}, ${path.dirname(dep.workDir)})` });
         }
     }
 
@@ -144,7 +105,7 @@ function nextFreePort(ports, start = DEFAULT_START) {
     return null;
 }
 
-// Plain-English list for the question. Ports used by Apache or another MFF-core deployment, and
+// Plain-English list for the question. Ports that Apache forwards to, and
 // every taken port in the stretch the installer would suggest from, are listed; the many other
 // listening ports on a busy machine are only counted (they are all checked either way).
 function describeTaken(ports, { start = DEFAULT_START, window = 25, max = 12 } = {}) {
@@ -169,6 +130,6 @@ function takenMessage(port, ports) {
 }
 
 module.exports = {
-    etcPath, readTextNoting, findOtherDeployments, DEFAULT_START, parseSsListening, parseApachePorts, parseUnitWorkDir, collectTakenPorts,
+    etcPath, DEFAULT_START, parseSsListening, parseApachePorts, listeningPorts, collectTakenPorts,
     takenMap, nextFreePort, describeTaken, takenMessage
 };

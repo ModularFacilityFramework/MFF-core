@@ -219,10 +219,9 @@ describe('interview (interactive, scripted terminal)', () => {
             // explain may be a function: resolve it against a context that makes every conditional sentence appear.
             const ctx = { ...baseCtx(), folder: 'MFF-core-EAST', server: { known: true, databases: new Set(['mff_core_east']), users: new Set(['mff_core_east_user']) },
                 ports: { entries: [{ port: 5000, what: 'in use right now by "node"' }, { port: 5001, what: 'forwarded to by Apache (sites-enabled/a.conf)' }], notes: ['Could not run "ss".'] } };
-            ctx.mail = { candidates: [{ id: 'cand1', kind: 'mff', label: 'the email settings of another MFF-core deployment (a.service in /x)', short: 'a.service',
-                values: { SMTP_HOST: 'smtp.example.org', SMTP_PORT: '587', SMTP_USER: 'u', FROM_EMAIL: 'f@example.org' }, secret: { SMTP_PASS: 'p' } },
-            { id: 'cand2', kind: 'postfix', label: 'the Postfix relay', short: 'Postfix', values: { SMTP_HOST: 'relay.example.org', SMTP_PORT: '25' }, secret: {} }] };
-            const ans = { DB_NAME: 'mff_core_east', EMAIL_ENABLED: 'yes', MAIL_SOURCE: 'cand1', SMTP_HOST: 'smtp.example.org', SMTP_USER: 'u', SMTP_CONNECTION: 'starttls', SMTP_AUTH: 'yes' };
+            ctx.mail = { summary: 'Mail services found on this server - installed: Postfix (running), listening here: port 25 (master). The suggestion below is based on this.', notes: ['Could not run "ss".'],
+                suggestion: { host: 'localhost', port: '25', connection: 'plain', auth: 'no', rejectUnauthorized: 'false', why: 'a mail server on this machine is listening on port 25' } };
+            const ans = { DB_NAME: 'mff_core_east', EMAIL_ENABLED: 'yes', SMTP_HOST: 'localhost', SMTP_CONNECTION: 'plain', SMTP_AUTH: 'no' };
             const dyn = (k) => (typeof q[k] === 'function' ? q[k](ans, ctx) : q[k]);
             const text = [dyn('title'), dyn('explain'), ...(dyn('choices') || []).map((c) => c.label)].join(' ');
             // Allowed in explanations: none of the .env-style names. (Words like HTTP/CORS/URL are fine.)
@@ -311,15 +310,14 @@ describe('backend port: taken ports are found, suggested around and refused', ()
         mk(path.join(root, 'etc/apache2/sites-enabled/a.conf'),
             'ProxyPass /x http://127.0.0.1:5001/x\n# ProxyPass /off http://127.0.0.1:5009/off\nProxyPassReverse /x http://localhost:5001/x\nProxyPass /ext http://other.example.org:5010/\n');
         mk(path.join(root, 'etc/apache2/conf-enabled/b.conf'), 'ProxyPass /y http://127.0.0.1:5002/y\n');
-        for (const [name, port] of [['other', 5003], ['own', 5004]]) {
-            mk(path.join(root, name, 'App_backend/src/core/index.js'), '');
-            mk(path.join(root, name, 'App_backend/.env'), `DB_PASSWORD=secret\nBACKEND_PORT=${port}\n`);
-            mk(path.join(root, 'etc/systemd/system', `${name}.service`), `[Service]\nWorkingDirectory=${path.join(root, name, 'App_backend')}\n`);
-        }
+        // Another installation sitting on this server: its files must never be read, so its port is not "found".
+        mk(path.join(root, 'other', 'App_backend/src/core/index.js'), '');
+        mk(path.join(root, 'other', 'App_backend/.env'), 'DB_PASSWORD=secret\nBACKEND_PORT=5003\n');
+        mk(path.join(root, 'etc/systemd/system', 'other.service'), `[Service]\nWorkingDirectory=${path.join(root, 'other', 'App_backend')}\n`);
     });
     afterAll(() => fs.rmSync(root, { recursive: true, force: true }));
 
-    const collect = (extra = {}) => ports.collectTakenPorts({ scanRoot: root, ownDir: path.join(root, 'own', 'App_backend'), run: fakeRun, ...extra });
+    const collect = (extra = {}) => ports.collectTakenPorts({ scanRoot: root, run: fakeRun, ...extra });
 
     test('parsers read ss output and only real localhost ProxyPass targets', () => {
         expect(ports.parseSsListening(SS).map((x) => x.port)).toEqual([3306, 5000, 80, 5006]);
@@ -327,14 +325,13 @@ describe('backend port: taken ports are found, suggested around and refused', ()
         expect(ports.parseApachePorts('ProxyPass / http://localhost:5001/\n  # ProxyPass / http://localhost:5002/\nProxyPass / http://example.org:5003/')).toEqual([5001]);
     });
 
-    test('collects listening, Apache and other-deployment ports; the own unit is left out', () => {
+    test('collects only what is listening and what Apache forwards to; no other installation is read', () => {
         const map = ports.takenMap(collect());
-        expect([...map.keys()].sort((x, y) => x - y)).toEqual([80, 3306, 5000, 5001, 5002, 5003, 5006]);
+        expect([...map.keys()].sort((x, y) => x - y)).toEqual([80, 3306, 5000, 5001, 5002, 5006]);
         expect(map.get(5000).join()).toMatch(/node/);
         expect(map.get(5001).join()).toMatch(/Apache \(sites-enabled\/a\.conf\)/);
         expect(map.get(5002).join()).toMatch(/conf-enabled\/b\.conf/);
-        expect(map.get(5003).join()).toMatch(/another MFF-core deployment \(other\.service/);
-        expect(map.has(5004)).toBe(false);
+        expect(map.has(5003)).toBe(false);
     });
 
     test('the current port of this install counts as free on a re-run', () => {
@@ -343,9 +340,9 @@ describe('backend port: taken ports are found, suggested around and refused', ()
 
     test('the suggested default is the next free port up from 5000', async () => {
         const ctx = { ...baseCtx(), ports: collect() };
-        expect(ports.nextFreePort(ctx.ports)).toBe(5004);
+        expect(ports.nextFreePort(ctx.ports)).toBe(5003);
         const a = await interview.runQuestions({ questions: buildQuestions(), ctx, answers: goodAnswers, unattended: true });
-        expect(a.BACKEND_PORT).toBe('5004');
+        expect(a.BACKEND_PORT).toBe('5003');
     });
 
     test('a re-run keeps its own port as the default even though it is listening', async () => {
@@ -356,22 +353,22 @@ describe('backend port: taken ports are found, suggested around and refused', ()
 
     test('a taken port in an answers file is refused with who has it', async () => {
         const ctx = { ...baseCtx(), ports: collect() };
-        await expect(interview.runQuestions({ questions: buildQuestions(), ctx, answers: { ...goodAnswers, BACKEND_PORT: '5003' }, unattended: true }))
-            .rejects.toThrow(/Port 5003 is already taken \(used by another MFF-core deployment.*Choose another - 5004 is free/);
+        await expect(interview.runQuestions({ questions: buildQuestions(), ctx, answers: { ...goodAnswers, BACKEND_PORT: '5002' }, unattended: true }))
+            .rejects.toThrow(/Port 5002 is already taken \(forwarded to by Apache \(conf-enabled\/b\.conf\).*Choose another - 5003 is free/);
     });
 
     test('the question lists the taken ports and by what; a taken answer is warned about and asked again', async () => {
         const ctx = { ...baseCtx(), ports: collect() };
         const q = buildQuestions().filter((x) => x.id === 'BACKEND_PORT');
         const out = [];
-        const lines = ['5000', '5004'];
+        const lines = ['5000', '5003'];
         const io = { out, say: (t) => out.push(t), ask: async (p) => { out.push(p); return lines.shift(); }, askSecret: async () => '' };
         const a = await interview.runQuestions({ questions: q, ctx, io, answers: {}, unattended: false });
-        expect(a.BACKEND_PORT).toBe('5004');
+        expect(a.BACKEND_PORT).toBe('5003');
         const shown = out.join('\n').replace(/\s+/g, ' ');
         expect(shown).toMatch(/The usual port 5000 is already taken/);
         expect(shown).toMatch(/5000: in use right now by "node"/);
-        expect(shown).toMatch(/5003: used by another MFF-core deployment/);
+        expect(shown).toMatch(/5001: forwarded to by Apache/);
         expect(shown).toMatch(/! Port 5000 is already taken/);
         expect(shown).not.toContain('secret');
     });
@@ -446,171 +443,172 @@ describe('database and user names: built from the deployment name, clashes avoid
     });
 });
 
-describe('email settings found on the server are suggested', () => {
-    const MFF_ENV = (host, extra = '') => `SMTP_HOST=${host}\nSMTP_PORT=465\nSMTP_SECURE=true\nSMTP_AUTH=true\nSMTP_USER=mailer@example.org\nSMTP_PASS=Sup3rSecret-pass\nFROM_EMAIL=noreply@example.org\nSYSTEM_EMAIL=help@example.org\nMAIL_ADMIN_EMAIL=boss@example.org\nSMTP_REJECT_UNAUTHORIZED=false\nJWT_ACCESS_SECRET=zzz-do-not-copy\n${extra}`;
+describe('email: the mail services this server has are detected and suggested', () => {
     let root;
-    const mk = (p, text) => { fs.mkdirSync(path.dirname(p), { recursive: true }); fs.writeFileSync(p, text); };
-    const deployment = (name, envText) => {
-        mk(path.join(root, name, 'App_backend/src/core/index.js'), '');
-        mk(path.join(root, name, 'App_backend/.env'), envText);
-        mk(path.join(root, 'etc/systemd/system', `${name}.service`), `[Service]\nWorkingDirectory=${path.join(root, name, 'App_backend')}\n`);
-    };
+    const mk = (p, text = '') => { fs.mkdirSync(path.dirname(p), { recursive: true }); fs.writeFileSync(p, text); };
     beforeEach(() => { root = fs.mkdtempSync(path.join(os.tmpdir(), 'mff-mail-')); });
     afterEach(() => fs.rmSync(root, { recursive: true, force: true }));
 
-    const mailCtx = (over = {}) => ({ ...baseCtx(over.existing || {}), mail: mailfound.collectMailSettings({ scanRoot: root, ownDir: path.join(root, 'own', 'App_backend') }), unattended: over.unattended !== false });
+    const SS25 = 'LISTEN 0 100 127.0.0.1:25 0.0.0.0:* users:(("master",pid=9,fd=13))\nLISTEN 0 511 *:80 *:*\n';
+    const fakeRun = ({ ss = '', active = [] } = {}) => (cmd, args) => {
+        if (cmd === 'ss') return { status: 0, stdout: ss };
+        if (cmd === 'systemctl') return active.includes(args[1]) ? { status: 0, stdout: 'active\n' } : { status: 3, stdout: 'inactive\n' };
+        return { status: 1, stdout: '' };
+    };
+    const detect = (opts = {}) => mailfound.detectMail({ scanRoot: root, run: fakeRun(opts) });
+    const mailCtx = (m, existing = {}) => ({ ...baseCtx(existing), mail: m });
     const ask = (ctx, answers = {}) => interview.runQuestions({ questions: buildQuestions(), ctx, answers: { ...goodAnswers, EMAIL_ENABLED: 'yes', ...answers }, unattended: true });
 
-    test('reads only the mail keys of another deployment, and Postfix relayhost', () => {
-        deployment('other', MFF_ENV('smtp.example.org'));
-        mk(path.join(root, 'etc/postfix/main.cf'), 'myhostname = x\nrelayhost = [relay.example.org]:587\n');
-        const { candidates } = mailfound.collectMailSettings({ scanRoot: root, ownDir: '' });
-        expect(candidates.map((c) => c.kind)).toEqual(['mff', 'postfix']);
-        expect(Object.keys(candidates[0].values).sort()).toEqual(['FROM_EMAIL', 'MAIL_ADMIN_EMAIL', 'SMTP_AUTH', 'SMTP_HOST', 'SMTP_PORT', 'SMTP_REJECT_UNAUTHORIZED', 'SMTP_SECURE', 'SMTP_USER', 'SYSTEM_EMAIL']);
-        expect(JSON.stringify(candidates.map((c) => c.values))).not.toMatch(/Sup3rSecret|zzz-do-not-copy/);
-        expect(candidates[0].secret.SMTP_PASS).toBe('Sup3rSecret-pass');
-        expect(candidates[1].values).toEqual({ SMTP_HOST: 'relay.example.org', SMTP_PORT: '587', SMTP_SECURE: 'false' });
-        expect(mailfound.parsePostfixRelay('relayhost =\n')).toBeNull();
-        expect(mailfound.parsePostfixRelay('relayhost = mail.example.org')).toEqual({ host: 'mail.example.org', port: '25' });
+    test('nothing installed: it says so plainly, suggests nothing, and offers no and typing your own', async () => {
+        const m = detect();
+        expect(m.services).toEqual([]);
+        expect(m.suggestion).toBeNull();
+        expect(m.summary).toMatch(/No mail service was found on this server \(checked for Postfix, Exim, Sendmail, OpenSMTPD, nullmailer, msmtp and ssmtp, and for anything listening on ports 25, 465 or 587\)/);
+        expect(m.summary).toMatch(/Type the address of your SMTP server, or answer no to email for now/);
+        expect(m.summary).toMatch(/does not install a mail service/);
+        const ctx = mailCtx(m);
+        expect(buildQuestions().find((x) => x.id === 'EMAIL_ENABLED').explain({}, ctx)).toContain(m.summary);
+        await expect(ask(ctx)).rejects.toThrow(/outgoing mail server/); // SMTP host is required: nothing is guessed
+        expect((await ask(ctx, { EMAIL_ENABLED: 'no' })).EMAIL_ENABLED).toBe('no');
+        const typed = await ask(ctx, { SMTP_HOST: 'smtp.example.org', SMTP_USER: 'u@example.org', SMTP_PASS: 'typed-pass-123' });
+        expect(typed).toMatchObject({ SMTP_HOST: 'smtp.example.org', SMTP_CONNECTION: 'starttls', SMTP_PORT: '587', SMTP_AUTH: 'yes' });
     });
 
-    test('a deployment with no real SMTP host, or the own install, is not offered', () => {
-        deployment('blank', 'SMTP_HOST=\nBACKEND_PORT=5000\n');
-        deployment('placeholder', 'SMTP_HOST=smtp.example.com\n');
-        deployment('own', MFF_ENV('smtp.example.org'));
-        expect(mailfound.collectMailSettings({ scanRoot: root, ownDir: path.join(root, 'own', 'App_backend') }).candidates).toEqual([]);
-    });
-
-    test('one found setup is suggested for every email question, with its source named', async () => {
-        deployment('other', MFF_ENV('smtp.example.org'));
-        const ctx = mailCtx();
-        const a = await ask(ctx, { SMTP_PASS_REUSE: 'yes' });
-        expect(a).toMatchObject({ SMTP_HOST: 'smtp.example.org', SMTP_CONNECTION: 'ssl', SMTP_PORT: '465', SMTP_AUTH: 'yes', SMTP_USER: 'mailer@example.org',
-            SMTP_REJECT_UNAUTHORIZED: 'no', FROM_EMAIL: 'noreply@example.org', SYSTEM_EMAIL: 'help@example.org', MAIL_ADMIN_EMAIL: 'boss@example.org' });
-        const q = buildQuestions().find((x) => x.id === 'SMTP_HOST');
-        expect(q.explain({}, ctx)).toMatch(/Suggested from the email settings of another MFF-core deployment \(other\.service in /);
-        expect(buildQuestions().find((x) => x.id === 'FROM_EMAIL').explain({}, ctx)).toMatch(/Suggested from/);
-    });
-
-    test('Postfix: host and port are suggested, auth stays at the normal default', async () => {
+    test('a mail server listening on port 25 here: suggested as localhost:25, no user name, and said so', async () => {
+        mk(path.join(root, 'usr/sbin/postfix'));
         mk(path.join(root, 'etc/postfix/main.cf'), 'relayhost = [relay.example.org]:587\n');
-        const a = await ask(mailCtx(), { SMTP_USER: 'u@example.org', SMTP_PASS: 'typed-pass-123' });
-        expect(a).toMatchObject({ SMTP_HOST: 'relay.example.org', SMTP_CONNECTION: 'starttls', SMTP_PORT: '587', SMTP_AUTH: 'yes' });
+        const m = detect({ ss: SS25, active: ['postfix'] });
+        expect(m.services).toEqual([{ id: 'postfix', name: 'Postfix', running: true, relay: { host: 'relay.example.org', port: '587', connection: 'starttls' } }]);
+        expect(m.listeners).toEqual([{ port: 25, process: 'master' }]);
+        expect(m.summary).toMatch(/Postfix \(running\), relays through relay\.example\.org:587/);
+        expect(m.summary).toMatch(/port 25 \(master\)/);
+        const ctx = mailCtx(m);
+        const a = await ask(ctx, { FROM_EMAIL: 'noreply@example.org' });
+        expect(a).toMatchObject({ SMTP_HOST: 'localhost', SMTP_CONNECTION: 'plain', SMTP_PORT: '25', SMTP_AUTH: 'no', SMTP_REJECT_UNAUTHORIZED: 'no' });
+        expect(a.SMTP_USER).toBeUndefined();
+        const values = interview.buildValues(a, ctx, interview.resolveSecrets(a, ctx, {}));
+        expect(values).toMatchObject({ SMTP_HOST: 'localhost', SMTP_PORT: '25', SMTP_SECURE: 'false', SMTP_AUTH: 'false', SMTP_USER: '', SMTP_PASS: '', SMTP_REJECT_UNAUTHORIZED: 'false' });
+        const host = buildQuestions().find((x) => x.id === 'SMTP_HOST');
+        expect(host.explain({}, ctx)).toMatch(/Suggested because a mail server on this machine is listening on port 25 \("master"\)\./);
+        expect(buildQuestions().find((x) => x.id === 'SMTP_AUTH').explain({}, ctx)).toMatch(/Suggested because/);
     });
 
-    test('several setups: the user picks one, or none', async () => {
-        deployment('other', MFF_ENV('smtp.example.org'));
-        mk(path.join(root, 'etc/postfix/main.cf'), 'relayhost = relay.example.org\n');
-        const ctx = mailCtx();
-        expect(ctx.mail.candidates).toHaveLength(2);
-        expect((await ask(ctx, { SMTP_PASS_REUSE: 'yes' })).MAIL_SOURCE).toBe('cand1');
-        expect((await ask(ctx, { MAIL_SOURCE: 'cand2', SMTP_USER: 'u@example.org', SMTP_PASS: 'typed-pass-123' })).SMTP_HOST).toBe('relay.example.org');
-        const none = await ask(ctx, { MAIL_SOURCE: 'none', SMTP_HOST: 'typed.example.org', SMTP_USER: 'me@example.org', SMTP_PASS: 'typed-pass-123' });
-        expect(none).toMatchObject({ SMTP_HOST: 'typed.example.org', SMTP_PORT: '587', FROM_EMAIL: 'noreply@facility.example.org' });
+    test('a listener on 587 or 465 is used when 25 is not listening, and needs a login', async () => {
+        const on587 = detect({ ss: 'LISTEN 0 100 0.0.0.0:587 0.0.0.0:*\n' });
+        expect(on587.suggestion).toMatchObject({ host: 'localhost', port: '587', connection: 'starttls', auth: 'yes' });
+        const on465 = detect({ ss: 'LISTEN 0 100 [::]:465 [::]:*\n' });
+        expect(on465.suggestion).toMatchObject({ port: '465', connection: 'ssl', auth: 'yes' });
+        const both = detect({ ss: 'LISTEN 0 1 *:465 *:*\nLISTEN 0 1 *:25 *:*\n' });
+        expect(both.suggestion.port).toBe('25');
+        const v4v6 = detect({ ss: 'LISTEN 0 1 0.0.0.0:25 0.0.0.0:*\nLISTEN 0 1 [::]:25 [::]:*\n' });
+        expect(v4v6.listeners).toHaveLength(1);
+        expect(v4v6.summary).toMatch(/listening here: port 25\./);
     });
 
-    test('the existing mail settings of this install win over anything found', async () => {
-        deployment('other', MFF_ENV('smtp.example.org'));
-        const a = await ask(mailCtx({ existing: { SMTP_HOST: 'mine.example.org', SMTP_PORT: '587', SMTP_SECURE: 'false', SMTP_USER: 'me@example.org', SMTP_PASS: 'MinePass-12345' } }));
+    test('installed but nothing listening: a relay it is configured for is suggested, with that said', async () => {
+        mk(path.join(root, 'usr/bin/msmtp'));
+        mk(path.join(root, 'etc/msmtprc'), 'defaults\nhost smtp.example.org\nport 465\ntls on\ntls_starttls off\nauth on\nuser mailer@example.org\npassword NeverRead-123\n');
+        const m = detect();
+        expect(JSON.stringify(m)).not.toContain('NeverRead-123');
+        expect(m.suggestion).toMatchObject({ host: 'smtp.example.org', port: '465', connection: 'ssl', auth: 'yes', user: 'mailer@example.org' });
+        const a = await ask(mailCtx(m), { SMTP_PASS: 'typed-pass-123' });
+        expect(a).toMatchObject({ SMTP_HOST: 'smtp.example.org', SMTP_CONNECTION: 'ssl', SMTP_PORT: '465', SMTP_AUTH: 'yes', SMTP_USER: 'mailer@example.org', SMTP_REJECT_UNAUTHORIZED: 'yes' });
+        expect(m.summary).toMatch(/msmtp, relays through smtp\.example\.org:465/);
+    });
+
+    test('installed but not running and no relay known: reported, nothing suggested', () => {
+        mk(path.join(root, 'etc/postfix/main.cf'), 'relayhost =\n');
+        mk(path.join(root, 'etc/exim4/update-exim4.conf.conf'), "dc_eximconfig_configtype='local'\n");
+        const m = detect();
+        expect(m.services.map((s) => s.name)).toEqual(['Postfix', 'Exim']);
+        expect(m.suggestion).toBeNull();
+        expect(m.summary).toMatch(/Mail services found on this server - installed: Postfix; Exim\./);
+        expect(m.summary).toMatch(/nothing is suggested/);
+    });
+
+    test('the relay parsers read host, port, user and connection - never a password', () => {
+        expect(mailfound.parsePostfixRelay('relayhost = [r.example.org]:587')).toEqual({ host: 'r.example.org', port: '587' });
+        expect(mailfound.parsePostfixRelay('relayhost = r.example.org')).toEqual({ host: 'r.example.org', port: '25' });
+        expect(mailfound.parsePostfixRelay('relayhost =\n')).toBeNull();
+        expect(mailfound.parseEximSmarthost("dc_smarthost='smtp.example.org::587'")).toEqual({ host: 'smtp.example.org', port: '587' });
+        expect(mailfound.parseSsmtp('mailhub=smtp.example.org:587\nUseSTARTTLS=YES\nAuthUser=u\nAuthPass=NeverRead-123\n'))
+            .toEqual({ host: 'smtp.example.org', port: '587', connection: 'starttls', auth: 'yes', user: 'u' });
+        const nm = mailfound.parseNullmailer('# c\nsmtp.example.org smtp --port=587 --starttls --user=u --pass=NeverRead-123\n');
+        expect(nm).toEqual({ host: 'smtp.example.org', port: '587', connection: 'starttls', auth: 'yes', user: 'u' });
+        expect(JSON.stringify([nm])).not.toContain('NeverRead');
+    });
+
+    test('this install\'s own existing mail settings win over anything detected', async () => {
+        const m = detect({ ss: SS25 });
+        const a = await ask(mailCtx(m, { SMTP_HOST: 'mine.example.org', SMTP_PORT: '587', SMTP_SECURE: 'false', SMTP_USER: 'me@example.org', SMTP_PASS: 'MinePass-12345' }));
         expect(a).toMatchObject({ SMTP_HOST: 'mine.example.org', SMTP_CONNECTION: 'starttls', SMTP_USER: 'me@example.org' });
-        expect(a.MAIL_SOURCE).toBeUndefined();
+        expect(buildQuestions().find((x) => x.id === 'SMTP_HOST').explain({}, mailCtx(m, { SMTP_HOST: 'mine.example.org' }))).not.toMatch(/Suggested because/);
     });
 
-    test('password: asked as yes/no, never shown; yes copies it, no lets you type one', async () => {
-        deployment('other', MFF_ENV('smtp.example.org'));
-        const ctx = mailCtx({ unattended: false });
-        const q = buildQuestions().find((x) => x.id === 'SMTP_PASS_REUSE');
-        const base = await ask(ctx);
-        expect(base.SMTP_PASS_REUSE).toBe('yes');
-        const yesAnswers = await ask(ctx, { SMTP_PASS_REUSE: 'yes' });
-        const values = interview.buildValues(yesAnswers, ctx, interview.resolveSecrets(yesAnswers, ctx, {}));
-        expect(values.SMTP_PASS).toBe('Sup3rSecret-pass');
-        const shown = [q.title(yesAnswers, ctx), q.explain(yesAnswers, ctx)].join(' ');
-        expect(shown).toMatch(/Use the same mail password as other\.service\?/);
-        expect(shown).not.toContain('Sup3rSecret');
-        const summary = interview.summaryLines(yesAnswers, values, { dbPasswordNote: 'x' }, ctx).flat().join(' ');
-        expect(summary).toContain('password copied from other.service');
-        expect(summary).not.toContain('Sup3rSecret');
-        expect(render.maskEnvText(render.buildEnvText(values, [], { stamp: 'now' }))).not.toContain('Sup3rSecret');
-        const typed = await ask(ctx, { SMTP_PASS_REUSE: 'no', SMTP_PASS: 'MyOwn-pass-1' });
-        expect(interview.buildValues(typed, ctx, interview.resolveSecrets(typed, ctx, {})).SMTP_PASS).toBe('MyOwn-pass-1');
+    test('no other installation is ever read: no .env, no unit file, no password question', async () => {
+        mk(path.join(root, 'other/App_backend/src/core/index.js'));
+        mk(path.join(root, 'other/App_backend/.env'), 'SMTP_HOST=leak.example.org\nSMTP_PASS=Sup3rSecret-pass\nBACKEND_PORT=5003\n');
+        mk(path.join(root, 'etc/systemd/system/other.service'), `[Service]\nWorkingDirectory=${path.join(root, 'other/App_backend')}\n`);
+        const spy = jest.spyOn(fs, 'readFileSync');
+        try {
+            const m = detect({ ss: SS25 });
+            ports.collectTakenPorts({ scanRoot: root, run: fakeRun({ ss: SS25 }) });
+            const read = spy.mock.calls.map((c) => String(c[0]));
+            expect(read.filter((p) => /\.env$/.test(p) || p.includes('systemd/system') || p.includes('App_backend'))).toEqual([]);
+            expect(JSON.stringify(m)).not.toMatch(/leak\.example|Sup3rSecret/);
+        } finally {
+            spy.mockRestore();
+        }
+        const ids = buildQuestions().map((q) => q.id);
+        expect(ids).not.toContain('SMTP_PASS_REUSE');
+        expect(ids).not.toContain('MAIL_SOURCE');
+        expect(typeof ports.findOtherDeployments).toBe('undefined');
     });
 
-    test('password: not offered for a different user name, and unattended it defaults to no', async () => {
-        deployment('other', MFF_ENV('smtp.example.org'));
-        const other = await ask(mailCtx({ unattended: false }), { SMTP_USER: 'someone-else@example.org', SMTP_PASS: 'x-x-x-x-x-x' });
-        expect(other.SMTP_PASS_REUSE).toBeUndefined();
-        const unatt = await ask(mailCtx({ unattended: true }), { SMTP_PASS: 'typed-pass-123' });
-        expect(unatt.SMTP_PASS_REUSE).toBe('no');
-        expect(unatt.SMTP_PASS).toBe('typed-pass-123');
-    });
-
-    test('interactive: the password question is a yes/no and the password never appears on screen', async () => {
-        deployment('other', MFF_ENV('smtp.example.org'));
-        const ctx = mailCtx({ unattended: false });
-        const qs = buildQuestions().filter((x) => ['SMTP_PASS_REUSE', 'SMTP_PASS'].includes(x.id));
-        const out = [];
-        const io = { out, say: (t) => out.push(t), ask: async (p) => { out.push(p); return ''; }, askSecret: async () => '' };
-        const a = await interview.runQuestions({ questions: qs, ctx, io, answers: {}, unattended: false });
-        // runQuestions starts with no answers, so the "same server and user" test fails and nothing is offered.
-        expect(a.SMTP_PASS_REUSE).toBeUndefined();
-        expect(out.join('\n')).not.toContain('Sup3rSecret');
+    test('ss missing: said so in the question, nothing guessed', () => {
+        const m = mailfound.detectMail({ scanRoot: root, run: () => ({ status: 1, stdout: '' }) });
+        expect(m.notes.join(' ')).toMatch(/Could not run "ss"/);
+        expect(m.suggestion).toBeNull();
     });
 });
 
 describe('real runs look at the real /etc, not a folder relative to the current directory', () => {
-    // The bug: with no scan root given (every real run), paths were built as "etc/systemd/system",
-    // relative to wherever the installer happened to run, so no deployment and no Postfix was ever found.
+    // The bug that hid everything: with no scan root (every real run) paths were built as "etc/...",
+    // relative to wherever the installer happened to run, so nothing was ever found.
     let cwdBefore;
     let decoy;
     beforeEach(() => {
         cwdBefore = process.cwd();
         decoy = fs.mkdtempSync(path.join(os.tmpdir(), 'mff-decoy-'));
-        const dep = path.join(decoy, 'dep', 'App_backend');
-        fs.mkdirSync(path.join(dep, 'src/core'), { recursive: true });
-        fs.writeFileSync(path.join(dep, 'src/core/index.js'), '');
-        fs.writeFileSync(path.join(dep, '.env'), 'SMTP_HOST=decoy.example.org\nBACKEND_PORT=5999\n');
-        fs.mkdirSync(path.join(decoy, 'etc/systemd/system'), { recursive: true });
-        fs.writeFileSync(path.join(decoy, 'etc/systemd/system/decoy.service'), `[Service]\nWorkingDirectory=${dep}\n`);
+        fs.mkdirSync(path.join(decoy, 'etc/apache2/sites-enabled'), { recursive: true });
+        fs.writeFileSync(path.join(decoy, 'etc/apache2/sites-enabled/decoy.conf'), 'ProxyPass /d http://127.0.0.1:5999/d\n');
         fs.mkdirSync(path.join(decoy, 'etc/postfix'), { recursive: true });
         fs.writeFileSync(path.join(decoy, 'etc/postfix/main.cf'), 'relayhost = decoy-relay.example.org\n');
+        fs.mkdirSync(path.join(decoy, 'usr/sbin'), { recursive: true });
+        fs.writeFileSync(path.join(decoy, 'usr/sbin/postfix'), '');
         process.chdir(decoy);
     });
     afterEach(() => { process.chdir(cwdBefore); fs.rmSync(decoy, { recursive: true, force: true }); });
 
+    const quiet = () => ({ status: 1, stdout: '' });
+
     test('an empty or missing scan root means /, never the current folder', () => {
-        expect(ports.etcPath('', 'etc/systemd/system')).toBe('/etc/systemd/system');
+        expect(ports.etcPath('', 'etc/apache2')).toBe('/etc/apache2');
         expect(ports.etcPath(undefined, 'etc/postfix/main.cf')).toBe('/etc/postfix/main.cf');
         expect(ports.etcPath('/tmp/x', 'etc/a')).toBe('/tmp/x/etc/a');
     });
 
-    test('with no scan root, a decoy etc/ tree in the current folder is not used', () => {
-        expect(ports.findOtherDeployments({}).map((d) => d.unit)).not.toContain('decoy.service');
-        expect(ports.findOtherDeployments({ scanRoot: '' }).map((d) => d.unit)).not.toContain('decoy.service');
-        expect(mailfound.collectMailSettings({}).candidates.some((c) => JSON.stringify(c.values).includes('decoy'))).toBe(false);
-        expect(ports.collectTakenPorts({ run: () => ({ status: 1, stdout: '' }) }).entries.some((e) => e.port === 5999)).toBe(false);
+    test('with no scan root, a decoy tree in the current folder is not used', () => {
+        expect(ports.collectTakenPorts({ run: quiet }).entries.some((e) => e.port === 5999)).toBe(false);
+        expect(ports.collectTakenPorts({ scanRoot: '', run: quiet }).entries.some((e) => e.port === 5999)).toBe(false);
+        expect(JSON.stringify(mailfound.detectMail({ run: quiet }).services)).not.toContain('decoy-relay');
+        expect(mailfound.detectMail({ scanRoot: '', run: quiet }).services.some((s) => s.relay && s.relay.host === 'decoy-relay.example.org')).toBe(false);
     });
 
     test('the same tree is used when it is passed as the scan root', () => {
-        expect(ports.findOtherDeployments({ scanRoot: decoy }).map((d) => d.unit)).toEqual(['decoy.service']);
-        const { candidates } = mailfound.collectMailSettings({ scanRoot: decoy });
-        expect(candidates.map((c) => c.values.SMTP_HOST)).toEqual(['decoy.example.org', 'decoy-relay.example.org']);
-    });
-
-    const unreadable = process.getuid && process.getuid() === 0 ? test.skip : test;
-    unreadable('an .env that cannot be read is reported, not silently skipped', () => {
-        const env = path.join(decoy, 'dep', 'App_backend', '.env');
-        fs.chmodSync(env, 0o000);
-        try {
-            const m = mailfound.collectMailSettings({ scanRoot: decoy });
-            expect(m.candidates.map((c) => c.kind)).toEqual(['postfix']);
-            expect(m.notes.join(' ')).toMatch(/email settings of decoy\.service could not be read \(permission denied/);
-            const ctx = { ...baseCtx(), mail: m };
-            expect(buildQuestions().find((x) => x.id === 'EMAIL_ENABLED').explain({}, ctx)).toMatch(/could not be read/);
-            const p = ports.collectTakenPorts({ scanRoot: decoy, run: () => ({ status: 1, stdout: '' }) });
-            expect(p.notes.join(' ')).toMatch(/port of decoy\.service could not be read/);
-        } finally {
-            fs.chmodSync(env, 0o644);
-        }
+        expect(ports.collectTakenPorts({ scanRoot: decoy, run: quiet }).entries.some((e) => e.port === 5999)).toBe(true);
+        const m = mailfound.detectMail({ scanRoot: decoy, run: quiet });
+        expect(m.services.map((s) => s.name)).toEqual(['Postfix']);
+        expect(m.suggestion).toMatchObject({ host: 'decoy-relay.example.org', port: '25' });
     });
 });

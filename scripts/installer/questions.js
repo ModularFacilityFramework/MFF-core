@@ -9,7 +9,7 @@
 // ctx = { existing (previous .env values), prev (previous installer choices), hostname, dbReady,
 //         ports (taken ports: { entries: [{port, what}], notes }) }
 // explain may be a function (a, ctx) => string; validate is called as (value, a, ctx).
-// Email suggestions found on this server (other MFF-core deployments, Postfix): see mailfound.js.
+// Email suggestions from the mail services this server has (Postfix, Exim, ..., or a local listener): see mailfound.js.
 const realMail = (x) => x !== undefined && x !== '' && !['smtp.example.com', 'your_smtp_user', 'your_smtp_password', 'noreply@your-domain.com', 'admin@example.com'].includes(x);
 const ownMail = (c, k) => (realMail(c.existing[k]) ? c.existing[k] : undefined);
 const mailExplain = (text, key) => (a, c) => [text, mail.sourceNote(a, c, key)].filter(Boolean).join(' ');
@@ -176,23 +176,10 @@ function buildQuestions() {
         {
             id: 'EMAIL_ENABLED', section: 'Email', kind: 'yesno',
             title: 'Will the app send email through an outgoing mail (SMTP) server?',
-            explain: (a, c) => {
-                const found = c.existing.SMTP_HOST ? [] : ((c.mail && c.mail.candidates) || []);
-                return ['Email is used for registration confirmations, password resets, support-ticket notifications and the "send me a code" option for two-factor sign-in. If you answer no, people cannot recover a forgotten password by email. You can answer no now and run the installer again once you have a mail server.',
-                    found.length ? `Email settings that already exist on this server were found (${found.map((x) => x.short).join('; ')}); they are offered as the suggested answers to the questions below.` : '',
-                    c.existing.SMTP_HOST ? '' : ((c.mail && c.mail.notes) || []).join(' ')
-                ].filter(Boolean).join(' ');
-            },
+            explain: (a, c) => ['Email is used for registration confirmations, password resets, support-ticket notifications and the "send me a code" option for two-factor sign-in. If you answer no, people cannot recover a forgotten password by email. You can answer no now and run the installer again once you have a mail server.',
+                c.existing.SMTP_HOST || !c.mail ? '' : [c.mail.summary, ...c.mail.notes].join(' ')
+            ].filter(Boolean).join(' '),
             default: (a, c) => (c.existing.SMTP_HOST ? 'yes' : c.prev.EMAIL_ENABLED || 'yes')
-        },
-        {
-            id: 'MAIL_SOURCE', section: 'Email', kind: 'choice',
-            when: (a, c) => a.EMAIL_ENABLED === 'yes' && !c.existing.SMTP_HOST && ((c.mail && c.mail.candidates) || []).length > 1,
-            title: 'Several email setups were found on this server. Which one should be suggested for this installation?',
-            explain: 'Only the server address, port, user name and addresses are suggested; every question below still shows the suggestion and lets you change it. A password is never shown.',
-            choices: (a, c) => [...c.mail.candidates.map((x) => ({ value: x.id, label: `Use ${x.label} - server ${x.values.SMTP_HOST}` })),
-                { value: 'none', label: 'None of these - I will type my own' }],
-            default: (a, c) => c.mail.candidates[0].id
         },
         {
             id: 'SMTP_HOST', section: 'Email', kind: 'text', when: (a) => a.EMAIL_ENABLED === 'yes',
@@ -237,14 +224,7 @@ function buildQuestions() {
             validate: (x) => v.validateText(x, { max: 200 })
         },
         {
-            id: 'SMTP_PASS_REUSE', section: 'Email', kind: 'yesno',
-            when: (a, c) => a.EMAIL_ENABLED === 'yes' && a.SMTP_AUTH === 'yes' && !realMail(c.existing.SMTP_PASS) && Boolean(mail.reusablePassword(a, c)),
-            title: (a, c) => `Use the same mail password as ${mail.reusablePassword(a, c).short}?`,
-            explain: (a) => `That installation signs in to ${a.SMTP_HOST} as the same user. Answer yes to copy its password into this installation's settings file (it is never shown or printed); answer no to type a different one.`,
-            default: (a, c) => (c.unattended ? 'no' : 'yes')
-        },
-        {
-            id: 'SMTP_PASS', section: 'Email', kind: 'secret', when: (a) => a.EMAIL_ENABLED === 'yes' && a.SMTP_AUTH === 'yes' && a.SMTP_PASS_REUSE !== 'yes',
+            id: 'SMTP_PASS', section: 'Email', kind: 'secret', when: (a) => a.EMAIL_ENABLED === 'yes' && a.SMTP_AUTH === 'yes',
             title: 'What is that account\'s password?',
             explain: 'Typing is hidden. It is stored only in the app\'s settings file (readable by your user only). Press Enter to keep the existing one if there is one.',
             existingValue: (a, c) => (c.existing.SMTP_PASS !== 'your_smtp_password' ? c.existing.SMTP_PASS : undefined),
@@ -253,7 +233,8 @@ function buildQuestions() {
         {
             id: 'SMTP_REJECT_UNAUTHORIZED', section: 'Email', kind: 'yesno', when: (a) => a.EMAIL_ENABLED === 'yes',
             title: 'Does the mail server have a proper, trusted security certificate?',
-            explain: mailExplain('Answer yes for any normal provider. Answer no only for an internal server with a self-signed certificate - the app will then accept that certificate without checking it, which is unsafe on the open internet.', 'SMTP_REJECT_UNAUTHORIZED'),
+            explain: (a, c) => [mailExplain('Answer yes for any normal provider. Answer no only for an internal server with a self-signed certificate - the app will then accept that certificate without checking it, which is unsafe on the open internet.', 'SMTP_REJECT_UNAUTHORIZED')(a, c),
+                mail.suggested(a, c, 'SMTP_REJECT_UNAUTHORIZED') === 'false' ? 'For a mail server on this same machine no is the usual answer: it normally uses a self-signed certificate and the mail never leaves the machine.' : ''].filter(Boolean).join(' '),
             default: (a, c) => ((c.existing.SMTP_REJECT_UNAUTHORIZED || mail.suggested(a, c, 'SMTP_REJECT_UNAUTHORIZED')) === 'false' ? 'no' : 'yes')
         },
         {

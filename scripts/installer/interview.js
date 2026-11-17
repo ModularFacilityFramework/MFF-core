@@ -6,7 +6,6 @@ const crypto = require('crypto');
 const v = require('./validators');
 const { wrap } = require('./prompt');
 const { SMTP_CHOICES } = require('./questions');
-const mailfound = require('./mailfound');
 
 const BAR = '='.repeat(72);
 
@@ -210,7 +209,7 @@ function buildValues(a, ctx, secrets) {
         SMTP_SECURE: email ? conn.secure : 'false',
         SMTP_AUTH: email && a.SMTP_AUTH === 'yes' ? 'true' : 'false',
         SMTP_USER: email && a.SMTP_AUTH === 'yes' ? a.SMTP_USER : '',
-        SMTP_PASS: email && a.SMTP_AUTH === 'yes' ? (a.SMTP_PASS_REUSE === 'yes' ? mailfound.reusablePassword(a, ctx).secret.SMTP_PASS : a.SMTP_PASS) : '',
+        SMTP_PASS: email && a.SMTP_AUTH === 'yes' ? a.SMTP_PASS : '',
         SMTP_REJECT_UNAUTHORIZED: email && a.SMTP_REJECT_UNAUTHORIZED === 'no' ? 'false' : 'true',
         FROM_EMAIL: email ? a.FROM_EMAIL : '',
         SYSTEM_EMAIL: email ? a.SYSTEM_EMAIL : '',
@@ -260,7 +259,7 @@ function buildState(a) {
 }
 
 // What the person sees before anything is written: plain labels, never variable names.
-function summaryLines(a, values, secrets, ctx) {
+function summaryLines(a, values, secrets) {
     const L = [];
     L.push(['Address people use', values.FRONTEND_URL || a.PUBLIC_ORIGIN]);
     L.push(['Other allowed addresses', v.normalizeOriginList(a.EXTRA_ORIGINS).join(', ') || '(none)']);
@@ -271,8 +270,7 @@ function summaryLines(a, values, secrets, ctx) {
     L.push(['Facility', a.FACILITY_NAME]);
     L.push(['Kind of installation', a.DEPLOYMENT_MODE === 'standard' ? 'Normal (PERMANENT choice)' : 'Temporary test, generated accounts (PERMANENT choice)']);
     L.push(['Main database', `${a.DB_NAME} (user ${a.DB_USER}, password ${secrets.dbPasswordNote})`]);
-    const reused = a.SMTP_PASS_REUSE === 'yes' ? mailfound.reusablePassword(a, ctx) : null;
-    L.push(['Email', a.EMAIL_ENABLED === 'yes' ? `via ${a.SMTP_HOST}:${values.SMTP_PORT}, from ${a.FROM_EMAIL}${reused ? ` (password copied from ${reused.short})` : ''}` : 'not set up']);
+    L.push(['Email', a.EMAIL_ENABLED === 'yes' ? `via ${a.SMTP_HOST}:${values.SMTP_PORT}, from ${a.FROM_EMAIL}` : 'not set up']);
     L.push(['Break-glass superuser role', values.SUPERUSER_ROLE || 'none (recommended)']);
     L.push(['Web server', { 'apache-rules': 'Apache - rules added to every site', 'apache-site': `Apache - new site for ${a.SERVER_NAME}`, none: 'left to you' }[a.WEBSERVER]]);
     L.push(['Background service', `${a.SERVICE_NAME}.service`]);

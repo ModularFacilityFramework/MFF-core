@@ -28,7 +28,7 @@ const { runQuestions, resolveSecrets, buildValues, buildState, summaryLines, BAR
 const { buildEnvText, maskEnvText, renderUnit, renderApache } = require('./render');
 const { collectTakenPorts } = require('./ports');
 const { collectServerNames } = require('./dbnames');
-const { collectMailSettings } = require('./mailfound');
+const { detectMail } = require('./mailfound');
 
 function parseArgs(argv) {
     const opts = { _: [] };
@@ -82,13 +82,12 @@ async function cmdInterview(opts) {
         existing: existing.map, prev, hostname: os.hostname(), dbReady: status === 'ready',
         gen: { password: newPassword },
         folder: path.basename(root),
-        unattended,
-        mail: collectMailSettings({ scanRoot: opts['scan-root'] || '/', ownDir: path.join(root, 'App_backend') }),
+        mail: detectMail({ scanRoot: opts['scan-root'] || '/' }),
         server: collectServerNames({
             dryRun, fixture: opts['server-names'] ? JSON.parse(fs.readFileSync(opts['server-names'], 'utf8')) : null
         }),
         ports: collectTakenPorts({
-            scanRoot: opts['scan-root'] || '/', ownDir: path.join(root, 'App_backend'), ownPort: existing.map.BACKEND_PORT || ''
+            scanRoot: opts['scan-root'] || '/', ownPort: existing.map.BACKEND_PORT || ''
         })
     };
 
@@ -113,7 +112,7 @@ async function cmdInterview(opts) {
         const values = buildValues(a, ctx, secrets);
         const dbPasswordNote = (answers.DB_PASSWORD && 'from the answers file')
             || (ctx.existing.DB_PASSWORD === a.DB_PASSWORD ? 'kept from the existing settings' : 'set by the installer');
-        const summary = summaryLines(a, values, { dbPasswordNote }, ctx);
+        const summary = summaryLines(a, values, { dbPasswordNote });
 
         if (!unattended) {
             say('');

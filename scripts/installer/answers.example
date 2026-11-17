@@ -69,6 +69,5 @@ ADMIN_EMAIL=admin@example.org
 ADMIN_ROLE=administrator
 ADMIN_PASSWORD=change-this-long-password
 
-# --- Email: when another MFF-core deployment or Postfix on this server has mail settings, they are the defaults.
-# MAIL_SOURCE=cand1                 # which found setup to use when several exist (cand1, cand2 ... or none)
-# SMTP_PASS_REUSE=yes               # copy the mail password of that deployment (only if the server and user match); default no
+# --- Email: the installer detects the mail service on this server (Postfix, Exim, ..., or a local listener on 25/465/587)
+# and suggests it; the keys above (EMAIL_ENABLED, SMTP_HOST, ...) override the suggestion.

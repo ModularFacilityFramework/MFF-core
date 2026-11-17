@@ -1,25 +1,38 @@
 'use strict';
-// Finds email (SMTP) settings that already exist on this server, to offer as the suggested
-// answers to the email questions:
-//   - other MFF-core deployments (found the same way as for ports): the mail keys of their
-//     App_backend/.env, and nothing else from that file;
-//   - this machine's own mail setup: the relayhost in Postfix's main.cf.
-// An SMTP password found in another deployment is kept only in memory, in `secret`, so the
-// installer can offer to reuse it. It is never part of anything that is printed or logged.
+// Finds out what mail service this server has, to suggest answers to the email questions.
+// It works the same on any server and knows nothing about other installations: it looks only at
+//   - mail services that are installed (program or configuration file present) and whether they
+//     are running (systemctl): Postfix, Exim, Sendmail, OpenSMTPD, nullmailer, msmtp, ssmtp;
+//   - what is listening locally on the mail ports 25, 465 and 587 (ss);
+//   - for the services that relay to another server, where to (Postfix relayhost, Exim smarthost,
+//     msmtp host/port, ssmtp mailhub, nullmailer remotes). Only the server address, port, user name
+//     and connection type are read from those files - never a password.
+// Nothing is installed or started by the installer.
 
 const fs = require('fs');
-const path = require('path');
-const { parseEnvText } = require('./envfile');
-const { findOtherDeployments, etcPath, readTextNoting } = require('./ports');
+const { spawnSync } = require('child_process');
+const { etcPath, listeningPorts } = require('./ports');
 const v = require('./validators');
 
-const MAIL_KEYS = ['SMTP_HOST', 'SMTP_PORT', 'SMTP_SECURE', 'SMTP_AUTH', 'SMTP_USER',
-    'FROM_EMAIL', 'SYSTEM_EMAIL', 'MAIL_ADMIN_EMAIL', 'SMTP_REJECT_UNAUTHORIZED'];
-const PLACEHOLDERS = new Set(['smtp.example.com', 'your_smtp_user', 'your_smtp_password', 'noreply@your-domain.com', 'admin@example.com']);
+const MAIL_PORTS = [25, 587, 465]; // in order of preference for a local connection
+
+const SERVICES = [
+    { id: 'postfix', name: 'Postfix', unit: 'postfix', bins: ['usr/sbin/postfix'], conf: 'etc/postfix/main.cf' },
+    { id: 'exim', name: 'Exim', unit: 'exim4', bins: ['usr/sbin/exim4', 'usr/sbin/exim'], conf: 'etc/exim4/update-exim4.conf.conf' },
+    { id: 'sendmail', name: 'Sendmail', unit: 'sendmail', bins: [], conf: 'etc/mail/sendmail.cf' },
+    { id: 'opensmtpd', name: 'OpenSMTPD', unit: 'opensmtpd', bins: ['usr/sbin/smtpd'], conf: 'etc/smtpd.conf' },
+    { id: 'nullmailer', name: 'nullmailer', unit: 'nullmailer', bins: ['usr/sbin/nullmailer-send'], conf: 'etc/nullmailer/remotes' },
+    { id: 'msmtp', name: 'msmtp', unit: null, bins: ['usr/bin/msmtp'], conf: 'etc/msmtprc' },
+    { id: 'ssmtp', name: 'ssmtp', unit: null, bins: ['usr/sbin/ssmtp'], conf: 'etc/ssmtp/ssmtp.conf' }
+];
 
 function readText(file) {
     try { return fs.readFileSync(file, 'utf8'); } catch (e) { return ''; }
 }
+
+const exists = (file) => fs.existsSync(file);
+
+// ---------------------------------------------------------------- relay targets (pure parsers)
 
 // "[smtp.example.org]:587" / "smtp.example.org:25" / "smtp.example.org" -> { host, port }
 function parsePostfixRelay(text) {
@@ -33,85 +46,193 @@ function parsePostfixRelay(text) {
     return null;
 }
 
-function realValue(x) {
-    return x !== undefined && x !== '' && !PLACEHOLDERS.has(x);
+// dc_smarthost='smtp.example.org::587' (Exim4 on Debian; "::" separates the port) -> { host, port }
+function parseEximSmarthost(text) {
+    const m = /^\s*dc_smarthost\s*=\s*['"]?([^'"\s]*)['"]?/m.exec(String(text || ''));
+    if (!m || !m[1]) return null;
+    const first = m[1].split(':')[0].split(';')[0];
+    const port = /::(\d+)/.exec(m[1]);
+    if (!first || v.validateHostname(first)) return null;
+    return { host: first, port: port ? port[1] : '25' };
 }
 
-function connectionFor({ SMTP_SECURE, SMTP_PORT }) {
-    if (SMTP_SECURE === 'true') return 'ssl';
-    return SMTP_PORT === '25' ? 'plain' : 'starttls';
+// msmtprc: host, port, auth, user, tls, tls_starttls. Password lines are never looked at.
+function parseMsmtp(text) {
+    const o = {};
+    for (const line of String(text || '').split(/\r?\n/)) {
+        const m = /^\s*(host|port|auth|user|tls|tls_starttls)\s+(\S+)/i.exec(line);
+        if (m && !(m[1].toLowerCase() in o)) o[m[1].toLowerCase()] = m[2];
+    }
+    if (!o.host || v.validateHostname(o.host)) return null;
+    const tls = /^(on|yes|true)$/i.test(o.tls || '');
+    const starttls = o.tls_starttls === undefined ? true : /^(on|yes|true)$/i.test(o.tls_starttls);
+    const port = o.port || (tls && !starttls ? '465' : '587');
+    return {
+        host: o.host, port,
+        connection: tls && !starttls ? 'ssl' : (port === '25' && !tls ? 'plain' : 'starttls'),
+        auth: o.auth && !/^off$/i.test(o.auth) ? 'yes' : (o.auth ? 'no' : undefined),
+        user: o.user
+    };
 }
 
-// -> { candidates: [{ id, kind, label, values, secret }], notes: [string] } most trusted first.
-// notes say what could not be looked at (an unreadable .env), so a miss is never silent.
-// values: only real (non-placeholder) mail settings; secret: { SMTP_PASS } when one was found.
-function collectMailSettings({ scanRoot = '/', ownDir = '' } = {}) {
-    const groups = new Map();
+// ssmtp.conf: mailhub=host:port, AuthUser, UseTLS, UseSTARTTLS. AuthPass is never looked at.
+function parseSsmtp(text) {
+    const o = {};
+    for (const line of String(text || '').split(/\r?\n/)) {
+        const m = /^\s*(mailhub|authuser|usetls|usestarttls)\s*=\s*(\S+)/i.exec(line);
+        if (m) o[m[1].toLowerCase()] = m[2];
+    }
+    const hub = o.mailhub && /^([^:\s]+)(?::(\d+))?$/.exec(o.mailhub);
+    if (!hub || v.validateHostname(hub[1])) return null;
+    const tls = /^yes$/i.test(o.usetls || '');
+    const starttls = /^yes$/i.test(o.usestarttls || '');
+    const port = hub[2] || '25';
+    return {
+        host: hub[1], port,
+        connection: tls && !starttls ? 'ssl' : (starttls || port === '587' ? 'starttls' : 'plain'),
+        auth: o.authuser ? 'yes' : undefined,
+        user: o.authuser
+    };
+}
+
+// nullmailer "remotes": "host smtp --port=587 --starttls --user=u --pass=..." (the pass is never kept)
+function parseNullmailer(text) {
+    for (const line of String(text || '').split(/\r?\n/)) {
+        const t = line.trim();
+        if (!t || t.startsWith('#')) continue;
+        const parts = t.split(/\s+/);
+        const host = parts[0];
+        if (v.validateHostname(host)) return null;
+        const port = (parts.find((p) => p.startsWith('--port=')) || '').slice(7) || (parts.includes('--ssl') ? '465' : '25');
+        const user = (parts.find((p) => p.startsWith('--user=')) || '').slice(7);
+        return {
+            host, port,
+            connection: parts.includes('--ssl') ? 'ssl' : (parts.includes('--starttls') ? 'starttls' : 'plain'),
+            auth: user ? 'yes' : undefined,
+            user: user || undefined
+        };
+    }
+    return null;
+}
+
+const connectionForPort = (port) => (port === '465' ? 'ssl' : (port === '25' ? 'plain' : 'starttls'));
+
+function relayOf(id, text) {
+    switch (id) {
+    case 'postfix': {
+        const r = parsePostfixRelay(text);
+        return r && { host: r.host, port: r.port, connection: connectionForPort(r.port) };
+    }
+    case 'exim': {
+        const r = parseEximSmarthost(text);
+        return r && { host: r.host, port: r.port, connection: connectionForPort(r.port) };
+    }
+    case 'msmtp': return parseMsmtp(text);
+    case 'ssmtp': return parseSsmtp(text);
+    case 'nullmailer': return parseNullmailer(text);
+    default: return null;
+    }
+}
+
+// ---------------------------------------------------------------- detection
+
+function isActive(run, unit) {
+    if (!unit) return false;
+    const r = run('systemctl', ['is-active', unit]);
+    return Boolean(r && r.status === 0 && String(r.stdout).trim() === 'active');
+}
+
+const relayText = (r) => `${r.host}:${r.port}`;
+
+function describe(services, listeners, suggestion) {
+    const names = SERVICES.map((s) => s.name);
+    if (!services.length && !listeners.length) {
+        return `No mail service was found on this server (checked for ${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}, and for anything listening on ports 25, 465 or 587), so there is nothing to suggest. Type the address of your SMTP server, or answer no to email for now and run the installer again later. The installer does not install a mail service.`;
+    }
+    const parts = [];
+    if (services.length) {
+        parts.push(`installed: ${services.map((s) => `${s.name}${s.running ? ' (running)' : ''}${s.relay ? `, relays through ${relayText(s.relay)}` : ''}`).join('; ')}`);
+    }
+    if (listeners.length) {
+        parts.push(`listening here: ${listeners.map((l) => `port ${l.port}${l.process ? ` (${l.process})` : ''}`).join(', ')}`);
+    }
+    const tail = suggestion
+        ? ` The suggestion below is based on this: ${suggestion.why}.`
+        : ' None of it names a server to relay through, so nothing is suggested - type the address of your SMTP server, or answer no to email for now.';
+    return `Mail services found on this server - ${parts.join('; ')}.${tail}`;
+}
+
+// -> { services, listeners, suggestion, summary, notes }
+//   services:   [{ id, name, running, relay }]  installed mail services
+//   listeners:  [{ port, process }]             something listening on 25 / 465 / 587
+//   suggestion: { host, port, connection, auth, user, rejectUnauthorized, why } | null
+//   summary:    plain-English sentence(s) of what was found (or that nothing was)
+function detectMail({ scanRoot = '/', run } = {}) {
+    const runner = run || ((cmd, args) => spawnSync(cmd, args, { encoding: 'utf8' }));
     const notes = [];
-    for (const dep of findOtherDeployments({ scanRoot, ownDir })) {
-        const env = parseEnvText(readTextNoting(path.join(dep.workDir, '.env'), notes, `The email settings of ${dep.unit}`)).map;
-        if (!realValue(env.SMTP_HOST)) continue;
-        const values = {};
-        for (const k of MAIL_KEYS) if (realValue(env[k])) values[k] = env[k];
-        const pass = realValue(env.SMTP_PASS) ? env.SMTP_PASS : '';
-        const key = JSON.stringify([values, pass ? 1 : 0]);
-        if (!groups.has(key)) groups.set(key, { values, pass, deps: [] });
-        groups.get(key).deps.push(dep);
-    }
-    const candidates = [...groups.values()].map((g) => ({
-        kind: 'mff',
-        label: `the email settings of ${g.deps.length > 1 ? 'other MFF-core deployments' : 'another MFF-core deployment'} (${g.deps.map((d) => `${d.unit} in ${path.dirname(d.workDir)}`).join('; ')})`,
-        short: g.deps.map((d) => d.unit).join(', '),
-        values: g.values,
-        secret: g.pass ? { SMTP_PASS: g.pass } : {}
-    }));
 
-    const postfix = parsePostfixRelay(readText(etcPath(scanRoot, 'etc/postfix/main.cf')));
-    if (postfix) {
-        candidates.push({
-            kind: 'postfix',
-            label: "the mail relay this machine's Postfix is set to use (relayhost in /etc/postfix/main.cf)",
-            short: 'Postfix on this machine',
-            values: { SMTP_HOST: postfix.host, SMTP_PORT: postfix.port, SMTP_SECURE: postfix.port === '465' ? 'true' : 'false' },
-            secret: {}
-        });
+    const services = [];
+    for (const s of SERVICES) {
+        const installed = s.bins.some((b) => exists(etcPath(scanRoot, b))) || exists(etcPath(scanRoot, s.conf));
+        if (!installed) continue;
+        services.push({ id: s.id, name: s.name, running: isActive(runner, s.unit), relay: relayOf(s.id, readText(etcPath(scanRoot, s.conf))) || null });
     }
-    candidates.forEach((c, i) => { c.id = `cand${i + 1}`; });
-    return { candidates, notes };
+
+    const all = listeningPorts(runner);
+    if (all === null) notes.push('Could not run "ss", so the mail ports that are listening right now were not checked.');
+    // One entry per port (the same port is usually listed once for IPv4 and once for IPv6).
+    const listeners = (all || []).filter((l, i, arr) => MAIL_PORTS.includes(l.port) && arr.findIndex((x) => x.port === l.port) === i);
+
+    let suggestion = null;
+    const local = MAIL_PORTS.map((p) => listeners.find((l) => l.port === p)).find(Boolean);
+    if (local) {
+        // Something is listening locally on a mail port: talk to it on this machine. A mail server on
+        // the same machine usually has a self-signed certificate, and nothing leaves the machine.
+        const who = local.process ? ` ("${local.process}")` : '';
+        suggestion = {
+            host: 'localhost', port: String(local.port), connection: local.port === 465 ? 'ssl' : (local.port === 25 ? 'plain' : 'starttls'),
+            auth: local.port === 25 ? 'no' : 'yes', rejectUnauthorized: 'false',
+            why: `a mail server on this machine is listening on port ${local.port}${who}`
+        };
+    } else {
+        // An installed service that is configured to relay through another server.
+        const relaying = services.find((s) => s.relay);
+        if (relaying) {
+            const r = relaying.relay;
+            suggestion = {
+                host: r.host, port: r.port, connection: r.connection, auth: r.auth, user: r.user,
+                why: `${relaying.name} on this machine is set to relay mail through ${relayText(r)}${relaying.running ? '' : ' (it is installed but not running)'}`
+            };
+        }
+    }
+
+    return { services, listeners, suggestion, summary: describe(services, listeners, suggestion), notes };
 }
 
-// The candidate whose values are suggested: none when this install already has its own mail
-// settings; the one picked in the "which setup" question when several were found; else the only one.
-function chosenMail(a, ctx) {
-    if (ctx.existing && realValue(ctx.existing.SMTP_HOST)) return null;
-    const list = (ctx.mail && ctx.mail.candidates) || [];
-    if (!list.length) return null;
-    if (list.length > 1) return list.find((c) => c.id === a.MAIL_SOURCE) || null;
-    return list[0];
-}
-
-// Value suggested for a key from the chosen candidate (undefined when there is none).
+// The suggested value for a question key, in the form the questions use (undefined when none).
+// This installation's own existing mail settings always win, so then nothing is suggested.
 function suggested(a, ctx, key) {
-    const c = chosenMail(a, ctx);
-    if (!c) return undefined;
-    if (key === 'SMTP_CONNECTION') return c.values.SMTP_HOST ? connectionFor(c.values) : undefined;
-    if (key === 'SMTP_AUTH') return c.values.SMTP_AUTH === 'false' ? 'no' : c.values.SMTP_USER ? 'yes' : undefined;
-    return c.values[key];
+    if (ctx.existing && ctx.existing.SMTP_HOST && ctx.existing.SMTP_HOST !== 'smtp.example.com') return undefined;
+    const s = ctx.mail && ctx.mail.suggestion;
+    if (!s) return undefined;
+    switch (key) {
+    case 'SMTP_HOST': return s.host;
+    case 'SMTP_CONNECTION': return s.connection;
+    case 'SMTP_PORT': return s.port;
+    case 'SMTP_AUTH': return s.auth;
+    case 'SMTP_USER': return s.user;
+    case 'SMTP_REJECT_UNAUTHORIZED': return s.rejectUnauthorized;
+    default: return undefined;
+    }
 }
 
-// One sentence telling where the suggestion for `key` came from ('' when it did not come from a found setup).
+// One sentence telling where the suggestion for `key` came from ('' when there is none).
 function sourceNote(a, ctx, key) {
-    const c = chosenMail(a, ctx);
-    if (!c || suggested(a, ctx, key) === undefined) return '';
-    return `Suggested from ${c.label}.`;
+    if (suggested(a, ctx, key) === undefined) return '';
+    return `Suggested because ${ctx.mail.suggestion.why}.`;
 }
 
-// Same account on the same server as the chosen candidate, and it has a password to reuse.
-function reusablePassword(a, ctx) {
-    const c = chosenMail(a, ctx);
-    if (!c || !c.secret.SMTP_PASS) return null;
-    if (a.SMTP_HOST !== c.values.SMTP_HOST || a.SMTP_USER !== c.values.SMTP_USER) return null;
-    return c;
-}
-
-module.exports = { collectMailSettings, parsePostfixRelay, chosenMail, suggested, sourceNote, reusablePassword, connectionFor, MAIL_KEYS };
+module.exports = {
+    detectMail, describe, parsePostfixRelay, parseEximSmarthost, parseMsmtp, parseSsmtp, parseNullmailer,
+    suggested, sourceNote, SERVICES, MAIL_PORTS
+};

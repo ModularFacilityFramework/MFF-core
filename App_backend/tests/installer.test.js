@@ -808,7 +808,7 @@ describe('answers are saved (never secrets) and offered as the defaults next tim
             return spawnSync(process.execPath, [configure, 'interview', '--root', tmp, '--scan-root', tmp,
                 '--server-names', path.join(tmp, 'servers.json'), '--state-file', path.join(tmp, 'state'), ...extra], { encoding: 'utf8', input });
         };
-        const questionsAsked = (out) => (out.match(/^  \? /gm) || []).length;
+        const questionsAsked = (out) => (out.match(/^ {2}\? /gm) || []).length;
 
         test('saved answers: one question, yes goes straight on, nothing is asked again and no second confirmation', () => {
             run(base, ['--dry-run']); // first (dry) run saves the answers

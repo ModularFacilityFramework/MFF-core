@@ -125,7 +125,7 @@ All protected endpoints require `Authorization: Bearer <accessToken>`.
    node setup-database.js
    node create-admin-user.js
    ```
-   `create-admin-user.js` prompts for a username/password and role — this is the first user available to log in after installation.
+   `create-admin-user.js` prompts for the missing details (username, names, email, role) and a hidden, twice-typed password - or take any of them as flags: `--username`, `--first-name`, `--last-name`, `--email`, `--role` (`--help` lists them). Nothing is written to the database until every answer is valid and the password is confirmed. It creates a user with a role — this is the first user available to log in after installation.
 
 4. Start the server:
    ```bash

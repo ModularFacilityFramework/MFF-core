@@ -857,3 +857,54 @@ describe('answers are saved (never secrets) and offered as the defaults next tim
         });
     });
 });
+
+describe('create-admin-user.js: details from flags or questions, validated, nothing written before the password is confirmed', () => {
+    const { spawnSync } = require('child_process');
+    const script = path.join(__dirname, '..', 'install', 'create-admin-user.js');
+    const cau = require(script);
+    const fakeIo = (lines) => {
+        const out = [];
+        const next = () => { if (!lines.length) throw new Error('ran out of scripted input'); return lines.shift(); };
+        return { out, say: (t) => out.push(t), ask: async (p) => { out.push(p); return next(); }, askSecret: async (p) => { out.push(p); return next(); } };
+    };
+
+    test('flags are read, in both "--x value" and "--x=value" form; unknown or empty ones are refused', () => {
+        expect(cau.parseArgs(['--username', 'ada', '--first-name=Ada', '--last-name', 'L', '--email', 'a@example.org', '--role', 'administrator']))
+            .toEqual({ username: 'ada', firstName: 'Ada', lastName: 'L', email: 'a@example.org', role: 'administrator' });
+        expect(cau.parseArgs(['--help'])).toEqual({ help: true });
+        expect(() => cau.parseArgs(['--password', 'x'])).toThrow(/Unknown option/);
+        expect(() => cau.parseArgs(['--email'])).toThrow(/needs a value/);
+        expect(() => cau.parseArgs(['--email', '--role', 'x'])).toThrow(/needs a value/);
+    });
+
+    test('everything given as flags: only the password is asked, hidden and typed twice', async () => {
+        const io = fakeIo(['a-long-enough-password', 'a-long-enough-password']);
+        const d = await cau.collectDetails(io, { username: 'ada', firstName: 'Ada', lastName: 'Lovelace', email: 'ada@example.org', role: 'administrator' }, v);
+        expect(d).toEqual({ username: 'ada', firstName: 'Ada', lastName: 'Lovelace', email: 'ada@example.org', role: 'administrator', password: 'a-long-enough-password' });
+        expect(io.out.filter((x) => /Password|Type it again/.test(x)).length).toBe(2);
+        expect(io.out.join('\n')).not.toMatch(/Username:|Email:/);
+    });
+
+    test('a missing field is asked; a mistyped email (a " instead of @) is refused and asked again', async () => {
+        const io = fakeIo(['ada@example.org'.replace('@', '"'), 'ada@example.org', 'short', 'a-long-enough-password', 'other-long-enough-pw', 'a-long-enough-password', 'a-long-enough-password']);
+        const d = await cau.collectDetails(io, { username: 'ada', firstName: 'Ada', lastName: 'L', role: 'administrator' }, v);
+        expect(d.email).toBe('ada@example.org');
+        expect(io.out.filter((x) => x.startsWith('  ! ')).length).toBe(3); // bad email, short password, mismatched confirmation
+    });
+
+    test('a wrong value given as a flag is refused outright, with nothing created', async () => {
+        await expect(cau.collectDetails(fakeIo([]), { username: 'ada', firstName: 'A', lastName: 'L', email: 'ada"example.org', role: 'administrator' }, v)).rejects.toThrow(/Email/);
+        await expect(cau.collectDetails(fakeIo([]), { username: 'ada', firstName: 'A', lastName: 'L', email: 'ada@example.org', role: 'boss' }, v)).rejects.toThrow(/Role/);
+    });
+
+    test('the command itself: --help and bad flags exit before anything else, a bad email flag stops before the database', () => {
+        const help = spawnSync(process.execPath, [script, '--help'], { encoding: 'utf8' });
+        expect(help.status).toBe(0);
+        expect(help.stdout).toMatch(/--first-name/);
+        const bad = spawnSync(process.execPath, [script, '--nope'], { encoding: 'utf8' });
+        expect(bad.status).toBe(64);
+        const mail = spawnSync(process.execPath, [script, '--username', 'ada', '--first-name', 'A', '--last-name', 'L', '--email', 'ada"example.org', '--role', 'administrator'], { encoding: 'utf8', input: '' });
+        expect(mail.status).toBe(1);
+        expect(mail.stderr).toMatch(/Email.*\n?.*Nothing was created/s);
+    });
+});

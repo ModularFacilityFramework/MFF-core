@@ -14,8 +14,6 @@ const SECRET_KEYS = new Set([
 const ENV_LAYOUT = [
     ['Database (core). Created by install/setup-database.js.',
         ['DB_HOST', 'DB_USER', 'DB_PASSWORD', 'DB_NAME', 'DB_CONNECTION_LIMIT']],
-    ['Module support: the account that creates one database per installed module, and the token used to list modules.',
-        ['DB_PROVISION_USER', 'DB_PROVISION_PASSWORD', 'GITHUB_TOKEN']],
     ['Email (SMTP).',
         ['SMTP_HOST', 'SMTP_PORT', 'SMTP_SECURE', 'SMTP_AUTH', 'SMTP_USER', 'SMTP_PASS', 'SMTP_REJECT_UNAUTHORIZED',
             'FROM_EMAIL', 'SYSTEM_EMAIL', 'MAIL_ADMIN_EMAIL']],
@@ -23,7 +21,7 @@ const ENV_LAYOUT = [
         ['APP_NAME', 'APP_BANNER_TITLE', 'FACILITY_NAME', 'PUBLIC_URL_PATH']],
     ['Backend: server, addresses, storage.',
         ['NODE_ENV', 'BACKEND_PORT', 'API_BASE_PATH', 'FRONTEND_URL', 'CORS_ORIGINS', 'LOG_LEVEL', 'ENABLE_METRICS',
-            'UPLOAD_DIR_NAME', 'PUBLIC_UPLOAD_DIR_NAME', 'WORKSPACE_BASE_DIR']],
+            'UPLOAD_DIR_NAME', 'PUBLIC_UPLOAD_DIR_NAME']],
     ['Security. BACK UP DATA_ENCRYPTION_KEY: losing it makes encrypted files and MFA secrets unrecoverable.',
         ['DATA_ENCRYPTION_KEY', 'JWT_ACCESS_SECRET', 'JWT_REFRESH_SECRET', 'JWT_ACCESS_EXPIRES_IN', 'JWT_REFRESH_EXPIRES_IN', 'SUPERUSER_ROLE']],
     ['Deployment mode - decided once at install time, never edit on a running deployment.',
@@ -36,7 +34,7 @@ const MANAGED_KEYS = new Set(ENV_LAYOUT.flatMap(([, keys]) => keys));
 
 function buildEnvText(values, existingLines, { stamp }) {
     const out = [`# App_backend/.env - written by scripts/install.sh on ${stamp}. Re-running the installer rewrites the`,
-        '# lines below and keeps every other line (for example MODULE_<ID>_* added by module installs).', ''];
+        '# lines below and keeps every other line (module settings such as DB_PROVISION_*, GITHUB_TOKEN, WORKSPACE_BASE_DIR and MODULE_<ID>_*).', ''];
     for (const [heading, keys] of ENV_LAYOUT) {
         out.push(`# ${heading}`);
         for (const k of keys) out.push(`${k}=${formatEnvValue(values[k])}`);

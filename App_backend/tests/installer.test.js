@@ -16,7 +16,6 @@ const baseCtx = (existing = {}, prev = {}) => ({
 });
 
 const goodAnswers = {
-    MODULES_WANTED: 'no',
     PUBLIC_ORIGIN: 'https://facility.example.org',
     PUBLIC_URL_PATH: '/MFF-cloud',
     EMAIL_ENABLED: 'no',
@@ -120,18 +119,15 @@ describe('interview (unattended)', () => {
         })).rejects.toThrow(/underscores/);
     });
 
-    test('module and email answers are only used when wanted', async () => {
+    test('email answers are only used when wanted', async () => {
         const answers = {
-            ...goodAnswers, MODULES_WANTED: 'yes', DB_PROVISION_USER: 'prov_user', GITHUB_TOKEN: 'github_pat_' + 'a'.repeat(30),
-            EMAIL_ENABLED: 'yes', SMTP_HOST: 'smtp.example.org', SMTP_CONNECTION: 'ssl', SMTP_AUTH: 'yes', SMTP_USER: 'u', SMTP_PASS: 'p#ss',
+            ...goodAnswers, EMAIL_ENABLED: 'yes', SMTP_HOST: 'smtp.example.org', SMTP_CONNECTION: 'ssl', SMTP_AUTH: 'yes', SMTP_USER: 'u', SMTP_PASS: 'p#ss',
             FROM_EMAIL: 'noreply@example.org', SYSTEM_EMAIL: 'support@example.org', MAIL_ADMIN_EMAIL: 'admin@example.org',
             SUPERUSER_ENABLED: 'yes', SUPERUSER_ROLE: 'developer', WEBSERVER: 'apache-site'
         };
         const ctx = baseCtx();
         const a = await interview.runQuestions({ questions: buildQuestions(), ctx, answers, unattended: true });
         const values = interview.buildValues(a, ctx, interview.resolveSecrets(a, ctx, {}));
-        expect(values.DB_PROVISION_USER).toBe('prov_user');
-        expect(values.DB_PROVISION_PASSWORD).toBe('GeneratedPassw0rd+/=');
         expect(values.SMTP_PORT).toBe('465');
         expect(values.SMTP_SECURE).toBe('true');
         expect(values.SUPERUSER_ROLE).toBe('developer');
@@ -159,6 +155,23 @@ describe('interview (unattended)', () => {
         expect(text).toMatch(/^MODULE_X_DB_PASSWORD=keepme$/m);
     });
 
+    test('module settings are never written fresh, but an existing .env keeps them untouched', async () => {
+        const ctx = baseCtx();
+        const a = await interview.runQuestions({ questions: buildQuestions(), ctx, answers: goodAnswers, unattended: true });
+        const values = interview.buildValues(a, ctx, interview.resolveSecrets(a, ctx, {}));
+        const fresh = render.buildEnvText(values, [], { stamp: 'now' });
+        expect(fresh).not.toMatch(/^(DB_PROVISION_\w+|GITHUB_TOKEN|WORKSPACE_BASE_DIR)=/m);
+        expect(buildQuestions().map((q) => q.id)).not.toEqual(expect.arrayContaining(['MODULES_WANTED']));
+        const old = env.parseEnvText('DB_PROVISION_USER=prov\nDB_PROVISION_PASSWORD=ProvPass1234+\nGITHUB_TOKEN=github_pat_x\nWORKSPACE_BASE_DIR=/data/ws\n');
+        const kept = render.buildEnvText(values, old.lines, { stamp: 'now' });
+        for (const line of ['DB_PROVISION_USER=prov', 'DB_PROVISION_PASSWORD=ProvPass1234+', 'GITHUB_TOKEN=github_pat_x', 'WORKSPACE_BASE_DIR=/data/ws']) {
+            expect(kept).toContain(line);
+        }
+        const masked = render.maskEnvText(kept);
+        expect(masked).not.toContain('ProvPass1234+');
+        expect(masked).not.toContain('github_pat_x');
+    });
+
     test('an invalid existing key on a live database is refused, never silently replaced', () => {
         const ctx = { ...baseCtx({ DATA_ENCRYPTION_KEY: 'not-a-key' }), dbReady: true };
         expect(() => interview.resolveSecrets({}, ctx, {})).toThrow(/not valid/);
@@ -173,16 +186,16 @@ describe('interview (interactive, scripted terminal)', () => {
     }
 
     test('re-asks after a bad answer and shows a plain-English question, never a variable name', async () => {
-        // Walk only the first three questions of the real list.
-        const qs = buildQuestions().slice(0, 3);
-        // MODULES_WANTED: Enter (default no); PUBLIC_ORIGIN: bad then good; PUBLIC_URL_PATH: Enter -> '/'
-        const io = fakeIo(['', 'not-an-address', 'https://x.example.org', '']);
+        // Walk only the first two questions of the real list.
+        const qs = buildQuestions().slice(0, 2);
+        // PUBLIC_ORIGIN: bad then good; PUBLIC_URL_PATH: Enter -> '/'
+        const io = fakeIo(['not-an-address', 'https://x.example.org', '']);
         const a = await interview.runQuestions({ questions: qs, ctx: baseCtx(), io, answers: {}, unattended: false });
-        expect(a).toMatchObject({ MODULES_WANTED: 'no', PUBLIC_ORIGIN: 'https://x.example.org', PUBLIC_URL_PATH: '/' });
+        expect(a).toMatchObject({ PUBLIC_ORIGIN: 'https://x.example.org', PUBLIC_URL_PATH: '/' });
         const shown = io.out.join('\n');
         expect(shown).toContain('Use the form https://host');
         expect(shown).toContain('What web address will people type');
-        expect(shown).not.toMatch(/PUBLIC_ORIGIN|PUBLIC_URL_PATH|MODULES_WANTED/);
+        expect(shown).not.toMatch(/PUBLIC_ORIGIN|PUBLIC_URL_PATH/);
     });
 
     test('every question text avoids bare setting names', () => {

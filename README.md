@@ -27,8 +27,8 @@ What it sets up:
 
 1. System tools (`git`, `curl`, `openssl`), then **nvm and Node 20** — every `npm` command it runs goes through `nvm exec 20`.
 2. **MariaDB** and **Apache** (with the `proxy`, `proxy_http`, `headers`, `ssl` and `rewrite` modules).
-3. `App_backend/.env`, with freshly generated JWT secrets and data-encryption key. It shows you the encryption key once and asks you to back it up. An existing `.env` is copied to `.env.bak-<date>` first, its values are offered as defaults, its secrets are kept, and lines it does not manage (for example module credentials) are preserved.
-4. `npm ci` for backend and frontend, then the core database (`setup-database.js`), and — if you want modules — the module database account (`setup-provisioner.js`).
+3. `App_backend/.env`, with freshly generated JWT secrets and data-encryption key. It shows you the encryption key once and asks you to back it up. An existing `.env` is copied to `.env.bak-<date>` first, its values are offered as defaults, its secrets are kept, and lines it does not manage (for example module settings and credentials) are preserved.
+4. `npm ci` for backend and frontend, then the core database (`setup-database.js`). Modules are not part of the installer: set them up afterwards (see *After install: modules* below).
 5. The **first administrator** account, then the frontend build (`npm run build`).
 6. A **systemd service** for the backend (running the Node 20 it found, as your user, `Restart=always`) and the **Apache rules** for your chosen address and sub-folder, followed by `apache2ctl configtest` and a reload.
 7. Final checks: backend health page, `/config`, and the website through Apache (including `manifest.json`, which is what breaks when a sub-folder build is wrong).
@@ -41,7 +41,7 @@ bash scripts/install.sh --dry-run       # optional: shows every step and every f
 bash scripts/install.sh
 ```
 
-Run it as your normal user, not root; it asks for your `sudo` password once. Questions are grouped as: add-on modules (asked first), where people open the app, name and look, kind of installation, database, email, security, module support (only if you want modules), web server and service, and optional advanced settings. Values are checked as you type (allowed characters, port range, address format, a 32-byte key) and a wrong answer is explained and asked again.
+Run it as your normal user, not root; it asks for your `sudo` password once. Questions are grouped as: where people open the app, name and look, kind of installation, database, email, security, web server and service, and optional advanced settings. Values are checked as you type (allowed characters, port range, address format, a 32-byte key) and a wrong answer is explained and asked again.
 
 **The kind of installation cannot be changed later.** *Normal* (self-registration with approval, mandatory two-factor sign-in) or *temporary test* (generated accounts, no self-registration) is recorded in the database; switching means deleting the database and installing again.
 
@@ -71,9 +71,9 @@ Alias /MFF-cloud /home/you/MFF-core/App_frontend/build
 
 Sign-in uses the origin exactly as typed, so `CORS_ORIGINS` contains `https://lab.example.org` (and any extra address you listed) and the links in emails start with `https://lab.example.org/MFF-cloud`.
 
-**Add-on modules.** The first question is whether you want to install modules later (Preferences → Modules). If yes, the installer also asks for the database account that creates one database per module (it can only touch `mff_module_*` databases), a GitHub token with read-only access to the module repositories (optional — without it the "Available to install" list shows an error), and an optional shared folder for per-user job files (cluster modules such as SLURM/ABCFold). It then runs `setup-provisioner.js`. Installing a module afterwards needs nothing else on the command line: Preferences → Modules → Install clones it, provisions its database, rebuilds the website and restarts the service. If you said no and change your mind, run the installer again and answer yes.
+**Add-on modules** are deliberately not part of the installer. Install the core first, check that you can sign in, then follow *After install: modules* below. If your `.env` already holds module settings (`DB_PROVISION_*`, `GITHUB_TOKEN`, `WORKSPACE_BASE_DIR`, `MODULE_<ID>_*`) the installer leaves those lines untouched and never writes them on a fresh install.
 
-**Running it again** is safe and is how you change a setting or add modules: it offers your current values, keeps your secrets, skips a database that already exists (never re-imports it), only rewrites the service or Apache files if their content changed (backing up the old ones as `*.bak-<date>`), and asks before creating another administrator. To update the code later, use *Deploying an update* below.
+**Running it again** is safe and is how you change a setting: it offers your current values, keeps your secrets, skips a database that already exists (never re-imports it), only rewrites the service or Apache files if their content changed (backing up the old ones as `*.bak-<date>`), and asks before creating another administrator. To update the code later, use *Deploying an update* below.
 
 **Options** (`bash scripts/install.sh --help`):
 
@@ -186,7 +186,7 @@ Production only:
    | `REACT_APP_FILE_DOWNLOAD_PATH` | Frontend default for building download URLs | Optional, defaults to `${API_BASE_PATH}/files` — only override for unusual proxy setups | leave unset |
 | `PUBLIC_URL_PATH` | Where the frontend is served: `/` for the domain root, or a sub-folder such as `/MFF-cloud` | Read when the frontend is **built** (`npm run build` at the repo root passes it on), not at runtime. Must match the Apache/nginx `Alias`. Wrong or missing = scripts and `manifest.json` 404, or the router shows the wrong page. Changing it means rebuilding | `/` |
 
-   **Module support** — only needed if you will install modules from Preferences → Modules (see "Modules" after step 8).
+   **Module support** — not needed to run the core; only for installing modules from Preferences → Modules (see *After install: modules* below).
 
    | Variable | What it is | Options / notes | Suggested default |
    |---|---|---|---|
@@ -232,14 +232,29 @@ Production only:
    ```
    Prompts for username/name/email/password and a role (`developer`, `administrator`, `facility_manager`, `facility_staff`, `facility_superuser`, `facility_user`) — this is the account you'll log in with first.
 
-9. **Modules (optional).** Skip this if you will not install modules. Set `DB_PROVISION_USER`, `DB_PROVISION_PASSWORD` and `GITHUB_TOKEN` in `App_backend/.env` (and `WORKSPACE_BASE_DIR` for cluster modules), then, once per deployment:
-   ```bash
-   cd App_backend/install
-   node setup-provisioner.js
-   ```
-   It asks for `sudo`, creates the provisioning account, and ends with a self-test that creates and drops a scratch module database. Afterwards an administrator installs modules from Preferences → Modules → Install: core clones the module, provisions its database, rebuilds the frontend and restarts the backend. The restart only happens by itself when the backend runs as a systemd service with `Restart=always` (as in step 2 of production below); otherwise the page shows the command to run.
+Modules are set up after the core works — see *After install: modules* below.
 
 Everything above is identical for development and production. What differs is how the two processes are actually run — covered below.
+
+## After install: modules
+
+Do this only once the core is installed and you can sign in. It is the same whether you used the installer or the manual steps. Skip it if you do not need modules.
+
+1. **Add the module settings to `App_backend/.env`** (the file is private; the installer keeps these lines on a re-run):
+   ```
+   DB_PROVISION_USER=mff_provisioner
+   DB_PROVISION_PASSWORD=<a strong password: openssl rand -base64 24>
+   GITHUB_TOKEN=<fine-grained GitHub token, read-only Contents + Metadata on the module repositories>
+   WORKSPACE_BASE_DIR=/data/mff-workspaces
+   ```
+   `DB_PROVISION_USER` is the MariaDB account that creates one database per module; it can only touch databases named `mff_module_*`, and two deployments on one MariaDB server need different names. The password must not contain `'`, a backslash or a line break. `GITHUB_TOKEN` is optional (without it the "Available to install" list shows an error). `WORKSPACE_BASE_DIR` is only for cluster modules such as SLURM or ABCFold: a folder that this machine and the compute nodes can both read and write; leave it out otherwise.
+2. **Create the provisioning account once** (it asks for `sudo` and ends with a self-test that creates and drops a scratch module database):
+   ```bash
+   cd App_backend/install
+   nvm exec 20 node setup-provisioner.js
+   ```
+3. **Restart the backend** so it reads the new settings: `npm run restart-backend` from the repo root.
+4. **Install a module** as an administrator: Preferences → Modules → Install. Core clones it, creates its database, rebuilds the website and restarts the backend. The restart happens by itself only when the backend runs as a systemd service with `Restart=always` (the installer sets that up); otherwise the page shows the command to run.
 
 ## Running in Production
 

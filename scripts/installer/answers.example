@@ -5,9 +5,6 @@
 # default the question offers. Keys use the setting names because there is no question text in a file.
 # Lines starting with # are ignored. yes/no answers: yes or no.
 
-# --- Add-on modules (yes also needs the three module lines further down)
-MODULES_WANTED=no
-
 # --- Where people open the app
 PUBLIC_ORIGIN=https://facility.example.org      # scheme + host (+port), no path
 PUBLIC_URL_PATH=/MFF-cloud                      # / for the root of the address, or a sub-folder
@@ -48,12 +45,6 @@ SUPERUSER_ENABLED=no                            # yes + SUPERUSER_ROLE=developer
 # DATA_ENCRYPTION_KEY=
 # JWT_ACCESS_SECRET=
 # JWT_REFRESH_SECRET=
-
-# --- Module support (only read when MODULES_WANTED=yes)
-# DB_PROVISION_USER=mff_core_provisioner
-# DB_PROVISION_PASSWORD=
-# GITHUB_TOKEN=
-# WORKSPACE_BASE_DIR=/data/mff-workspaces
 
 # --- Web server and service: WEBSERVER = apache-rules | apache-site | none
 WEBSERVER=apache-rules

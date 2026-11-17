@@ -182,9 +182,6 @@ function resolveSecrets(a, ctx, answers) {
 }
 
 function buildValues(a, ctx, secrets) {
-    const e = ctx.existing;
-    const keep = (k) => e[k] || '';
-    const modules = a.MODULES_WANTED === 'yes';
     const email = a.EMAIL_ENABLED === 'yes';
     const conn = SMTP_CHOICES.find((c) => c.value === a.SMTP_CONNECTION) || SMTP_CHOICES[0];
     const origins = [a.PUBLIC_ORIGIN, ...v.normalizeOriginList(a.EXTRA_ORIGINS)];
@@ -197,10 +194,6 @@ function buildValues(a, ctx, secrets) {
         DB_PASSWORD: a.DB_PASSWORD,
         DB_NAME: a.DB_NAME,
         DB_CONNECTION_LIMIT: adv('DB_CONNECTION_LIMIT', '5'),
-
-        DB_PROVISION_USER: modules ? a.DB_PROVISION_USER : keep('DB_PROVISION_USER'),
-        DB_PROVISION_PASSWORD: modules ? a.DB_PROVISION_PASSWORD : keep('DB_PROVISION_PASSWORD'),
-        GITHUB_TOKEN: modules ? a.GITHUB_TOKEN : keep('GITHUB_TOKEN'),
 
         SMTP_HOST: email ? a.SMTP_HOST : '',
         SMTP_PORT: email ? a.SMTP_PORT : '587',
@@ -227,7 +220,6 @@ function buildValues(a, ctx, secrets) {
         ENABLE_METRICS: adv('ENABLE_METRICS', 'no') === 'yes' ? 'true' : 'false',
         UPLOAD_DIR_NAME: adv('UPLOAD_DIR_NAME', 'uploads'),
         PUBLIC_UPLOAD_DIR_NAME: adv('PUBLIC_UPLOAD_DIR_NAME', 'public-uploads'),
-        WORKSPACE_BASE_DIR: modules ? (a.WORKSPACE_BASE_DIR || '') : keep('WORKSPACE_BASE_DIR'),
 
         DATA_ENCRYPTION_KEY: secrets.DATA_ENCRYPTION_KEY,
         JWT_ACCESS_SECRET: secrets.JWT_ACCESS_SECRET,
@@ -244,7 +236,6 @@ function buildValues(a, ctx, secrets) {
 // Installer-only choices (not part of .env) that the shell script and the next run need.
 function buildState(a) {
     return {
-        MODULES_WANTED: a.MODULES_WANTED,
         EMAIL_ENABLED: a.EMAIL_ENABLED,
         PUBLIC_ORIGIN: a.PUBLIC_ORIGIN,
         PUBLIC_URL_PATH: a.PUBLIC_URL_PATH,
@@ -261,7 +252,6 @@ function buildState(a) {
 // What the person sees before anything is written: plain labels, never variable names.
 function summaryLines(a, values, secrets) {
     const L = [];
-    const modules = a.MODULES_WANTED === 'yes';
     L.push(['Address people use', values.FRONTEND_URL || a.PUBLIC_ORIGIN]);
     L.push(['Other allowed addresses', v.normalizeOriginList(a.EXTRA_ORIGINS).join(', ') || '(none)']);
     L.push(['Website served at', a.PUBLIC_URL_PATH === '/' ? 'the root of the address' : `the sub-folder ${a.PUBLIC_URL_PATH}`]);
@@ -273,7 +263,6 @@ function summaryLines(a, values, secrets) {
     L.push(['Main database', `${a.DB_NAME} (user ${a.DB_USER}, password ${secrets.dbPasswordNote})`]);
     L.push(['Email', a.EMAIL_ENABLED === 'yes' ? `via ${a.SMTP_HOST}:${values.SMTP_PORT}, from ${a.FROM_EMAIL}` : 'not set up']);
     L.push(['Break-glass superuser role', values.SUPERUSER_ROLE || 'none (recommended)']);
-    L.push(['Add-on modules', modules ? `yes (account ${a.DB_PROVISION_USER}; GitHub token ${a.GITHUB_TOKEN ? 'provided' : 'not provided'}; shared folder ${a.WORKSPACE_BASE_DIR || 'none'})` : 'not set up']);
     L.push(['Web server', { 'apache-rules': 'Apache - rules added to every site', 'apache-site': `Apache - new site for ${a.SERVER_NAME}`, none: 'left to you' }[a.WEBSERVER]]);
     L.push(['Background service', `${a.SERVICE_NAME}.service`]);
     L.push(['Fixed by the installer', 'database on this machine (127.0.0.1); production mode; random sign-in and encryption keys']);

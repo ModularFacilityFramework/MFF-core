@@ -14,7 +14,7 @@
 #   --stage-dir DIR    Write the systemd/Apache files under DIR instead of /etc, and do not
 #                      enable, reload or start anything (for testing the installer itself).
 #   --skip-packages    Do not install system packages with apt (MariaDB, Apache, git, curl...).
-#   --skip-database    Do not touch MariaDB: no database, no provisioning account, no admin user.
+#   --skip-database    Do not touch MariaDB: no database, no admin user.
 #   --skip-admin       Do not create the first administrator account.
 #   --skip-npm         Do not run npm ci.
 #   --skip-build       Do not build the frontend.
@@ -237,7 +237,7 @@ else
     note "[dry-run] Node 20 is not installed yet, so the questions cannot be shown here. On the real run they are asked now,"
     note "and the settings file App_backend/.env is written (an existing one is backed up first)."
     # Placeholders so the remaining dry-run steps can describe themselves.
-    MODULES_WANTED=no; WEBSERVER=apache-rules; SERVICE_NAME=mff-core-backend; BACKEND_PORT=5000
+    WEBSERVER=apache-rules; SERVICE_NAME=mff-core-backend; BACKEND_PORT=5000
     API_BASE_PATH=/api; PUBLIC_URL_PATH=/; PUBLIC_ORIGIN="http://$(hostname)"; SERVER_NAME=""
 fi
 ASSUME_ARGS=(); [ "$SKIP_DATABASE" = 0 ] || ASSUME_ARGS=(--assume-db unknown)
@@ -266,7 +266,7 @@ fi
 
 step "Database and first administrator"
 if [ "$SKIP_DATABASE" = 1 ]; then note "skipping - --skip-database"
-elif [ "$HAVE_NODE20" = 0 ]; then note "[dry-run] would create the database and user, import the schema, then (if you chose modules) the module account"
+elif [ "$HAVE_NODE20" = 0 ]; then note "[dry-run] would create the database and user, import the schema"
 else
     DB_STATUS="$(helper db-status "${DRY_ARGS[@]}" "${ASSUME_ARGS[@]}" | tail -n 1)"
     case "$DB_STATUS" in
@@ -274,10 +274,6 @@ else
         *)     note "creating the database and its user (MariaDB, through sudo) - skipped when the core tables already exist"
                run20_in "$ROOT_DIR/App_backend/install" node setup-database.js ;;
     esac
-    if [ "$MODULES_WANTED" = yes ]; then
-        note "preparing the account that creates one database per installed module"
-        run20_in "$ROOT_DIR/App_backend/install" node setup-provisioner.js
-    else note "modules not wanted - skipping the module database account"; fi
     if [ "$SKIP_ADMIN" = 1 ]; then note "skipping the administrator account - --skip-admin"
     elif [ "$DRY_RUN" = 1 ]; then note "[dry-run] would ask for the first administrator's details and create that account"
     else
@@ -380,5 +376,5 @@ note "Update later:            git pull, then see README.md > Deploying an updat
 case "$PUBLIC_ORIGIN" in
     https://*) [ "$WEBSERVER" = apache-site ] && warn "Your address is https:// but the new Apache site only listens on plain HTTP (port 80). Add a certificate, for example: sudo apt install certbot python3-certbot-apache && sudo certbot --apache" ;;
 esac
-[ "$MODULES_WANTED" = yes ] && note "Modules:                 sign in as the administrator, then Preferences > Modules to install them."
+note "Modules (later):         once you can sign in, follow README.md > \"After install: modules\"."
 [ "$CHECK_FAILS" -eq 0 ] || exit 1

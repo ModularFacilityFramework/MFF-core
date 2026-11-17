@@ -33,14 +33,6 @@ const SMTP_CHOICES = [
 
 function buildQuestions() {
     return [
-        // ------------------------------------------------------------------ modules
-        {
-            id: 'MODULES_WANTED', section: 'Add-on modules', kind: 'yesno',
-            title: 'Do you want to be able to install add-on modules (for example SLURM, ABCFold, Doppio)?',
-            explain: 'Modules are separate features an administrator installs later from Preferences > Modules. Answer yes and this installer also prepares what installing a module needs: a special database account that can create one separate database per module, and a GitHub access token so the app can list the modules available. Answer no and none of that is set up - you can run this installer again later to add it.',
-            default: (a, c) => c.prev.MODULES_WANTED || (c.existing.DB_PROVISION_USER ? 'yes' : 'no')
-        },
-
         // ------------------------------------------------------------------ addresses
         {
             id: 'PUBLIC_ORIGIN', section: 'Where people will open the app', kind: 'text',
@@ -247,38 +239,6 @@ function buildQuestions() {
             explain: 'Only people you give this role to are affected.',
             choices: v.ROLES.map((r) => ({ value: r, label: r })),
             default: (a, c) => first(c.existing.SUPERUSER_ROLE, 'developer')
-        },
-
-        // ------------------------------------------------------------------ modules (conditional)
-        {
-            id: 'DB_PROVISION_USER', section: 'Module support', kind: 'text', when: (a) => a.MODULES_WANTED === 'yes',
-            title: 'What should the account that creates module databases be called?',
-            explain: 'Installing a module creates a separate database for it. This account is the only one allowed to do that, and only for databases named mff_module_<name> - it cannot touch the main database. Two MFF deployments on one MariaDB server must use different names here, because one name can have only one password.',
-            example: 'mff_core_provisioner',
-            default: (a, c) => first(c.existing.DB_PROVISION_USER, `${a.DB_NAME}_provisioner`.slice(0, 32)),
-            validate: v.validateIdentifier
-        },
-        {
-            id: 'DB_PROVISION_PASSWORD', section: 'Module support', kind: 'secretgen', when: (a) => a.MODULES_WANTED === 'yes',
-            title: 'What password should that account have?',
-            explain: 'Press Enter to generate a strong random one (recommended). If you type your own: at least 12 characters from letters, digits and + / = _ . @ % ^ * ( ) ! ~ -',
-            existingValue: (a, c) => c.existing.DB_PROVISION_PASSWORD,
-            validate: v.validateSqlPassword
-        },
-        {
-            id: 'GITHUB_TOKEN', section: 'Module support', kind: 'secret', optional: true, when: (a) => a.MODULES_WANTED === 'yes',
-            title: 'Paste a GitHub access token that may read your organisation\'s module repositories (optional).',
-            explain: 'Without it, the "Available to install" list in Preferences > Modules shows an error instead of the modules. Create a fine-grained token on GitHub with read-only "Contents" and "Metadata" access to the ModularFacilityFramework organisation\'s repositories. Typing is hidden. Press Enter to skip (or keep the existing one) - the section on modules in the README shows how to add it later.',
-            existingValue: (a, c) => c.existing.GITHUB_TOKEN,
-            validate: v.validateGithubToken
-        },
-        {
-            id: 'WORKSPACE_BASE_DIR', section: 'Module support', kind: 'text', optional: true, when: (a) => a.MODULES_WANTED === 'yes',
-            title: 'Is there a shared folder for per-user job files? (optional - cluster modules such as SLURM and ABCFold need one)',
-            explain: 'A full path to a folder that this machine AND your cluster\'s compute nodes can both read and write, typically a network mount. The app creates one sub-folder per user inside it. Leave empty if you have no cluster modules; the feature then stays switched off.',
-            example: '/data/mff-workspaces',
-            default: (a, c) => c.existing.WORKSPACE_BASE_DIR || '',
-            validate: (x) => v.validateAbsolutePath(x)
         },
 
         // ------------------------------------------------------------------ web server + service

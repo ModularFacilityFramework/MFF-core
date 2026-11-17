@@ -10,7 +10,7 @@
 const fs = require('fs');
 const path = require('path');
 const { parseEnvText } = require('./envfile');
-const { findOtherDeployments } = require('./ports');
+const { findOtherDeployments, etcPath, readTextNoting } = require('./ports');
 const v = require('./validators');
 
 const MAIL_KEYS = ['SMTP_HOST', 'SMTP_PORT', 'SMTP_SECURE', 'SMTP_AUTH', 'SMTP_USER',
@@ -42,12 +42,14 @@ function connectionFor({ SMTP_SECURE, SMTP_PORT }) {
     return SMTP_PORT === '25' ? 'plain' : 'starttls';
 }
 
-// -> { candidates: [{ id, kind, label, values, secret }] } most trusted first.
+// -> { candidates: [{ id, kind, label, values, secret }], notes: [string] } most trusted first.
+// notes say what could not be looked at (an unreadable .env), so a miss is never silent.
 // values: only real (non-placeholder) mail settings; secret: { SMTP_PASS } when one was found.
-function collectMailSettings({ scanRoot = '', ownDir = '' } = {}) {
+function collectMailSettings({ scanRoot = '/', ownDir = '' } = {}) {
     const groups = new Map();
+    const notes = [];
     for (const dep of findOtherDeployments({ scanRoot, ownDir })) {
-        const env = parseEnvText(readText(path.join(dep.workDir, '.env'))).map;
+        const env = parseEnvText(readTextNoting(path.join(dep.workDir, '.env'), notes, `The email settings of ${dep.unit}`)).map;
         if (!realValue(env.SMTP_HOST)) continue;
         const values = {};
         for (const k of MAIL_KEYS) if (realValue(env[k])) values[k] = env[k];
@@ -64,7 +66,7 @@ function collectMailSettings({ scanRoot = '', ownDir = '' } = {}) {
         secret: g.pass ? { SMTP_PASS: g.pass } : {}
     }));
 
-    const postfix = parsePostfixRelay(readText(path.join(scanRoot, 'etc/postfix/main.cf')));
+    const postfix = parsePostfixRelay(readText(etcPath(scanRoot, 'etc/postfix/main.cf')));
     if (postfix) {
         candidates.push({
             kind: 'postfix',
@@ -75,7 +77,7 @@ function collectMailSettings({ scanRoot = '', ownDir = '' } = {}) {
         });
     }
     candidates.forEach((c, i) => { c.id = `cand${i + 1}`; });
-    return { candidates };
+    return { candidates, notes };
 }
 
 // The candidate whose values are suggested: none when this install already has its own mail

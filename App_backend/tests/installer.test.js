@@ -557,3 +557,60 @@ describe('email settings found on the server are suggested', () => {
         expect(out.join('\n')).not.toContain('Sup3rSecret');
     });
 });
+
+describe('real runs look at the real /etc, not a folder relative to the current directory', () => {
+    // The bug: with no scan root given (every real run), paths were built as "etc/systemd/system",
+    // relative to wherever the installer happened to run, so no deployment and no Postfix was ever found.
+    let cwdBefore;
+    let decoy;
+    beforeEach(() => {
+        cwdBefore = process.cwd();
+        decoy = fs.mkdtempSync(path.join(os.tmpdir(), 'mff-decoy-'));
+        const dep = path.join(decoy, 'dep', 'App_backend');
+        fs.mkdirSync(path.join(dep, 'src/core'), { recursive: true });
+        fs.writeFileSync(path.join(dep, 'src/core/index.js'), '');
+        fs.writeFileSync(path.join(dep, '.env'), 'SMTP_HOST=decoy.example.org\nBACKEND_PORT=5999\n');
+        fs.mkdirSync(path.join(decoy, 'etc/systemd/system'), { recursive: true });
+        fs.writeFileSync(path.join(decoy, 'etc/systemd/system/decoy.service'), `[Service]\nWorkingDirectory=${dep}\n`);
+        fs.mkdirSync(path.join(decoy, 'etc/postfix'), { recursive: true });
+        fs.writeFileSync(path.join(decoy, 'etc/postfix/main.cf'), 'relayhost = decoy-relay.example.org\n');
+        process.chdir(decoy);
+    });
+    afterEach(() => { process.chdir(cwdBefore); fs.rmSync(decoy, { recursive: true, force: true }); });
+
+    test('an empty or missing scan root means /, never the current folder', () => {
+        expect(ports.etcPath('', 'etc/systemd/system')).toBe('/etc/systemd/system');
+        expect(ports.etcPath(undefined, 'etc/postfix/main.cf')).toBe('/etc/postfix/main.cf');
+        expect(ports.etcPath('/tmp/x', 'etc/a')).toBe('/tmp/x/etc/a');
+    });
+
+    test('with no scan root, a decoy etc/ tree in the current folder is not used', () => {
+        expect(ports.findOtherDeployments({}).map((d) => d.unit)).not.toContain('decoy.service');
+        expect(ports.findOtherDeployments({ scanRoot: '' }).map((d) => d.unit)).not.toContain('decoy.service');
+        expect(mailfound.collectMailSettings({}).candidates.some((c) => JSON.stringify(c.values).includes('decoy'))).toBe(false);
+        expect(ports.collectTakenPorts({ run: () => ({ status: 1, stdout: '' }) }).entries.some((e) => e.port === 5999)).toBe(false);
+    });
+
+    test('the same tree is used when it is passed as the scan root', () => {
+        expect(ports.findOtherDeployments({ scanRoot: decoy }).map((d) => d.unit)).toEqual(['decoy.service']);
+        const { candidates } = mailfound.collectMailSettings({ scanRoot: decoy });
+        expect(candidates.map((c) => c.values.SMTP_HOST)).toEqual(['decoy.example.org', 'decoy-relay.example.org']);
+    });
+
+    const unreadable = process.getuid && process.getuid() === 0 ? test.skip : test;
+    unreadable('an .env that cannot be read is reported, not silently skipped', () => {
+        const env = path.join(decoy, 'dep', 'App_backend', '.env');
+        fs.chmodSync(env, 0o000);
+        try {
+            const m = mailfound.collectMailSettings({ scanRoot: decoy });
+            expect(m.candidates.map((c) => c.kind)).toEqual(['postfix']);
+            expect(m.notes.join(' ')).toMatch(/email settings of decoy\.service could not be read \(permission denied/);
+            const ctx = { ...baseCtx(), mail: m };
+            expect(buildQuestions().find((x) => x.id === 'EMAIL_ENABLED').explain({}, ctx)).toMatch(/could not be read/);
+            const p = ports.collectTakenPorts({ scanRoot: decoy, run: () => ({ status: 1, stdout: '' }) });
+            expect(p.notes.join(' ')).toMatch(/port of decoy\.service could not be read/);
+        } finally {
+            fs.chmodSync(env, 0o644);
+        }
+    });
+});

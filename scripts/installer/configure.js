@@ -83,12 +83,12 @@ async function cmdInterview(opts) {
         gen: { password: newPassword },
         folder: path.basename(root),
         unattended,
-        mail: collectMailSettings({ scanRoot: opts['scan-root'] || '', ownDir: path.join(root, 'App_backend') }),
+        mail: collectMailSettings({ scanRoot: opts['scan-root'] || '/', ownDir: path.join(root, 'App_backend') }),
         server: collectServerNames({
             dryRun, fixture: opts['server-names'] ? JSON.parse(fs.readFileSync(opts['server-names'], 'utf8')) : null
         }),
         ports: collectTakenPorts({
-            scanRoot: opts['scan-root'] || '', ownDir: path.join(root, 'App_backend'), ownPort: existing.map.BACKEND_PORT || ''
+            scanRoot: opts['scan-root'] || '/', ownDir: path.join(root, 'App_backend'), ownPort: existing.map.BACKEND_PORT || ''
         })
     };
 

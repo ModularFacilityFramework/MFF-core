@@ -179,7 +179,8 @@ function buildQuestions() {
             explain: (a, c) => {
                 const found = c.existing.SMTP_HOST ? [] : ((c.mail && c.mail.candidates) || []);
                 return ['Email is used for registration confirmations, password resets, support-ticket notifications and the "send me a code" option for two-factor sign-in. If you answer no, people cannot recover a forgotten password by email. You can answer no now and run the installer again once you have a mail server.',
-                    found.length ? `Email settings that already exist on this server were found (${found.map((x) => x.short).join('; ')}); they are offered as the suggested answers to the questions below.` : ''
+                    found.length ? `Email settings that already exist on this server were found (${found.map((x) => x.short).join('; ')}); they are offered as the suggested answers to the questions below.` : '',
+                    c.existing.SMTP_HOST ? '' : ((c.mail && c.mail.notes) || []).join(' ')
                 ].filter(Boolean).join(' ');
             },
             default: (a, c) => (c.existing.SMTP_HOST ? 'yes' : c.prev.EMAIL_ENABLED || 'yes')

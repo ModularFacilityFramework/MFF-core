@@ -155,12 +155,21 @@ function resolveDynamic(q, a, ctx) {
     return out;
 }
 
-async function runQuestions({ questions, ctx, io, answers = {}, unattended, saved = {}, onAnswer = null }) {
+// preset: { id: value } - questions already answered (the person accepted them as a group): taken without asking.
+// tolerant + report: an unattended pass that never throws; a question that cannot be answered from what is known
+// gets '' and its id is pushed to report.failed (used to find out what is still missing).
+async function runQuestions({ questions, ctx, io, answers = {}, unattended, saved = {}, onAnswer = null, preset = {}, tolerant = false, report = null }) {
     const a = {};
     let section = null;
     for (const q0 of questions) {
         if (q0.when && !q0.when(a, ctx)) continue;
         const q = resolveDynamic(q0, a, ctx);
+
+        if (Object.prototype.hasOwnProperty.call(preset, q.id)) {
+            a[q.id] = preset[q.id];
+            if (onAnswer) onAnswer(a);
+            continue;
+        }
 
         if (q.advanced && a.ADVANCED !== 'yes') {
             // Not reviewed: silently take the existing or default value.
@@ -185,7 +194,16 @@ async function runQuestions({ questions, ctx, io, answers = {}, unattended, save
             }
             continue;
         }
-        a[q.id] = await resolveQuestion(q, a, ctx, io, answers, unattended, saved);
+        if (tolerant) {
+            try {
+                a[q.id] = await resolveQuestion(q, a, ctx, io, answers, unattended, saved);
+            } catch (e) {
+                a[q.id] = '';
+                if (report) report.failed.push(q.id);
+            }
+        } else {
+            a[q.id] = await resolveQuestion(q, a, ctx, io, answers, unattended, saved);
+        }
         if (onAnswer) onAnswer(a);
     }
     return a;

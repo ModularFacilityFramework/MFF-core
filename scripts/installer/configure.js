@@ -81,6 +81,33 @@ function loadSavedAnswers(savedPath, envFile) {
     }
 }
 
+// Is App_backend/.env a real, finished settings file (not the untouched .env.example)?
+function envIsConfigured(map) {
+    return Boolean(map.DB_NAME && map.DB_NAME !== 'your_db_name' && map.DATA_ENCRYPTION_KEY && !v.validate32ByteKey(map.DATA_ENCRYPTION_KEY));
+}
+
+// Which answers are already known from an earlier run: the saved answers, or - when a finished settings file
+// exists and no newer saved answers do - all of them. Returns { preset, pending, peek, report } or null.
+async function reviewKnown({ questions, ctx, savedMap, savedUsed, envDone }) {
+    if (!(savedUsed && Object.keys(savedMap).length) && !envDone) return null;
+    try {
+        const report = { failed: [] };
+        const peek = await runQuestions({ questions, ctx, io: null, answers: {}, unattended: true, saved: savedMap, tolerant: true, report });
+        const all = !savedUsed && envDone;
+        const preset = {};
+        const pending = [];
+        for (const q of questions) {
+            if (!(q.id in peek)) continue;
+            const known = !report.failed.includes(q.id)
+                && (all || q.id in savedMap || q.kind === 'secretgen' || (q.kind === 'secret' && peek[q.id] !== ''));
+            if (known) preset[q.id] = peek[q.id]; else pending.push(q.id);
+        }
+        return { preset, pending, peek };
+    } catch (e) {
+        return null; // anything odd: just ask everything
+    }
+}
+
 async function cmdInterview(opts) {
     const root = path.resolve(opts.root);
     const envFile = opts['env-path'] || path.join(root, 'App_backend', '.env');
@@ -125,10 +152,6 @@ async function cmdInterview(opts) {
             }
         }
 
-        if (!unattended && Object.keys(savedAnswers.map).length) {
-            say('');
-            say(wrap(`Your answers from the previous run (${savedPath}) are offered as the defaults. Passwords are never saved, so those are asked again.`, 2));
-        }
         const questions = buildQuestions();
         // Saved as they are given (dry runs too), so stopping half-way or answering "no" at the end loses nothing.
         const keep = (answered) => {
@@ -137,14 +160,50 @@ async function cmdInterview(opts) {
                 fs.writeFileSync(savedPath, formatAnswersFile(saveableAnswers(questions, answered), SAVED_HEADER), { mode: 0o600 });
             } catch (e) { /* not being able to save must never stop an install */ }
         };
-        const a = await runQuestions({ questions, ctx, io, answers, unattended, saved: savedAnswers.map, onAnswer: keep });
+        // Answers that are already known: show them once and ask a single question, instead of every question again.
+        let preset = {};
+        let acceptedKnown = false;
+        const review = unattended ? null : await reviewKnown({
+            questions, ctx, savedMap: savedAnswers.map, savedUsed: savedAnswers.used, envDone: envIsConfigured(existing.map)
+        });
+        if (review) {
+            const secretsPeek = resolveSecrets(review.peek, ctx, {});
+            const valuesPeek = buildValues(review.peek, ctx, secretsPeek);
+            const noteP = ctx.existing.DB_PASSWORD === review.peek.DB_PASSWORD ? 'kept from the existing settings' : 'set by the installer';
+            say('');
+            say(BAR);
+            say('  Settings already known');
+            say(BAR);
+            for (const [label, value] of summaryLines(review.peek, valuesPeek, { dbPasswordNote: noteP })) say(wrap(`${label}: ${value}`, 2));
+            if (review.pending.length) {
+                say('');
+                say(wrap(`${review.pending.length} question${review.pending.length === 1 ? ' has' : 's have'} no known answer yet (the values above for it are only suggestions) and will be asked next.`, 2));
+            }
+            say('');
+            const use = await io.ask('  Use these settings? [Y/n] > ');
+            if (['n', 'no'].includes(use.trim().toLowerCase())) {
+                say(wrap('Going through every question; what is already known is offered as the default.', 2));
+            } else {
+                preset = review.preset;
+                acceptedKnown = true;
+            }
+        }
+
+        const a = await runQuestions({ questions, ctx, io, answers, unattended, saved: savedAnswers.map, onAnswer: keep, preset });
         const secrets = resolveSecrets(a, ctx, answers);
         const values = buildValues(a, ctx, secrets);
         const dbPasswordNote = (answers.DB_PASSWORD && 'from the answers file')
             || (ctx.existing.DB_PASSWORD === a.DB_PASSWORD ? 'kept from the existing settings' : 'set by the installer');
         const summary = summaryLines(a, values, { dbPasswordNote });
 
-        if (!unattended) {
+        if (!unattended && acceptedKnown) {
+            // The settings were accepted above; do not ask again. Show what will be written (it includes anything just answered).
+            say('');
+            say(BAR);
+            say('  Summary');
+            say(BAR);
+            for (const [label, value] of summary) say(wrap(`${label}: ${value}`, 2));
+        } else if (!unattended) {
             say('');
             say(BAR);
             say('  Summary');

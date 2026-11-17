@@ -800,4 +800,60 @@ describe('answers are saved (never secrets) and offered as the defaults next tim
     test('the installer source asks for no confirmation about the key', () => {
         expect(fs.readFileSync(configure, 'utf8')).not.toMatch(/Type "saved"|once you have copied/);
     });
+
+    describe('known answers are reviewed once ("Use these settings?"), not asked again', () => {
+        const base = 'PUBLIC_ORIGIN=https://one.example.org\nPUBLIC_URL_PATH=/one\nEMAIL_ENABLED=no\nSUPERUSER_ENABLED=no\nDEPLOYMENT_MODE=standard\n';
+        const talk = (input, extra = []) => {
+            fs.writeFileSync(path.join(tmp, 'servers.json'), JSON.stringify({ databases: [], users: [] }));
+            return spawnSync(process.execPath, [configure, 'interview', '--root', tmp, '--scan-root', tmp,
+                '--server-names', path.join(tmp, 'servers.json'), '--state-file', path.join(tmp, 'state'), ...extra], { encoding: 'utf8', input });
+        };
+        const questionsAsked = (out) => (out.match(/^  \? /gm) || []).length;
+
+        test('saved answers: one question, yes goes straight on, nothing is asked again and no second confirmation', () => {
+            run(base, ['--dry-run']); // first (dry) run saves the answers
+            const r = talk('\n', ['--dry-run']);
+            expect(r.status).toBe(0);
+            expect(r.stdout).toMatch(/Settings already known/);
+            expect(r.stdout).toMatch(/Use these settings\? \[Y\/n\]/);
+            expect(r.stdout).toMatch(/https:\/\/one\.example\.org\/one/);
+            expect(questionsAsked(r.stdout)).toBe(0);
+            expect(r.stdout).not.toMatch(/Write these settings and continue/);
+            expect(r.stdout).toMatch(/would write/);
+        });
+
+        test('answering no goes through every question, with the known values as the defaults', () => {
+            run(base, ['--dry-run']);
+            const r = talk('n\n' + '\n'.repeat(80), ['--dry-run']);
+            expect(r.stdout).toMatch(/Going through every question/);
+            expect(questionsAsked(r.stdout)).toBeGreaterThan(8);
+            expect(r.stdout).toMatch(/Enter = https:\/\/one\.example\.org/);
+            expect(r.stdout).toMatch(/Write these settings and continue/);
+        });
+
+        test('a partly saved file: yes, then only the questions with no known answer are asked', () => {
+            fs.writeFileSync(savedFile(), 'PUBLIC_ORIGIN=https://one.example.org\nPUBLIC_URL_PATH=/one\nEMAIL_ENABLED=no\nSUPERUSER_ENABLED=no\nDEPLOYMENT_MODE=standard\n');
+            const r = talk('\n' + '\n'.repeat(80), ['--dry-run']);
+            expect(r.stdout).toMatch(/have no known answer yet/);
+            const asked = questionsAsked(r.stdout);
+            expect(asked).toBeGreaterThan(0);
+            expect(asked).toBeLessThan(buildQuestions().length - 4);
+            expect(r.stdout).not.toMatch(/Should the app live at the root/); // a known answer is not asked again
+        });
+
+        test('a finished .env with no saved answers is reviewed the same way; the untouched example file is not', () => {
+            const done = run(base); // a real (non-dry) unattended run writes .env
+            expect(done.status).toBe(0);
+            fs.rmSync(savedFile());
+            const r = talk('\n');
+            expect(r.stdout).toMatch(/Use these settings\? \[Y\/n\]/);
+            expect(questionsAsked(r.stdout)).toBe(0);
+            expect(r.status).toBe(0);
+            // the example file copied as it is (placeholder values): the full list of questions
+            fs.rmSync(savedFile(), { force: true });
+            fs.copyFileSync(path.join(__dirname, '..', '.env.example'), path.join(tmp, 'App_backend', '.env'));
+            const plain = talk('\n'.repeat(5));
+            expect(plain.stdout).not.toMatch(/Use these settings/);
+        });
+    });
 });

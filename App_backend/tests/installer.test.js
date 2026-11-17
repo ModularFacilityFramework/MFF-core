@@ -777,4 +777,27 @@ describe('answers are saved (never secrets) and offered as the defaults next tim
         const r = run('PUBLIC_ORIGIN=https://one.example.org\nPUBLIC_URL_PATH=/one\nEMAIL_ENABLED=no\nSUPERUSER_ENABLED=no\nDEPLOYMENT_MODE=standard\n', ['--dry-run']);
         expect(r.status).toBe(0);
     });
+
+    test('a newly generated encryption key is warned about once, nothing waits for a typed confirmation, and the summary repeats it', () => {
+        const answers = 'PUBLIC_ORIGIN=https://one.example.org\nPUBLIC_URL_PATH=/one\nEMAIL_ENABLED=no\nSUPERUSER_ENABLED=no\nDEPLOYMENT_MODE=standard\n';
+        const first = run(answers);
+        expect(first.status).toBe(0);
+        expect(first.stdout.replace(/\s+/g, ' ')).toMatch(/new data encryption key was generated and stored in .*\.env/);
+        expect(first.stdout).not.toMatch(/Type "saved"/);
+        const keyLine = fs.readFileSync(path.join(tmp, 'App_backend', '.env'), 'utf8').match(/^DATA_ENCRYPTION_KEY=(.+)$/m)[1];
+        expect(first.stdout).not.toContain(keyLine.replace(/^"|"$/g, '')); // the key itself is not echoed to the terminal
+        expect(fs.readFileSync(path.join(tmp, 'state'), 'utf8')).toMatch(/NEW_ENCRYPTION_KEY='yes'/);
+        // a re-run keeps the key: no warning, and the summary does not claim a new one
+        const again = run(answers);
+        expect(again.stdout.replace(/\s+/g, ' ')).not.toMatch(/new data encryption key/);
+        expect(fs.readFileSync(path.join(tmp, 'state'), 'utf8')).toMatch(/NEW_ENCRYPTION_KEY='no'/);
+        // a dry run never claims one either
+        fs.rmSync(path.join(tmp, 'App_backend', '.env'));
+        run(answers, ['--dry-run']);
+        expect(fs.readFileSync(path.join(tmp, 'state'), 'utf8')).toMatch(/NEW_ENCRYPTION_KEY='no'/);
+    });
+
+    test('the installer source asks for no confirmation about the key', () => {
+        expect(fs.readFileSync(configure, 'utf8')).not.toMatch(/Type "saved"|once you have copied/);
+    });
 });

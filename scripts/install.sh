@@ -373,7 +373,11 @@ if [ "$CHECK_FAILS" -gt 0 ]; then printf '%s%s check(s) failed - see [FAILED] ab
 SUB_SHOW="$PUBLIC_URL_PATH"; [ "$SUB_SHOW" = "/" ] && SUB_SHOW=""
 note "Open the app:            $PUBLIC_ORIGIN$SUB_SHOW"
 note "Settings file:           $ENV_FILE  (backups: $ENV_FILE.bak-*)"
-note "Keep safe:               the data encryption key inside that file - without it encrypted files cannot be recovered."
+if [ "${NEW_ENCRYPTION_KEY:-no}" = yes ]; then
+    warn "A new data encryption key was generated and is stored in $ENV_FILE. Back that file up somewhere safe NOW - without the key every uploaded file and two-factor secret becomes permanently unreadable."
+else
+    note "Keep safe:               the data encryption key inside that file - without it encrypted files cannot be recovered."
+fi
 note "Service:                 sudo systemctl status $SERVICE_NAME   |   sudo journalctl -u $SERVICE_NAME -f"
 note "Update later:            git pull, then see README.md > Deploying an update (or run this installer again)."
 case "$PUBLIC_ORIGIN" in

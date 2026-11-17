@@ -177,26 +177,14 @@ async function cmdInterview(opts) {
             console.log(`  Wrote ${envFile}`);
         }
 
-        fs.writeFileSync(stateFile, formatShellState(buildState(a)), { mode: 0o600 });
+        // A key made now (not one kept from an earlier install) is worth a warning. Nothing waits for an answer:
+        // the warning is printed here once, and again in the final summary (the shell reads NEW_ENCRYPTION_KEY).
+        const newKey = secrets.fresh.includes('DATA_ENCRYPTION_KEY') && !dryRun;
+        fs.writeFileSync(stateFile, formatShellState({ ...buildState(a), NEW_ENCRYPTION_KEY: newKey ? 'yes' : 'no' }), { mode: 0o600 });
 
-        if (secrets.fresh.includes('DATA_ENCRYPTION_KEY') && !dryRun) {
-            if (!unattended) {
-                say('');
-                say(BAR);
-                say('  BACK UP THIS NOW - the data encryption key');
-                say(BAR);
-                say(wrap('It protects every uploaded file and every two-factor secret. If it is lost those become permanently unreadable, and nobody can recover it for you. Copy it into your password manager or other safe place:', 2));
-                say('');
-                say(`      ${values.DATA_ENCRYPTION_KEY}`);
-                say('');
-                say(wrap(`It is also stored in ${envFile} - back up that file too.`, 2));
-                for (;;) {
-                    const t = await io.ask('  Type "saved" once you have copied it > ');
-                    if (t.trim().toLowerCase() === 'saved') break;
-                }
-            } else {
-                console.log(`  A new data encryption key was generated. BACK UP ${envFile} - without that key encrypted files cannot be recovered.`);
-            }
+        if (newKey) {
+            console.log('');
+            console.log(wrap(`IMPORTANT - a new data encryption key was generated and stored in ${envFile}. It protects every uploaded file and every two-factor secret; if it is lost they become permanently unreadable and nobody can recover them. Back up that file (and its key) somewhere safe.`, 2));
         }
         return 0;
     } catch (err) {

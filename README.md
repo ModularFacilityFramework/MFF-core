@@ -27,7 +27,7 @@ What it sets up:
 
 1. System tools (`git`, `curl`, `openssl`), then **nvm and Node 20** — every `npm` command it runs goes through `nvm exec 20`.
 2. **MariaDB** and **Apache** (with the `proxy`, `proxy_http`, `headers`, `ssl` and `rewrite` modules).
-3. `App_backend/.env`, with freshly generated JWT secrets and data-encryption key. It shows you the encryption key once and asks you to back it up. An existing `.env` is copied to `.env.bak-<date>` first, its values are offered as defaults, its secrets are kept, and lines it does not manage (for example module settings and credentials) are preserved.
+3. `App_backend/.env`, with freshly generated JWT secrets and data-encryption key. It prints a warning to back that file up (and repeats it in the final summary) but never waits for you to confirm anything beyond the settings summary. An existing `.env` is copied to `.env.bak-<date>` first, its values are offered as defaults, its secrets are kept, and lines it does not manage (for example module settings and credentials) are preserved.
 4. `npm ci` for backend and frontend, then the core database (`setup-database.js`). Modules are not part of the installer: set them up afterwards (see *After install: modules* below).
 5. The **first administrator** account, then the frontend build (`npm run build`).
 6. A **systemd service** for the backend (running the Node 20 it found, as your user, `Restart=always`) and the **Apache rules** for your chosen address and sub-folder, followed by `apache2ctl configtest` and a reload.

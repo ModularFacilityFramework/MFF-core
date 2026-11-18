@@ -36,3 +36,66 @@
   z-index: 1000;
   border-radius: 4px;
 }
+
+/* Header announcement banner (components/AnnouncementBanner.js): the text crosses the box from the right edge
+   to past the left edge, one pass per announcement; the component starts the next pass when this one ends. */
+.announcementBanner {
+  background-color: #e7f3ff;
+  border: 1px solid #007bff;
+  border-radius: 4px;
+  padding: 4px 10px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 24px;
+  max-width: 600px;
+  flex: 1;
+  margin: 0 12px;
+  overflow: hidden;
+  position: relative;
+}
+
+.announcementImage {
+  max-height: 18px;
+  max-width: 40px;
+  object-fit: contain;
+  border-radius: 3px;
+  flex-shrink: 0;
+}
+
+.announcementViewport {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  position: relative;
+  height: 14px;
+}
+
+.announcementText {
+  font-size: 12px;
+  font-weight: bold;
+  color: #333;
+  white-space: nowrap;
+  position: absolute;
+  top: 0;
+  left: 0;
+  will-change: transform;
+  animation-name: announcementScroll;
+  animation-timing-function: linear;
+  animation-iteration-count: 1;
+  animation-fill-mode: both;
+}
+
+.announcementCounter {
+  font-size: 9px;
+  color: #666;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+/* Starts just outside the right edge of the box (--announcement-start = the box's width, set by the component)
+   and ends fully past the left edge (-100% = the text's own width). */
+@keyframes announcementScroll {
+  from { transform: translateX(var(--announcement-start, 600px)); }
+  to { transform: translateX(-100%); }
+}

@@ -1,10 +1,11 @@
 import React, { useState, useEffect } from 'react';
 import { Outlet } from 'react-router-dom';
-import api, { buildFileUrl, buildPublicAssetUrl } from '../api/client';
+import api, { buildPublicAssetUrl } from '../api/client';
 import Sidebar from './Sidebar.js';
 import { getConfig } from '../config/appConfig';
 import { getModules, onModulesChanged } from '../config/modules';
 import { nsKey } from '../config/storageKeys';
+import AnnouncementBanner from './AnnouncementBanner';
 import { onAnnouncementsChanged, FOCUS_REFETCH_MIN_MS } from '../config/announcementsEvents';
 import styles from '../styles/AppLayout.module.css';
 
@@ -28,7 +29,6 @@ function Layout({ userData, onLogout }) {
     const [appConfig, setAppConfig] = useState({ appName: '[LOADING]', bannerTitle: '[LOADING]' });
     const [configError, setConfigError] = useState(false);
     const [announcements, setAnnouncements] = useState([]);
-    const [currentAnnouncementIndex, setCurrentAnnouncementIndex] = useState(0);
     const [activeModules, setActiveModules] = useState([]);
     const [accessiblePages, setAccessiblePages] = useState({});
     // False until the first (per-user) module list has arrived, so a page can tell
@@ -228,12 +228,6 @@ function Layout({ userData, onLogout }) {
         }
     }, [isDeveloper]);
 
-    const handleAnnouncementAnimationEnd = () => {
-        if (announcements.length > 1) {
-            setCurrentAnnouncementIndex((prevIndex) => (prevIndex + 1) % announcements.length);
-        }
-    };
-
     return (
         <div className={styles.appRoot}>
             {/* Header */}
@@ -276,77 +270,8 @@ function Layout({ userData, onLogout }) {
                     <h1 style={{ margin: 0, fontSize: '16px', lineHeight: 1.2 }}>{appConfig.bannerTitle}</h1>
                 </div>
 
-                {/* Announcement Banner in Header */}
-                {announcements.length > 0 && (
-                    <div style={{
-                        backgroundColor: '#e7f3ff',
-                        border: '1px solid #007bff',
-                        borderRadius: '4px',
-                        padding: '4px 10px',
-                        display: 'flex',
-                        alignItems: 'center',
-                        gap: '10px',
-                        minHeight: '24px',
-                        maxWidth: '600px',
-                        flex: 1,
-                        margin: '0 12px',
-                        overflow: 'hidden',
-                        position: 'relative'
-                    }}>
-                        {announcements[currentAnnouncementIndex]?.image_file_id && announcements[currentAnnouncementIndex]?.file_name && (
-                            <img
-                                src={buildFileUrl(announcements[currentAnnouncementIndex]?.file_name)}
-                                alt="Announcement"
-                                style={{
-                                    maxHeight: '18px',
-                                    maxWidth: '40px',
-                                    objectFit: 'contain',
-                                    borderRadius: '3px',
-                                    flexShrink: 0
-                                }}
-                            />
-                        )}
-                        <div style={{
-                            flex: 1,
-                            minWidth: 0,
-                            overflow: 'hidden',
-                            position: 'relative',
-                            height: '14px'
-                        }}>
-                            <div
-                                style={{
-                                    fontSize: '12px',
-                                    fontWeight: 'bold',
-                                    color: '#333',
-                                    whiteSpace: 'nowrap',
-                                    position: 'absolute',
-                                    top: 0,
-                                    animation: 'scroll-text 15s linear',
-                                    willChange: 'transform'
-                                }}
-                                onAnimationEnd={handleAnnouncementAnimationEnd}
-                                key={currentAnnouncementIndex}
-                            >
-                                {announcements[currentAnnouncementIndex]?.content}
-                            </div>
-                        </div>
-                        {announcements.length > 1 && (
-                            <div style={{ fontSize: '9px', color: '#666', whiteSpace: 'nowrap', flexShrink: 0 }}>
-                                {currentAnnouncementIndex + 1}/{announcements.length}
-                            </div>
-                        )}
-                        <style>{`
-                            @keyframes scroll-text {
-                                from {
-                                    transform: translateX(600px);
-                                }
-                                to {
-                                    transform: translateX(-100%);
-                                }
-                            }
-                        `}</style>
-                    </div>
-                )}
+                {/* Announcement Banner in Header: cycles through every active announcement, forever */}
+                <AnnouncementBanner announcements={announcements} />
 
                 <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
                     {appConfig.version && (

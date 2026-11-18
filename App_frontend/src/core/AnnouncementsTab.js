@@ -1,5 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import api, { buildFileUrl } from './api/client';
+import { announcementsChanged } from './config/announcementsEvents';
 
 function AnnouncementsTab({ userData }) {
     const [announcements, setAnnouncements] = useState([]);
@@ -89,6 +90,7 @@ function AnnouncementsTab({ userData }) {
             setTimeout(() => setNotification(''), 5000);
             handleCancel();
             fetchAnnouncements();
+            announcementsChanged();
         } catch (err) {
             console.error('Error saving announcement:', err);
             setError('Failed to save announcement');
@@ -105,6 +107,7 @@ function AnnouncementsTab({ userData }) {
             setNotification('✅ Announcement deleted successfully');
             setTimeout(() => setNotification(''), 5000);
             fetchAnnouncements();
+            announcementsChanged();
         } catch (err) {
             console.error('Error deleting announcement:', err);
             setError('Failed to delete announcement');
@@ -121,6 +124,7 @@ function AnnouncementsTab({ userData }) {
             setNotification(`✅ Announcement ${newStatus === 'active' ? 'activated' : 'suspended'}`);
             setTimeout(() => setNotification(''), 5000);
             fetchAnnouncements();
+            announcementsChanged();
         } catch (err) {
             console.error('Error toggling status:', err);
             setError('Failed to update status');

@@ -5,6 +5,7 @@ import Sidebar from './Sidebar.js';
 import { getConfig } from '../config/appConfig';
 import { getModules, onModulesChanged } from '../config/modules';
 import { nsKey } from '../config/storageKeys';
+import { onAnnouncementsChanged, FOCUS_REFETCH_MIN_MS } from '../config/announcementsEvents';
 import styles from '../styles/AppLayout.module.css';
 
 // Guard against 'undefined'/'null' string values stored in localStorage
@@ -136,9 +137,13 @@ function Layout({ userData, onLogout }) {
         return onModulesChanged(load);
     }, []);
 
-    // Fetch announcements
+    // Fetch announcements: on load and login, when the window regains focus (at most once a minute), and
+    // whenever the announcements tab saves/suspends/deletes one - so the banner never needs a page reload.
+    const loggedInUserId = userData?.user?.id ?? userData?.id;
     useEffect(() => {
+        let lastFetch = 0;
         const fetchAnnouncements = async () => {
+            lastFetch = Date.now();
             try {
                 const res = await api.get('/announcements');
                 setAnnouncements(res.data || []);
@@ -146,8 +151,12 @@ function Layout({ userData, onLogout }) {
                 console.error('Error fetching announcements:', err);
             }
         };
+        const onFocus = () => { if (Date.now() - lastFetch >= FOCUS_REFETCH_MIN_MS) fetchAnnouncements(); };
         fetchAnnouncements();
-    }, []);
+        window.addEventListener('focus', onFocus);
+        const unsubscribe = onAnnouncementsChanged(fetchAnnouncements);
+        return () => { window.removeEventListener('focus', onFocus); unsubscribe(); };
+    }, [loggedInUserId]);
 
     // Fetch accessible pages (re-fetch when developer mode changes)
     useEffect(() => {

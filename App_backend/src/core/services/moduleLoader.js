@@ -25,7 +25,9 @@ const { normalizeRequires } = require('./moduleManifestFetcher');
 const { getModuleConfig } = require('./moduleConfigService');
 const { moduleAccessGate, requirePage } = require('./moduleAccessService');
 
-// module.manifest.json's optional "pages": [{ key, label }, ...]. Malformed entries
+// module.manifest.json's optional "pages": [{ key, label, openByDefault? }, ...]. "openByDefault": true
+// means a page with no grants yet is usable by everyone with module access (default: false = locked to
+// developer/administrator until an admin grants it) - see moduleAccessService.js. Malformed entries
 // are dropped (logged), not fatal - a typo in one page shouldn't skip the whole
 // module, the same "a broken module must never break core" rule as everywhere else
 // in this file. Returns [] for a module that declares no pages at all (the common
@@ -48,7 +50,7 @@ function normalizePages(pages, moduleId) {
       continue;
     }
     seen.add(p.key);
-    out.push({ key: p.key, label: typeof p.label === 'string' && p.label ? p.label : p.key });
+    out.push({ key: p.key, label: typeof p.label === 'string' && p.label ? p.label : p.key, openByDefault: p.openByDefault === true });
   }
   return out;
 }
@@ -181,4 +183,4 @@ function getDeclaredPagesLive(moduleId, fallback) {
   }
 }
 
-module.exports = { loadModules, modulesDir, getDeclaredPagesLive };
+module.exports = { loadModules, modulesDir, getDeclaredPagesLive, normalizePages };

@@ -31,6 +31,13 @@ function createModuleAccessService(deps = {}) {
             if (conn) conn.release();
         }
     });
+    // Does this module's manifest declare the page "openByDefault"? (a page with no grants is then open to everyone
+    // with module access instead of developer/administrator only). Read from the module registry, the same
+    // startup snapshot of manifests the route gates use; tests inject their own.
+    const isOpenPage = deps.isOpenPage || ((moduleId, pageKey) => {
+        const mod = require('./moduleRegistry').getModules().find((m) => m.id === moduleId);
+        return !!mod && (mod.declaredPages || []).some((p) => p.key === pageKey && p.openByDefault === true);
+    });
     const superuserRole = () => (deps.superuserRole !== undefined ? deps.superuserRole : config.superuserRole);
 
     let cache = null;          // Map<moduleId, { users:Set<number>, groups:Set<number>, roles:Set<string> }>
@@ -166,21 +173,29 @@ function createModuleAccessService(deps = {}) {
         }
     }
 
+    // A page needs a signed-in user even when it is open by default (module-level access may be public, a page is not).
+    function pageAllowedBy(rules, user, moduleId, pageKey) {
+        if (!user) return false;
+        return allowedBy(rules, user, { openByDefault: isOpenPage(moduleId, pageKey) });
+    }
+
     async function canAccessPage(user, moduleId, pageKey) {
-        return allowedBy((await loadPageRules()).get(pageCacheKey(moduleId, pageKey)), user, { openByDefault: false });
+        return pageAllowedBy((await loadPageRules()).get(pageCacheKey(moduleId, pageKey)), user, moduleId, pageKey);
     }
 
     // Out of a module's own declared page keys, which can this user see? Unlike
     // whole-module access, a declared page with no grant yet is developer/administrator/
     // superuser-only by default (see allowedBy's openByDefault), not open to everyone -
-    // so this always returns the actual allowed subset, never null.
+    // unless the module declares that page "openByDefault": true in its manifest, in which case
+    // no grants = everyone with module access. Always returns the actual allowed subset, never null
+    // (except for a module that declares no pages).
     async function allowedPagesFor(user, moduleId, declaredPageKeys) {
         if (!Array.isArray(declaredPageKeys) || declaredPageKeys.length === 0) return null;
         const rules = await loadPageRules();
         const allowed = [];
         for (const pageKey of declaredPageKeys) {
             const pageRules = rules.get(pageCacheKey(moduleId, pageKey));
-            if (allowedBy(pageRules, user, { openByDefault: false })) allowed.push(pageKey);
+            if (pageAllowedBy(pageRules, user, moduleId, pageKey)) allowed.push(pageKey);
         }
         return allowed;
     }

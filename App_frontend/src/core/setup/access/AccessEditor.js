@@ -83,7 +83,7 @@ function ChipArea({ title, color, items, onDropItem, onClickItem, emptyText, dra
 // request). The editor still fetches allRoles/allGroups/allUsers itself (the catalog to
 // pick *from* isn't something the parent already holds), but what's *granted* right now
 // comes from the prop whenever the parent provides one.
-export default function AccessEditor({ mode, moduleId, moduleLabel, pageKey, pageLabel, corePageId, corePageLabel, granted: grantedProp, lockedRoles: lockedRolesProp, onClose, onSaved }) {
+export default function AccessEditor({ mode, moduleId, moduleLabel, pageKey, pageLabel, openByDefault = false, corePageId, corePageLabel, granted: grantedProp, lockedRoles: lockedRolesProp, onClose, onSaved }) {
     const loadUrl = mode === 'corePage'
         ? `/page-access/${corePageId}/access`
         : mode === 'modulePage'
@@ -237,7 +237,9 @@ export default function AccessEditor({ mode, moduleId, moduleLabel, pageKey, pag
                         ? `Restricted: only what's listed below (and developer/administrator) has access. Everyone else ${scopeWord === 'module' ? 'has no menu entry for it' : "can't open it"}.`
                         : scopeWord === 'module'
                             ? 'Open to everyone: nothing is granted, so every user sees this module.'
-                            : 'Open to everyone who already has access to this module: nothing is granted for this page specifically.'}
+                            : mode === 'modulePage' && !openByDefault
+                                ? 'Locked: nothing is granted for this page, so only developer/administrator can open it. Grant a role, group or user below to open it to them.'
+                                : 'Open to everyone who already has access to this module: nothing is granted for this page specifically.'}
                 </div>
             )}
 

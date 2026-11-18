@@ -1988,7 +1988,7 @@ function PreferencesTab({ userData, accessiblePages = {} }) {
                                                 <div style={{ fontSize: '11px', color: '#999' }}>{page.key}</div>
                                             </td>
                                             <td style={{ padding: '10px 12px', borderBottom: '1px solid #eee' }}>
-                                                <AccessSummary granted={modulePagesSummary[page.key]} lockedRoles={lockedRoles} emptyLabel="🌐 Everyone with module access" />
+                                                <AccessSummary granted={modulePagesSummary[page.key]} lockedRoles={lockedRoles} emptyLabel={page.openByDefault ? '🌐 Everyone with module access' : '🔒 Developer/administrator only - grant a role to open it'} />
                                             </td>
                                             <td style={{ padding: '10px 12px', borderBottom: '1px solid #eee' }}>
                                                 <button
@@ -2009,6 +2009,7 @@ function PreferencesTab({ userData, accessiblePages = {} }) {
                                                         moduleLabel={mod.label}
                                                         pageKey={page.key}
                                                         pageLabel={page.label}
+                                                        openByDefault={page.openByDefault === true}
                                                         granted={modulePagesSummary[page.key]}
                                                         lockedRoles={lockedRoles}
                                                         onClose={() => setPageEditorVersion(v => v + 1)}

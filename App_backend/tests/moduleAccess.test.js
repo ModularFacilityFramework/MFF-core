@@ -162,6 +162,70 @@ describe('allowedPagesFor / canAccessPage (page-level default differs from whole
     });
 });
 
+describe('declared pages with "openByDefault": true (the abcfold case: a normal user, nothing granted yet)', () => {
+    const facilityUser = { id: 7, group_id: null, roles: ['facility_user'] };
+    const open = (keys) => (moduleId, pageKey) => moduleId === 'abcfold' && keys.includes(pageKey);
+
+    test('a normal user gets the open pages, and still not a page that stays locked', async () => {
+        const s = pageSvc([], [], { isOpenPage: open(['run', 'results']) });
+        expect(await s.allowedPagesFor(facilityUser, 'abcfold', ['setup', 'run', 'results'])).toEqual(['run', 'results']);
+        expect(await s.canAccessPage(facilityUser, 'abcfold', 'run')).toBe(true);
+        expect(await s.canAccessPage(facilityUser, 'abcfold', 'setup')).toBe(false);
+    });
+
+    test('all three open: a facility_user, facility_staff and a user with no group all see all three', async () => {
+        const s = pageSvc([], [], { isOpenPage: open(['setup', 'run', 'results']) });
+        for (const u of [facilityUser, { id: 8, group_id: 3, roles: ['facility_staff'] }, { id: 9, group_id: null, roles: [] }]) {
+            expect(await s.allowedPagesFor(u, 'abcfold', ['setup', 'run', 'results'])).toEqual(['setup', 'run', 'results']);
+        }
+    });
+
+    test('any grant on an open page switches it to grants-only, the same as everywhere else', async () => {
+        const s = pageSvc([], [pageRoleRule('abcfold', 'run', 'facility_staff')], { isOpenPage: open(['run']) });
+        expect(await s.canAccessPage(facilityUser, 'abcfold', 'run')).toBe(false);
+        expect(await s.canAccessPage({ id: 8, group_id: null, roles: ['facility_staff'] }, 'abcfold', 'run')).toBe(true);
+        expect(await s.canAccessPage(admin, 'abcfold', 'run')).toBe(true);
+    });
+
+    test('an open page is only for a signed-in user, and only for the module that declared it', async () => {
+        const s = pageSvc([], [], { isOpenPage: open(['run']) });
+        expect(await s.canAccessPage(null, 'abcfold', 'run')).toBe(false);
+        expect(await s.allowedPagesFor(null, 'abcfold', ['run'])).toEqual([]);
+        expect(await s.canAccessPage(facilityUser, 'other', 'run')).toBe(false);
+    });
+
+    test('requirePage lets the normal user through on an open page and answers 403 on a locked one', async () => {
+        const s = pageSvc([], [], { isOpenPage: open(['run']) });
+        const call = async (pageKey, user) => {
+            let status = null; let nexted = false;
+            await s.requirePage('abcfold', pageKey)({ user }, { status: (c) => ({ json: () => { status = c; } }) }, () => { nexted = true; });
+            return { status, nexted };
+        };
+        expect(await call('run', facilityUser)).toEqual({ status: null, nexted: true });
+        expect(await call('setup', facilityUser)).toEqual({ status: 403, nexted: false });
+    });
+
+    test('the manifest field is read as written: only the boolean true opens a page', () => {
+        const { normalizePages } = require('../src/core/services/moduleLoader');
+        expect(normalizePages([
+            { key: 'setup', label: 'Setup' }, { key: 'run', label: 'Run', openByDefault: true },
+            { key: 'results', openByDefault: 'true' }, { key: 'x1', openByDefault: false }
+        ], 'm')).toEqual([
+            { key: 'setup', label: 'Setup', openByDefault: false }, { key: 'run', label: 'Run', openByDefault: true },
+            { key: 'results', label: 'results', openByDefault: false }, { key: 'x1', label: 'x1', openByDefault: false }
+        ]);
+    });
+
+    test('the default lookup reads the module registry: a manifest page with openByDefault true is open, the rest locked', async () => {
+        const { registerModule } = require('../src/core/services/moduleRegistry');
+        registerModule({ id: 'abcfold-test', label: 'x', version: '1', declaredPages: [
+            { key: 'setup', label: 'Setup', openByDefault: false }, { key: 'run', label: 'Run', openByDefault: true }
+        ] });
+        const s = pageSvc([]);
+        expect(await s.allowedPagesFor(facilityUser, 'abcfold-test', ['setup', 'run'])).toEqual(['run']);
+    });
+});
+
 describe('moduleAccessGate', () => {
     const run = async (service, moduleId, user) => {
         const authenticate = (req, res, next) => {

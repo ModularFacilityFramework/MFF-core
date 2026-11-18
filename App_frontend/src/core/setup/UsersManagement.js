@@ -7,6 +7,11 @@ const UserStatus = {
     ARCHIVED: 'suspended'
 };
 
+// What is really stored: the first role's name, or '' when the user has none.
+const storedRoleOf = (user) => (user.roles && user.roles[0] && user.roles[0].role) || '';
+// For the lists: every stored role, or an honest "(no role)" - never a guess.
+const rolesLabel = (user) => ((user.roles || []).map(r => r.role).join(', ')) || '(no role)';
+
 function UsersManagement({ userData }) {
     const [pendingUsers, setPendingUsers] = useState([]);
     const [activeUsers, setActiveUsers] = useState([]);
@@ -80,8 +85,11 @@ function UsersManagement({ userData }) {
             profile_link: user.profile_link || '',
             linkedin_link: user.linkedin_link || '',
             group_website: user.group_website || '',
-            role: user.roles?.[0]?.role || 'facility_user',
-            facility_id: user.roles?.[0]?.facility_id || 1,
+            // The role actually stored for this user - '' when they have none. Never a made-up default: a form that
+            // shows a role nobody saved makes the Users list and the access system disagree about who holds what.
+            role: storedRoleOf(user),
+            originalRole: storedRoleOf(user),
+            originalRoles: (user.roles || []).map(r => r.role),
             group_id: user.group_id || '',
             status: user.status
         });
@@ -102,7 +110,10 @@ function UsersManagement({ userData }) {
 
     const handleSaveUser = async () => {
         try {
-            await api.put(`/users/${editForm.id}`, editForm);
+            // The role is only sent when the admin actually changed it (saving other fields never rewrites roles).
+            const { originalRole, originalRoles, role, ...rest } = editForm;
+            const payload = role && role !== originalRole ? { ...rest, role } : rest;
+            await api.put(`/users/${editForm.id}`, payload);
             fetchUsers(true);
             setEditingUser(null);
             setEditForm({});
@@ -294,6 +305,10 @@ function UsersManagement({ userData }) {
                                 onChange={handleFormChange}
                                 style={{ width: '100%', padding: '8px', marginBottom: '10px' }}
                             >
+                                {editForm.role === '' && <option value="">(no role saved - choose one)</option>}
+                                {editForm.role && !['facility_user', 'facility_staff', 'facility_manager', 'facility_superuser', 'administrator', 'developer'].includes(editForm.role) && <option value={editForm.role}>{editForm.role}</option>}
+                                {editForm.role === 'administrator' && !hasRole(['developer', 'administrator']) && <option value="administrator">Administrator</option>}
+                                {editForm.role === 'developer' && !hasRole(['developer']) && <option value="developer">Developer</option>}
                                 <option value="facility_user">Facility User</option>
                                 <option value="facility_staff">Facility Staff</option>
                                 <option value="facility_manager">Facility Manager</option>
@@ -305,6 +320,11 @@ function UsersManagement({ userData }) {
                                     <option value="developer">Developer</option>
                                 )}
                             </select>
+                            {editForm.originalRoles && editForm.originalRoles.length > 1 && (
+                                <div style={{ fontSize: '12px', color: '#856404', marginBottom: '10px' }}>
+                                    This user holds several roles ({editForm.originalRoles.join(', ')}). Leave the role unchanged to keep them all; choosing another replaces them with that one.
+                                </div>
+                            )}
                         </div>
                         <div>
                             <label>University:</label>
@@ -463,7 +483,7 @@ function UsersManagement({ userData }) {
                                     <td style={{ padding: '8px', borderBottom: '1px solid #ddd' }}>{user.first_name} {user.last_name}</td>
                                     <td style={{ padding: '8px', borderBottom: '1px solid #ddd' }}>{user.email}</td>
                                     <td style={{ padding: '8px', borderBottom: '1px solid #ddd' }}>{user.group_name || 'N/A'}</td>
-                                    <td style={{ padding: '8px', borderBottom: '1px solid #ddd' }}>{user.roles?.[0]?.role || 'N/A'}</td>
+                                    <td style={{ padding: '8px', borderBottom: '1px solid #ddd' }}>{rolesLabel(user)}</td>
                                     <td style={{ padding: '8px', borderBottom: '1px solid #ddd' }}>{new Date(user.created_at).toLocaleDateString()}</td>
                                     <td style={{ padding: '8px', borderBottom: '1px solid #ddd', textAlign: 'center' }}>
                                         <input
@@ -535,7 +555,7 @@ function UsersManagement({ userData }) {
                                     <td style={{ padding: '8px', borderBottom: '1px solid #ddd' }}>{user.first_name} {user.last_name}</td>
                                     <td style={{ padding: '8px', borderBottom: '1px solid #ddd' }}>{user.email}</td>
                                     <td style={{ padding: '8px', borderBottom: '1px solid #ddd' }}>{user.group_name || 'N/A'}</td>
-                                    <td style={{ padding: '8px', borderBottom: '1px solid #ddd' }}>{user.roles?.[0]?.role || 'N/A'}</td>
+                                    <td style={{ padding: '8px', borderBottom: '1px solid #ddd' }}>{rolesLabel(user)}</td>
                                     <td style={{ padding: '8px', borderBottom: '1px solid #ddd' }}>{user.last_login ? new Date(user.last_login).toLocaleDateString() : 'Never'}</td>
                                     <td style={{ padding: '8px', borderBottom: '1px solid #ddd', textAlign: 'center' }}>
                                         <input
@@ -607,7 +627,7 @@ function UsersManagement({ userData }) {
                                     <td style={{ padding: '8px', borderBottom: '1px solid #ddd' }}>{user.first_name} {user.last_name}</td>
                                     <td style={{ padding: '8px', borderBottom: '1px solid #ddd' }}>{user.email}</td>
                                     <td style={{ padding: '8px', borderBottom: '1px solid #ddd' }}>{user.group_name || 'N/A'}</td>
-                                    <td style={{ padding: '8px', borderBottom: '1px solid #ddd' }}>{user.roles?.[0]?.role || 'N/A'}</td>
+                                    <td style={{ padding: '8px', borderBottom: '1px solid #ddd' }}>{rolesLabel(user)}</td>
                                     <td style={{ padding: '8px', borderBottom: '1px solid #ddd' }}>{user.last_login ? new Date(user.last_login).toLocaleDateString() : 'Never'}</td>
                                     <td style={{ padding: '8px', borderBottom: '1px solid #ddd', textAlign: 'center' }}>
                                         <input

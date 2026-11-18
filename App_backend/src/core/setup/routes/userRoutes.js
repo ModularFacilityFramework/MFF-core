@@ -4,6 +4,7 @@ const pool = require('../../config/database');
 const { authenticateToken, checkRole } = require('../../middleware/auth');
 const { sendEmail } = require('../../services/emailService');
 const cache = require('../../services/cache');
+const { ensureDefaultRole, setUserRole } = require('../../services/rolesService');
 const { loginUrl, escapeHtml, linkHtml } = require('../../utils/emailLinks');
 
 // GET /users - Get all users (admin/developer) with optional pagination, sorting, filtering
@@ -172,11 +173,31 @@ router.put('/:id', authenticateToken, checkRole(['developer', 'administrator']),
     const userId = parseInt(req.params.id);
     const { first_name, last_name, email, university, company, faculty, institute,
             building, room, phone_number, profile_link, photo_link, linkedin_link,
-            group_website, group_id, status } = req.body;
+            group_website, group_id, status, role } = req.body;
 
     let conn;
     try {
         conn = await pool.getConnection();
+
+        // "role" is only written when the form actually sends one (it sends it only when the admin changed the
+        // select), and never lets someone hand out or take away more than they hold: only a developer may grant
+        // the developer role or change a developer's roles.
+        if (role !== undefined && role !== null && role !== '') {
+            const callerRoles = req.user.roles || [];
+            const callerIsDeveloper = callerRoles.includes('developer');
+            const targetRoles = (await conn.query(
+                'SELECT r.role FROM setup_user_roles ur JOIN setup_roles r ON r.id = ur.role_id WHERE ur.user_id = ?', [userId]
+            )).map((r) => r.role);
+            if (!callerIsDeveloper && (role === 'developer' || targetRoles.includes('developer'))) {
+                return res.status(403).json({ success: false, message: 'Only a developer can grant or change the developer role' });
+            }
+            try {
+                await setUserRole(conn, userId, String(role));
+            } catch (roleErr) {
+                if (roleErr.code === 'UNKNOWN_ROLE') return res.status(400).json({ success: false, message: roleErr.message });
+                throw roleErr;
+            }
+        }
 
         // Build update query dynamically based on provided fields
         const updates = [];
@@ -199,12 +220,16 @@ router.put('/:id', authenticateToken, checkRole(['developer', 'administrator']),
         if (group_id !== undefined) { updates.push('group_id = ?'); params.push(group_id || null); }
         if (status !== undefined) { updates.push('status = ?'); params.push(status); }
 
-        if (updates.length === 0) {
+        if (updates.length === 0 && (role === undefined || role === null || role === '')) {
             return res.status(400).json({ success: false, message: 'No fields to update' });
         }
 
-        params.push(userId);
-        await conn.query(`UPDATE setup_users SET ${updates.join(', ')} WHERE id = ?`, params);
+        if (updates.length > 0) {
+            params.push(userId);
+            await conn.query(`UPDATE setup_users SET ${updates.join(', ')} WHERE id = ?`, params);
+        }
+        // Activating a user (also from the edit form) always leaves them with a stored role.
+        if (status === 'active') await ensureDefaultRole(conn, userId);
 
         cache.del('users:all:default');
         res.json({ success: true, message: 'User updated successfully' });
@@ -254,6 +279,8 @@ async function updateUserStatus(userId, status, res) {
             'UPDATE setup_users SET status = ? WHERE id = ?',
             [status, userId]
         );
+        // An approved/activated user holds a real stored role (the default one unless an admin set another).
+        if (status === 'active') await ensureDefaultRole(conn, userId);
 
         // Send email notification to user
         try {

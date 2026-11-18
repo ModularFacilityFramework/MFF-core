@@ -358,6 +358,17 @@ if (require.main === module) {
             if (conn) conn.release();
         }
 
+        // One-time, idempotent repair on every start: active users with no stored role get the default role
+        // (the Users form used to show "Facility user" for them although nothing was saved - see
+        // services/rolesService.js backfillDefaultRoles). Never blocks startup.
+        try {
+            const changed = await require('./services/rolesService').backfillDefaultRoles(pool);
+            if (changed > 0) logger.warn({ users: changed }, `Gave the default role (facility_user) to ${changed} active user(s) that had no role stored`);
+            else logger.info('Role backfill: every active user already has a role');
+        } catch (err) {
+            logger.warn({ err: err.message }, 'Could not run the default-role backfill');
+        }
+
         // A module Install/Update/Remove ends by restarting this process (see
         // services/moduleFinalizeJob.js) - reconcile its saved state now that the
         // restart has happened, so the admin page can report the final outcome.

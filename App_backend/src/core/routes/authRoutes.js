@@ -8,6 +8,7 @@ const config = require('../config/app');
 const { signAccessToken, signRefreshToken, verifyRefreshToken } = require('../services/jwtService');
 const { authenticateToken } = require('../middleware/auth');
 const { signMfaSetupToken } = require('../setup/routes/mfaRoutes');
+const { ensureDefaultRole } = require('../services/rolesService');
 const { loginUrl, usersAdminUrl, escapeHtml: esc, linkHtml, linkText } = require('../utils/emailLinks');
 
 // Self-registration doesn't exist in predetermined-mode deployments - accounts
@@ -88,6 +89,8 @@ router.post('/register-smtp',
         );
 
         const userId = result.insertId;
+        // The default role is a real stored row from the start (see rolesService.js), not something the UI implies.
+        try { await ensureDefaultRole(conn, userId); } catch (roleErr) { console.error('Could not store the default role for a new registration:', roleErr.message); }
         const mfaSetupToken = signMfaSetupToken(userId);
 
         // Send confirmation email to the user via SMTP
@@ -226,6 +229,8 @@ router.post('/register-mail',
         );
 
         const userId = result.insertId;
+        // The default role is a real stored row from the start (see rolesService.js), not something the UI implies.
+        try { await ensureDefaultRole(conn, userId); } catch (roleErr) { console.error('Could not store the default role for a new registration:', roleErr.message); }
         const mfaSetupToken = signMfaSetupToken(userId);
 
         // Send confirmation email to the user

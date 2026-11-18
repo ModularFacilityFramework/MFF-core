@@ -101,6 +101,42 @@ const api = axios.create();
 // localStorage untouched and is used only to mint (config.__realToken) and to renew the preview.
 let viewAsSpec = null;   // { userId } | { role } | null
 let viewAsToken = null;
+let viewAsLabel = '';    // human text for messages/banner, e.g. "Jane Doe (jane@x)" or "role facility_user"
+
+// Developer/administrator tooling is not part of what the previewed person sees, so it keeps running as the
+// developer even during a preview (the server still enforces the developer's own permissions on it): module
+// install/update/sync/access, database tools, tester generation. Everything else goes out as the viewed identity.
+const REAL_TOKEN_PREFIXES = ['/modules-management', '/database-management', '/predetermined-testers'];
+function usesRealToken(config) {
+  if (config && config.__realToken) return true;
+  const url = (config && config.url) || '';
+  return REAL_TOKEN_PREFIXES.some((p) => url === p || url.startsWith(`${p}/`) || url.startsWith(`${p}?`));
+}
+
+const SAFE_METHODS = ['get', 'head', 'options'];
+
+/** What a user should read when something they tried was refused because a preview is read-only. */
+export function viewAsReadOnlyMessage() {
+  return `Read-only while viewing as ${viewAsLabel || 'another user or role'}. Click "Reset view" in the orange bar to make changes.`;
+}
+
+/**
+ * One readable message out of any request error: the server's `message`, else its `error`, else the
+ * transport error. Never "undefined". When both a message and a distinct error exist (e.g. a failed git
+ * command), both are shown.
+ */
+export function errorMessage(err, fallback = 'Request failed') {
+  const data = err && err.response && err.response.data;
+  if (data && typeof data === 'object') {
+    const message = typeof data.message === 'string' ? data.message : '';
+    const detail = typeof data.error === 'string' ? data.error : '';
+    if (message && detail && message !== detail) return `${message}: ${detail}`;
+    if (message || detail) return message || detail;
+  } else if (typeof data === 'string' && data.trim()) {
+    return data.trim().slice(0, 300);
+  }
+  return (err && err.message) || fallback;
+}
 
 export function getViewAsSpec() { return viewAsSpec; }
 
@@ -109,18 +145,23 @@ export function getEffectiveToken() {
   return viewAsToken || localStorage.getItem(ACCESS_TOKEN_KEY);
 }
 
+export function setViewAsLabel(label) { viewAsLabel = label || ''; }
+export function getViewAsLabel() { return viewAsLabel; }
+
 /** Start sending every request as `spec` ({ userId } or { role }). Throws if the server refuses. */
-export async function startViewAs(spec) {
+export async function startViewAs(spec, label = '') {
   const res = await api.post('/auth/view-as', spec, { __realToken: true });
   if (!res.data?.accessToken) throw new Error('View-as token missing from response');
   viewAsSpec = spec;
   viewAsToken = res.data.accessToken;
+  viewAsLabel = label || (spec.role ? `role ${spec.role}` : `user #${spec.userId}`);
 }
 
 /** Back to the user's own identity. */
 export function stopViewAs() {
   viewAsSpec = null;
   viewAsToken = null;
+  viewAsLabel = '';
 }
 
 api.interceptors.request.use((config) => {
@@ -129,7 +170,17 @@ api.interceptors.request.use((config) => {
   config.baseURL = baseURL;
 
   // Attach Authorization header: the view-as token while previewing (never for a call that needs the real one)
-  const token = config.__realToken ? localStorage.getItem(ACCESS_TOKEN_KEY) : getEffectiveToken();
+  const realToken = usesRealToken(config);
+  // A preview never changes anything: say so right here, with no server round trip and no cryptic status.
+  if (viewAsToken && !realToken && !SAFE_METHODS.includes(String(config.method || 'get').toLowerCase())) {
+    const message = viewAsReadOnlyMessage();
+    const err = new Error(message);
+    err.isViewAsReadOnly = true;
+    err.config = config;
+    err.response = { status: 403, data: { success: false, message, error: message }, config };
+    return Promise.reject(err);
+  }
+  const token = realToken ? localStorage.getItem(ACCESS_TOKEN_KEY) : getEffectiveToken();
   if (token) {
     config.headers = config.headers || {};
     config.headers.Authorization = `Bearer ${token}`;
@@ -166,6 +217,13 @@ api.interceptors.response.use(
     const { response, config } = error || {};
     if (!response) return Promise.reject(error);
 
+    // Some routes answer { error }, others { message }: give every reader a `message`, so no screen
+    // ever prints "undefined" for the half it expected.
+    const body = response.data;
+    if (body && typeof body === 'object' && !Array.isArray(body) && body.message === undefined && typeof body.error === 'string') {
+      body.message = body.error;
+    }
+
     // If 401, attempt refresh once - but never for a pre-session auth request (see
     // AUTH_REFRESH_RETRY_EXCLUDED_PATHS above), where the 401 is already the real answer.
     if (response.status === 401 && !config.__isRetry && !isRefreshRetryExcluded(config.url)) {
@@ -185,7 +243,7 @@ api.interceptors.response.use(
         return queueUntilRefreshed((tokens) => {
           const retry = { ...config, __isRetry: true };
           retry.headers = retry.headers || {};
-          retry.headers.Authorization = `Bearer ${config.__realToken ? tokens.real : tokens.effective}`;
+          retry.headers.Authorization = `Bearer ${usesRealToken(config) ? tokens.real : tokens.effective}`;
           return api.request(retry);
         });
       }
@@ -212,7 +270,7 @@ api.interceptors.response.use(
         flushQueue(null, tokens);
         const retry = { ...config, __isRetry: true };
         retry.headers = retry.headers || {};
-        retry.headers.Authorization = `Bearer ${config.__realToken ? tokens.real : tokens.effective}`;
+        retry.headers.Authorization = `Bearer ${usesRealToken(config) ? tokens.real : tokens.effective}`;
         return api.request(retry);
       } catch (e) {
         flushQueue(e);

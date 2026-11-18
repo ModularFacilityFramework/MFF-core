@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import api, { buildFileUrl, buildPublicAssetUrl } from '../api/client';
+import api, { buildFileUrl, buildPublicAssetUrl, errorMessage } from '../api/client';
 import { getConfigSync } from '../config/appConfig';
 import { getModules } from '../config/modules';
 import AccessSummary from './access/AccessSummary';
@@ -647,11 +647,7 @@ function PreferencesTab({ userData, accessiblePages = {} }) {
     // <git stderr> }) alongside the generic `message` - without this, only
     // the generic message ever reached the user, hiding the actual git
     // output the backend already had.
-    const formatActionError = (err) => {
-        const data = err.response?.data;
-        if (!data) return err.message;
-        return data.error ? `${data.message}: ${data.error}` : (data.message || err.message);
-    };
+    const formatActionError = (err) => errorMessage(err);
 
     const handleModuleInstall = async (moduleId) => {
         setModuleActionBusy(moduleId);

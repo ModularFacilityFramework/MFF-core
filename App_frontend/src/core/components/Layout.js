@@ -7,6 +7,7 @@ import { useAuth } from '../context/AuthContext';
 import { getModules, onModulesChanged } from '../config/modules';
 import { nsKey } from '../config/storageKeys';
 import AnnouncementBanner from './AnnouncementBanner';
+import ViewAsBar, { viewAsDescription } from './ViewAsBar';
 import { onAnnouncementsChanged, FOCUS_REFETCH_MIN_MS } from '../config/announcementsEvents';
 import styles from '../styles/AppLayout.module.css';
 
@@ -39,7 +40,8 @@ function Layout({ userData, onLogout }) {
     // Developer "view as": the selection lives in AuthContext (api/client.js makes every request go out as
     // the chosen user/role, and `userData` here is already that viewed identity). Layout only offers the
     // controls, and only to the person who really is a developer - never to whoever is being previewed.
-    const { realUserData, viewAs, startViewAs, stopViewAs } = useAuth();
+    const { realUserData, viewAs, viewAsReady, startViewAs, stopViewAs } = useAuth();
+    const viewedUser = viewAsReady ? userData?.user : null;
     const viewAsRole = viewAs?.role || '';
     const viewAsUser = viewAs?.userId !== undefined ? String(viewAs.userId) : '';
     const setViewAsRole = (role) => (role ? startViewAs({ role }) : stopViewAs());
@@ -59,6 +61,14 @@ function Layout({ userData, onLogout }) {
     // Who is actually logged in (controls) vs. who the screen is currently showing (everything else).
     const isRealDeveloper = hasDeveloperRole(realUserData || userData);
     const isDeveloper = hasDeveloperRole(userData);
+
+    // The tab title says it too, so a second tab or a window switch can never hide that a preview is running.
+    useEffect(() => {
+        if (!viewAs) return undefined;
+        const original = document.title;
+        document.title = `[Viewing as ${viewAsDescription(viewAs, viewedUser)}] ${original}`;
+        return () => { document.title = original; };
+    }, [viewAs, viewedUser]);
 
     // Fetch app configuration
     useEffect(() => {
@@ -229,6 +239,9 @@ function Layout({ userData, onLogout }) {
 
     return (
         <div className={styles.appRoot}>
+            {/* Impossible to miss: a preview is read-only and lives in this tab only */}
+            <ViewAsBar viewAs={viewAs} viewedUser={viewedUser} onReset={stopViewAs} />
+
             {/* Header */}
             <header className={styles.appHeader}>
                 <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>

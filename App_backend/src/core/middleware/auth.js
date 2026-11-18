@@ -84,7 +84,8 @@ async function authenticateWithToken(token, req, res, next) {
     }
     // Viewing as someone else is for looking, never for changing their data.
     if (user.viewAs && !SAFE_METHODS.has(req.method)) {
-        return res.status(403).json({ error: 'Read-only while viewing as another user or role' });
+        const message = 'Read-only while viewing as another user or role. Reset the view to make changes.';
+        return res.status(403).json({ success: false, message, error: message });
     }
     req.user = user;
     next();

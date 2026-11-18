@@ -218,6 +218,8 @@ describe('view-as safety', () => {
         const blocked = await request(moduleApp).post('/abc/results').set(bearer(t)).send({});
         expect(blocked.statusCode).toBe(403);
         expect(blocked.body.error).toMatch(/read-only/i);
+        // both fields, so no screen prints "undefined" for the one it expected
+        expect(blocked.body.message).toBe(blocked.body.error);
         const real = await request(moduleApp).post('/abc/results').set(bearer(realToken(1))).send({});
         expect(real.statusCode).toBe(200);
     });

@@ -1,5 +1,5 @@
 import React, { createContext, useContext, useEffect, useMemo, useState, useCallback } from 'react';
-import api, { startViewAs as clientStartViewAs, stopViewAs as clientStopViewAs } from '../api/client';
+import api, { startViewAs as clientStartViewAs, stopViewAs as clientStopViewAs, setViewAsLabel } from '../api/client';
 import { ACCESS_TOKEN_KEY, REFRESH_TOKEN_KEY, USER_DATA_KEY } from '../config/storageKeys';
 import { resetModules } from '../config/modules';
 
@@ -108,7 +108,12 @@ export function AuthProvider({ children }) {
       if (seq !== viewAsSeq.current) return;
       const me = await api.get('/auth/me');
       if (seq !== viewAsSeq.current) return;
-      setViewedUserData({ user: me.data?.user || null, roles: Array.isArray(me.data?.roles) ? me.data.roles : [] });
+      const viewedUser = me.data?.user || null;
+      // What the orange bar and every "read-only" message call the preview: who or what is being viewed.
+      setViewAsLabel(spec.role
+        ? `role ${spec.role}`
+        : [[viewedUser?.first_name, viewedUser?.last_name].filter(Boolean).join(' ') || viewedUser?.username, viewedUser?.email && `(${viewedUser.email})`].filter(Boolean).join(' '));
+      setViewedUserData({ user: viewedUser, roles: Array.isArray(me.data?.roles) ? me.data.roles : [] });
       resetModules();
     } catch (err) {
       if (seq !== viewAsSeq.current) return;
@@ -160,6 +165,7 @@ export function AuthProvider({ children }) {
     userData: viewAs && viewedUserData ? viewedUserData : userData,
     realUserData: userData,
     viewAs,
+    viewAsReady: !!(viewAs && viewedUserData),
     startViewAs,
     stopViewAs,
     setUserData: persistUserData,

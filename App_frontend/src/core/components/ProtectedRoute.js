@@ -8,7 +8,8 @@ const ForceMfaSetup = lazy(() => import('../ForceMfaSetup.js'));
 const ProtectedRoute = () => {
   const location = useLocation();
   const navigate = useNavigate();
-  const { isAuthenticated, userData, logout } = useAuth();
+  // The MFA gate is about the person actually logged in, never about whoever a developer is previewing.
+  const { isAuthenticated, realUserData: userData, logout } = useAuth();
   const [deploymentMode, setDeploymentMode] = useState(null);
 
   // Fetched (not read via getConfigSync's default-to-'standard' shortcut) because a

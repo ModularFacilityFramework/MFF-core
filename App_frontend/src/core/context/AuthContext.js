@@ -1,5 +1,5 @@
 import React, { createContext, useContext, useEffect, useMemo, useState, useCallback } from 'react';
-import api from '../api/client';
+import api, { startViewAs as clientStartViewAs, stopViewAs as clientStopViewAs } from '../api/client';
 import { ACCESS_TOKEN_KEY, REFRESH_TOKEN_KEY, USER_DATA_KEY } from '../config/storageKeys';
 import { resetModules } from '../config/modules';
 
@@ -15,6 +15,14 @@ export function AuthProvider({ children }) {
   });
   // True only after profile is confirmed from server in this runtime (avoids using stale cached user)
   const [profileHydrated, setProfileHydrated] = useState(false);
+
+  // Developer "view as" (see api/client.js): the selection, and the profile the server returns for it.
+  // `userData` handed to the rest of the app is the VIEWED identity while previewing, so every screen
+  // (tabs, modules calling useAuth(), admin sections) renders from the same facts the server answers
+  // with; `realUserData` is always the logged-in person (needed for the MFA gate and the controls).
+  const [viewAs, setViewAs] = useState(null);           // { role } | { userId } | null
+  const [viewedUserData, setViewedUserData] = useState(null);
+  const viewAsSeq = React.useRef(0);
 
   // Persist access token in localStorage
   const persistAccessToken = useCallback((token) => {
@@ -84,7 +92,39 @@ export function AuthProvider({ children }) {
     resetModules();
   }, [persistAccessToken, persistRefreshToken, persistUserData]);
 
+  const stopViewAs = useCallback(() => {
+    viewAsSeq.current += 1;
+    clientStopViewAs();
+    setViewAs(null);
+    setViewedUserData(null);
+    resetModules();
+  }, []);
+
+  const startViewAs = useCallback(async (spec) => {
+    const seq = ++viewAsSeq.current;
+    setViewAs(spec);
+    try {
+      await clientStartViewAs(spec);
+      if (seq !== viewAsSeq.current) return;
+      const me = await api.get('/auth/me');
+      if (seq !== viewAsSeq.current) return;
+      setViewedUserData({ user: me.data?.user || null, roles: Array.isArray(me.data?.roles) ? me.data.roles : [] });
+      resetModules();
+    } catch (err) {
+      if (seq !== viewAsSeq.current) return;
+      console.error('[AuthContext] Could not view as', spec, err?.response?.data?.message || err?.message);
+      clientStopViewAs();
+      setViewAs(null);
+      setViewedUserData(null);
+      resetModules();
+    }
+  }, []);
+
   const logout = useCallback(async () => {
+    viewAsSeq.current += 1;
+    clientStopViewAs();
+    setViewAs(null);
+    setViewedUserData(null);
     try {
       const rt = localStorage.getItem(REFRESH_TOKEN_KEY);
       if (rt) {
@@ -109,7 +149,7 @@ export function AuthProvider({ children }) {
   // user's own record server-side but isn't reflected in the cached profile yet
   // (e.g. completing mandatory MFA enrollment sets totp_enabled).
   const refreshProfile = useCallback(async () => {
-    const me = await api.get('/auth/me');
+    const me = await api.get('/auth/me', { __realToken: true });
     const roles = Array.isArray(me.data?.roles) ? me.data.roles : [];
     persistUserData({ user: me.data?.user || null, roles });
   }, [persistUserData]);
@@ -117,7 +157,11 @@ export function AuthProvider({ children }) {
   const value = useMemo(() => ({
     accessToken,
     refreshToken,
-    userData,
+    userData: viewAs && viewedUserData ? viewedUserData : userData,
+    realUserData: userData,
+    viewAs,
+    startViewAs,
+    stopViewAs,
     setUserData: persistUserData,
     isAuthenticated: !!accessToken,
     profileHydrated,
@@ -126,7 +170,7 @@ export function AuthProvider({ children }) {
     logout,
     setTokens,
     refreshProfile,
-  }), [accessToken, refreshToken, userData, persistUserData, login, finalizeLogin, logout, setTokens, profileHydrated, refreshProfile]);
+  }), [accessToken, refreshToken, userData, viewAs, viewedUserData, startViewAs, stopViewAs, persistUserData, login, finalizeLogin, logout, setTokens, profileHydrated, refreshProfile]);
 
   // Sync hydration flag to window for components that need a non-hook check
   useEffect(() => {
@@ -141,7 +185,7 @@ export function AuthProvider({ children }) {
       if (!accessToken) return;
       try {
         // Hydrating user from /auth/me
-        const res = await api.get('/auth/me');
+        const res = await api.get('/auth/me', { __realToken: true });
         if (cancelled) return;
         const roles = Array.isArray(res.data?.roles) ? res.data.roles : [];
         persistUserData({ user: res.data?.user || null, roles });

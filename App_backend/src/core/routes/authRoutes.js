@@ -6,7 +6,7 @@ const pool = require('../config/database');
 const { sendEmail, sendLocalMail } = require('../services/emailService');
 const config = require('../config/app');
 const { signAccessToken, signRefreshToken, verifyRefreshToken } = require('../services/jwtService');
-const { authenticateToken } = require('../middleware/auth');
+const { authenticateToken, VIEW_AS_REAL_ROLE } = require('../middleware/auth');
 const { signMfaSetupToken } = require('../setup/routes/mfaRoutes');
 const { ensureDefaultRole } = require('../services/rolesService');
 const { loginUrl, usersAdminUrl, escapeHtml: esc, linkHtml, linkText } = require('../utils/emailLinks');
@@ -474,6 +474,47 @@ router.get('/me', authenticateToken, async (req, res) => {
     // eslint-disable-next-line no-console
     console.error('auth/me error:', err && err.message ? err.message : err);
     res.status(500).json({ success: false, message: 'Failed to load profile' });
+  }
+});
+
+/**
+ * @route POST /view-as
+ * @desc Developer tool: mint a short-lived access token that makes every API call behave exactly
+ *       as if the chosen user (body.userId) or role (body.role) had logged in. The token is used in
+ *       place of the developer's own for the length of the preview; see middleware/auth.js. Read-only.
+ * @access Developers only (the real developer role, never the superuser bypass)
+ */
+router.post('/view-as', authenticateToken, async (req, res) => {
+  if (req.user.viewAs || !(req.user.roles || []).includes(VIEW_AS_REAL_ROLE)) {
+    return res.status(403).json({ success: false, message: 'Only a developer can view as another user or role' });
+  }
+  const { userId, role } = req.body || {};
+  const hasUser = userId !== undefined && userId !== null && userId !== '';
+  const hasRole = typeof role === 'string' && role !== '';
+  if (hasUser === hasRole) {
+    return res.status(400).json({ success: false, message: 'Send exactly one of userId or role' });
+  }
+  let conn;
+  try {
+    conn = await pool.getConnection();
+    let claim;
+    if (hasUser) {
+      const id = Number(userId);
+      const rows = Number.isInteger(id) ? await conn.query('SELECT id FROM setup_users WHERE id = ? LIMIT 1', [id]) : [];
+      if (!rows.length) return res.status(404).json({ success: false, message: 'User not found' });
+      claim = { userId: id };
+    } else {
+      const rows = await conn.query('SELECT id FROM setup_roles WHERE role = ? LIMIT 1', [role]);
+      if (!rows.length) return res.status(404).json({ success: false, message: 'Role not found' });
+      claim = { role };
+    }
+    const accessToken = signAccessToken({ sub: req.user.id, username: req.user.username, viewAs: claim });
+    res.json({ success: true, accessToken });
+  } catch (err) {
+    console.error('auth/view-as error:', err && err.message ? err.message : err);
+    res.status(500).json({ success: false, message: 'Failed to start view-as' });
+  } finally {
+    if (conn) { try { conn.release(); } catch (_) {} }
   }
 });
 

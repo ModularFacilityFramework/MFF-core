@@ -2,10 +2,42 @@ const pool = require('../config/database');
 const { verifyAccessToken } = require('../services/jwtService');
 const config = require('../config/app');
 
+// "View as" (developer tool): a developer can ask POST /auth/view-as for an access token that
+// carries a `viewAs` claim ({userId} or {role}). Verifying such a token yields the identity of
+// that user (or of the real developer holding only that role), so EVERY check downstream -
+// GET /api/modules filtering, moduleAccessGate, requirePage, checkRole, page access, and a
+// token forwarded by coreApi.callModule - answers exactly as it does for that user's real login.
+// The real developer is still the token's `sub`; the claim only counts while that user holds the
+// developer role right now. A viewing identity is read-only (see SAFE_METHODS below).
+const VIEW_AS_REAL_ROLE = 'developer';
+const SAFE_METHODS = new Set(['GET', 'HEAD', 'OPTIONS']);
+
+async function queryIdentity(conn, userId) {
+    const rows = await conn.query(
+        `SELECT u.username, u.email, u.group_id, r.role
+         FROM setup_users u
+         LEFT JOIN setup_user_roles ur ON ur.user_id = u.id
+         LEFT JOIN setup_roles r ON r.id = ur.role_id
+         WHERE u.id = ?`,
+        [userId]
+    );
+    return rows;
+}
+
+const identityFrom = (id, username, rows) => ({
+    id,
+    username,
+    email: rows[0] ? rows[0].email : null,
+    // The user's single group (setup_users.group_id) - what per-group module
+    // access (moduleAccessService.js) is checked against.
+    group_id: rows[0] ? rows[0].group_id : null,
+    roles: rows.filter(r => r.role).map(r => r.role)
+});
+
 /**
- * Verifies an access token and attaches req.user = { id, username, email, roles }.
+ * Verifies an access token and returns req.user = { id, username, email, group_id, roles }.
  * This is the single source of truth for the requesting user's identity/roles for
- * the rest of the request — no other code should re-query setup_users/user_roles
+ * the rest of the request - no other code should re-query setup_users/user_roles
  * for req.user.id. Every module gets this for free via coreApi.authenticateToken,
  * so a module never needs its own lookup just to know who's calling.
  */
@@ -14,23 +46,26 @@ async function loadUserFromToken(token) {
     let conn;
     try {
         conn = await pool.getConnection();
-        const rows = await conn.query(
-            `SELECT u.email, u.group_id, r.role
-             FROM setup_users u
-             LEFT JOIN setup_user_roles ur ON ur.user_id = u.id
-             LEFT JOIN setup_roles r ON r.id = ur.role_id
-             WHERE u.id = ?`,
-            [payload.sub]
-        );
-        return {
-            id: payload.sub,
-            username: payload.username,
-            email: rows[0] ? rows[0].email : null,
-            // The user's single group (setup_users.group_id) - what per-group module
-            // access (moduleAccessService.js) is checked against.
-            group_id: rows[0] ? rows[0].group_id : null,
-            roles: rows.filter(r => r.role).map(r => r.role)
-        };
+        const rows = await queryIdentity(conn, payload.sub);
+        const real = identityFrom(payload.sub, payload.username, rows);
+        const claim = payload.viewAs;
+        if (!claim) return real;
+
+        // View-as token: only ever honoured for someone who is a developer right now.
+        if (!real.roles.includes(VIEW_AS_REAL_ROLE)) throw new Error('view-as not permitted');
+        const viewAs = { realUserId: real.id, realUsername: real.username };
+        if (claim.userId !== undefined && claim.userId !== null) {
+            const viewedRows = await queryIdentity(conn, claim.userId);
+            if (!viewedRows.length) throw new Error('view-as user no longer exists');
+            const viewed = identityFrom(Number(claim.userId), viewedRows[0].username, viewedRows);
+            return { ...viewed, viewAs: { ...viewAs, mode: 'user' } };
+        }
+        if (typeof claim.role === 'string' && claim.role) {
+            // A role has no user behind it: keep the developer's own id (data routes need one)
+            // but nothing granted to that user or their group may count, only the role itself.
+            return { ...real, group_id: null, roles: [claim.role], viewAsRoleOnly: true, viewAs: { ...viewAs, mode: 'role', role: claim.role } };
+        }
+        throw new Error('invalid view-as claim');
     } finally {
         if (conn) conn.release();
     }
@@ -46,6 +81,10 @@ async function authenticateWithToken(token, req, res, next) {
         user = await loadUserFromToken(token);
     } catch (err) {
         return res.status(401).json({ error: 'Invalid or expired token' });
+    }
+    // Viewing as someone else is for looking, never for changing their data.
+    if (user.viewAs && !SAFE_METHODS.has(req.method)) {
+        return res.status(403).json({ error: 'Read-only while viewing as another user or role' });
     }
     req.user = user;
     next();
@@ -123,6 +162,7 @@ const checkRole = (allowedRoles) => {
 };
 
 module.exports = {
+    VIEW_AS_REAL_ROLE,
     authenticateToken,
     authenticateTokenFromHeaderOrQuery,
     authenticateTokenOptional,

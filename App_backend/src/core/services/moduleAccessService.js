@@ -119,7 +119,8 @@ function createModuleAccessService(deps = {}) {
         if (!hasGrants(rules)) return openByDefault ? true : (!!user && isPrivileged(user));
         if (!user) return false;
         if (isPrivileged(user)) return true;
-        if (rules.users.has(Number(user.id))) return true;
+        // "View as role" has no user behind it: a grant made to the developer personally must not count.
+        if (!user.viewAsRoleOnly && rules.users.has(Number(user.id))) return true;
         if (((user.roles) || []).some((r) => rules.roles.has(r))) return true;
         if (user.group_id !== null && user.group_id !== undefined && rules.groups.has(Number(user.group_id))) return true;
         return false;

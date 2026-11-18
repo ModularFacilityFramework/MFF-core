@@ -94,13 +94,42 @@ function flushQueue(error, token) {
 /** Axios instance - baseURL is set dynamically in request interceptor */
 const api = axios.create();
 
+// "View as" (developer tool). While a developer is viewing as a user or role, every request carries a
+// token the backend minted for exactly that (POST /auth/view-as), so the server answers as that user
+// would be answered after a real login - module list, page grants, 403/404s, all of it. Held in memory
+// only: a reload always returns to the developer's own view. The developer's real token stays in
+// localStorage untouched and is used only to mint (config.__realToken) and to renew the preview.
+let viewAsSpec = null;   // { userId } | { role } | null
+let viewAsToken = null;
+
+export function getViewAsSpec() { return viewAsSpec; }
+
+/** The token requests currently go out with: the view-as token while previewing, else the developer's/user's own. */
+export function getEffectiveToken() {
+  return viewAsToken || localStorage.getItem(ACCESS_TOKEN_KEY);
+}
+
+/** Start sending every request as `spec` ({ userId } or { role }). Throws if the server refuses. */
+export async function startViewAs(spec) {
+  const res = await api.post('/auth/view-as', spec, { __realToken: true });
+  if (!res.data?.accessToken) throw new Error('View-as token missing from response');
+  viewAsSpec = spec;
+  viewAsToken = res.data.accessToken;
+}
+
+/** Back to the user's own identity. */
+export function stopViewAs() {
+  viewAsSpec = null;
+  viewAsToken = null;
+}
+
 api.interceptors.request.use((config) => {
   // Set baseURL dynamically from runtime config
   const baseURL = getBaseURL();
   config.baseURL = baseURL;
 
-  // Attach Authorization header from localStorage
-  const token = localStorage.getItem(ACCESS_TOKEN_KEY);
+  // Attach Authorization header: the view-as token while previewing (never for a call that needs the real one)
+  const token = config.__realToken ? localStorage.getItem(ACCESS_TOKEN_KEY) : getEffectiveToken();
   if (token) {
     config.headers = config.headers || {};
     config.headers.Authorization = `Bearer ${token}`;
@@ -153,10 +182,10 @@ api.interceptors.response.use(
       }
 
       if (isRefreshing) {
-        return queueUntilRefreshed((newToken) => {
+        return queueUntilRefreshed((tokens) => {
           const retry = { ...config, __isRetry: true };
           retry.headers = retry.headers || {};
-          retry.headers.Authorization = `Bearer ${newToken}`;
+          retry.headers.Authorization = `Bearer ${config.__realToken ? tokens.real : tokens.effective}`;
           return api.request(retry);
         });
       }
@@ -170,10 +199,20 @@ api.interceptors.response.use(
           localStorage.setItem(ACCESS_TOKEN_KEY, accessToken);
         }
         if (newRt) localStorage.setItem(REFRESH_TOKEN_KEY, newRt);
-        flushQueue(null, accessToken);
+        // Previewing as someone else: the view-as token expired with the real one, so mint a fresh one
+        // from the renewed real token and carry on as that user (the preview must not silently turn
+        // back into the developer's own view mid-session).
+        let effective = accessToken;
+        if (viewAsSpec && accessToken) {
+          const minted = await axios.post(`${baseURL}/auth/view-as`, viewAsSpec, { headers: { Authorization: `Bearer ${accessToken}` } });
+          viewAsToken = minted.data?.accessToken || null;
+          if (viewAsToken) effective = viewAsToken;
+        }
+        const tokens = { real: accessToken, effective };
+        flushQueue(null, tokens);
         const retry = { ...config, __isRetry: true };
         retry.headers = retry.headers || {};
-        retry.headers.Authorization = `Bearer ${accessToken}`;
+        retry.headers.Authorization = `Bearer ${config.__realToken ? tokens.real : tokens.effective}`;
         return api.request(retry);
       } catch (e) {
         flushQueue(e);
@@ -213,7 +252,7 @@ export function buildFileUrl(pathOrFilename) {
   const s = String(pathOrFilename).trim();
   if (!s || /^https?:\/\//i.test(s)) return s;
   const filename = s.split('/').pop();
-  const token = localStorage.getItem(ACCESS_TOKEN_KEY);
+  const token = getEffectiveToken();
   const base = getBaseURL();
   return `${base}/files/${filename}${token ? `?token=${encodeURIComponent(token)}` : ''}`;
 }

@@ -3,6 +3,7 @@ import { Outlet } from 'react-router-dom';
 import api, { buildPublicAssetUrl } from '../api/client';
 import Sidebar from './Sidebar.js';
 import { getConfig } from '../config/appConfig';
+import { useAuth } from '../context/AuthContext';
 import { getModules, onModulesChanged } from '../config/modules';
 import { nsKey } from '../config/storageKeys';
 import AnnouncementBanner from './AnnouncementBanner';
@@ -35,11 +36,14 @@ function Layout({ userData, onLogout }) {
     // "module tabs not loaded yet" apart from "this user has no such module".
     const [modulesLoaded, setModulesLoaded] = useState(false);
 
-    // Developer mode state - lives here (not Sidebar) because accessiblePages
-    // below needs it too, and Sidebar/Outlet content are now siblings, not
-    // parent/child, so it has to live at the level that's their common parent.
-    const [viewAsRole, setViewAsRole] = useState('');
-    const [viewAsUser, setViewAsUser] = useState('');
+    // Developer "view as": the selection lives in AuthContext (api/client.js makes every request go out as
+    // the chosen user/role, and `userData` here is already that viewed identity). Layout only offers the
+    // controls, and only to the person who really is a developer - never to whoever is being previewed.
+    const { realUserData, viewAs, startViewAs, stopViewAs } = useAuth();
+    const viewAsRole = viewAs?.role || '';
+    const viewAsUser = viewAs?.userId !== undefined ? String(viewAs.userId) : '';
+    const setViewAsRole = (role) => (role ? startViewAs({ role }) : stopViewAs());
+    const setViewAsUser = (id) => (id ? startViewAs({ userId: Number(id) }) : stopViewAs());
     const [allUsers, setAllUsers] = useState([]);
     const [availableRoles, setAvailableRoles] = useState([]);
     // Facility-wide header logo - hydrated from GET /app-branding below, not from this
@@ -49,9 +53,12 @@ function Layout({ userData, onLogout }) {
     // themselves.
     const [facultyLogoUrl, setFacultyLogoUrl] = useState(() => normalizePath(localStorage.getItem(nsKey('facultyLogo'))));
 
-    const isDeveloper = userData?.roles?.some(role =>
+    const hasDeveloperRole = (data) => !!data?.roles?.some(role =>
         (typeof role === 'string' ? role : role.role) === 'developer'
     );
+    // Who is actually logged in (controls) vs. who the screen is currently showing (everything else).
+    const isRealDeveloper = hasDeveloperRole(realUserData || userData);
+    const isDeveloper = hasDeveloperRole(userData);
 
     // Fetch app configuration
     useEffect(() => {
@@ -158,25 +165,16 @@ function Layout({ userData, onLogout }) {
         return () => { window.removeEventListener('focus', onFocus); unsubscribe(); };
     }, [loggedInUserId]);
 
-    // Fetch accessible pages (re-fetch when developer mode changes)
+    // Fetch accessible pages (re-fetch when the viewed identity changes). Roles come from `userData`, which
+    // is the previewed user/role while a developer is viewing as one - the same roles the server now
+    // evaluates for every request, so this can never drift from a real login of that user.
     useEffect(() => {
         const fetchAccessiblePages = async () => {
             try {
                 const res = await api.get('/page-access');
                 if (res.data.success) {
                     const allPages = res.data.pages || [];
-
-                    let rolesToCheck = [];
-                    if (viewAsUser && isDeveloper) {
-                        const selectedUser = allUsers.find(u => u.id === parseInt(viewAsUser));
-                        if (selectedUser && selectedUser.roles) {
-                            rolesToCheck = selectedUser.roles.map(r => typeof r === 'string' ? r : r.role);
-                        }
-                    } else if (viewAsRole && isDeveloper) {
-                        rolesToCheck = [viewAsRole];
-                    } else {
-                        rolesToCheck = (userData?.roles || []).map(r => typeof r === 'string' ? r : r.role);
-                    }
+                    const rolesToCheck = (userData?.roles || []).map(r => typeof r === 'string' ? r : r.role);
 
                     // developer/administrator/SUPERUSER_ROLE always see everything, same
                     // bypass the backend itself applies (GET /page-access/check,
@@ -189,7 +187,7 @@ function Layout({ userData, onLogout }) {
                     allPages.forEach(page => {
                         if (!page.is_enabled) {
                             pageMap[page.page_key] = false;
-                        } else if (isBypassed && !viewAsRole && !viewAsUser) {
+                        } else if (isBypassed) {
                             pageMap[page.page_key] = true;
                         } else if (!page.allowed_roles) {
                             pageMap[page.page_key] = true;
@@ -206,17 +204,18 @@ function Layout({ userData, onLogout }) {
             }
         };
         fetchAccessiblePages();
-    }, [viewAsRole, viewAsUser, userData, isDeveloper, allUsers]);
+    }, [userData]);
 
     // Fetch all users and roles for developer mode
     useEffect(() => {
-        if (isDeveloper) {
+        if (isRealDeveloper) {
             const fetchUsersAndRoles = async () => {
                 try {
-                    const usersRes = await api.get('/users');
+                    // always as the real developer, even if a preview is already running
+                    const usersRes = await api.get('/users', { __realToken: true });
                     setAllUsers(usersRes.data || []);
 
-                    const rolesRes = await api.get('/files/available-roles');
+                    const rolesRes = await api.get('/files/available-roles', { __realToken: true });
                     if (rolesRes.data.success) {
                         setAvailableRoles(rolesRes.data.roles || []);
                     }
@@ -226,7 +225,7 @@ function Layout({ userData, onLogout }) {
             };
             fetchUsersAndRoles();
         }
-    }, [isDeveloper]);
+    }, [isRealDeveloper]);
 
     return (
         <div className={styles.appRoot}>
@@ -315,7 +314,7 @@ function Layout({ userData, onLogout }) {
                 {/* User Panel - Left Side */}
                 <Sidebar
                     userData={userData}
-                    isDeveloper={isDeveloper}
+                    isDeveloper={isRealDeveloper}
                     activeModules={activeModules}
                     viewAsRole={viewAsRole}
                     setViewAsRole={setViewAsRole}

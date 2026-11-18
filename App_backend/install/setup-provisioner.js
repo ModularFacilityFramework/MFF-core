@@ -12,6 +12,7 @@
 // provisioner gets EXECUTE on it - no broad privilege, nothing per module.
 // Idempotent; ends with a self-test that proves it works on this MariaDB.
 const { spawnSync } = require('child_process');
+const { GRANT_PROCEDURE_SQL } = require('../src/core/services/provisionerService');
 
 const IDENT = /^[A-Za-z0-9_.-]+$/;
 const HOST = /^[A-Za-z0-9._:-]+$/;
@@ -41,20 +42,7 @@ function buildSetupSql({ user, password, hosts }) {
 CREATE DATABASE IF NOT EXISTS \`mff_provisioning\`;
 DROP PROCEDURE IF EXISTS \`mff_provisioning\`.\`grant_module_db\`;
 DELIMITER $$
-CREATE PROCEDURE \`mff_provisioning\`.\`grant_module_db\`(IN p_db VARCHAR(64), IN p_host VARCHAR(255))
-SQL SECURITY DEFINER
-BEGIN
-  IF p_db NOT REGEXP '^mff_module_[a-z][a-z0-9_]*$' OR CHAR_LENGTH(p_db) > 32 THEN
-    SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'grant_module_db: database name must be mff_module_<id>';
-  END IF;
-  IF p_host NOT REGEXP '^[A-Za-z0-9._:-]+$' THEN
-    SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'grant_module_db: invalid host';
-  END IF;
-  SET @mff_grant_sql = CONCAT('GRANT ALL PRIVILEGES ON \`', p_db, '\`.* TO \`', p_db, '\`@\`', p_host, '\`');
-  PREPARE mff_grant_stmt FROM @mff_grant_sql;
-  EXECUTE mff_grant_stmt;
-  DEALLOCATE PREPARE mff_grant_stmt;
-END$$
+${GRANT_PROCEDURE_SQL}$$
 DELIMITER ;
 ${accounts.map((a) => `CREATE USER IF NOT EXISTS ${a} IDENTIFIED BY '${password}';`).join('\n')}
 ${accounts.map((a) => `GRANT EXECUTE ON PROCEDURE \`mff_provisioning\`.\`grant_module_db\` TO ${a};`).join('\n')}

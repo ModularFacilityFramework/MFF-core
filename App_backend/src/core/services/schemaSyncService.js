@@ -6,6 +6,7 @@
 const crypto = require('crypto');
 const mariadb = require('mariadb');
 const dbOps = require('./dbOpsService');
+const provisionerService = require('./provisionerService');
 
 // Always prefixed mff_module_ so the throwaway reference database satisfies the
 // exact `mff_module_%` wildcard DB_PROVISION_USER is already granted on - no new
@@ -25,19 +26,9 @@ function refDbNameFor(prefix) {
  * @returns {Promise<{columnsAdded: Array, columnsSkipped: Array, errors: Array}>}
  */
 async function applySchema({ dbConfig, schemaPath, refDbNamePrefix }) {
-    const provisionerCreds = {
-        host: dbConfig.host,
-        user: process.env.DB_PROVISION_USER,
-        password: process.env.DB_PROVISION_PASSWORD
-    };
-    if (!provisionerCreds.user || !provisionerCreds.password) {
-        throw new Error(
-            'DB_PROVISION_USER/DB_PROVISION_PASSWORD are not set in App_backend/.env - required to compute a ' +
-            'schema diff (a throwaway reference database is created under this account so MariaDB itself ' +
-            'resolves every column definition, rather than this codebase parsing schema.sql as text). ' +
-            'See docs/MFF-Core_module-database-provisioning.md.'
-        );
-    }
+    // Repairs/creates the provisioner account from inside the app if this deployment lacks it (see provisionerService.js).
+    const prov = await provisionerService.ensureProvisioner();
+    const provisionerCreds = { host: dbConfig.host, user: prov.user, password: prov.password };
 
     // Step 1: safe, pre-existing behavior - creates any genuinely new tables
     // against the live target. CREATE TABLE IF NOT EXISTS only, unchanged.

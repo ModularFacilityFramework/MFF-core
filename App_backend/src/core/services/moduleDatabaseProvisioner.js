@@ -35,6 +35,7 @@ const mariadb = require('mariadb');
 const dbOps = require('./dbOpsService');
 const schemaSyncService = require('./schemaSyncService');
 const coreEnv = require('./coreEnvService');
+const provisionerService = require('./provisionerService');
 
 const MODULE_ID_PATTERN = /^[a-z][a-z0-9_]*$/;
 // mff_module_ is 11 chars; 32 total keeps the derived name safe even on
@@ -111,36 +112,13 @@ function removeModuleDbCredentialsFromCoreEnv(moduleId) {
 // file for what it does and why.
 
 async function provisionFresh({ moduleId, dbName, dbUser, dbHost, schemaPath }) {
-    const adminUser = process.env.DB_PROVISION_USER;
-    const adminPassword = process.env.DB_PROVISION_PASSWORD;
-    if (!adminUser || !adminPassword) {
-        throw new Error(
-            'DB_PROVISION_USER/DB_PROVISION_PASSWORD are not set in App_backend/.env - required to provision a ' +
-            'module database. See docs/MFF-Core_module-database-provisioning.md.'
-        );
-    }
-
-    const adminConn = await dbOps.connectAsProvisioner(dbHost, adminUser, adminPassword);
+    // The provisioner account repairs/creates itself from inside the app when this deployment is missing it or one of
+    // its grants (see provisionerService.js) - there is no manual server step in front of Install/Update.
+    const prov = await provisionerService.ensureProvisioner();
+    const adminConn = await dbOps.connectAsProvisioner(dbHost, prov.user, prov.password);
     let createdDb = false;
     let createdUser = false;
     try {
-        // Pre-flight, before anything is created: the grant procedure that
-        // install/setup-provisioner.js defines once per deployment. MariaDB
-        // won't let this account re-grant on a specific database via its
-        // wildcard grant, so granting goes through that procedure instead -
-        // see docs/MFF-Core_module-database-provisioning.md.
-        const procRows = await adminConn.query(
-            "SELECT 1 FROM information_schema.ROUTINES WHERE ROUTINE_SCHEMA = 'mff_provisioning' " +
-            "AND ROUTINE_NAME = 'grant_module_db' AND ROUTINE_TYPE = 'PROCEDURE'"
-        );
-        if (procRows.length === 0) {
-            throw new Error(
-                "This deployment's module provisioner has not been set up yet (or '" + adminUser + "' cannot " +
-                "execute its grant procedure). Run once, on the server: cd App_backend/install && node " +
-                "setup-provisioner.js - nothing was created. See docs/MFF-Core_module-database-provisioning.md."
-            );
-        }
-
         const rows = await adminConn.query(
             'SELECT SCHEMA_NAME FROM information_schema.SCHEMATA WHERE SCHEMA_NAME = ?',
             [dbName]
@@ -164,7 +142,7 @@ async function provisionFresh({ moduleId, dbName, dbUser, dbHost, schemaPath }) 
         createdDb = true;
         await adminConn.query(`CREATE USER '${dbUser}'@'${dbHost}' IDENTIFIED BY '${password}'`);
         createdUser = true;
-        await adminConn.query('CALL mff_provisioning.grant_module_db(?, ?)', [dbName, dbHost]);
+        await provisionerService.grantModuleDb(adminConn, prov.executor, dbName, dbHost);
         // No FLUSH PRIVILEGES: CREATE USER/GRANT apply immediately on their
         // own and it would need RELOAD, a broad, unrelated privilege.
 
@@ -203,15 +181,6 @@ async function provisionFresh({ moduleId, dbName, dbUser, dbHost, schemaPath }) 
 async function resetModuleDatabase(moduleId, moduleDir) {
     const { dbName, dbUser } = deriveNames(moduleId);
     const dbHost = process.env.DB_HOST || '127.0.0.1';
-    const adminUser = process.env.DB_PROVISION_USER;
-    const adminPassword = process.env.DB_PROVISION_PASSWORD;
-    if (!adminUser || !adminPassword) {
-        throw new Error(
-            'DB_PROVISION_USER/DB_PROVISION_PASSWORD are not set in App_backend/.env - required to reset a ' +
-            'module database. See docs/MFF-Core_module-database-provisioning.md.'
-        );
-    }
-
     let backupFile = null;
     const creds = readModuleDbCredentials(moduleId);
     if (creds) {
@@ -226,7 +195,8 @@ async function resetModuleDatabase(moduleId, moduleDir) {
         }
     }
 
-    const adminConn = await dbOps.connectAsProvisioner(dbHost, adminUser, adminPassword);
+    const prov = await provisionerService.ensureProvisioner();
+    const adminConn = await dbOps.connectAsProvisioner(dbHost, prov.user, prov.password);
     try {
         await adminConn.query(`DROP DATABASE IF EXISTS \`${dbName}\``);
         await adminConn.query(`DROP USER IF EXISTS '${dbUser}'@'${dbHost}'`);

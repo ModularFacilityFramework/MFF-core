@@ -41,6 +41,14 @@ export function getDashboardTabs() {
   return dashboardTabs;
 }
 
+// Dashboard tabs and sidebar entries are listed alphabetically by the label the user sees (case-insensitive,
+// accents and digits handled by localeCompare), not by registration order or `position`. Returns a new array.
+// A leading emoji/symbol is ignored so '🏠 Dashboard' sorts under D, like its text.
+const sortKey = (label) => String(label || '').replace(/^[^\p{L}\p{N}]+/u, '');
+export function sortByLabel(entries) {
+  return [...entries].sort((a, b) => sortKey(a.label).localeCompare(sortKey(b.label), undefined, { sensitivity: 'base', numeric: true }));
+}
+
 // Shared by Dashboard.js/Sidebar.js/App.js: a tab/menu-page entry with no pageKey is
 // always allowed (today's existing behavior, unchanged). One with a pageKey is allowed
 // only when the module's own per-user `pages` array (from GET /api/modules -

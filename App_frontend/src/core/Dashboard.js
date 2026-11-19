@@ -8,7 +8,7 @@ import Tickets from './Tickets.js';
 import Feedback from './Feedback.js';
 import AnnouncementsTab from './AnnouncementsTab.js';
 import { useRoles } from './hooks/useRoles';
-import { getDashboardTabs, isPageAllowed } from './moduleSlots';
+import { getDashboardTabs, isPageAllowed, sortByLabel } from './moduleSlots';
 import { nsKey } from './config/storageKeys';
 
 // Tab bar + tab content only - the persistent shell (header, sidebar) lives in
@@ -49,32 +49,15 @@ function Dashboard() {
         return !!mod && isPageAllowed(mod, tab.pageKey);
     });
 
-    // Core's own built-in tabs, published as data (not just JSX) so a module can order
-    // itself against them via `position` - WordPress add_menu_page()-style spacing
-    // (5, 10, 15) leaves gaps for a module to land in between. Combined with
-    // moduleTabs and sorted once for the tab bar below; unpositioned tabs default to
-    // Infinity so they keep sorting after every positioned tab, in registration
-    // order - i.e. exactly the old append-only behavior, unchanged unless a module
-    // opts in.
+    // Core's own built-in tabs plus the module tabs, listed alphabetically by their displayed label
+    // (moduleSlots.js sortByLabel). A module's `position` / MODULE_<ID>_DASHBOARD_POSITION no longer
+    // affects the order.
     const coreTabs = [
-        accessiblePages['setup'] !== false && { key: 'setup', label: 'Setup', position: 5 },
-        accessiblePages['support'] !== false && { key: 'support', label: 'Support', position: 10 },
-        canManageUsers && accessiblePages['users'] !== false && { key: 'users', label: 'Users & Groups', position: 15 }
+        accessiblePages['setup'] !== false && { key: 'setup', label: 'Setup' },
+        accessiblePages['support'] !== false && { key: 'support', label: 'Support' },
+        canManageUsers && accessiblePages['users'] !== false && { key: 'users', label: 'Users & Groups' }
     ].filter(Boolean);
-    // An admin's MODULE_<ID>_DASHBOARD_POSITION (App_backend/.env, read once at
-    // startup by moduleLoader.js, exposed per module in /api/modules as
-    // dashboardPosition) overrides whatever the module's own registerDashboardTab
-    // call hardcoded - an admin gets final say over tab order without needing the
-    // module's own source changed. Falls back to the module's own default, then
-    // Infinity (sorts last, registration order) if neither is set - unchanged
-    // behavior for a module that opts into neither.
-    const effectivePosition = (tab) => {
-        const adminOverride = activeModules.find(m => m.id === tab.moduleId)?.dashboardPosition;
-        return adminOverride ?? tab.position ?? Infinity;
-    };
-    const allTabs = [...coreTabs, ...moduleTabs].sort(
-        (a, b) => effectivePosition(a) - effectivePosition(b)
-    );
+    const allTabs = sortByLabel([...coreTabs, ...moduleTabs]);
 
     // A remembered / ?tab= module tab this user has no access to (never granted, or
     // revoked since last visit) quietly falls back to the first tab they do have -

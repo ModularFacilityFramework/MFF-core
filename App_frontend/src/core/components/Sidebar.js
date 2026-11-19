@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { useNavigate, useLocation } from 'react-router-dom';
 import api, { buildFileUrl } from '../api/client';
-import { getMenuPages, getDashboardTabs, isPageAllowed } from '../moduleSlots';
+import { getMenuPages, getDashboardTabs, isPageAllowed, sortByLabel } from '../moduleSlots';
 import { nsKey } from '../config/storageKeys';
 import styles from '../styles/Sidebar.module.css';
 
@@ -67,10 +67,13 @@ function Sidebar({ userData, isDeveloper, activeModules, viewAsRole, setViewAsRo
 
     const navEntries = [
         { key: 'dashboard', label: '🏠 Dashboard', path: '/dashboard', to: '/dashboard' },
-        ...dashboardTabShortcuts.map(tab => ({
-            key: `dashboard-tab-${tab.key}`, label: tab.label, path: '/dashboard', to: `/dashboard?tab=${encodeURIComponent(tab.key)}`
-        })),
-        ...menuPages.map(page => ({ key: page.key, label: page.label, path: page.path, to: page.path })),
+        // Everything after the fixed Dashboard entry is alphabetical by displayed label.
+        ...sortByLabel([
+            ...dashboardTabShortcuts.map(tab => ({
+                key: `dashboard-tab-${tab.key}`, label: tab.label, path: '/dashboard', to: `/dashboard?tab=${encodeURIComponent(tab.key)}`
+            })),
+            ...menuPages.map(page => ({ key: page.key, label: page.label, path: page.path, to: page.path })),
+        ]),
     ];
 
     return (

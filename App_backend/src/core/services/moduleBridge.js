@@ -11,6 +11,7 @@
 const { getModules } = require('./moduleRegistry');
 const config = require('../config/app');
 const { getLogger } = require('./logger');
+const { HEADER, createDelegation } = require('./moduleDelegation');
 
 const log = getLogger('moduleBridge');
 const DEFAULT_TIMEOUT_MS = 15000;
@@ -30,7 +31,11 @@ const DEFAULT_TIMEOUT_MS = 15000;
 // to whoever's looking, and asking someone to extract a live browser token
 // just to see a failure reason is a worse debugging path than reading the
 // backend's own log of exactly what it tried and what came back.
-async function callModule(token, moduleId, method, path, { params, body, timeoutMs = DEFAULT_TIMEOUT_MS } = {}) {
+// `caller` (set by core itself, never by a module: moduleLoader.js binds it to the calling module's own id) is
+// the module making the call. When that module declares `moduleId` in its manifest "requires", the request
+// carries a signed delegation (see moduleDelegation.js) so the target's module gate lets it through on behalf of
+// a user who may use the caller, even if that user has no grant on the target.
+async function callModule(token, moduleId, method, path, { params, body, timeoutMs = DEFAULT_TIMEOUT_MS, caller } = {}) {
     const target = getModules().find((m) => m.id === moduleId);
     if (!target || !target.mountPath) {
         const error = `Module '${moduleId}' is not installed/active`;
@@ -54,15 +59,22 @@ async function callModule(token, moduleId, method, path, { params, body, timeout
         }
     }
 
+    const headers = { Authorization: token.startsWith('Bearer ') ? token : `Bearer ${token}` };
+    if (caller) {
+        const callerEntry = getModules().find((m) => m.id === caller);
+        if (callerEntry && (callerEntry.requires || []).includes(moduleId)) {
+            headers[HEADER] = createDelegation({ caller, target: moduleId, authorization: headers.Authorization });
+        } else {
+            log.warn({ caller, moduleId, path }, `module '${caller}' calls '${moduleId}' but does not list it in manifest "requires" - the call is made as the user only (a user without access to '${moduleId}' is refused)`);
+        }
+    }
+
     const controller = new AbortController();
     const timeoutId = setTimeout(() => controller.abort(), timeoutMs);
     try {
         const res = await fetch(url, {
             method,
-            headers: {
-                Authorization: token.startsWith('Bearer ') ? token : `Bearer ${token}`,
-                ...(body !== undefined ? { 'Content-Type': 'application/json' } : {})
-            },
+            headers: { ...headers, ...(body !== undefined ? { 'Content-Type': 'application/json' } : {}) },
             body: body !== undefined ? JSON.stringify(body) : undefined,
             signal: controller.signal
         });

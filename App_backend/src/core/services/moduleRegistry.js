@@ -31,8 +31,14 @@ function registerModule({ id, label, version, requires, mountPath, dashboardPosi
   });
 }
 
+// Routes a module declares in module.manifest.json "publicRoutes" (see moduleAccessService.js). Kept apart from the
+// module entries so GET /api/modules (which spreads an entry) never lists them.
+const publicRoutes = new Map();
+function setPublicRoutes(id, routes) { publicRoutes.set(id, Array.isArray(routes) ? routes : []); }
+function getPublicRoutes(id) { return publicRoutes.get(id) || []; }
+
 function getModules() {
   return Array.from(modules.values());
 }
 
-module.exports = { registerModule, getModules };
+module.exports = { registerModule, getModules, setPublicRoutes, getPublicRoutes };

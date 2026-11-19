@@ -17,9 +17,30 @@
 // docs/MFF-Core_module-access.md.
 const pool = require('../config/database');
 const config = require('../config/app');
+const { HEADER: DELEGATION_HEADER, verifyDelegation } = require('./moduleDelegation');
 
 const ALWAYS_ALLOWED_ROLES = ['developer', 'administrator'];
 const FAILURE_RETRY_MS = 60 * 1000;
+
+// "/jobs/:id/report/:ticket/*" -> RegExp. ":name" = one segment, a trailing "*" / "*name" = one or more segments.
+function compilePublicPath(p) {
+    const parts = p.split('/').slice(1).map((seg, i, all) => {
+        if (seg.startsWith('*') && i === all.length - 1) return '.+';
+        if (seg.startsWith(':')) return '[^/]+';
+        return seg.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    });
+    return new RegExp(`^/${parts.join('/')}$`);
+}
+const publicCache = new Map();
+function isPublicRoute(routes, req) {
+    if (!routes || routes.length === 0 || (req.method !== 'GET' && req.method !== 'HEAD')) return false;
+    const reqPath = req.path;
+    return routes.some((r) => {
+        let re = publicCache.get(r.path);
+        if (!re) { re = compilePublicPath(r.path); publicCache.set(r.path, re); }
+        return re.test(reqPath);
+    });
+}
 
 function createModuleAccessService(deps = {}) {
     const now = deps.now || (() => Date.now());
@@ -39,6 +60,13 @@ function createModuleAccessService(deps = {}) {
         const mod = require('./moduleRegistry').getModules().find((m) => m.id === moduleId);
         return !!mod && (mod.declaredPages || []).some((p) => p.key === pageKey && p.openByDefault === true);
     });
+    // The modules a module declares in its manifest "requires" (startup snapshot, tests inject their own).
+    const getRequires = deps.getRequires || ((moduleId) => {
+        const mod = require('./moduleRegistry').getModules().find((m) => m.id === moduleId);
+        return mod ? (mod.requires || []) : [];
+    });
+    // Routes the module declared public in its manifest ("publicRoutes"): [{ method:'GET', path:'/jobs/:id/report/:ticket/*' }]
+    const getPublicRoutes = deps.getPublicRoutes || ((moduleId) => require('./moduleRegistry').getPublicRoutes(moduleId));
     const superuserRole = () => (deps.superuserRole !== undefined ? deps.superuserRole : config.superuserRole);
 
     let cache = null;          // Map<moduleId, { users:Set<number>, groups:Set<number>, roles:Set<string> }>
@@ -219,6 +247,9 @@ function createModuleAccessService(deps = {}) {
     function requirePage(moduleId, pageKeyOrKeys) {
         const pageKeys = Array.isArray(pageKeyOrKeys) ? pageKeyOrKeys : [pageKeyOrKeys];
         return async (req, res, next) => {
+            // A call another module made on this user's behalf (accepted by moduleAccessGate): the user's own page
+            // grants decide what the user can open, not what the calling module may use.
+            if (req.delegatedFrom) return next();
             try {
                 for (const pageKey of pageKeys) {
                     if (await canAccessPage(req.user, moduleId, pageKey)) return next();
@@ -339,12 +370,20 @@ function createModuleAccessService(deps = {}) {
     // without access gets 404 - not 403 - so the module simply does not exist for them. (A module with no
     // grants is developer/administrator only, so it is gated too.)
     function moduleAccessGate(moduleId, authenticate) {
-        return (req, res, next) => authenticate(req, res, async () => {
+        return (req, res, next) => (isPublicRoute(getPublicRoutes(moduleId), req) ? next() : authenticate(req, res, async () => {
             try {
+                // On behalf of a user by a module that DECLARES this one in "requires" (signed by core, see
+                // moduleDelegation.js): allowed when the user may use that calling module, whatever the user's
+                // own grant on this one. The user still cannot open this module directly.
+                const delegation = verifyDelegation((req.headers || {})[DELEGATION_HEADER], { target: moduleId, authorization: (req.headers || {}).authorization });
+                if (delegation && getRequires(delegation.caller).includes(moduleId) && await canAccess(req.user, delegation.caller)) {
+                    req.delegatedFrom = delegation.caller;
+                    return next();
+                }
                 if (await canAccess(req.user, moduleId)) return next();
             } catch (_) { /* fall through to 404 */ }
             return res.status(404).json({ error: 'Not found' });
-        });
+        }));
     }
 
     async function getGranted(moduleId) {

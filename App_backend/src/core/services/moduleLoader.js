@@ -24,6 +24,7 @@ const { registerModule } = require('./moduleRegistry');
 const { normalizeRequires } = require('./moduleManifestFetcher');
 const { getModuleConfig } = require('./moduleConfigService');
 const { moduleAccessGate, requirePage } = require('./moduleAccessService');
+const { setPublicRoutes } = require('./moduleRegistry');
 
 // module.manifest.json's optional "pages": [{ key, label, openByDefault? }, ...]. "openByDefault": true
 // means a page with no grants yet is usable by everyone with module access (default: false = locked to
@@ -32,6 +33,27 @@ const { moduleAccessGate, requirePage } = require('./moduleAccessService');
 // module, the same "a broken module must never break core" rule as everywhere else
 // in this file. Returns [] for a module that declares no pages at all (the common
 // case for most modules, and the whole reason this is optional).
+// module.manifest.json's optional "publicRoutes": [{ "method": "GET", "path": "/jobs/:id/report/:ticket/*" }].
+// The ONLY way a module route is reachable without a login: core's module gate lets exactly these requests through
+// untouched and the module must authenticate them itself (a signed link, a one-time ticket, ...). GET only (HEAD
+// follows GET); the path is relative to the module's mountPath, made of literal segments, ":name" segments and an
+// optional trailing "*" (or "*name") that matches one or more segments. Anything else is dropped with a warning.
+const PUBLIC_PATH = /^\/(?:[A-Za-z0-9._~-]+|:[A-Za-z_][A-Za-z0-9_]*)(?:\/(?:[A-Za-z0-9._~-]+|:[A-Za-z_][A-Za-z0-9_]*))*(?:\/\*[A-Za-z_]*)?$|^\/\*[A-Za-z_]*$/;
+function normalizePublicRoutes(list, moduleId) {
+  if (list === undefined) return [];
+  if (!Array.isArray(list)) {
+    console.warn(`Module '${moduleId}': manifest "publicRoutes" is present but not an array - ignoring it`);
+    return [];
+  }
+  const out = [];
+  for (const r of list) {
+    const ok = r && String(r.method || 'GET').toUpperCase() === 'GET' && typeof r.path === 'string' && PUBLIC_PATH.test(r.path) && !r.path.split('/').includes('..');
+    if (!ok) { console.warn(`Module '${moduleId}': dropped an invalid "publicRoutes" entry (GET only, simple path) - ${JSON.stringify(r)}`); continue; }
+    out.push({ method: 'GET', path: r.path });
+  }
+  return out;
+}
+
 function normalizePages(pages, moduleId) {
   if (pages === undefined) return [];
   if (!Array.isArray(pages)) {
@@ -113,6 +135,9 @@ function loadModules(app, coreApi) {
       const { router, moduleId, label } = register({
         ...coreApi,
         getModuleConfig: () => getModuleConfig(manifest.id),
+        // Bound to this module's own id: core, not the module, says who is calling, so only a module that lists the
+        // target in its manifest "requires" can act on behalf of its user there (see moduleDelegation.js).
+        callModule: (token, targetId, method, callPath, opts = {}) => coreApi.callModule(token, targetId, method, callPath, { ...opts, caller: manifest.id }),
         // Bound to this module's own id, same reasoning as getModuleConfig above -
         // a module calls coreApi.requirePage('run'), never requirePage(moduleId, 'run'),
         // so it structurally cannot gate a page in a module that isn't itself.
@@ -146,6 +171,7 @@ function loadModules(app, coreApi) {
         : null;
       const declaredPages = normalizePages(manifest.pages, moduleId);
       registerModule({ id: moduleId, label, version, requires, mountPath: manifest.mountPath, dashboardPosition, declaredPages });
+      setPublicRoutes(moduleId, normalizePublicRoutes(manifest.publicRoutes, moduleId));
       // Per-user/group access (setup_module_access, managed on Setup -> Preferences -> Modules):
       // the gate requires a login and answers 404 to anyone not granted the module (a module with
       // no grants is developer/administrator only). A module needs no code for this.
@@ -183,4 +209,4 @@ function getDeclaredPagesLive(moduleId, fallback) {
   }
 }
 
-module.exports = { loadModules, modulesDir, getDeclaredPagesLive, normalizePages };
+module.exports = { loadModules, modulesDir, getDeclaredPagesLive, normalizePages, normalizePublicRoutes };

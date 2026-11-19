@@ -73,6 +73,26 @@ function excludeModuleInCore(repoRoot, moduleId) {
     return addExclude(repoRoot, [rule]);
 }
 
+// Core, at every backend start: hide from core's git EVERY installed module folder (a folder under
+// App_frontend/src/core that core does not track - not only the ones touched by an Install/Update since the
+// per-module rule was introduced), and the Claude-file backups an earlier admin script left in checkouts.
+// Everything goes into .git/info/exclude (per clone, never tracked, never part of a diff). Returns what was added.
+const CLAUDE_BACKUP_PATTERNS = ['CLAUDE.md.bak-*', '.claude/*.bak-*'];
+function excludeInstalledModules(repoRoot, modulesDir) {
+    if (!isGitRepo(repoRoot) || !fs.existsSync(modulesDir)) return { modules: [], patterns: [] };
+    const rel = path.relative(repoRoot, modulesDir).split(path.sep).join('/');
+    const modules = [];
+    for (const entry of fs.readdirSync(modulesDir, { withFileTypes: true })) {
+        if (!entry.isDirectory() || !/^[a-z][a-z0-9_]*$/.test(entry.name)) continue;
+        const dir = `${rel}/${entry.name}`;
+        if (git(repoRoot, ['ls-files', '--', dir]).stdout.trim() !== '') continue;   // tracked by core itself (setup/, ...): never hide
+        if (isIgnored(repoRoot, `${dir}/`)) continue;
+        modules.push(entry.name);
+    }
+    const patterns = [...modules.map((m) => `${rel}/${m}/`), ...CLAUDE_BACKUP_PATTERNS];
+    return { modules, patterns: addExclude(repoRoot, patterns) };
+}
+
 // Core: an earlier Install appended `App_frontend/src/core/<id>/` lines to the tracked .gitignore, which blocks
 // `git pull`. When the ONLY difference from HEAD is such added lines, move them to .git/info/exclude (nothing is
 // lost - the folders stay ignored) and restore .gitignore. Anything else in the diff is a person's edit: left alone.
@@ -145,25 +165,76 @@ function installModuleDependencies(moduleDir, { run = (args, cwd) => spawnSync('
     return { mode: 'install-no-lock', warning: 'The module has no package-lock.json, so its dependency versions are not pinned. Its maintainer should commit one.' };
 }
 
-// What `git status --porcelain` says for the module folder and for core, with a plain-language message.
-function checkGitClean({ repoRoot, moduleDir }) {
-    const report = (dir) => {
+// Files the NEXT pull would add (HEAD..upstream), after a best-effort fetch (no prompt, 20 s cap). known=false when
+// there is no upstream or git cannot tell - then an untracked file is never reported as a clash.
+function incomingAdditions(dir, { fetch = true } = {}) {
+    if (!isGitRepo(dir)) return { known: false, paths: [] };
+    if (fetch) spawnSync('git', ['fetch', '--quiet'], { cwd: dir, encoding: 'utf8', timeout: 20000, env: { ...process.env, GIT_TERMINAL_PROMPT: '0' } });
+    const up = git(dir, ['rev-parse', '--abbrev-ref', '--symbolic-full-name', '@{u}']);
+    if (up.status !== 0) return { known: false, paths: [] };
+    const d = git(dir, ['diff', '--name-only', '--diff-filter=A', 'HEAD', '@{u}']);
+    if (d.status !== 0) return { known: false, paths: [] };
+    return { known: true, paths: d.stdout.split('\n').filter(Boolean) };
+}
+
+// The paths an untracked entry shares with the incoming additions. porcelain collapses an untracked folder to
+// "dir/", so for a folder only the added files that really exist locally count (an added file that is not there
+// does not stop the pull).
+const clashingPaths = (dir, entryPath, added) => (entryPath.endsWith('/')
+    ? added.filter((p) => p.startsWith(entryPath) && fs.existsSync(path.join(dir, p)))
+    : added.filter((p) => p === entryPath));
+
+// What `git status --porcelain` says, judged by what can really stop `git pull`:
+//   - a modified/staged/deleted TRACKED file blocks a pull that touches it -> always reported;
+//   - an UNTRACKED file blocks a pull only when the incoming commits add the same path -> reported only then;
+//     other untracked files (and anything in .git/info/exclude) are harmless and are not warned about.
+function checkGitClean({ repoRoot, moduleDir, fetch = true }) {
+    const judge = (dir, label) => {
         const s = porcelain(dir);
-        return { checked: s.ok, clean: s.ok ? s.entries.length === 0 : null, entries: s.entries.map((e) => `${e.code.trim() || '?'} ${e.path}`), reason: s.reason || null };
+        if (!s.ok) return { label, checked: false, clean: null, entries: [], tracked: [], clashing: [], harmless: [], incomingKnown: false, reason: s.reason };
+        const incoming = incomingAdditions(dir, { fetch });
+        const tracked = s.entries.filter((e) => e.code !== '??');
+        const untracked = s.entries.filter((e) => e.code === '??');
+        const clashing = incoming.known ? untracked.flatMap((e) => clashingPaths(dir, e.path, incoming.paths)) : [];
+        const harmless = untracked.filter((e) => !(incoming.known && clashingPaths(dir, e.path, incoming.paths).length > 0));
+        return {
+            label, checked: true, clean: tracked.length === 0 && clashing.length === 0,
+            entries: s.entries.map((e) => `${e.code.trim() || '?'} ${e.path}`),
+            tracked: tracked.map((e) => `${e.code.trim() || '?'} ${e.path}`),
+            clashing,
+            harmless: harmless.map((e) => e.path),
+            incomingKnown: incoming.known
+        };
     };
-    const module = moduleDir ? report(moduleDir) : null;
-    const core = report(repoRoot);
+    const module = moduleDir ? judge(moduleDir, 'the module folder') : null;
+    const core = judge(repoRoot, "core's checkout");
     const problems = [];
-    if (module && module.checked && !module.clean) problems.push(`the module folder has uncommitted changes (${module.entries.join(', ')}), so the next Update's git pull can abort`);
-    if (core.checked && !core.clean) problems.push(`core's checkout has uncommitted changes (${core.entries.join(', ')}), so the next git pull of core can abort`);
+    const describe = (r, autoFix) => {
+        if (!r || !r.checked) return;
+        if (r.tracked.length) {
+            problems.push(`${r.label} has modified tracked files (${r.tracked.join(', ')}), so the next git pull can abort. ${autoFix(r.tracked)}`);
+        }
+        if (r.clashing.length) {
+            problems.push(`${r.label} has untracked files that the incoming commits also add (${r.clashing.join(', ')}), so the next git pull will abort ("untracked working tree files would be overwritten"). Nothing is deleted automatically: move or delete them on the server, then pull`);
+        }
+    };
+    describe(module, (t) => (t.every((e) => /package-lock\.json|npm-shrinkwrap\.json$/.test(e))
+        ? 'The next Update of this module restores the lockfile by itself (the discarded change is saved under backups/modules)'
+        : 'The app does not touch these: commit, stash or discard them on the server'));
+    describe(core, (t) => (t.every((e) => /\.gitignore$/.test(e))
+        ? 'The module ignore lines in .gitignore are moved to .git/info/exclude and the file is restored at the next backend restart; anything else in it stays for a person to commit or discard'
+        : 'The app does not touch these: commit, stash or discard them on the server'));
+    const harmlessCount = (module ? module.harmless.length : 0) + core.harmless.length;
     return {
         clean: problems.length === 0,
         module, core,
-        message: problems.length ? `Git check: ${problems.join('; ')}. Fix this before the next pull.` : 'Git check: module folder and core checkout are clean.'
+        message: problems.length
+            ? `Git check: ${problems.join('. ')}.`
+            : `Git check: nothing can block the next git pull (module folder and core checkout have no modified tracked files${harmlessCount ? `; ${harmlessCount} untracked path(s) are not in the way` : ''}).`
     };
 }
 
 module.exports = {
-    installModuleDependencies, excludeModuleInCore, repairCoreGitignore, repairModuleFolder, checkGitClean,
+    installModuleDependencies, excludeModuleInCore, excludeInstalledModules, repairCoreGitignore, incomingAdditions, CLAUDE_BACKUP_PATTERNS, repairModuleFolder, checkGitClean,
     porcelain, addExclude, LOCKFILES
 };

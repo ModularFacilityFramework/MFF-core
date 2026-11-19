@@ -373,6 +373,15 @@ if (require.main === module) {
         } catch (err) {
             logger.warn({ err: err.message }, 'Could not check the tracked .gitignore');
         }
+        // Every installed module folder (and the Claude-file backups) goes into .git/info/exclude, so none of them
+        // shows up as untracked noise in core's checkout. Idempotent; never blocks startup.
+        try {
+            const repoRoot = path.join(__dirname, '..', '..', '..');
+            const r = require('./services/moduleInstallHygiene').excludeInstalledModules(repoRoot, path.join(repoRoot, 'App_frontend', 'src', 'core'));
+            if (r.patterns.length) logger.warn({ added: r.patterns }, 'Added installed module folders / Claude backups to .git/info/exclude');
+        } catch (err) {
+            logger.warn({ err: err.message }, 'Could not update .git/info/exclude');
+        }
 
         // Account type (standard / no_login) and registration_pending on setup_users: add them to a deployment
         // that predates them (idempotent; the one-time backfill keeps today's approval list). Never blocks startup.

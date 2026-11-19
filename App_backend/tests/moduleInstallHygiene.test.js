@@ -197,8 +197,8 @@ describe('checkGitClean', () => {
         expect(r.clean).toBe(false);
         expect(r.module.entries).toEqual(['M package-lock.json']);
         expect(r.core.entries).toEqual(['M a']);
-        expect(r.message).toMatch(/module folder has uncommitted changes \(M package-lock\.json\)/);
-        expect(r.message).toMatch(/core's checkout has uncommitted changes \(M a\)/);
+        expect(r.message).toMatch(/the module folder has modified tracked files \(M package-lock\.json\).*next Update of this module restores the lockfile/);
+        expect(r.message).toMatch(/core's checkout has modified tracked files \(M a\).*commit, stash or discard them on the server/);
     });
     test('something that is not a git checkout is "not checked", never an error', () => {
         const dir = mkdir('mff-nogit-');
@@ -227,5 +227,121 @@ describe('the finalize job records the git check in its result', () => {
         job2.start({ action: 'update', moduleId: 'finance' });
         await new Promise((r) => setTimeout(r, 30));
         expect(job2.get().status).toBe('needs_manual_restart');
+    });
+});
+
+
+// ---- core's checkout: what is hidden at startup, and what the git check warns about -------------------------------
+function makeCoreRepo() {
+    const dir = mkdir('mff-corex-');
+    initRepo(dir);
+    fs.writeFileSync(path.join(dir, '.gitignore'), 'node_modules/\n');
+    fs.writeFileSync(path.join(dir, 'CLAUDE.md'), 'rules\n');
+    fs.mkdirSync(path.join(dir, 'App_frontend/src/core/setup'), { recursive: true });
+    fs.writeFileSync(path.join(dir, 'App_frontend/src/core/setup/a.js'), '1');
+    commitAll(dir);
+    return dir;
+}
+const put = (dir, rel, text = 'x') => { fs.mkdirSync(path.dirname(path.join(dir, rel)), { recursive: true }); fs.writeFileSync(path.join(dir, rel), text); };
+const MODULES = ['abcfold', 'alphapulldown', 'cryoem', 'slurm', 'xchem'];
+const coreCloneOf = (upstream) => {
+    const clone = mkdir('mff-corecl2-'); fs.rmSync(clone, { recursive: true, force: true });
+    sh(os.tmpdir(), 'git', ['clone', '-q', upstream, clone]);
+    sh(clone, 'git', ['config', 'user.email', 't@example.org']); sh(clone, 'git', ['config', 'user.name', 'T']);
+    return clone;
+};
+
+describe('excludeInstalledModules (backend start)', () => {
+    const modulesDir = (core) => path.join(core, 'App_frontend/src/core');
+    function dirtyProductionLike() {
+        const core = makeCoreRepo();
+        for (const m of MODULES) { put(core, `App_frontend/src/core/${m}/x.js`); put(core, `App_frontend/src/core/${m}/module.manifest.json`, '{}'); }
+        put(core, 'CLAUDE.md.bak-20261113', 'old');
+        put(core, '.claude/settings.json.bak-20261113', 'old');
+        return core;
+    }
+    test('every installed module folder and the Claude backups stop showing as untracked; core\'s own folders are never hidden', () => {
+        const core = dirtyProductionLike();
+        expect(status(core)).toMatch(/abcfold/); expect(status(core)).toMatch(/CLAUDE\.md\.bak-20261113/);
+        const r = hygiene.excludeInstalledModules(core, modulesDir(core));
+        expect(r.modules.sort()).toEqual(MODULES);
+        expect(status(core)).toBe('');
+        expect(isIgnoredHere(core, 'App_frontend/src/core/setup/a.js')).toBe(false);
+        expect(isIgnoredHere(core, '.claude/settings.json.bak-20261113')).toBe(true);
+    });
+    test('a real edit to the tracked CLAUDE.md is still reported (only the .bak-* files are hidden)', () => {
+        const core = dirtyProductionLike();
+        hygiene.excludeInstalledModules(core, modulesDir(core));
+        fs.appendFileSync(path.join(core, 'CLAUDE.md'), 'edited\n');
+        expect(status(core)).toBe('M CLAUDE.md');
+    });
+    test('idempotent, and a module installed later is picked up at the next start', () => {
+        const core = dirtyProductionLike();
+        hygiene.excludeInstalledModules(core, modulesDir(core));
+        expect(hygiene.excludeInstalledModules(core, modulesDir(core))).toEqual({ modules: [], patterns: [] });
+        put(core, 'App_frontend/src/core/finance/x.js');
+        expect(hygiene.excludeInstalledModules(core, modulesDir(core)).modules).toEqual(['finance']);
+        expect(status(core)).toBe('');
+    });
+    test('not a git checkout, or no modules folder: does nothing, never throws', () => {
+        expect(hygiene.excludeInstalledModules(mkdir('mff-nogit2-'), '/nonexistent')).toEqual({ modules: [], patterns: [] });
+    });
+});
+function isIgnoredHere(dir, rel) { return spawnSync('git', ['check-ignore', '-q', rel], { cwd: dir }).status === 0; }
+
+describe('checkGitClean only warns about what can really stop a pull', () => {
+    test('untracked files that the incoming commits do not add are NOT a warning', () => {
+        const upstream = makeCoreRepo(); const clone = coreCloneOf(upstream);
+        for (const m of MODULES) put(clone, `App_frontend/src/core/${m}/x.js`);
+        put(clone, 'CLAUDE.md.bak-20261113');
+        const r = hygiene.checkGitClean({ repoRoot: clone, moduleDir: null });
+        expect(r.clean).toBe(true);
+        expect(r.core.incomingKnown).toBe(true);
+        expect(r.core.harmless.length).toBe(MODULES.length + 1);
+        expect(r.message).toMatch(/nothing can block the next git pull/);
+        expect(spawnSync('git', ['pull'], { cwd: clone, encoding: 'utf8' }).status).toBe(0);   // and it really does not
+    });
+    test('an untracked file the incoming commit adds IS a warning, naming the file and saying nothing is deleted', () => {
+        const upstream = makeCoreRepo(); const clone = coreCloneOf(upstream);
+        put(upstream, 'docs/new.md', 'from upstream'); commitAll(upstream, 'adds docs/new.md');
+        put(clone, 'docs/new.md', 'local copy'); put(clone, 'unrelated.txt');
+        const r = hygiene.checkGitClean({ repoRoot: clone, moduleDir: null });
+        expect(r.clean).toBe(false);
+        expect(r.core.clashing).toEqual(['docs/new.md']);
+        expect(r.core.harmless).toEqual(['unrelated.txt']);   // docs/ itself clashes, so only the other file is harmless
+        expect(r.message).toMatch(/untracked files that the incoming commits also add \(docs\/new\.md\).*Nothing is deleted automatically/);
+        expect(spawnSync('git', ['pull'], { cwd: clone, encoding: 'utf8' }).status).not.toBe(0);   // the warning is true
+    });
+    test('an untracked FOLDER: only an incoming file that really exists locally is a clash; a folder sharing only a name is harmless', () => {
+        const upstream = makeCoreRepo(); const clone = coreCloneOf(upstream);
+        put(upstream, 'tools/run.sh', 'up'); commitAll(upstream, 'adds tools/run.sh');
+        put(clone, 'tools/other.sh');
+        let r = hygiene.checkGitClean({ repoRoot: clone, moduleDir: null });
+        expect(r.clean).toBe(true);
+        expect(spawnSync('git', ['pull'], { cwd: clone, encoding: 'utf8' }).status).toBe(0);
+        const upstream2 = makeCoreRepo(); const clone2 = coreCloneOf(upstream2);
+        put(upstream2, 'tools/run.sh', 'up'); commitAll(upstream2, 'adds tools/run.sh');
+        put(clone2, 'tools/run.sh', 'local'); put(clone2, 'tools/other.sh');
+        r = hygiene.checkGitClean({ repoRoot: clone2, moduleDir: null });
+        expect(r.core.clashing).toEqual(['tools/run.sh']);
+        expect(r.clean).toBe(false);
+        expect(spawnSync('git', ['pull'], { cwd: clone2, encoding: 'utf8' }).status).not.toBe(0);
+    });
+    test('a modified tracked file is a warning and says what the app will (not) do about it', () => {
+        const upstream = makeCoreRepo(); const clone = coreCloneOf(upstream);
+        fs.appendFileSync(path.join(clone, 'CLAUDE.md'), 'edit\n');
+        let r = hygiene.checkGitClean({ repoRoot: clone, moduleDir: null });
+        expect(r.clean).toBe(false);
+        expect(r.message).toMatch(/core's checkout has modified tracked files \(M CLAUDE\.md\), so the next git pull can abort\. The app does not touch these: commit, stash or discard them on the server/);
+        sh(clone, 'git', ['checkout', 'CLAUDE.md']);
+        fs.appendFileSync(path.join(clone, '.gitignore'), 'App_frontend/src/core/finance/\n');
+        r = hygiene.checkGitClean({ repoRoot: clone, moduleDir: null });
+        expect(r.message).toMatch(/\.gitignore.*moved to \.git\/info\/exclude and the file is restored at the next backend restart/);
+    });
+    test('no upstream (cannot tell what is incoming): untracked files are not warned about', () => {
+        const core = makeCoreRepo(); put(core, 'whatever.txt');
+        const r = hygiene.checkGitClean({ repoRoot: core, moduleDir: null });
+        expect(r.core.incomingKnown).toBe(false);
+        expect(r.clean).toBe(true);
     });
 });

@@ -124,7 +124,7 @@ router.post('/mfa/verify-totp',
       const payload = verifyMfaSessionToken(mfa_session_token);
       conn = await pool.getConnection();
       const users = await conn.query(
-        'SELECT id, username, totp_secret, totp_enabled FROM setup_users WHERE id = ? AND status = "active"',
+        'SELECT id, username, totp_secret, totp_enabled FROM setup_users WHERE id = ? AND status = "active" AND account_type = "standard"',
         [payload.sub]
       );
       if (!users.length || !users[0].totp_enabled) {
@@ -161,7 +161,7 @@ router.post('/mfa/verify-recovery',
       const payload = verifyMfaSessionToken(mfa_session_token);
       conn = await pool.getConnection();
       const users = await conn.query(
-        'SELECT id, username FROM setup_users WHERE id = ? AND status = "active"',
+        'SELECT id, username FROM setup_users WHERE id = ? AND status = "active" AND account_type = "standard"',
         [payload.sub]
       );
       if (!users.length) { conn.release(); return res.status(401).json({ success: false, message: 'Invalid session' }); }
@@ -198,7 +198,7 @@ router.post('/mfa/request-email',
       const payload = verifyMfaSessionToken(mfa_session_token);
       conn = await pool.getConnection();
       const users = await conn.query(
-        'SELECT id, username, email, first_name FROM setup_users WHERE id = ? AND status = "active"',
+        'SELECT id, username, email, first_name FROM setup_users WHERE id = ? AND status = "active" AND account_type = "standard"',
         [payload.sub]
       );
       if (!users.length) { conn.release(); return res.status(401).json({ success: false, message: 'Invalid session' }); }
@@ -249,7 +249,7 @@ router.post('/mfa/verify-email',
       const payload = verifyMfaSessionToken(mfa_session_token);
       conn = await pool.getConnection();
       const users = await conn.query(
-        'SELECT id, username FROM setup_users WHERE id = ? AND status = "active"',
+        'SELECT id, username FROM setup_users WHERE id = ? AND status = "active" AND account_type = "standard"',
         [payload.sub]
       );
       if (!users.length) { conn.release(); return res.status(401).json({ success: false, message: 'Invalid session' }); }

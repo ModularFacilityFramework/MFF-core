@@ -1,0 +1,110 @@
+/* eslint-disable testing-library/no-node-access, testing-library/no-container */
+// Setup -> Users classification (pending registration / active / inactive, independent of account type) and the
+// group PI editor (several PIs, exactly one primary).
+import React from 'react';
+import { render, screen, fireEvent, waitFor } from '@testing-library/react';
+import '@testing-library/jest-dom';
+import api from '../api/client';
+import UsersManagement, { classifyUsers } from './UsersManagement';
+import { PiEditor } from './GroupsTab';
+
+jest.mock('../api/client', () => ({ __esModule: true, default: { get: jest.fn(), put: jest.fn(), post: jest.fn(), delete: jest.fn() } }));
+
+const U = (id, status, type, pending = 0) => ({ id, username: `u${id}`, first_name: 'F', last_name: String(id), email: `u${id}@x`, status, account_type: type, registration_pending: pending, roles: [] });
+
+describe('classifyUsers', () => {
+    test('pending is its own state; the rest split by status whatever the type', () => {
+        const r = classifyUsers([
+            U(1, 'active', 'standard'), U(2, 'active', 'no_login'), U(3, 'inactive', 'standard'),
+            U(4, 'inactive', 'no_login'), U(5, 'inactive', 'standard', 1)
+        ]);
+        expect(r.pending.map(u => u.id)).toEqual([5]);
+        expect(r.active.map(u => u.id)).toEqual([1, 2]);
+        expect(r.inactive.map(u => u.id)).toEqual([3, 4]);
+    });
+    test('handles an empty/missing list', () => {
+        expect(classifyUsers(undefined)).toEqual({ pending: [], active: [], inactive: [] });
+    });
+});
+
+describe('UsersManagement', () => {
+    const admin = { roles: [{ role: 'administrator' }] };
+    beforeEach(() => {
+        jest.clearAllMocks();
+        api.get.mockImplementation(async (url) => {
+            if (url === '/users') return { data: { users: [U(1, 'active', 'standard'), U(2, 'active', 'no_login'), U(3, 'inactive', 'no_login'), U(4, 'inactive', 'standard', 1)] } };
+            return { data: url === '/users/job-positions' ? { jobPositions: [] } : [] };
+        });
+        api.put.mockResolvedValue({ data: {} });
+        api.post.mockResolvedValue({ data: {} });
+    });
+
+    test('shows each account\'s type; a no-login contact is not in the approval list', async () => {
+        render(<UsersManagement userData={admin} />);
+        await screen.findByText('User Management');
+        expect(screen.getAllByText('No login').length).toBe(2);
+        const pendingTable = screen.getByText('Pending Approval').parentElement;
+        expect(pendingTable).toHaveTextContent('u4');
+        expect(pendingTable).not.toHaveTextContent('u3');
+        expect(screen.getByText('Inactive Users').parentElement).toHaveTextContent('u3');
+    });
+
+    test('Make inactive uses the status endpoint; Reject uses reject', async () => {
+        render(<UsersManagement userData={admin} />);
+        await screen.findByText('User Management');
+        fireEvent.click(screen.getAllByText('Make inactive')[0]);
+        await waitFor(() => expect(api.put).toHaveBeenCalledWith('/users/1/status', { status: 'inactive' }));
+        fireEvent.click(screen.getByText('Reject'));
+        await waitFor(() => expect(api.post).toHaveBeenCalledWith('/users/4/reject', {}));
+    });
+
+    test('editing a no-login account: switching to standard demands a password before anything is sent', async () => {
+        render(<UsersManagement userData={admin} />);
+        await screen.findByText('User Management');
+        const row = screen.getByText('u2').closest('tr');
+        fireEvent.click(row.querySelector('button'));   // Edit
+        fireEvent.change(screen.getByDisplayValue('No login (contact / record only)'), { target: { name: 'account_type', value: 'standard' } });
+        fireEvent.click(screen.getByText('Save Changes'));
+        expect(await screen.findByText(/Set a password/)).toBeInTheDocument();
+        expect(api.put).not.toHaveBeenCalled();
+        fireEvent.change(document.querySelector('input[name="password"]'), { target: { name: 'password', value: 'BrandNew1pass' } });
+        fireEvent.click(screen.getByText('Save Changes'));
+        await waitFor(() => expect(api.put).toHaveBeenCalled());
+        const [url, body] = api.put.mock.calls[0];
+        expect(url).toBe('/users/2');
+        expect(body).toMatchObject({ account_type: 'standard', password: 'BrandNew1pass' });
+        expect(body.originalAccountType).toBeUndefined();
+    });
+});
+
+describe('PiEditor', () => {
+    const candidates = [
+        { id: 1, name: 'Ann A', email: 'a@x', account_type: 'standard' },
+        { id: 2, name: 'Bob B', email: 'b@x', account_type: 'no_login' },
+        { id: 3, name: 'Cy C', email: 'c@x', account_type: 'standard' }
+    ];
+    test('the first PI added is primary; switching primary keeps exactly one; removing the primary promotes another', () => {
+        let value = [];
+        const onChange = jest.fn((v) => { value = v; });
+        const { rerender } = render(<PiEditor value={value} onChange={onChange} candidates={candidates} />);
+        fireEvent.change(screen.getByLabelText('Add a PI'), { target: { value: '1' } });
+        fireEvent.click(screen.getByText('Add'));
+        expect(value).toEqual([{ user_id: 1, is_primary: true }]);
+        rerender(<PiEditor value={value} onChange={onChange} candidates={candidates} />);
+        fireEvent.change(screen.getByLabelText('Add a PI'), { target: { value: '2' } });
+        fireEvent.click(screen.getByText('Add'));
+        expect(value).toEqual([{ user_id: 1, is_primary: true }, { user_id: 2, is_primary: false }]);
+        rerender(<PiEditor value={value} onChange={onChange} candidates={candidates} />);
+        fireEvent.click(screen.getByLabelText(/Primary: Bob B/));
+        expect(value.filter(p => p.is_primary).map(p => p.user_id)).toEqual([2]);
+        rerender(<PiEditor value={value} onChange={onChange} candidates={candidates} />);
+        fireEvent.click(screen.getAllByText('Remove')[1]);   // Bob (the primary)
+        expect(value).toEqual([{ user_id: 1, is_primary: true }]);
+    });
+    test('an already-chosen user is not offered again; no-login users are labelled', () => {
+        render(<PiEditor value={[{ user_id: 1, is_primary: true }]} onChange={() => {}} candidates={candidates} />);
+        const options = Array.from(screen.getByLabelText('Add a PI').querySelectorAll('option')).map(o => o.textContent);
+        expect(options.some(t => t.includes('Ann A'))).toBe(false);
+        expect(options.some(t => t.includes('Bob B') && t.includes('no login'))).toBe(true);
+    });
+});

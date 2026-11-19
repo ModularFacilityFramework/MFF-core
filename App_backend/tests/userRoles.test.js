@@ -36,8 +36,8 @@ function makeDb() {
                 const u = db.users.find((x) => x.id === p[p.length - 1]);
                 m[1].split(', ').forEach((c, i) => { u[c.replace(' = ?', '')] = p[i]; }); return { affectedRows: 1 };
             }
-            if (/^SELECT email, first_name, last_name FROM setup_users WHERE id = \?/.test(q)) return db.users.filter((u) => u.id === p[0]);
-            if (/^UPDATE setup_users SET status = \? WHERE id = \?/.test(q)) { db.users.find((u) => u.id === p[1]).status = p[0]; return { affectedRows: 1 }; }
+            if (/^SELECT email, first_name, last_name, account_type, registration_pending FROM setup_users WHERE id = \?/.test(q)) return db.users.filter((u) => u.id === p[0]);
+            if (/^UPDATE setup_users SET status = \?, registration_pending = 0 WHERE id = \?/.test(q)) { const u = db.users.find((x) => x.id === p[1]); u.status = p[0]; u.registration_pending = 0; return { affectedRows: 1 }; }
             throw new Error(`unexpected query in test: ${q}`);
         },
         async beginTransaction() { db.inTx = true; db.snapshot = JSON.stringify(db.userRoles); },
@@ -48,7 +48,7 @@ function makeDb() {
     db.pool = { getConnection: async () => conn };
     db.conn = conn;
     db.addUser = (id, status = 'active', roles = []) => {
-        db.users.push({ id, status, email: `u${id}@example.org`, first_name: 'U', last_name: String(id) });
+        db.users.push({ id, status, email: `u${id}@example.org`, first_name: 'U', last_name: String(id), account_type: 'standard', registration_pending: status === 'inactive' ? 1 : 0 });
         for (const r of roles) db.userRoles.push({ user_id: id, role_id: roleId(r) });
     };
     db.rolesOf = (id) => db.userRoles.filter((r) => r.user_id === id).map((r) => db.roles.find((x) => x.id === r.role_id).role).sort();

@@ -179,6 +179,9 @@ loadModules(app, {
     listRoles: () => getAllRoles(pool),
     getUserRoles: (user) => getRolesForUser(user, pool),
     listUsers: () => getAllUsers(pool),
+    // A group's PIs (users, primary first): [{ user_id, is_primary, username, name, email, ... }] / { [groupId]: [...] }
+    getGroupPis: (groupId) => require('./services/groupPisService').getGroupPis(pool, groupId),
+    listGroupPis: () => require('./services/groupPisService').listGroupPis(pool),
     // Chart data helper: rows -> [{key,name,value}] for the shared DrillDownPie (utils/chartData.js)
     toChartSlices: require('./utils/chartData').toChartSlices,
     chartResponse: require('./utils/chartData').chartResponse,
@@ -369,6 +372,24 @@ if (require.main === module) {
             if (r.repaired) logger.warn({ moved: r.moved }, 'Restored the tracked .gitignore: module ignore lines moved to .git/info/exclude');
         } catch (err) {
             logger.warn({ err: err.message }, 'Could not check the tracked .gitignore');
+        }
+
+        // Account type (standard / no_login) and registration_pending on setup_users: add them to a deployment
+        // that predates them (idempotent; the one-time backfill keeps today's approval list). Never blocks startup.
+        try {
+            const r = await require('./services/accountsService').ensureAccountSchema(pool);
+            if (r.addedType || r.addedPending) logger.warn(r, 'Added setup_users.account_type / registration_pending');
+        } catch (err) {
+            logger.warn({ err: err.message }, 'Could not ensure the account type schema');
+        }
+
+        // Group PIs (setup_group_pis): create on a deployment that predates it, link groups whose free-text PI email matches
+        // a user, keep exactly one primary per group. Idempotent, never blocks startup.
+        try {
+            const r = await require('./services/groupPisService').ensureGroupPisSchema(pool);
+            if (r.created || r.backfilled || r.repaired) logger.warn(r, 'Group PIs: table ensured / groups linked / primaries repaired');
+        } catch (err) {
+            logger.warn({ err: err.message }, 'Could not ensure the group PIs schema');
         }
 
         // Job positions (setup_job_positions + setup_users.job_position_id): create/seed on a deployment that predates

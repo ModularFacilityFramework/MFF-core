@@ -54,6 +54,10 @@ CREATE TABLE IF NOT EXISTS setup_users (
   linkedin_link VARCHAR(255) NULL,
   group_website VARCHAR(255) NULL,
   status ENUM('active','inactive') DEFAULT 'inactive',
+  -- 'standard' can log in; 'no_login' is a contact/record that never logs in. Independent of status.
+  account_type ENUM('standard','no_login') NOT NULL DEFAULT 'standard',
+  -- 1 only for a self-registration awaiting approval (inactive no longer means pending)
+  registration_pending TINYINT(1) NOT NULL DEFAULT 0,
   notes TEXT NULL,
   group_id BIGINT NULL,
   job_position_id BIGINT NULL,
@@ -68,6 +72,19 @@ CREATE TABLE IF NOT EXISTS setup_users (
   KEY idx_job_position_id (job_position_id),
   CONSTRAINT fk_users_group FOREIGN KEY (group_id) REFERENCES setup_groups(id) ON DELETE SET NULL,
   CONSTRAINT fk_users_job_position FOREIGN KEY (job_position_id) REFERENCES setup_job_positions(id) ON DELETE SET NULL
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+-- Principal investigators of a group: any number of users per group, exactly one primary (kept by the app:
+-- services/groupPisService.js). setup_groups.pi_name/pi_email are only a derived copy of the primary PI.
+CREATE TABLE IF NOT EXISTS setup_group_pis (
+  group_id BIGINT NOT NULL,
+  user_id BIGINT NOT NULL,
+  is_primary TINYINT(1) NOT NULL DEFAULT 0,
+  created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (group_id, user_id),
+  KEY idx_group_pis_user (user_id),
+  CONSTRAINT fk_group_pis_group FOREIGN KEY (group_id) REFERENCES setup_groups(id) ON DELETE CASCADE,
+  CONSTRAINT fk_group_pis_user FOREIGN KEY (user_id) REFERENCES setup_users(id) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 
 -- Normalized role assignment: role_id references setup_roles.id, not a free-text string.

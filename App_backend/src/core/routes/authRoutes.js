@@ -9,6 +9,7 @@ const { signAccessToken, signRefreshToken, verifyRefreshToken } = require('../se
 const { authenticateToken, VIEW_AS_REAL_ROLE } = require('../middleware/auth');
 const { signMfaSetupToken } = require('../setup/routes/mfaRoutes');
 const { ensureDefaultRole } = require('../services/rolesService');
+const { canLogin } = require('../services/accountsService');
 const { loginUrl, usersAdminUrl, escapeHtml: esc, linkHtml, linkText } = require('../utils/emailLinks');
 
 // Self-registration doesn't exist in predetermined-mode deployments - accounts
@@ -71,14 +72,14 @@ router.post('/register-smtp',
         const saltRounds = config.saltRounds;
         const hashedPassword = await bcrypt.hash(password, saltRounds);
 
-        // Insert new user with status 'inactive' (pending approval)
+        // Insert the registration: inactive until approved, and flagged registration_pending (its own state)
         const result = await conn.query(
             `INSERT INTO setup_users (
                 username, password_hash, first_name, last_name, email,
                 university, company, faculty, institute, building, room,
                 phone_number, profile_link, photo_link, linkedin_link,
-                group_website, status
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+                group_website, status, registration_pending
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1)`,
             [
                 username, hashedPassword, first_name, last_name, email,
                 university || null, company || null, faculty || null,
@@ -211,14 +212,14 @@ router.post('/register-mail',
         const saltRounds = config.saltRounds;
         const hashedPassword = await bcrypt.hash(password, saltRounds);
 
-        // Insert new user with status 'inactive' (pending approval)
+        // Insert the registration: inactive until approved, and flagged registration_pending (its own state)
         const result = await conn.query(
             `INSERT INTO setup_users (
                 username, password_hash, first_name, last_name, email,
                 university, company, faculty, institute, building, room,
                 phone_number, profile_link, photo_link, linkedin_link,
-                group_website, status
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+                group_website, status, registration_pending
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1)`,
             [
                 username, hashedPassword, first_name, last_name, email,
                 university || null, company || null, faculty || null,
@@ -315,7 +316,7 @@ router.post('/login', async (req, res) => {
     try {
         const conn = await pool.getConnection();
         const users = await conn.query(
-            'SELECT id, username, password_hash, status, totp_enabled FROM setup_users WHERE username = ?',
+            'SELECT id, username, password_hash, status, account_type, totp_enabled FROM setup_users WHERE username = ?',
             [username]
         );
 
@@ -326,6 +327,10 @@ router.post('/login', async (req, res) => {
 
         const user = users[0];
 
+        if (user.account_type !== 'standard') {
+            conn.release();
+            return res.status(401).json({ success: false, message: 'This account cannot be used to log in. Please contact an administrator.' });
+        }
         if (user.status !== 'active') {
             conn.release();
             return res.status(401).json({ success: false, message: 'Account is not active. Please contact an administrator.' });
@@ -405,6 +410,14 @@ router.post('/refresh', async (req, res) => {
         if (record.revoked || new Date(record.expires_at) < new Date()) {
             conn.release();
             return res.status(401).json({ success: false, message: 'Refresh token expired or revoked' });
+        }
+
+        // The account must still be allowed to log in (an admin may have deactivated it or made it no-login since)
+        const accounts = await conn.query('SELECT status, account_type FROM setup_users WHERE id = ?', [record.user_id]);
+        if (!accounts.length || !canLogin(accounts[0])) {
+            await conn.query('UPDATE core_refresh_tokens SET revoked = 1 WHERE id = ?', [record.id]);
+            conn.release();
+            return res.status(401).json({ success: false, message: 'Account is not allowed to log in' });
         }
 
         // Rotate: revoke old token

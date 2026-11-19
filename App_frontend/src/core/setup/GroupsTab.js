@@ -1,7 +1,47 @@
 import React, { useState, useEffect } from 'react';
 import api from '../api/client';
 
+// Edits a group's PIs: any number of users, exactly one primary. value = [{ user_id, is_primary }].
+export function PiEditor({ value, onChange, candidates }) {
+    const [adding, setAdding] = useState('');
+    const label = (id) => { const c = candidates.find(u => String(u.id) === String(id)); return c ? `${c.name} (${c.email})` : `User #${id}`; };
+    const setPrimary = (id) => onChange(value.map(p => ({ ...p, is_primary: String(p.user_id) === String(id) })));
+    const remove = (id) => {
+        const rest = value.filter(p => String(p.user_id) !== String(id));
+        onChange(rest.length > 0 && !rest.some(p => p.is_primary) ? rest.map((p, i) => ({ ...p, is_primary: i === 0 })) : rest);
+    };
+    const add = () => {
+        if (!adding) return;
+        onChange([...value, { user_id: Number(adding), is_primary: value.length === 0 }]);
+        setAdding('');
+    };
+    const available = candidates.filter(c => !value.some(p => String(p.user_id) === String(c.id)));
+    return (
+        <div style={{ gridColumn: '1 / -1' }}>
+            <label>Principal investigators (one primary):</label>
+            {value.length === 0 && <div style={{ color: '#666', margin: '6px 0' }}>No PI linked yet.</div>}
+            {value.map(p => (
+                <div key={p.user_id} style={{ display: 'flex', alignItems: 'center', gap: '10px', margin: '4px 0' }}>
+                    <input type="radio" name="primary-pi" aria-label={`Primary: ${label(p.user_id)}`} checked={!!p.is_primary} onChange={() => setPrimary(p.user_id)} />
+                    <span>{label(p.user_id)}{p.is_primary ? ' - primary' : ''}</span>
+                    <button type="button" onClick={() => remove(p.user_id)} style={{ padding: '2px 8px' }}>Remove</button>
+                </div>
+            ))}
+            <div style={{ display: 'flex', gap: '8px', marginTop: '6px' }}>
+                <select aria-label="Add a PI" value={adding} onChange={(e) => setAdding(e.target.value)} style={{ flex: 1, padding: '8px' }}>
+                    <option value="">Add a PI...</option>
+                    {available.map(c => <option key={c.id} value={c.id}>{c.name} ({c.email}){c.account_type === 'no_login' ? ' - no login' : ''}</option>)}
+                </select>
+                <button type="button" onClick={add} disabled={!adding} style={{ padding: '8px 14px' }}>Add</button>
+            </div>
+        </div>
+    );
+}
+
+const piRowsOf = (group) => (group.pis || []).map(p => ({ user_id: p.user_id, is_primary: !!p.is_primary }));
+
 function GroupsTab({ userData }) {
+    const [candidates, setCandidates] = useState([]);
     const [groups, setGroups] = useState([]);
     const [error, setError] = useState('');
     const [loading, setLoading] = useState(true);
@@ -11,12 +51,12 @@ function GroupsTab({ userData }) {
     const [showArchived, setShowArchived] = useState(false);
     const [createForm, setCreateForm] = useState({
         group_name: '',
-        pi_name: '',
-        pi_email: ''
+        pis: []
     });
 
     useEffect(() => {
         fetchGroups();
+        api.get('/groups/pi-candidates').then(r => setCandidates(r.data || [])).catch(() => setCandidates([]));
     }, []);
 
     const fetchGroups = async () => {
@@ -37,8 +77,8 @@ function GroupsTab({ userData }) {
         setEditForm({
             id: group.id,
             group_name: group.group_name,
-            pi_name: group.pi_name,
-            pi_email: group.pi_email
+            pis: piRowsOf(group),
+            legacyPi: (group.pis || []).length === 0 && (group.pi_name || group.pi_email) ? `${group.pi_name || ''} ${group.pi_email ? `<${group.pi_email}>` : ''}`.trim() : ''
         });
     };
 
@@ -65,12 +105,12 @@ function GroupsTab({ userData }) {
 
     const handleSaveGroup = async () => {
         try {
-            await api.put(`/groups/${editForm.id}`, editForm);
+            await api.put(`/groups/${editForm.id}`, { group_name: editForm.group_name, pis: editForm.pis });
             fetchGroups();
             setEditingGroup(null);
             setEditForm({});
         } catch (err) {
-            setError('Failed to update group. Please try again.');
+            setError((err.response && err.response.data && err.response.data.error) || 'Failed to update group. Please try again.');
             console.error('Error updating group:', err);
         }
     };
@@ -80,9 +120,9 @@ function GroupsTab({ userData }) {
             await api.post('/groups', createForm);
             fetchGroups();
             setShowCreateForm(false);
-            setCreateForm({ group_name: '', pi_name: '', pi_email: '' });
+            setCreateForm({ group_name: '', pis: [] });
         } catch (err) {
-            setError('Failed to create group. Please try again.');
+            setError((err.response && err.response.data && err.response.data.error) || 'Failed to create group. Please try again.');
             console.error('Error creating group:', err);
         }
     };
@@ -197,28 +237,7 @@ function GroupsTab({ userData }) {
                                 required
                             />
                         </div>
-                        <div>
-                            <label>PI Name:</label>
-                            <input 
-                                type="text" 
-                                name="pi_name" 
-                                value={createForm.pi_name} 
-                                onChange={handleCreateFormChange} 
-                                style={{ width: '100%', padding: '8px', marginBottom: '10px' }} 
-                                required
-                            />
-                        </div>
-                        <div style={{ gridColumn: '1 / -1' }}>
-                            <label>PI Email:</label>
-                            <input 
-                                type="email" 
-                                name="pi_email" 
-                                value={createForm.pi_email} 
-                                onChange={handleCreateFormChange} 
-                                style={{ width: '100%', padding: '8px', marginBottom: '10px' }} 
-                                required
-                            />
-                        </div>
+                        <PiEditor value={createForm.pis} onChange={(pis) => setCreateForm(prev => ({ ...prev, pis }))} candidates={candidates} />
                     </div>
                     <div style={{ marginTop: '15px', display: 'flex', gap: '10px' }}>
                         <button 
@@ -228,7 +247,7 @@ function GroupsTab({ userData }) {
                             Create Group
                         </button>
                         <button 
-                            onClick={() => { setShowCreateForm(false); setCreateForm({ group_name: '', pi_name: '', pi_email: '' }); }}
+                            onClick={() => { setShowCreateForm(false); setCreateForm({ group_name: '', pis: [] }); }}
                             style={{ padding: '10px 20px' }}
                         >
                             Cancel
@@ -251,26 +270,12 @@ function GroupsTab({ userData }) {
                                 style={{ width: '100%', padding: '8px', marginBottom: '10px' }} 
                             />
                         </div>
-                        <div>
-                            <label>PI Name:</label>
-                            <input 
-                                type="text" 
-                                name="pi_name" 
-                                value={editForm.pi_name} 
-                                onChange={handleFormChange} 
-                                style={{ width: '100%', padding: '8px', marginBottom: '10px' }} 
-                            />
-                        </div>
-                        <div style={{ gridColumn: '1 / -1' }}>
-                            <label>PI Email:</label>
-                            <input 
-                                type="email" 
-                                name="pi_email" 
-                                value={editForm.pi_email} 
-                                onChange={handleFormChange} 
-                                style={{ width: '100%', padding: '8px', marginBottom: '10px' }} 
-                            />
-                        </div>
+                        {editForm.legacyPi && (
+                            <div style={{ gridColumn: '1 / -1', color: '#856404' }}>
+                                Current PI is free text only: {editForm.legacyPi}. Choose the user below to link it.
+                            </div>
+                        )}
+                        <PiEditor value={editForm.pis || []} onChange={(pis) => setEditForm(prev => ({ ...prev, pis }))} candidates={candidates} />
                     </div>
                     <div style={{ marginTop: '15px', display: 'flex', gap: '10px' }}>
                         <button 
@@ -293,8 +298,8 @@ function GroupsTab({ userData }) {
                 <thead>
                     <tr>
                         <th style={{ textAlign: 'left', padding: '8px', borderBottom: '1px solid #ddd' }}>Group Name</th>
-                        <th style={{ textAlign: 'left', padding: '8px', borderBottom: '1px solid #ddd' }}>PI Name</th>
-                        <th style={{ textAlign: 'left', padding: '8px', borderBottom: '1px solid #ddd' }}>PI Email</th>
+                        <th style={{ textAlign: 'left', padding: '8px', borderBottom: '1px solid #ddd' }}>PIs (primary first)</th>
+                        <th style={{ textAlign: 'left', padding: '8px', borderBottom: '1px solid #ddd' }}>Primary PI email</th>
                         <th style={{ textAlign: 'left', padding: '8px', borderBottom: '1px solid #ddd' }}>Members</th>
                         <th style={{ textAlign: 'left', padding: '8px', borderBottom: '1px solid #ddd' }}>Last Login</th>
                         <th style={{ textAlign: 'left', padding: '8px', borderBottom: '1px solid #ddd' }}>Created</th>
@@ -320,7 +325,11 @@ function GroupsTab({ userData }) {
                             return (
                                 <tr key={group.id}>
                                     <td style={{ padding: '8px', borderBottom: '1px solid #ddd' }}>{group.group_name}</td>
-                                    <td style={{ padding: '8px', borderBottom: '1px solid #ddd' }}>{group.pi_name}</td>
+                                    <td style={{ padding: '8px', borderBottom: '1px solid #ddd' }}>
+                                        {(group.pis || []).length === 0
+                                            ? (group.pi_name || '')
+                                            : group.pis.map(p => (p.is_primary ? `${p.name} (primary)` : p.name)).join(', ')}
+                                    </td>
                                     <td style={{ padding: '8px', borderBottom: '1px solid #ddd' }}>{group.pi_email}</td>
                                     <td style={{ padding: '8px', borderBottom: '1px solid #ddd' }}>{group.member_count || 0}</td>
                                     <td style={{ padding: '8px', borderBottom: '1px solid #ddd' }}>{mostRecentLogin}</td>

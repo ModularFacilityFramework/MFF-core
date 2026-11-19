@@ -3,6 +3,7 @@ const router = express.Router();
 const pool = require('../../config/database');
 const { authenticateToken, checkRole } = require('../../middleware/auth');
 const cache = require('../../services/cache');
+const { setGroupPis, listGroupPis, PiError } = require('../../services/groupPisService');
 
 // GET /groups - Get all groups
 router.get('/', authenticateToken, async (req, res) => {
@@ -13,11 +14,21 @@ router.get('/', authenticateToken, async (req, res) => {
     try {
         const conn = await pool.getConnection();
         const groups = await conn.query(`
-            SELECT id, group_name, pi_name, pi_email, created_at, archived_at
-            FROM setup_groups
-            ORDER BY group_name ASC
+            SELECT g.id, g.group_name, g.pi_name, g.pi_email, g.created_at, g.archived_at,
+                   (SELECT COUNT(*) FROM setup_users u WHERE u.group_id = g.id) AS member_count
+            FROM setup_groups g
+            ORDER BY g.group_name ASC
         `);
         conn.release();
+
+        // PIs are users (setup_group_pis). pi_name/pi_email are derived live from the primary one; a group with no
+        // linked PI keeps its free text.
+        const pisByGroup = await listGroupPis(pool);
+        groups.forEach((g) => {
+            g.pis = pisByGroup[g.id] || [];
+            const primary = g.pis.find((p) => p.is_primary);
+            if (primary) { g.pi_name = primary.name; g.pi_email = primary.email; }
+        });
 
         cache.set(cacheKey, groups, 60000);
         res.json(groups);
@@ -27,25 +38,55 @@ router.get('/', authenticateToken, async (req, res) => {
     }
 });
 
+// GET /groups/pi-candidates - users that can be chosen as a group's PI (any account, login or not)
+router.get('/pi-candidates', authenticateToken, checkRole(['developer', 'administrator', 'facility_manager', 'facility_staff']), async (req, res) => {
+    try {
+        const rows = await pool.query(
+            'SELECT id, username, first_name, last_name, email, account_type, status FROM setup_users ORDER BY last_name, first_name, username');
+        res.json(rows.map((u) => ({
+            id: u.id, username: u.username, email: u.email, account_type: u.account_type, status: u.status,
+            name: `${u.first_name || ''} ${u.last_name || ''}`.trim() || u.username
+        })));
+    } catch (err) {
+        console.error('Error fetching PI candidates:', err);
+        res.status(500).json({ error: 'Failed to fetch users' });
+    }
+});
+
 // POST /groups - Create a new group
 router.post('/', authenticateToken, checkRole(['developer', 'administrator', 'facility_manager']), async (req, res) => {
-    const { group_name, pi_name, pi_email } = req.body;
+    const { group_name, pi_name, pi_email, pis } = req.body;
 
-    if (!group_name || !pi_name || !pi_email) {
-        return res.status(400).json({ error: 'Group name, PI name, and PI email are required' });
+    if (!group_name || !String(group_name).trim()) {
+        return res.status(400).json({ error: 'Group name is required' });
+    }
+    if (pis !== undefined && !Array.isArray(pis)) {
+        return res.status(400).json({ error: 'pis must be a list of { user_id, is_primary }' });
     }
 
+    let conn;
     try {
-        const conn = await pool.getConnection();
+        conn = await pool.getConnection();
         const result = await conn.query(
             'INSERT INTO setup_groups (group_name, pi_name, pi_email) VALUES (?, ?, ?)',
-            [group_name, pi_name, pi_email]
+            [String(group_name).trim(), pi_name || null, pi_email || null]
         );
         conn.release();
+        conn = null;
+        if (Array.isArray(pis) && pis.length > 0) {
+            try {
+                await setGroupPis(pool, result.insertId, pis);
+            } catch (err) {
+                await pool.query('DELETE FROM setup_groups WHERE id = ?', [result.insertId]);   // no half-created group
+                throw err;
+            }
+        }
 
         cache.del('groups:all');
         res.status(201).json({ id: result.insertId, message: 'Group created successfully' });
     } catch (err) {
+        if (conn) conn.release();
+        if (err instanceof PiError) return res.status(err.status).json({ error: err.message });
         console.error('Error creating group:', err);
         if (err.code === 'ER_DUP_ENTRY') {
             return res.status(409).json({ error: 'Group name already exists' });
@@ -57,23 +98,35 @@ router.post('/', authenticateToken, checkRole(['developer', 'administrator', 'fa
 // PUT /groups/:id - Update a group
 router.put('/:id', authenticateToken, checkRole(['developer', 'administrator', 'facility_manager']), async (req, res) => {
     const { id } = req.params;
-    const { group_name, pi_name, pi_email } = req.body;
+    const { group_name, pi_name, pi_email, pis } = req.body;
 
-    if (!group_name || !pi_name || !pi_email) {
-        return res.status(400).json({ error: 'Group name, PI name, and PI email are required' });
+    if (!group_name || !String(group_name).trim()) {
+        return res.status(400).json({ error: 'Group name is required' });
+    }
+    if (pis !== undefined && !Array.isArray(pis)) {
+        return res.status(400).json({ error: 'pis must be a list of { user_id, is_primary }' });
     }
 
+    let conn;
     try {
-        const conn = await pool.getConnection();
-        await conn.query(
-            'UPDATE setup_groups SET group_name = ?, pi_name = ?, pi_email = ? WHERE id = ?',
-            [group_name, pi_name, pi_email, id]
-        );
+        conn = await pool.getConnection();
+        const found = await conn.query('SELECT id FROM setup_groups WHERE id = ?', [id]);
+        if (found.length === 0) { conn.release(); conn = null; return res.status(404).json({ error: 'Group not found' }); }
+        await conn.query('UPDATE setup_groups SET group_name = ? WHERE id = ?', [String(group_name).trim(), id]);
+        // Free-text PI is only for a group with no linked PI; once PIs are linked they are the source of truth.
+        const linked = await conn.query('SELECT 1 FROM setup_group_pis WHERE group_id = ? LIMIT 1', [id]);
+        if (linked.length === 0 && (pi_name !== undefined || pi_email !== undefined)) {
+            await conn.query('UPDATE setup_groups SET pi_name = ?, pi_email = ? WHERE id = ?', [pi_name || null, pi_email || null, id]);
+        }
         conn.release();
+        conn = null;
+        if (Array.isArray(pis)) await setGroupPis(pool, Number(id), pis);   // [] clears the linked PIs
 
         cache.del('groups:all');
         res.json({ message: 'Group updated successfully' });
     } catch (err) {
+        if (conn) conn.release();
+        if (err instanceof PiError) return res.status(err.status).json({ error: err.message });
         console.error('Error updating group:', err);
         if (err.code === 'ER_DUP_ENTRY') {
             return res.status(409).json({ error: 'Group name already exists' });

@@ -23,8 +23,9 @@ router.post(
     let conn;
     try {
       conn = await pool.getConnection();
-      const users = await conn.query('SELECT id, email, first_name, last_name FROM setup_users WHERE username = ?', [username]);
-      if (users.length === 0) {
+      const users = await conn.query('SELECT id, email, first_name, last_name, account_type FROM setup_users WHERE username = ?', [username]);
+      // A no-login account has no password to reset: same generic answer (no enumeration), no token, no email.
+      if (users.length === 0 || users[0].account_type !== 'standard') {
         // Respond generically to avoid enumeration
         return res.json({ success: true, message: 'If the account exists, a reset link has been sent.' });
       }
@@ -116,6 +117,9 @@ router.post(
       if (!rows.length) return res.status(400).json({ success: false, message: 'Invalid token' });
       const rec = rows[0];
       if (rec.used || new Date(rec.expires_at) < new Date()) return res.status(400).json({ success: false, message: 'Token expired or used' });
+      // A token issued before the account became no-login must not set a password on it.
+      const owner = await conn.query('SELECT account_type FROM setup_users WHERE id = ?', [rec.user_id]);
+      if (!owner.length || owner[0].account_type !== 'standard') return res.status(400).json({ success: false, message: 'This account cannot log in, so its password cannot be reset' });
 
       // Mark used
       await conn.query('UPDATE setup_password_resets SET used = 1 WHERE id = ?', [rec.id]);

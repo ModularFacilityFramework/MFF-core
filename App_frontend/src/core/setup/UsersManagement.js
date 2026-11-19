@@ -1,11 +1,29 @@
 import React, { useState, useEffect } from 'react';
 import api from '../api/client';
 
-const UserStatus = {
-    PENDING: 'inactive',
-    ACTIVE: 'active',
-    ARCHIVED: 'suspended'
-};
+// Three lists, from two independent facts: a registration awaiting a decision (registration_pending) is its own
+// state; every other account is Active or Inactive by status - whether or not it can log in (account_type).
+export function classifyUsers(users) {
+    const pending = [];
+    const active = [];
+    const inactive = [];
+    (users || []).forEach(user => {
+        if (user.registration_pending) pending.push(user);
+        else if (user.status === 'active') active.push(user);
+        else inactive.push(user);
+    });
+    return { pending, active, inactive };
+}
+
+const isNoLogin = (user) => user.account_type === 'no_login';
+const TypeBadge = ({ user }) => (
+    <span
+        title={isNoLogin(user) ? 'No-login account: a contact/record that cannot log in' : 'Standard account: can log in when active'}
+        style={{ marginLeft: '6px', padding: '1px 6px', borderRadius: '8px', fontSize: '11px', background: isNoLogin(user) ? '#eee' : '#e6f0ff', color: '#444' }}
+    >
+        {isNoLogin(user) ? 'No login' : 'Standard'}
+    </span>
+);
 
 // What is really stored: the first role's name, or '' when the user has none.
 const storedRoleOf = (user) => (user.roles && user.roles[0] && user.roles[0].role) || '';
@@ -35,19 +53,7 @@ function UsersManagement({ userData }) {
             const res = await api.get('/users', forceRefresh ? { cache: false } : { cache: true, ttl: 30000 });
             const users = res.data?.users || res.data?.items || res.data || [];
 
-            const pending = [];
-            const active = [];
-            const archived = [];
-
-            users.forEach(user => {
-                if (user.status === UserStatus.PENDING) {
-                    pending.push(user);
-                } else if (user.status === UserStatus.ACTIVE) {
-                    active.push(user);
-                } else if (user.status === UserStatus.ARCHIVED) {
-                    archived.push(user);
-                }
-            });
+            const { pending, active, inactive: archived } = classifyUsers(users);
 
             setPendingUsers(pending);
             setActiveUsers(active);
@@ -103,7 +109,10 @@ function UsersManagement({ userData }) {
             originalRoles: (user.roles || []).map(r => r.role),
             group_id: user.group_id || '',
             job_position_id: user.job_position_id || '',
-            status: user.status
+            status: user.status,
+            account_type: user.account_type || 'standard',
+            originalAccountType: user.account_type || 'standard',
+            password: ''
         });
     };
 
@@ -121,16 +130,22 @@ function UsersManagement({ userData }) {
     };
 
     const handleSaveUser = async () => {
+        setError('');
         try {
             // The role is only sent when the admin actually changed it (saving other fields never rewrites roles).
-            const { originalRole, originalRoles, role, ...rest } = editForm;
+            const { originalRole, originalRoles, originalAccountType, role, password, ...rest } = editForm;
             const payload = role && role !== originalRole ? { ...rest, role } : rest;
+            if (originalAccountType === 'no_login' && rest.account_type === 'standard') {
+                // A no-login account has no password: switching it to standard needs one (so it can log in).
+                if (!password) { setError('Set a password to make this a standard (login) account.'); return; }
+                payload.password = password;
+            }
             await api.put(`/users/${editForm.id}`, payload);
             fetchUsers(true);
             setEditingUser(null);
             setEditForm({});
         } catch (err) {
-            setError('Failed to update user. Please try again.');
+            setError((err.response && err.response.data && err.response.data.error) || 'Failed to update user. Please try again.');
             console.error('Error updating user:', err);
         }
     };
@@ -147,11 +162,21 @@ function UsersManagement({ userData }) {
 
     const handleArchiveUser = async (userId) => {
         try {
-            await api.post(`/users/${userId}/archive`, {});
+            await api.put(`/users/${userId}/status`, { status: 'inactive' });
             fetchUsers(true);
         } catch (err) {
-            setError('Failed to archive user. Please try again.');
-            console.error('Error archiving user:', err);
+            setError('Failed to make the user inactive. Please try again.');
+            console.error('Error deactivating user:', err);
+        }
+    };
+
+    const handleRejectUser = async (userId) => {
+        try {
+            await api.post(`/users/${userId}/reject`, {});
+            fetchUsers(true);
+        } catch (err) {
+            setError('Failed to reject the registration. Please try again.');
+            console.error('Error rejecting user:', err);
         }
     };
 
@@ -187,19 +212,7 @@ function UsersManagement({ userData }) {
             const res = await api.get('/users', { cache: false });
             const users = res.data?.users || res.data?.items || res.data || [];
 
-            const pending = [];
-            const active = [];
-            const archived = [];
-
-            users.forEach(user => {
-                if (user.status === UserStatus.PENDING) {
-                    pending.push(user);
-                } else if (user.status === UserStatus.ACTIVE) {
-                    active.push(user);
-                } else if (user.status === UserStatus.ARCHIVED) {
-                    archived.push(user);
-                }
-            });
+            const { pending, active, inactive: archived } = classifyUsers(users);
 
             setPendingUsers(pending);
             setActiveUsers(active);
@@ -260,11 +273,41 @@ function UsersManagement({ userData }) {
                                 onChange={handleFormChange}
                                 style={{ width: '100%', padding: '8px', marginBottom: '10px' }}
                             >
-                                <option value="inactive">Pending</option>
                                 <option value="active">Active</option>
-                                <option value="suspended">Archived</option>
+                                <option value="inactive">Inactive</option>
                             </select>
                         </div>
+                        <div>
+                            <label>Account type:</label>
+                            <select
+                                name="account_type"
+                                value={editForm.account_type}
+                                onChange={handleFormChange}
+                                style={{ width: '100%', padding: '8px', marginBottom: '10px' }}
+                            >
+                                <option value="standard">Standard (can log in)</option>
+                                <option value="no_login">No login (contact / record only)</option>
+                            </select>
+                            {editForm.originalAccountType === 'standard' && editForm.account_type === 'no_login' && (
+                                <div style={{ fontSize: '12px', color: '#856404', marginBottom: '10px' }}>
+                                    Making this a no-login account removes its password and MFA and signs it out everywhere.
+                                </div>
+                            )}
+                        </div>
+                        {editForm.originalAccountType === 'no_login' && editForm.account_type === 'standard' && (
+                            <div>
+                                <label>New password (required to allow login):</label>
+                                <input
+                                    type="password"
+                                    name="password"
+                                    autoComplete="new-password"
+                                    value={editForm.password}
+                                    onChange={handleFormChange}
+                                    style={{ width: '100%', padding: '8px', marginBottom: '10px' }}
+                                />
+                                <div style={{ fontSize: '12px', color: '#666' }}>At least 8 characters with an upper-case letter, a lower-case letter and a number.</div>
+                            </div>
+                        )}
                         <div>
                             <label>First Name:</label>
                             <input
@@ -505,7 +548,7 @@ function UsersManagement({ userData }) {
                             pendingUsers.map(user => (
                                 <tr key={user.id}>
                                     <td style={{ padding: '8px', borderBottom: '1px solid #ddd', color: '#666' }}>{user.id}</td>
-                                    <td style={{ padding: '8px', borderBottom: '1px solid #ddd' }}>{user.username}</td>
+                                    <td style={{ padding: '8px', borderBottom: '1px solid #ddd' }}>{user.username}<TypeBadge user={user} /></td>
                                     <td style={{ padding: '8px', borderBottom: '1px solid #ddd' }}>{user.first_name} {user.last_name}</td>
                                     <td style={{ padding: '8px', borderBottom: '1px solid #ddd' }}>{user.email}</td>
                                     <td style={{ padding: '8px', borderBottom: '1px solid #ddd' }}>{user.group_name || 'N/A'}</td>
@@ -527,6 +570,12 @@ function UsersManagement({ userData }) {
                                                     style={{ marginRight: '5px', padding: '5px 10px', backgroundColor: 'green', color: 'white', border: 'none' }}
                                                 >
                                                     Approve
+                                                </button>
+                                                <button
+                                                    onClick={() => handleRejectUser(user.id)}
+                                                    style={{ marginRight: '5px', padding: '5px 10px', backgroundColor: '#999', color: 'white', border: 'none' }}
+                                                >
+                                                    Reject
                                                 </button>
                                                 <button
                                                     onClick={() => handleEdit(user)}
@@ -577,7 +626,7 @@ function UsersManagement({ userData }) {
                             activeUsers.map(user => (
                                 <tr key={user.id}>
                                     <td style={{ padding: '8px', borderBottom: '1px solid #ddd', color: '#666' }}>{user.id}</td>
-                                    <td style={{ padding: '8px', borderBottom: '1px solid #ddd' }}>{user.username}</td>
+                                    <td style={{ padding: '8px', borderBottom: '1px solid #ddd' }}>{user.username}<TypeBadge user={user} /></td>
                                     <td style={{ padding: '8px', borderBottom: '1px solid #ddd' }}>{user.first_name} {user.last_name}</td>
                                     <td style={{ padding: '8px', borderBottom: '1px solid #ddd' }}>{user.email}</td>
                                     <td style={{ padding: '8px', borderBottom: '1px solid #ddd' }}>{user.group_name || 'N/A'}</td>
@@ -604,7 +653,7 @@ function UsersManagement({ userData }) {
                                                     onClick={() => handleArchiveUser(user.id)}
                                                     style={{ marginRight: '5px', padding: '5px 10px', backgroundColor: '#999', color: 'white', border: 'none' }}
                                                 >
-                                                    Archive
+                                                    Make inactive
                                                 </button>
                                             </>
                                         )}
@@ -625,7 +674,7 @@ function UsersManagement({ userData }) {
             </div>
 
             <div>
-                <h3>Archived Users</h3>
+                <h3>Inactive Users</h3>
                 <table style={{ width: '100%', borderCollapse: 'collapse' }}>
                     <thead>
                         <tr>
@@ -643,13 +692,13 @@ function UsersManagement({ userData }) {
                     <tbody>
                         {archivedUsers.length === 0 ? (
                             <tr>
-                                <td colSpan="9" style={{ textAlign: 'center', padding: '8px' }}>No archived users</td>
+                                <td colSpan="9" style={{ textAlign: 'center', padding: '8px' }}>No inactive users</td>
                             </tr>
                         ) : (
                             archivedUsers.map(user => (
                                 <tr key={user.id}>
                                     <td style={{ padding: '8px', borderBottom: '1px solid #ddd', color: '#666' }}>{user.id}</td>
-                                    <td style={{ padding: '8px', borderBottom: '1px solid #ddd' }}>{user.username}</td>
+                                    <td style={{ padding: '8px', borderBottom: '1px solid #ddd' }}>{user.username}<TypeBadge user={user} /></td>
                                     <td style={{ padding: '8px', borderBottom: '1px solid #ddd' }}>{user.first_name} {user.last_name}</td>
                                     <td style={{ padding: '8px', borderBottom: '1px solid #ddd' }}>{user.email}</td>
                                     <td style={{ padding: '8px', borderBottom: '1px solid #ddd' }}>{user.group_name || 'N/A'}</td>

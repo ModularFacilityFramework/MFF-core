@@ -7,6 +7,9 @@ const cache = require('../../services/cache');
 const { ensureDefaultRole, setUserRole } = require('../../services/rolesService');
 const { loginUrl, escapeHtml, linkHtml } = require('../../utils/emailLinks');
 const { listJobPositions } = require('../../services/jobPositionsService');
+const { ACCOUNT_TYPES, STATUSES, NO_LOGIN_HASH, PASSWORD_RULE } = require('../../services/accountsService');
+const bcrypt = require('bcrypt');
+const appConfig = require('../../config/app');
 
 // GET /users - Get all users (admin/developer) with optional pagination, sorting, filtering
 router.get('/', authenticateToken, checkRole(['developer', 'administrator']), async (req, res) => {
@@ -55,7 +58,7 @@ router.get('/', authenticateToken, checkRole(['developer', 'administrator']), as
                    u.university, u.company, u.faculty, u.institute,
                    u.building, u.room, u.phone_number, u.profile_link,
                    u.photo_link, u.linkedin_link, u.group_website,
-                   u.status, u.created_at, u.last_login, u.notes, u.group_id,
+                   u.status, u.account_type, u.registration_pending, u.created_at, u.last_login, u.notes, u.group_id,
                    u.workspace_storage_enabled, u.job_position_id,
                    g.group_name, jp.name AS job_position
             FROM setup_users u
@@ -141,7 +144,7 @@ router.get('/:id', authenticateToken, async (req, res) => {
                    u.university, u.company, u.faculty, u.institute,
                    u.building, u.room, u.phone_number, u.profile_link,
                    u.photo_link, u.linkedin_link, u.group_website,
-                   u.status, u.created_at, u.last_login, u.notes, u.group_id,
+                   u.status, u.account_type, u.registration_pending, u.created_at, u.last_login, u.notes, u.group_id,
                    u.workspace_storage_enabled,
                    g.group_name
             FROM setup_users u
@@ -186,11 +189,40 @@ router.put('/:id', authenticateToken, checkRole(['developer', 'administrator']),
     const userId = parseInt(req.params.id);
     const { first_name, last_name, email, university, company, faculty, institute,
             building, room, phone_number, profile_link, photo_link, linkedin_link,
-            group_website, group_id, job_position_id, status, role } = req.body;
+            group_website, group_id, job_position_id, status, role, account_type, password } = req.body;
+
+    if (status !== undefined && !STATUSES.includes(status)) {
+        return res.status(400).json({ success: false, message: 'Invalid status. Must be "active" or "inactive"' });
+    }
+    if (account_type !== undefined && !ACCOUNT_TYPES.includes(account_type)) {
+        return res.status(400).json({ success: false, message: 'Invalid account type. Must be "standard" or "no_login"' });
+    }
 
     let conn;
     try {
         conn = await pool.getConnection();
+
+        // Account type: standard (can log in) or no_login (a contact that never logs in). Status is independent.
+        // no_login -> standard needs a password set right now (the account has none); standard -> no_login makes
+        // the password unusable and signs the account out everywhere.
+        let accountUpdate = null;
+        if (account_type !== undefined) {
+            const current = await conn.query('SELECT account_type FROM setup_users WHERE id = ?', [userId]);
+            if (current.length === 0) return res.status(404).json({ success: false, message: 'User not found' });
+            if (current[0].account_type !== account_type) {
+                if (account_type === 'standard') {
+                    if (typeof password !== 'string' || !PASSWORD_RULE.test(password)) {
+                        return res.status(400).json({
+                            success: false,
+                            message: 'Turning a no-login account into a login account needs a password (at least 8 characters with an uppercase letter, a lowercase letter and a digit).'
+                        });
+                    }
+                    accountUpdate = { type: 'standard', hash: await bcrypt.hash(password, appConfig.saltRounds) };
+                } else {
+                    accountUpdate = { type: 'no_login', hash: NO_LOGIN_HASH };
+                }
+            }
+        }
 
         // "role" is only written when the form actually sends one (it sends it only when the admin changed the
         // select), and never lets someone hand out or take away more than they hold: only a developer may grant
@@ -245,7 +277,14 @@ router.put('/:id', authenticateToken, checkRole(['developer', 'administrator']),
         if (group_website !== undefined) { updates.push('group_website = ?'); params.push(group_website); }
         if (group_id !== undefined) { updates.push('group_id = ?'); params.push(group_id || null); }
         if (job_position_id !== undefined) { updates.push('job_position_id = ?'); params.push(jobPositionValue); }
-        if (status !== undefined) { updates.push('status = ?'); params.push(status); }
+        if (status !== undefined) {
+            updates.push('status = ?'); params.push(status);
+            if (status === 'active') updates.push('registration_pending = 0');   // an admin decision settles a pending registration
+        }
+        if (accountUpdate) {
+            updates.push('account_type = ?', 'password_hash = ?'); params.push(accountUpdate.type, accountUpdate.hash);
+            if (accountUpdate.type === 'no_login') updates.push('registration_pending = 0', 'totp_enabled = 0', 'totp_secret = NULL');
+        }
 
         if (updates.length === 0 && (role === undefined || role === null || role === '')) {
             return res.status(400).json({ success: false, message: 'No fields to update' });
@@ -257,6 +296,10 @@ router.put('/:id', authenticateToken, checkRole(['developer', 'administrator']),
         }
         // Activating a user (also from the edit form) always leaves them with a stored role.
         if (status === 'active') await ensureDefaultRole(conn, userId);
+        // Signed out everywhere when the account can no longer log in.
+        if (accountUpdate && accountUpdate.type === 'no_login') {
+            await conn.query('UPDATE core_refresh_tokens SET revoked = 1 WHERE user_id = ?', [userId]);
+        }
 
         cache.del('users:all:default');
         res.json({ success: true, message: 'User updated successfully' });
@@ -274,7 +317,7 @@ router.put('/:id', authenticateToken, checkRole(['developer', 'administrator']),
 // live: /approve and /activate were called by the frontend but never existed
 // as backend routes at all - every click 404'd, unconditionally, regardless
 // of role - no amount of permission-check fixing could ever have helped.
-async function updateUserStatus(userId, status, res) {
+async function updateUserStatus(userId, status, res, opts = {}) {
     if (!status || !['active', 'inactive'].includes(status)) {
         return res.status(400).json({
             success: false,
@@ -288,7 +331,7 @@ async function updateUserStatus(userId, status, res) {
 
         // Get user info for email notification
         const users = await conn.query(
-            'SELECT email, first_name, last_name FROM setup_users WHERE id = ?',
+            'SELECT email, first_name, last_name, account_type, registration_pending FROM setup_users WHERE id = ?',
             [userId]
         );
 
@@ -301,16 +344,22 @@ async function updateUserStatus(userId, status, res) {
 
         const user = users[0];
 
-        // Update user status
+        // Approving a registration is for a login account; a no-login account is simply active/inactive.
+        if (opts.requireRegistration && !user.registration_pending) {
+            return res.status(400).json({ success: false, message: 'This account is not a registration awaiting approval' });
+        }
+
+        // Update user status. Any admin decision (approve, activate, deactivate, reject) settles a pending registration.
         await conn.query(
-            'UPDATE setup_users SET status = ? WHERE id = ?',
+            'UPDATE setup_users SET status = ?, registration_pending = 0 WHERE id = ?',
             [status, userId]
         );
         // An approved/activated user holds a real stored role (the default one unless an admin set another).
         if (status === 'active') await ensureDefaultRole(conn, userId);
 
-        // Send email notification to user
+        // Send email notification to user (a no-login account has no one to tell)
         try {
+            if (user.account_type !== 'standard') throw Object.assign(new Error('no-login account'), { skipMail: true });
             await sendEmail({
                 to: user.email,
                 subject: `Account ${status === 'active' ? 'Activated' : 'Deactivated'} - User Management System`,
@@ -324,7 +373,7 @@ async function updateUserStatus(userId, status, res) {
                 `
             });
         } catch (emailErr) {
-            console.error('Failed to send status update email:', emailErr);
+            if (!emailErr.skipMail) console.error('Failed to send status update email:', emailErr);
             // Continue with the response even if email fails
         }
 
@@ -357,7 +406,13 @@ router.put('/:id/status', authenticateToken, checkRole(['developer', 'administra
 // registration actually calls. Same action as PUT /:id/status {status:'active'}.
 router.post('/:id/approve', authenticateToken, checkRole(['developer', 'administrator']), async (req, res) => {
     const userId = parseInt(req.params.id);
-    await updateUserStatus(userId, 'active', res);
+    await updateUserStatus(userId, 'active', res, { requireRegistration: true });
+});
+
+// POST /users/:id/reject - decline a pending registration: the account stays, inactive, and leaves the approval list.
+router.post('/:id/reject', authenticateToken, checkRole(['developer', 'administrator']), async (req, res) => {
+    const userId = parseInt(req.params.id);
+    await updateUserStatus(userId, 'inactive', res, { requireRegistration: true });
 });
 
 // POST /users/:id/activate - what UsersManagement.js's "Activate" button calls
@@ -435,6 +490,9 @@ router.delete('/:id', authenticateToken, checkRole(['developer', 'administrator'
 
         // Delete user (cascade will delete roles and other related data)
         await conn.query('DELETE FROM setup_users WHERE id = ?', [userId]);
+        // Deleting a group's primary PI promotes another PI of that group (and refreshes the derived copy)
+        try { await require('../../services/groupPisService').normalizePrimaries(conn); } catch (e) { console.error('PI primary repair failed:', e.message); }
+        try { cache.del('groups:all'); } catch (_) {}
 
         // Invalidate users cache
         try { cache.del('users:all:default'); } catch (_) {}

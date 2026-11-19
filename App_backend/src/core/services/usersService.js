@@ -9,7 +9,7 @@ async function getAllUsers(pool) {
     const conn = await pool.getConnection();
     try {
         const users = await conn.query(
-            'SELECT id, username, email, first_name, last_name, status FROM setup_users ORDER BY id'
+            'SELECT id, username, email, first_name, last_name, status, account_type, registration_pending, group_id FROM setup_users ORDER BY id'
         );
         if (users.length === 0) return users;
 

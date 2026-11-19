@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import UsersManagement from './UsersManagement';
 import GroupsTab from './GroupsTab';
+import UsersGroupsStats from './UsersGroupsStats';
 import { nsKey } from '../config/storageKeys';
 
 function UserTab({ userData }) {
@@ -48,6 +49,19 @@ function UserTab({ userData }) {
                 >
                     Groups
                 </div>
+                <div 
+                    onClick={() => setActiveUserTab('stats')}
+                    style={{ 
+                        padding: '10px 20px', 
+                        cursor: 'pointer',
+                        backgroundColor: activeUserTab === 'stats' ? '#ffffff' : 'transparent',
+                        fontWeight: activeUserTab === 'stats' ? 'bold' : 'normal',
+                        border: activeUserTab === 'stats' ? '1px solid #dee2e6' : 'none',
+                        borderBottom: activeUserTab === 'stats' ? 'none' : '1px solid #dee2e6'
+                    }}
+                >
+                    Statistics
+                </div>
             </div>
 
             {/* Tab Content */}
@@ -58,6 +72,10 @@ function UserTab({ userData }) {
 
                 {activeUserTab === 'groups' && (
                     <GroupsTab userData={userData} />
+                )}
+
+                {activeUserTab === 'stats' && (
+                    <UsersGroupsStats />
                 )}
             </div>
         </div>

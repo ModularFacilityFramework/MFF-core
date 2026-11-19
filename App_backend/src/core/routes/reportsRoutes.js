@@ -2,6 +2,10 @@ const express = require('express');
 const router = express.Router();
 const pool = require('../config/database');
 const { authenticateToken, checkRole } = require('../middleware/auth');
+const { chartResponse } = require('../utils/chartData');
+
+// Who may see the facility statistics pies (read-only aggregate counts, no personal data).
+const STATS_ROLES = ['facility_staff', 'facility_manager', 'administrator', 'developer'];
 
 // GET /reports/users-summary
 router.get('/users-summary', authenticateToken, checkRole(['administrator']), async (req, res) => {
@@ -13,6 +17,47 @@ router.get('/users-summary', authenticateToken, checkRole(['administrator']), as
   } catch (err) {
     console.error('users-summary error:', err);
     res.status(500).json({ success: false, message: 'Failed to load users summary' });
+  } finally { if (conn) conn.release(); }
+});
+
+// GET /reports/groups-distribution - members per group (the Groups pie). Shape: { success, data: [{key,name,value}] }
+// (see utils/chartData.js). Every user counts, active or not; users with no group show up as "No group".
+router.get('/groups-distribution', authenticateToken, checkRole(STATS_ROLES), async (req, res) => {
+  let conn; try {
+    conn = await pool.getConnection();
+    const rows = await conn.query(`
+      SELECT g.id AS group_id, COALESCE(g.group_name, 'No group') AS group_name, COUNT(*) AS members
+      FROM setup_users u LEFT JOIN setup_groups g ON u.group_id = g.id
+      GROUP BY g.id, g.group_name`);
+    res.json(chartResponse(rows, { key: 'group_id', name: 'group_name', value: 'members', unknownName: 'No group' }));
+  } catch (err) {
+    console.error('groups-distribution error:', err);
+    res.status(500).json({ success: false, message: 'Failed to load groups distribution' });
+  } finally { if (conn) conn.release(); }
+});
+
+// GET /reports/job-roles-distribution[?groupId=] - active users per job position (the Job Roles pie), optionally
+// for one group. groupId=0 means "users with no group". Users with no job position are counted as "Not set".
+router.get('/job-roles-distribution', authenticateToken, checkRole(STATS_ROLES), async (req, res) => {
+  let conn; try {
+    const params = [];
+    let where = "WHERE u.status = 'active'";
+    if (req.query.groupId !== undefined && req.query.groupId !== '') {
+      const groupId = Number(req.query.groupId);
+      if (!Number.isInteger(groupId) || groupId < 0) return res.status(400).json({ success: false, message: 'groupId must be a non-negative integer' });
+      if (groupId === 0) where += ' AND u.group_id IS NULL';
+      else { where += ' AND u.group_id = ?'; params.push(groupId); }
+    }
+    conn = await pool.getConnection();
+    const rows = await conn.query(`
+      SELECT jp.id AS position_id, COALESCE(jp.name, 'Not set') AS position, COUNT(*) AS users
+      FROM setup_users u LEFT JOIN setup_job_positions jp ON u.job_position_id = jp.id
+      ${where}
+      GROUP BY jp.id, jp.name`, params);
+    res.json(chartResponse(rows, { key: 'position_id', name: 'position', value: 'users', unknownName: 'Not set' }));
+  } catch (err) {
+    console.error('job-roles-distribution error:', err);
+    res.status(500).json({ success: false, message: 'Failed to load job roles distribution' });
   } finally { if (conn) conn.release(); }
 });
 

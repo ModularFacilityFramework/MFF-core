@@ -17,6 +17,7 @@ function UsersManagement({ userData }) {
     const [activeUsers, setActiveUsers] = useState([]);
     const [archivedUsers, setArchivedUsers] = useState([]);
     const [groups, setGroups] = useState([]);
+    const [jobPositions, setJobPositions] = useState([]);
     const [error, setError] = useState('');
     const [loading, setLoading] = useState(true);
     const [editingUser, setEditingUser] = useState(null);
@@ -25,6 +26,7 @@ function UsersManagement({ userData }) {
     useEffect(() => {
         fetchUsers();
         fetchGroups();
+        fetchJobPositions();
     }, []);
 
     const fetchUsers = async (forceRefresh = false) => {
@@ -67,6 +69,15 @@ function UsersManagement({ userData }) {
         }
     };
 
+    const fetchJobPositions = async () => {
+        try {
+            const res = await api.get('/users/job-positions');
+            setJobPositions((res.data && res.data.jobPositions) || []);
+        } catch (err) {
+            console.error('Error fetching job positions:', err);
+        }
+    };
+
     const handleEdit = (user) => {
         setEditingUser(user);
         setEditForm({
@@ -91,6 +102,7 @@ function UsersManagement({ userData }) {
             originalRole: storedRoleOf(user),
             originalRoles: (user.roles || []).map(r => r.role),
             group_id: user.group_id || '',
+            job_position_id: user.job_position_id || '',
             status: user.status
         });
     };
@@ -294,6 +306,20 @@ function UsersManagement({ userData }) {
                                 <option value="">No Group</option>
                                 {groups.map(group => (
                                     <option key={group.id} value={group.id}>{group.group_name}</option>
+                                ))}
+                            </select>
+                        </div>
+                        <div>
+                            <label>Job position:</label>
+                            <select
+                                name="job_position_id"
+                                value={editForm.job_position_id}
+                                onChange={handleFormChange}
+                                style={{ width: '100%', padding: '8px', marginBottom: '10px' }}
+                            >
+                                <option value="">Not set</option>
+                                {jobPositions.map(jp => (
+                                    <option key={jp.id} value={jp.id}>{jp.name}</option>
                                 ))}
                             </select>
                         </div>

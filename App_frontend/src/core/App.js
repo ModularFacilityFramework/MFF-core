@@ -11,6 +11,8 @@ import { getModules, onModulesChanged } from './config/modules';
 import { getMenuPages, registerDashboardTab, registerMenuPage, isPageAllowed } from './moduleSlots';
 import api, { apiGet, apiPost, apiPut, apiDelete, buildFileUrl, buildPublicAssetUrl } from './api/client';
 import { loadModules } from './moduleLoader';
+import DrillDownPie from './components/charts/DrillDownPie';
+import { fetchSlices, normalizeSlices } from './components/charts/chartData';
 import styles from './styles/AppLayout.module.css';
 
 // Auto-registers every installed module's frontend entry point (see
@@ -34,6 +36,8 @@ loadModules({
     buildFileUrl, buildPublicAssetUrl,
     useAuth, useRoles, useModuleAccess,
     registerDashboardTab, registerMenuPage,
+    // The one shared drill-down pie + its data helpers (a module uses these, never its own copy)
+    DrillDownPie, fetchSlices, normalizeSlices,
     getAllRoles: () => apiGet('/files/available-roles').then((res) => res.data.roles),
     getAllUsers: (params) => apiGet('/users', { params }).then((res) => res.data)
 });

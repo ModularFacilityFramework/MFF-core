@@ -179,6 +179,9 @@ loadModules(app, {
     listRoles: () => getAllRoles(pool),
     getUserRoles: (user) => getRolesForUser(user, pool),
     listUsers: () => getAllUsers(pool),
+    // Chart data helper: rows -> [{key,name,value}] for the shared DrillDownPie (utils/chartData.js)
+    toChartSlices: require('./utils/chartData').toChartSlices,
+    chartResponse: require('./utils/chartData').chartResponse,
     getUserWorkspacePath: (user) => getUserWorkspacePath(pool, user),
     callModule,
     apiBasePath: config.apiBasePath,
@@ -356,6 +359,15 @@ if (require.main === module) {
             return;
         } finally {
             if (conn) conn.release();
+        }
+
+        // Job positions (setup_job_positions + setup_users.job_position_id): create/seed on a deployment that predates
+        // them, idempotent, so a plain pull + restart is enough. Never blocks startup.
+        try {
+            const r = await require('./services/jobPositionsService').ensureJobPositionsSchema(pool);
+            if (r.addedColumn) logger.warn('Added setup_users.job_position_id and the job positions lookup table');
+        } catch (err) {
+            logger.warn({ err: err.message }, 'Could not ensure the job positions schema');
         }
 
         // One-time, idempotent repair on every start: active users with no stored role get the default role

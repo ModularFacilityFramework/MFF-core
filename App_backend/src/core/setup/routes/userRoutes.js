@@ -6,6 +6,7 @@ const { sendEmail } = require('../../services/emailService');
 const cache = require('../../services/cache');
 const { ensureDefaultRole, setUserRole } = require('../../services/rolesService');
 const { loginUrl, escapeHtml, linkHtml } = require('../../utils/emailLinks');
+const { listJobPositions } = require('../../services/jobPositionsService');
 
 // GET /users - Get all users (admin/developer) with optional pagination, sorting, filtering
 router.get('/', authenticateToken, checkRole(['developer', 'administrator']), async (req, res) => {
@@ -55,10 +56,11 @@ router.get('/', authenticateToken, checkRole(['developer', 'administrator']), as
                    u.building, u.room, u.phone_number, u.profile_link,
                    u.photo_link, u.linkedin_link, u.group_website,
                    u.status, u.created_at, u.last_login, u.notes, u.group_id,
-                   u.workspace_storage_enabled,
-                   g.group_name
+                   u.workspace_storage_enabled, u.job_position_id,
+                   g.group_name, jp.name AS job_position
             FROM setup_users u
             LEFT JOIN setup_groups g ON u.group_id = g.id
+            LEFT JOIN setup_job_positions jp ON u.job_position_id = jp.id
             ${whereSql}
             ORDER BY u.${orderColumn} ${sortDir}
             ${page ? 'LIMIT ? OFFSET ?' : ''}
@@ -100,6 +102,17 @@ router.get('/', authenticateToken, checkRole(['developer', 'administrator']), as
         res.status(500).json({ success: false, message: 'Failed to fetch users', error: err.message });
     } finally {
         if (conn) conn.release();
+    }
+});
+
+// GET /users/job-positions - the job positions a user can hold (the select in the Users form). Registered
+// before /:id so "job-positions" is never read as a user id.
+router.get('/job-positions', authenticateToken, async (req, res) => {
+    try {
+        res.json({ success: true, jobPositions: await listJobPositions(pool) });
+    } catch (err) {
+        console.error('Error fetching job positions:', err);
+        res.status(500).json({ success: false, message: 'Failed to fetch job positions' });
     }
 });
 
@@ -173,7 +186,7 @@ router.put('/:id', authenticateToken, checkRole(['developer', 'administrator']),
     const userId = parseInt(req.params.id);
     const { first_name, last_name, email, university, company, faculty, institute,
             building, room, phone_number, profile_link, photo_link, linkedin_link,
-            group_website, group_id, status, role } = req.body;
+            group_website, group_id, job_position_id, status, role } = req.body;
 
     let conn;
     try {
@@ -199,6 +212,19 @@ router.put('/:id', authenticateToken, checkRole(['developer', 'administrator']),
             }
         }
 
+        // A job position must be one that exists (empty clears it); a bad id is a 400, never a stray FK error.
+        let jobPositionValue;
+        if (job_position_id !== undefined) {
+            if (job_position_id === null || job_position_id === '') {
+                jobPositionValue = null;
+            } else {
+                const id = Number(job_position_id);
+                const found = Number.isInteger(id) ? await conn.query('SELECT id FROM setup_job_positions WHERE id = ?', [id]) : [];
+                if (found.length === 0) return res.status(400).json({ success: false, message: 'Unknown job position' });
+                jobPositionValue = id;
+            }
+        }
+
         // Build update query dynamically based on provided fields
         const updates = [];
         const params = [];
@@ -218,6 +244,7 @@ router.put('/:id', authenticateToken, checkRole(['developer', 'administrator']),
         if (linkedin_link !== undefined) { updates.push('linkedin_link = ?'); params.push(linkedin_link); }
         if (group_website !== undefined) { updates.push('group_website = ?'); params.push(group_website); }
         if (group_id !== undefined) { updates.push('group_id = ?'); params.push(group_id || null); }
+        if (job_position_id !== undefined) { updates.push('job_position_id = ?'); params.push(jobPositionValue); }
         if (status !== undefined) { updates.push('status = ?'); params.push(status); }
 
         if (updates.length === 0 && (role === undefined || role === null || role === '')) {

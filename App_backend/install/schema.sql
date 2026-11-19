@@ -25,6 +25,16 @@ CREATE TABLE IF NOT EXISTS setup_groups (
   UNIQUE KEY uq_group_name (group_name)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 
+-- A user's job position (PhD student, Postdoc, ...): a lookup table + FK, the same clean pattern as roles. Seeded
+-- below; an admin can add rows. (An ENUM could never be extended later - the schema sync only adds columns.)
+CREATE TABLE IF NOT EXISTS setup_job_positions (
+  id BIGINT AUTO_INCREMENT PRIMARY KEY,
+  name VARCHAR(100) NOT NULL,
+  sort_order INT NOT NULL DEFAULT 0,
+  created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+  UNIQUE KEY uq_job_position (name)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
 CREATE TABLE IF NOT EXISTS setup_users (
   id BIGINT AUTO_INCREMENT PRIMARY KEY,
   username VARCHAR(50) NOT NULL,
@@ -46,6 +56,7 @@ CREATE TABLE IF NOT EXISTS setup_users (
   status ENUM('active','inactive') DEFAULT 'inactive',
   notes TEXT NULL,
   group_id BIGINT NULL,
+  job_position_id BIGINT NULL,
   totp_secret VARCHAR(255) NULL,
   totp_enabled TINYINT(1) NOT NULL DEFAULT 0,
   workspace_storage_enabled TINYINT(1) NOT NULL DEFAULT 0 COMMENT 'Per-user toggle, set in Users & Groups admin UI - gates coreApi.getUserWorkspacePath for this individual user',
@@ -54,7 +65,9 @@ CREATE TABLE IF NOT EXISTS setup_users (
   UNIQUE KEY uq_username (username),
   UNIQUE KEY uq_email (email),
   KEY idx_group_id (group_id),
-  CONSTRAINT fk_users_group FOREIGN KEY (group_id) REFERENCES setup_groups(id) ON DELETE SET NULL
+  KEY idx_job_position_id (job_position_id),
+  CONSTRAINT fk_users_group FOREIGN KEY (group_id) REFERENCES setup_groups(id) ON DELETE SET NULL,
+  CONSTRAINT fk_users_job_position FOREIGN KEY (job_position_id) REFERENCES setup_job_positions(id) ON DELETE SET NULL
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 
 -- Normalized role assignment: role_id references setup_roles.id, not a free-text string.
@@ -348,6 +361,10 @@ CREATE TABLE IF NOT EXISTS core_shares (
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 
 -- ── seed data ─────────────────────────────────────────────────────────────
+
+INSERT IGNORE INTO setup_job_positions (name, sort_order) VALUES
+  ('PhD student', 1), ('Master student', 2), ('PI', 3), ('Staff', 4), ('Postdoc', 5), ('Senior Postdoc', 6),
+  ('RA', 7), ('SRA', 8), ('Technician', 9), ('SO', 10), ('SSO', 11), ('Other', 12);
 
 INSERT IGNORE INTO setup_roles (role, description) VALUES
   ('developer', 'Break-glass superuser (see SUPERUSER_ROLE in .env)'),

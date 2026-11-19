@@ -132,12 +132,19 @@ function loadModules(app, coreApi) {
       // in App_backend/.env, never another module's or core's own secrets. See
       // moduleConfigService.js for why this exists.
       const register = require(path.join(moduleDir, manifest.backendEntry));
+      // `_background` is core's internal service (takes the caller as a parameter): never handed to a module, which
+      // only gets the versions bound to its own id below.
+      const { _background, ...publicApi } = coreApi;
       const { router, moduleId, label } = register({
-        ...coreApi,
+        ...publicApi,
         getModuleConfig: () => getModuleConfig(manifest.id),
         // Bound to this module's own id: core, not the module, says who is calling, so only a module that lists the
         // target in its manifest "requires" can act on behalf of its user there (see moduleDelegation.js).
         callModule: (token, targetId, method, callPath, opts = {}) => coreApi.callModule(token, targetId, method, callPath, { ...opts, caller: manifest.id }),
+        // Background identity (no live request): bound to this module's own id, so a module can only ever act as
+        // itself. Refused unless its manifest says "actsAsUsers": true - see moduleBackground.js.
+        callModuleAsUser: (userId, targetId, method, callPath, opts = {}) => _background.callModuleAsUser(manifest.id, userId, targetId, method, callPath, opts),
+        getUserWorkspacePathForUserId: (userId) => _background.getUserWorkspacePathForUserId(manifest.id, userId),
         // Bound to this module's own id, same reasoning as getModuleConfig above -
         // a module calls coreApi.requirePage('run'), never requirePage(moduleId, 'run'),
         // so it structurally cannot gate a page in a module that isn't itself.
@@ -170,7 +177,7 @@ function loadModules(app, coreApi) {
         ? Number(rawPosition)
         : null;
       const declaredPages = normalizePages(manifest.pages, moduleId);
-      registerModule({ id: moduleId, label, version, requires, mountPath: manifest.mountPath, dashboardPosition, declaredPages });
+      registerModule({ id: moduleId, label, version, requires, mountPath: manifest.mountPath, dashboardPosition, declaredPages, actsAsUsers: manifest.actsAsUsers === true });
       setPublicRoutes(moduleId, normalizePublicRoutes(manifest.publicRoutes, moduleId));
       // Per-user/group access (setup_module_access, managed on Setup -> Preferences -> Modules):
       // the gate requires a login and answers 404 to anyone not granted the module (a module with

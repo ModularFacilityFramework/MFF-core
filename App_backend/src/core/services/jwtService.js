@@ -6,7 +6,7 @@ const config = require('../config/app');
  * @param {object} payload - Should include at least { sub, username }
  * @returns {string} JWT access token
  */
-function signAccessToken(payload) {
+function signAccessToken(payload, options = {}) {
   if (!payload || typeof payload !== 'object') {
     throw new Error('Payload is required to sign access token');
   }
@@ -15,7 +15,7 @@ function signAccessToken(payload) {
     config.jwtAccessSecret,
     {
       algorithm: 'HS256',
-      expiresIn: config.jwtAccessExpiresIn,
+      expiresIn: options.expiresIn || config.jwtAccessExpiresIn,
     }
   );
 }

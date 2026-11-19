@@ -542,7 +542,7 @@ function createModuleAccessService(deps = {}) {
     }
 
     return {
-        canAccess, isRestricted, filterModulesFor, moduleAccessGate, getLockedRoles,
+        canAccess, canActFor, isRestricted, filterModulesFor, moduleAccessGate, getLockedRoles,
         getGranted, listRoles, getSummary, findMissingSubjects, setRules, deleteRules, invalidate,
         canAccessPage, allowedPagesFor, requirePage, getGrantedPage, getPageSummary, setPageRules, deletePageRules
     };

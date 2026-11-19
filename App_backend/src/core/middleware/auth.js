@@ -1,6 +1,7 @@
 const pool = require('../config/database');
 const { verifyAccessToken } = require('../services/jwtService');
 const config = require('../config/app');
+const { getModules } = require('../services/moduleRegistry');
 
 // "View as" (developer tool): a developer can ask POST /auth/view-as for an access token that
 // carries a `viewAs` claim ({userId} or {role}). Verifying such a token yields the identity of
@@ -41,13 +42,22 @@ const identityFrom = (id, username, rows) => ({
  * for req.user.id. Every module gets this for free via coreApi.authenticateToken,
  * so a module never needs its own lookup just to know who's calling.
  */
-async function loadUserFromToken(token) {
+async function loadUserFromToken(token, req) {
     const payload = verifyAccessToken(token);
+    if (payload.bg) {
+        // A background token (services/moduleBackground.js: a module acting for a user with no live request) is only
+        // valid on the one module it was minted for. Anywhere else it is as good as no token.
+        const target = getModules().find((m) => m.id === payload.bg.target);
+        const prefix = target && target.mountPath ? `${config.apiBasePath}${target.mountPath}` : null;
+        const url = req ? String(req.originalUrl || req.url || '').split('?')[0] : '';
+        if (!prefix || !(url === prefix || url.startsWith(`${prefix}/`)) || payload.viewAs) throw new Error('background token used outside its module');
+    }
     let conn;
     try {
         conn = await pool.getConnection();
         const rows = await queryIdentity(conn, payload.sub);
         const real = identityFrom(payload.sub, payload.username, rows);
+        if (payload.bg) real.backgroundBy = payload.bg.by;
         const claim = payload.viewAs;
         if (!claim) return real;
 
@@ -78,7 +88,7 @@ async function authenticateWithToken(token, req, res, next) {
 
     let user;
     try {
-        user = await loadUserFromToken(token);
+        user = await loadUserFromToken(token, req);
     } catch (err) {
         return res.status(401).json({ error: 'Invalid or expired token' });
     }
@@ -101,7 +111,7 @@ const authenticateTokenOptional = async (req, res, next) => {
     const token = authHeader && authHeader.split(' ')[1];
     if (token) {
         try {
-            req.user = await loadUserFromToken(token);
+            req.user = await loadUserFromToken(token, req);
         } catch (_) {
             // invalid/expired token: treated as logged out
         }

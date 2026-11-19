@@ -5,6 +5,8 @@ All notable changes to this project will be documented in this file.
 The format is based on Keep a Changelog, and this project adheres to Semantic Versioning.
 
 ## [Unreleased]
+### Added
+- Background identity for modules: a module whose manifest says `"actsAsUsers": true` can call `coreApi.callModuleAsUser(userId, targetModuleId, method, path, opts)` and `coreApi.getUserWorkspacePathForUserId(userId)` with no live request (a timer advancing a user's queue with no browser open). Only toward modules in its `requires`, only for an active, standard user who may use the calling module (checked on every call; otherwise refused with `reason`). Core mints a 60 s access token for that user (claim `bg`), valid only on the target module's own routes, never visible to the module; the target sees the user, `req.user.backgroundBy` names the caller. Every call, allowed or refused, is logged and stored in the new table `core_module_background_audit` (kept 180 days; created at startup on an existing deployment).
 ### Changed
 - Dashboard tabs and the sidebar entries after "Dashboard" are listed alphabetically by their displayed label (case-insensitive, a leading emoji ignored). A module's `position` in `registerDashboardTab` and `MODULE_<ID>_DASHBOARD_POSITION` no longer affect the order.
 ### Added

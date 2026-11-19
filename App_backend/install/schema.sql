@@ -303,6 +303,24 @@ CREATE TABLE IF NOT EXISTS core_announcements (
   CONSTRAINT fk_announcements_image FOREIGN KEY (image_file_id) REFERENCES core_file_uploads(id) ON DELETE SET NULL
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 
+-- Every call a module makes for a user with no live request (coreApi.callModuleAsUser / getUserWorkspacePathForUserId),
+-- allowed or refused. No foreign keys: the record outlives the user. Pruned after 180 days at startup.
+CREATE TABLE IF NOT EXISTS core_module_background_audit (
+  id BIGINT AUTO_INCREMENT PRIMARY KEY,
+  created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+  module_id VARCHAR(64) NOT NULL,
+  target_id VARCHAR(64) NULL,
+  user_id BIGINT NULL,
+  method VARCHAR(16) NOT NULL,
+  path VARCHAR(255) NULL,
+  outcome ENUM('ok','failed','refused') NOT NULL,
+  reason VARCHAR(64) NULL,
+  status INT NULL,
+  KEY idx_bg_audit_created (created_at),
+  KEY idx_bg_audit_module (module_id, created_at),
+  KEY idx_bg_audit_user (user_id, created_at)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
 CREATE TABLE IF NOT EXISTS core_tickets (
   id BIGINT AUTO_INCREMENT PRIMARY KEY,
   user_id BIGINT NOT NULL,

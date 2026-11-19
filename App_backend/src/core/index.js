@@ -10,12 +10,14 @@ const { initializeUploadsDirectory, initializePublicUploadsDirectory, getPublicU
 const { getModules } = require('./services/moduleRegistry');
 const { loadModules, getDeclaredPagesLive } = require('./services/moduleLoader');
 const { authenticateToken, authenticateTokenFromHeaderOrQuery, authenticateTokenOptional, checkRole } = require('./middleware/auth');
-const { filterModulesFor, allowedPagesFor } = require('./services/moduleAccessService');
+const { filterModulesFor, allowedPagesFor, canActFor } = require('./services/moduleAccessService');
 const pool = require('./config/database');
 const { getAllRoles, getRolesForUser } = require('./services/rolesService');
 const { getAllUsers } = require('./services/usersService');
 const { getUserWorkspacePath } = require('./services/workspaceService');
 const { callModule } = require('./services/moduleBridge');
+const { createModuleBackgroundService, ensureBackgroundAuditSchema } = require('./services/moduleBackground');
+const { signAccessToken } = require('./services/jwtService');
 
 // Total commit count on this checkout, shown in the UI next to config.version so a
 // deployed build can be traced back to an exact commit. Computed once at startup,
@@ -187,6 +189,16 @@ loadModules(app, {
     chartResponse: require('./utils/chartData').chartResponse,
     getUserWorkspacePath: (user) => getUserWorkspacePath(pool, user),
     callModule,
+    // Internal (stripped by moduleLoader.js, never reaches a module): the background identity service. A module only
+    // gets callModuleAsUser / getUserWorkspacePathForUserId bound to its own id. See services/moduleBackground.js.
+    _background: createModuleBackgroundService({
+        run: async (sql, params) => { let c; try { c = await pool.getConnection(); return await c.query(sql, params); } finally { if (c) c.release(); } },
+        getModuleList: () => getModules(),
+        canActFor,
+        callModule,
+        signToken: signAccessToken,
+        getWorkspacePath: (user) => getUserWorkspacePath(pool, user)
+    }),
     apiBasePath: config.apiBasePath,
     config: {
         apiBasePath: config.apiBasePath,
@@ -399,6 +411,15 @@ if (require.main === module) {
             if (r.created || r.backfilled || r.repaired) logger.warn(r, 'Group PIs: table ensured / groups linked / primaries repaired');
         } catch (err) {
             logger.warn({ err: err.message }, 'Could not ensure the group PIs schema');
+        }
+
+        // Audit table of background (no-request) module calls (core_module_background_audit): create on a deployment that
+        // predates it, prune rows older than 180 days. Never blocks startup.
+        try {
+            const r = await ensureBackgroundAuditSchema(pool);
+            if (r.pruned) logger.info(r, 'Pruned old background-call audit rows');
+        } catch (err) {
+            logger.warn({ err: err.message }, 'Could not ensure the background audit schema');
         }
 
         // Job positions (setup_job_positions + setup_users.job_position_id): create/seed on a deployment that predates

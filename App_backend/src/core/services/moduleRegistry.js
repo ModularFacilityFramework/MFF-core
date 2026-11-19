@@ -6,7 +6,7 @@
 // registry stays empty and /api/modules returns [].
 const modules = new Map();
 
-function registerModule({ id, label, version, requires, mountPath, dashboardPosition, declaredPages }) {
+function registerModule({ id, label, version, requires, mountPath, dashboardPosition, declaredPages, actsAsUsers }) {
   if (!id || typeof id !== 'string') {
     throw new Error('registerModule requires a string "id"');
   }
@@ -16,6 +16,8 @@ function registerModule({ id, label, version, requires, mountPath, dashboardPosi
     version: version || '0.0.0',
     requires: requires || [],
     mountPath: mountPath || null,
+    // manifest "actsAsUsers": true - the module may use coreApi.callModuleAsUser (see moduleBackground.js).
+    actsAsUsers: actsAsUsers === true,
     // Admin override (MODULE_<ID>_DASHBOARD_POSITION in App_backend/.env, read
     // once at startup by moduleLoader.js) for where this module's Dashboard tab
     // sorts - null unless an admin actually set one. Dashboard.js uses this over

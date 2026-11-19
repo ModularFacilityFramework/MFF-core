@@ -74,7 +74,8 @@ function App() {
     // Per-user list (see config/modules.js) - re-fetched when who is logged in changes,
     // so a module the new user has no access to has no <Route> either.
     useEffect(() => {
-        const load = () => getModules().then(setActiveModules);
+        // A failed fetch keeps the current list (config/modules.js retries and announces recovery).
+        const load = () => getModules().then(setActiveModules).catch(() => {});
         load();
         return onModulesChanged(load);
     }, []);

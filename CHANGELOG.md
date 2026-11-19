@@ -5,6 +5,8 @@ All notable changes to this project will be documented in this file.
 The format is based on Keep a Changelog, and this project adheres to Semantic Versioning.
 
 ## [Unreleased]
+### Fixed
+- A failed or timed-out `GET /api/modules` (backend restarting after a module Install/Update) is no longer treated as "no modules installed". The frontend keeps the last good list, rejects (never returns `[]`) when it has none, retries in the background (2 s, doubling to 30 s) and refreshes every subscriber when the server is back. Preferences -> Modules / Access show "Can't reach the server - retrying..." and say "This module is no longer installed" only when the backend's own list lacks the module. `useModuleAccess` stays `loading` while unreachable and returns a new `unreachable` flag instead of `visible: false`.
 ### Added
 - Background identity for modules: a module whose manifest says `"actsAsUsers": true` can call `coreApi.callModuleAsUser(userId, targetModuleId, method, path, opts)` and `coreApi.getUserWorkspacePathForUserId(userId)` with no live request (a timer advancing a user's queue with no browser open). Only toward modules in its `requires`, only for an active, standard user who may use the calling module (checked on every call; otherwise refused with `reason`). Core mints a 60 s access token for that user (claim `bg`), valid only on the target module's own routes, never visible to the module; the target sees the user, `req.user.backgroundBy` names the caller. Every call, allowed or refused, is logged and stored in the new table `core_module_background_audit` (kept 180 days; created at startup on an existing deployment).
 ### Changed

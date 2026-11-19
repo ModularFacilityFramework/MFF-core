@@ -1,7 +1,8 @@
 import React, { useState, useEffect } from 'react';
 import api, { buildFileUrl, buildPublicAssetUrl, errorMessage } from '../api/client';
 import { getConfigSync } from '../config/appConfig';
-import { getModules } from '../config/modules';
+import { getModules, onModulesChanged } from '../config/modules';
+import { useModulesUnreachable } from '../hooks/useModulesStatus';
 import AccessSummary from './access/AccessSummary';
 import AccessEditor from './access/AccessEditor';
 import { useRoles } from '../hooks/useRoles';
@@ -369,6 +370,11 @@ function PreferencesTab({ userData, accessiblePages = {} }) {
 
     // ─── Modules (status + install/update for developer/administrator) ────────
     const [modulesList, setModulesList] = useState([]);
+    // true once the backend has really answered with a list (even an empty one). A failed fetch (timeout, backend
+    // restarting after an Install/Update) is NOT an answer: it must never read as "no modules installed".
+    const [modulesKnown, setModulesKnown] = useState(false);
+    const modulesUnreachable = useModulesUnreachable();
+    const CANT_REACH = "Can't reach the server \u2014 retrying\u2026";
     const [modulesLoading, setModulesLoading] = useState(false);
     const [availableModules, setAvailableModules] = useState([]);
     const [availableLoading, setAvailableLoading] = useState(false);
@@ -623,10 +629,18 @@ function PreferencesTab({ userData, accessiblePages = {} }) {
         // especially the Sync button - is showing current server state, not
         // whatever was true when the page first loaded.
         getModules(true)
-            .then(setModulesList)
+            .then(list => { setModulesList(list); setModulesKnown(true); })
+            .catch(() => { /* unknown: keep the list we have; core retries and tells us when the server is back */ })
             .finally(() => setModulesLoading(false));
         fetchAccessSummary();
     };
+
+    // The server came back after being unreachable (config/modules.js announces it): re-read the list on its own.
+    useEffect(() => {
+        if (activeSubTab !== 'modules' && activeSubTab !== 'pageAccess') return undefined;
+        return onModulesChanged(() => fetchInstalledModules());
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [activeSubTab]);
 
     const fetchAvailableModules = () => {
         if (!canManageModules) return;
@@ -1093,7 +1107,12 @@ function PreferencesTab({ userData, accessiblePages = {} }) {
                 </div>
             )}
 
-            {modulesLoading ? (
+            {modulesUnreachable && (
+                <div role="status" style={{ padding: '8px 12px', marginBottom: '10px', backgroundColor: '#fff3cd', border: '1px solid #ffeeba', borderRadius: '4px', color: '#856404' }}>{CANT_REACH}</div>
+            )}
+            {!modulesKnown ? (
+                <div style={{ textAlign: 'center', padding: '20px' }}>{modulesUnreachable ? CANT_REACH : 'Loading modules...'}</div>
+            ) : modulesLoading ? (
                 <div style={{ textAlign: 'center', padding: '20px' }}>Loading modules...</div>
             ) : modulesList.length === 0 ? (
                 <div style={{ padding: '20px', color: '#999', fontStyle: 'italic', border: '1px solid #ddd', borderRadius: '4px' }}>
@@ -1898,6 +1917,9 @@ function PreferencesTab({ userData, accessiblePages = {} }) {
     // module (never an uninstalled one) - each showing that subject's own access.
     const renderAccessSection = () => (
         <div>
+            {modulesUnreachable && (
+                <div role="status" style={{ padding: '8px 12px', marginBottom: '10px', backgroundColor: '#fff3cd', border: '1px solid #ffeeba', borderRadius: '4px', color: '#856404' }}>{CANT_REACH}</div>
+            )}
             <div style={{ display: 'flex', borderBottom: '1px solid #dee2e6', marginBottom: '20px', flexWrap: 'wrap' }}>
                 <div
                     onClick={() => setAccessModuleTab('core')}
@@ -1938,6 +1960,11 @@ function PreferencesTab({ userData, accessiblePages = {} }) {
     const renderModuleAccessPanel = (moduleId) => {
         const mod = modulesList.find(m => m.id === moduleId);
         if (!mod) {
+            // Only a list the backend really returned can say "not installed"; before that (or while the server is
+            // unreachable) the answer is simply not known yet.
+            if (!modulesKnown) {
+                return <div role="status" style={{ padding: '20px', color: '#856404', fontStyle: 'italic' }}>{modulesUnreachable ? CANT_REACH : 'Loading modules...'}</div>;
+            }
             return <div style={{ padding: '20px', color: '#999', fontStyle: 'italic' }}>This module is no longer installed.</div>;
         }
         return (

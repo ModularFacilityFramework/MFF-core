@@ -512,8 +512,8 @@ router.post('/:id/remove', ...staffOnly, async (req, res) => {
 // ── Per-module access (who can see/use a module) ─────────────────────────────
 // Rules live in setup_module_access and are enforced by moduleAccessService.js
 // (the mount gate in moduleLoader.js + the per-user filter on GET /api/modules).
-// A module with no grants is open to everyone; developers/administrators always
-// have access.
+// A module with no grants is visible to developers/administrators ONLY (plus SUPERUSER_ROLE); an admin opens
+// it by granting roles, groups or users. Developers/administrators always have access.
 
 // GET /modules-management/access-summary - { <moduleId>: { users: n, groups: n, roles: n } }
 // for every module that has at least one grant (the Modules table's "Access" column).
@@ -548,7 +548,7 @@ router.get('/:id/access', ...staffOnly, async (req, res) => {
 });
 
 // PUT /modules-management/:id/access { userIds: [], groupIds: [], roleIds: [] } - replaces the
-// module's grants. Both empty = open to everyone.
+// module's grants. All empty = developer/administrator only.
 router.put('/:id/access', ...staffOnly, async (req, res) => {
     const { id } = req.params;
     if (!MODULE_ID_PATTERN.test(id)) {
@@ -573,7 +573,7 @@ router.put('/:id/access', ...staffOnly, async (req, res) => {
         res.json({
             success: true,
             message: userIds.length + groupIds.length + roleIds.length === 0
-                ? `'${id}' is now open to everyone.`
+                ? `'${id}' is now developer/administrator only (nothing is granted).`
                 : `'${id}' is now limited to ${roleIds.length} role(s), ${groupIds.length} group(s) and ${userIds.length} user(s) (plus administrators).`
         });
     } catch (err) {

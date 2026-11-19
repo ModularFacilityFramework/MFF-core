@@ -1,0 +1,104 @@
+// Saving module and page access (Setup -> Preferences -> Access), end to end through the real routes with an
+// in-memory stand-in for the database: who may save, what is written, that a save takes effect immediately, and
+// that a module with no grants is developer/administrator only.
+const { ensureTestEnv } = require('./testEnv');
+ensureTestEnv();
+
+const USERS = {
+    1: { id: 1, username: 'dev', email: 'dev@x', group_id: null, roles: ['developer'] },
+    2: { id: 2, username: 'adm', email: 'adm@x', group_id: null, roles: ['administrator'] },
+    3: { id: 3, username: 'fu', email: 'fu@x', group_id: 10, roles: ['facility_user'] },
+    4: { id: 4, username: 'fs', email: 'fs@x', group_id: null, roles: ['facility_staff'] }
+};
+const ROLE_ROWS = [{ id: 1, role: 'developer' }, { id: 2, role: 'administrator' }, { id: 3, role: 'facility_staff' }, { id: 6, role: 'facility_user' }];
+const db = { access: [], accessRoles: [], pageAccess: [], pageAccessRoles: [], log: [] };
+
+const conn = {
+    async query(sql, p = []) {
+        const q = sql.replace(/\s+/g, ' ').trim();
+        db.log.push(q);
+        if (/FROM setup_users u LEFT JOIN setup_user_roles ur/.test(q)) {
+            const u = USERS[Number(p[0])];
+            return u ? u.roles.map((role) => ({ username: u.username, email: u.email, group_id: u.group_id, role })) : [];
+        }
+        if (/^SELECT module_id, subject_type, subject_id FROM setup_module_access$/.test(q)) return db.access;
+        if (/FROM setup_module_access_roles a JOIN setup_roles r ON r.id = a.role_id$/.test(q)) return db.accessRoles.map((r) => ({ module_id: r.module_id, role: ROLE_ROWS.find((x) => x.id === r.role_id).role }));
+        if (/^SELECT id FROM setup_roles WHERE id IN/.test(q)) return ROLE_ROWS.filter((r) => p.includes(r.id)).map((r) => ({ id: r.id }));
+        if (/^SELECT id FROM setup_users WHERE id IN/.test(q)) return Object.values(USERS).filter((u) => p.includes(u.id)).map((u) => ({ id: u.id }));
+        if (/^SELECT id FROM setup_groups WHERE id IN/.test(q)) return [10].filter((g) => p.includes(g)).map((id) => ({ id }));
+        if (/^DELETE FROM setup_module_access WHERE module_id = \?/.test(q)) { db.access = db.access.filter((r) => r.module_id !== p[0]); return {}; }
+        if (/^DELETE FROM setup_module_access_roles WHERE module_id = \?/.test(q)) { db.accessRoles = db.accessRoles.filter((r) => r.module_id !== p[0]); return {}; }
+        if (/^INSERT INTO setup_module_access \(module_id, subject_type, subject_id\)/.test(q)) { db.access.push({ module_id: p[0], subject_type: p[1], subject_id: p[2] }); return {}; }
+        if (/^INSERT INTO setup_module_access_roles \(module_id, role_id\)/.test(q)) { db.accessRoles.push({ module_id: p[0], role_id: p[1] }); return {}; }
+        if (/^SELECT module_id, page_key, subject_type, subject_id FROM setup_module_page_access/.test(q)) return db.pageAccess;
+        if (/FROM setup_module_page_access_roles/.test(q) && /^SELECT/.test(q)) return db.pageAccessRoles.map((r) => ({ module_id: r.module_id, page_key: r.page_key, role: ROLE_ROWS.find((x) => x.id === r.role_id).role }));
+        if (/^DELETE FROM setup_module_page_access WHERE/.test(q)) { db.pageAccess = db.pageAccess.filter((r) => !(r.module_id === p[0] && r.page_key === p[1])); return {}; }
+        if (/^DELETE FROM setup_module_page_access_roles WHERE/.test(q)) { db.pageAccessRoles = db.pageAccessRoles.filter((r) => !(r.module_id === p[0] && r.page_key === p[1])); return {}; }
+        if (/^INSERT INTO setup_module_page_access \(/.test(q)) { db.pageAccess.push({ module_id: p[0], page_key: p[1], subject_type: p[2], subject_id: p[3] }); return {}; }
+        if (/^INSERT INTO setup_module_page_access_roles/.test(q)) { db.pageAccessRoles.push({ module_id: p[0], page_key: p[1], role_id: p[2] }); return {}; }
+        return [];
+    },
+    release() {}, async beginTransaction() {}, async commit() {}, async rollback() {}
+};
+jest.mock('../src/core/config/database', () => ({ getConnection: async () => conn, query: (...a) => conn.query(...a), end: async () => {} }));
+
+const request = require('supertest');
+const app = require('../src/core/index');
+const { registerModule } = require('../src/core/services/moduleRegistry');
+const { signAccessToken } = require('../src/core/services/jwtService');
+const moduleAccess = require('../src/core/services/moduleAccessService');
+
+registerModule({ id: 'finance', label: 'Finance', version: '1.0.0', mountPath: '/finance', declaredPages: [{ key: 'run', label: 'Run' }, { key: 'open', label: 'Open', openByDefault: true }] });
+
+const API = process.env.API_BASE_PATH || '/api';
+const as = (id) => ({ Authorization: `Bearer ${signAccessToken({ sub: id, username: USERS[id].username })}` });
+beforeEach(() => { db.access = []; db.accessRoles = []; db.pageAccess = []; db.pageAccessRoles = []; moduleAccess.invalidate(); });
+
+describe('an installed module with no grants is developer/administrator only', () => {
+    test('GET /api/modules: developer and administrator see it, everyone else does not', async () => {
+        for (const [id, sees] of [[1, true], [2, true], [3, false], [4, false]]) {
+            const r = await request(app).get(`${API}/modules`).set(as(id));
+            expect(r.body.some((m) => m.id === 'finance')).toBe(sees);
+        }
+    });
+    test('granting a role opens it to that role only; clearing the grants closes it again', async () => {
+        let res = await request(app).put(`${API}/modules-management/finance/access`).set(as(2)).send({ userIds: [], groupIds: [], roleIds: [3] });
+        expect(res.statusCode).toBe(200);
+        expect((await request(app).get(`${API}/modules`).set(as(4))).body.some((m) => m.id === 'finance')).toBe(true);
+        expect((await request(app).get(`${API}/modules`).set(as(3))).body.some((m) => m.id === 'finance')).toBe(false);
+        res = await request(app).put(`${API}/modules-management/finance/access`).set(as(1)).send({ userIds: [], groupIds: [], roleIds: [] });
+        expect(res.body.message).toMatch(/developer\/administrator only/);
+        expect((await request(app).get(`${API}/modules`).set(as(4))).body.some((m) => m.id === 'finance')).toBe(false);
+    });
+});
+
+describe('PUT /modules-management/:id/access', () => {
+    const url = `${API}/modules-management/finance/access`;
+    test('developer and administrator can save; staff and users cannot; logged out cannot', async () => {
+        for (const id of [1, 2]) expect((await request(app).put(url).set(as(id)).send({ roleIds: [3] })).statusCode).toBe(200);
+        for (const id of [3, 4]) expect((await request(app).put(url).set(as(id)).send({ roleIds: [3] })).statusCode).toBe(403);
+        expect((await request(app).put(url).send({ roleIds: [3] })).statusCode).toBe(401);
+    });
+    test('writes roles, groups and users, and GET reads them back', async () => {
+        const res = await request(app).put(url).set(as(1)).send({ userIds: [4], groupIds: [10], roleIds: [3, 6] });
+        expect(res.statusCode).toBe(200);
+        expect(db.access).toEqual([{ module_id: 'finance', subject_type: 'user', subject_id: 4 }, { module_id: 'finance', subject_type: 'group', subject_id: 10 }]);
+        expect(db.accessRoles.map((r) => r.role_id)).toEqual([3, 6]);
+    });
+    test('unknown ids, junk ids and an unknown module are refused with a message', async () => {
+        expect((await request(app).put(url).set(as(1)).send({ roleIds: [999] })).statusCode).toBe(400);
+        expect((await request(app).put(url).set(as(1)).send({ roleIds: ['x'] })).statusCode).toBe(400);
+        expect((await request(app).put(`${API}/modules-management/nope/access`).set(as(1)).send({})).statusCode).toBe(404);
+    });
+});
+
+describe('PUT /modules-management/:id/pages/:pageKey/access', () => {
+    const url = `${API}/modules-management/finance/pages/run/access`;
+    test('saves a page grant and a page with no grant stays developer/administrator only', async () => {
+        const res = await request(app).put(url).set(as(2)).send({ userIds: [], groupIds: [], roleIds: [6] });
+        expect(res.statusCode).toBe(200);
+        expect(db.pageAccessRoles).toEqual([{ module_id: 'finance', page_key: 'run', role_id: 6 }]);
+        expect((await request(app).put(`${API}/modules-management/finance/pages/nope/access`).set(as(2)).send({})).statusCode).toBe(404);
+        expect((await request(app).put(url).set(as(3)).send({})).statusCode).toBe(403);
+    });
+});

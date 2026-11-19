@@ -170,7 +170,7 @@ describe('view as ROLE shows exactly what a user holding only that role sees', (
         const viewed = await answers(await viewAsToken({ role }));
         if (role === 'facility_manager') {
             // user 5 also holds personal grants a role view must NOT carry over - compare against what the ROLE alone gets
-            expect(viewed.modules.map((m) => m.id)).toEqual(['open']);
+            expect(viewed.modules.map((m) => m.id)).toEqual([]);      // 'open' has no grants = developer/administrator only
             expect(viewed['abc/results'][0]).toBe(404);
             expect(real.modules.map((m) => m.id)).toContain('abc');
         } else {
@@ -195,9 +195,8 @@ describe('what the developer sees is NOT what a restricted user sees (the bug)',
         const fu = await answers(await viewAsToken({ userId: 2 }));
         expect(fu.modules).toEqual([
             { id: 'abc', pages: ['run'] },
-            { id: 'slurm', pages: null },
-            { id: 'open', pages: null }
-        ]);
+            { id: 'slurm', pages: null }
+        ]);                                   // 'open' has no grants: developer/administrator only, so not here
         expect(fu['abc/setup'][0]).toBe(403);
         expect(fu['abc/results'][0]).toBe(403);
         expect(fu['abc/run']).toEqual([200, { page: 'run' }]);
@@ -207,7 +206,7 @@ describe('what the developer sees is NOT what a restricted user sees (the bug)',
     test('a role-less user sees no restricted module', async () => {
         const t = await viewAsToken({ userId: 4 });
         const mods = await request(app).get(`${API}/modules`).set(bearer(t));
-        expect(mods.body.map((m) => m.id)).toEqual(['open']);
+        expect(mods.body.map((m) => m.id)).toEqual([]);
         expect((await request(moduleApp).get('/abc/ping').set(bearer(t))).statusCode).toBe(404);
     });
 });

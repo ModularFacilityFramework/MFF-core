@@ -1,6 +1,7 @@
 // Who may see/use an installed module, AND who may see one page within it. Whole-module
 // rules live in setup_module_access(_roles):
-//   - a module with no rows is open to everyone (so nothing locks anyone out on upgrade)
+//   - a module with no rows is visible to developers/administrators (and SUPERUSER_ROLE) ONLY: an
+//     installed module is closed until an admin grants it to roles, groups or users
 //   - once it has any grant, only the listed users, users whose group (setup_users.group_id)
 //     is listed, users holding a listed role, and developers/administrators can see it
 //   Role grants live in their own table (setup_module_access_roles) so a deployment that
@@ -59,8 +60,8 @@ function createModuleAccessService(deps = {}) {
 
     async function loadRules() {
         if (cache) return cache;
-        // Table not there yet (core schema not re-applied after upgrading): behave as
-        // "no restrictions" and retry later instead of failing every module request.
+        // Table not there yet (core schema not re-applied after upgrading): behave as "no grants" (which now
+        // means developer/administrator only - closed, never open) and retry later instead of failing every request.
         if (now() < failedUntil) return new Map();
         try {
             const rows = await run('SELECT module_id, subject_type, subject_id FROM setup_module_access');
@@ -86,7 +87,7 @@ function createModuleAccessService(deps = {}) {
             failedUntil = now() + FAILURE_RETRY_MS;
             if (!warned) {
                 warned = true;
-                console.warn(`Module access rules unavailable (${err.message}) - all modules treated as unrestricted. Run Setup -> Preferences -> Database -> Apply Schema.`);
+                console.warn(`Module access rules unavailable (${err.message}) - all modules treated as having no grants (developer/administrator only). Run Setup -> Preferences -> Database -> Apply Schema.`);
             }
             return new Map();
         }
@@ -109,13 +110,11 @@ function createModuleAccessService(deps = {}) {
 
     const hasGrants = (rules) => !!rules && (rules.users.size > 0 || rules.groups.size > 0 || rules.roles.size > 0);
 
-    // openByDefault=true (whole-module access, unchanged): no grants at all = open to
-    // everyone, so nobody is locked out on upgrade. openByDefault=false (page-level
-    // access, see allowedPagesFor/canAccessPage below): no grants yet = developer/
-    // administrator/superuser only - a declared page starts locked down, same as any
-    // other admin-facing surface, and an admin opens it to other roles/groups/users from
-    // there. Never the inverse of what's already granted either way.
-    function allowedBy(rules, user, { openByDefault = true } = {}) {
+    // No grants at all = developer/administrator/superuser only, for a whole module AND for a page: an
+    // installed module (or declared page) starts locked down and an admin opens it to roles/groups/users
+    // from there. The one exception is a page whose manifest says openByDefault: true (see isOpenPage), which
+    // is open to everyone who already has access to its module.
+    function allowedBy(rules, user, { openByDefault = false } = {}) {
         if (!hasGrants(rules)) return openByDefault ? true : (!!user && isPrivileged(user));
         if (!user) return false;
         if (isPrivileged(user)) return true;
@@ -168,7 +167,7 @@ function createModuleAccessService(deps = {}) {
             pageFailedUntil = now() + FAILURE_RETRY_MS;
             if (!pageWarned) {
                 pageWarned = true;
-                console.warn(`Module page access rules unavailable (${err.message}) - all pages treated as unrestricted. Run Setup -> Preferences -> Database -> Apply Schema.`);
+                console.warn(`Module page access rules unavailable (${err.message}) - all pages treated as having no grants (developer/administrator only unless openByDefault). Run Setup -> Preferences -> Database -> Apply Schema.`);
             }
             return new Map();
         }
@@ -336,26 +335,16 @@ function createModuleAccessService(deps = {}) {
         invalidate();
     }
 
-    // Express middleware mounted in front of a module's router. An unrestricted module
-    // passes straight through (its own public routes keep working). A restricted one
-    // requires a login and answers 404 - not 403 - to someone without access, so the
-    // module simply does not exist for them.
+    // Express middleware mounted in front of a module's router. EVERY module request needs a login: someone
+    // without access gets 404 - not 403 - so the module simply does not exist for them. (A module with no
+    // grants is developer/administrator only, so it is gated too.)
     function moduleAccessGate(moduleId, authenticate) {
-        return async (req, res, next) => {
-            let restricted = false;
+        return (req, res, next) => authenticate(req, res, async () => {
             try {
-                restricted = await isRestricted(moduleId);
-            } catch (_) {
-                restricted = false;
-            }
-            if (!restricted) return next();
-            return authenticate(req, res, async () => {
-                try {
-                    if (await canAccess(req.user, moduleId)) return next();
-                } catch (_) { /* fall through to 404 */ }
-                return res.status(404).json({ error: 'Not found' });
-            });
-        };
+                if (await canAccess(req.user, moduleId)) return next();
+            } catch (_) { /* fall through to 404 */ }
+            return res.status(404).json({ error: 'Not found' });
+        });
     }
 
     async function getGranted(moduleId) {

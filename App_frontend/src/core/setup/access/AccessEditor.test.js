@@ -1,0 +1,86 @@
+// Saving module/page access from Setup -> Preferences -> Access. Uses the REAL api client with a recording adapter,
+// so what is asserted is exactly what would go over the wire - with and without a "view as" preview active.
+import React from 'react';
+import { render, screen, fireEvent, waitFor } from '@testing-library/react';
+import '@testing-library/jest-dom';
+import api, { startViewAs, stopViewAs } from '../../api/client';
+import { ACCESS_TOKEN_KEY } from '../../config/storageKeys';
+import AccessEditor from './AccessEditor';
+
+const ROLES = [{ id: 1, name: 'developer' }, { id: 2, name: 'administrator' }, { id: 3, name: 'facility_staff' }, { id: 4, name: 'facility_user' }];
+let seen;
+function installAdapter({ putStatus = 200 } = {}) {
+    seen = [];
+    api.defaults.adapter = async (config) => {
+        seen.push({ url: config.url, method: config.method, auth: config.headers.Authorization, data: config.data ? JSON.parse(config.data) : undefined });
+        const reply = (data, status = 200) => {
+            if (status >= 400) { const err = new Error(`status ${status}`); err.response = { status, data, config }; err.config = config; throw err; }
+            return { data, status, statusText: 'OK', headers: {}, config };
+        };
+        if (config.url === '/auth/view-as') return reply({ success: true, accessToken: 'VIEW' });
+        if (config.method === 'put') return reply(putStatus === 200 ? { success: true, message: 'saved ok' } : { success: false, message: 'Some selected users, groups or roles no longer exist' }, putStatus);
+        if (/\/access$/.test(config.url)) return reply({ success: true, users: [], groups: [], roles: [], allRoles: ROLES, lockedRoles: ['developer', 'administrator'] });
+        if (config.url === '/groups') return reply([{ id: 10, group_name: 'Lab A' }]);
+        if (config.url === '/users') return reply({ success: true, users: [{ id: 5, status: 'active', first_name: 'Jane', last_name: 'Doe', username: 'jd' }] });
+        return reply({});
+    };
+}
+beforeEach(() => { localStorage.setItem(ACCESS_TOKEN_KEY, 'REAL'); installAdapter(); });
+afterEach(() => { stopViewAs(); localStorage.clear(); });
+
+function mount(props = {}) {
+    const onSaved = jest.fn();
+    render(<AccessEditor mode="module" moduleId="finance" moduleLabel="Finance" onClose={() => {}} onSaved={onSaved} {...props} />);
+    return onSaved;
+}
+
+test('module: loads the grants, grant a role + group + user, Save sends the ids and reports success', async () => {
+    const onSaved = mount();
+    fireEvent.click(await screen.findByText(/facility_staff/));
+    fireEvent.click(screen.getByText(/Lab A/));
+    fireEvent.click(screen.getByText(/Jane Doe/));
+    fireEvent.click(screen.getByRole('button', { name: 'Save Changes' }));
+    await waitFor(() => expect(onSaved).toHaveBeenCalled());
+    const put = seen.find((r) => r.method === 'put');
+    expect(put.url).toBe('/modules-management/finance/access');
+    expect(put.data).toEqual({ userIds: [5], groupIds: [10], roleIds: [3] });
+    expect(onSaved.mock.calls[0][0]).toBe('saved ok');
+});
+
+test('page: the same, to the page endpoint', async () => {
+    const onSaved = mount({ mode: 'modulePage', pageKey: 'run', pageLabel: 'Run' });
+    fireEvent.click(await screen.findByText(/facility_user/));
+    fireEvent.click(screen.getByRole('button', { name: 'Save Changes' }));
+    await waitFor(() => expect(onSaved).toHaveBeenCalled());
+    const put = seen.find((r) => r.method === 'put');
+    expect(put.url).toBe('/modules-management/finance/pages/run/access');
+    expect(put.data.roleIds).toEqual([4]);
+});
+
+test('while previewing as another role, every request - catalog included - and the save still go out as the real developer', async () => {
+    await startViewAs({ role: 'facility_user' });
+    seen.length = 0;
+    const onSaved = mount();
+    fireEvent.click(await screen.findByText(/facility_staff/));
+    fireEvent.click(screen.getByRole('button', { name: 'Save Changes' }));
+    await waitFor(() => expect(onSaved).toHaveBeenCalled());
+    expect(seen.map((r) => r.url)).toEqual(expect.arrayContaining(['/modules-management/finance/access', '/groups', '/users']));
+    for (const r of seen) expect(r.auth).toBe('Bearer REAL');
+    expect(seen.some((r) => r.method === 'put')).toBe(true);
+});
+
+test('a server refusal is shown on the editor instead of failing silently, and Save can be retried', async () => {
+    installAdapter({ putStatus: 400 });
+    const onSaved = mount();
+    fireEvent.click(await screen.findByText(/facility_staff/));
+    fireEvent.click(screen.getByRole('button', { name: 'Save Changes' }));
+    expect(await screen.findByText(/no longer exist/)).toBeInTheDocument();
+    expect(onSaved).not.toHaveBeenCalled();
+    expect(screen.getByRole('button', { name: 'Save Changes' })).not.toBeDisabled();
+});
+
+test('a module with nothing granted says plainly that only developer/administrator can see it', async () => {
+    mount();
+    expect(await screen.findByText(/Developer\/administrator only: nothing is granted/)).toBeInTheDocument();
+    expect(screen.queryByText(/Open to everyone/)).not.toBeInTheDocument();
+});

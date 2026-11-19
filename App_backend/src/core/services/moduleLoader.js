@@ -147,8 +147,8 @@ function loadModules(app, coreApi) {
       const declaredPages = normalizePages(manifest.pages, moduleId);
       registerModule({ id: moduleId, label, version, requires, mountPath: manifest.mountPath, dashboardPosition, declaredPages });
       // Per-user/group access (setup_module_access, managed on Setup -> Preferences -> Modules):
-      // the gate lets an unrestricted module straight through and answers 404 for a
-      // restricted one to anyone not granted it. A module needs no code for this.
+      // the gate requires a login and answers 404 to anyone not granted the module (a module with
+      // no grants is developer/administrator only). A module needs no code for this.
       app.use(
         `${coreApi.apiBasePath}${manifest.mountPath}`,
         moduleAccessGate(moduleId, coreApi.authenticateToken),

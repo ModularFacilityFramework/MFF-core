@@ -16,6 +16,11 @@ import { TYPE_ICON, LOCK_ICON } from './types';
 //   corePage   -> GET /page-access/:corePageId/access, PATCH /page-access/:corePageId
 //                 {allowed_roles, is_enabled} - roles only, no groups/users.
 
+// Access administration is developer/administrator tooling, not part of what a previewed ("view as") person sees:
+// every request this editor makes - the grants, and the catalog of groups/users it picks from - goes out as the
+// real developer, never as the viewed identity (who could not read /users or save anything).
+const REAL = { __realToken: true };
+
 const GREEN = '#28a745';
 const RED = '#dc3545';
 
@@ -111,7 +116,7 @@ export default function AccessEditor({ mode, moduleId, moduleLabel, pageKey, pag
         (async () => {
             try {
                 if (mode === 'corePage') {
-                    const res = await api.get(loadUrl);
+                    const res = await api.get(loadUrl, REAL);
                     if (cancelled) return;
                     const data = res.data || {};
                     setAllRoles(data.allRoles || []);
@@ -124,9 +129,9 @@ export default function AccessEditor({ mode, moduleId, moduleLabel, pageKey, pag
                     setUserIds([]);
                 } else {
                     const [access, groups, users] = await Promise.all([
-                        api.get(loadUrl),
-                        api.get('/groups'),
-                        api.get('/users')
+                        api.get(loadUrl, REAL),
+                        api.get('/groups', REAL),
+                        api.get('/users', REAL)
                     ]);
                     if (cancelled) return;
                     const data = access.data || {};
@@ -192,9 +197,9 @@ export default function AccessEditor({ mode, moduleId, moduleLabel, pageKey, pag
                 res = await api.patch(`/page-access/${corePageId}`, {
                     allowed_roles: roleNames.length ? roleNames.join(',') : null,
                     is_enabled: isEnabled ? 1 : 0
-                });
+                }, REAL);
             } else {
-                res = await api.put(loadUrl, { userIds, groupIds, roleIds });
+                res = await api.put(loadUrl, { userIds, groupIds, roleIds }, REAL);
             }
             // Hand the parent back exactly what was just saved - {id,name} objects, same
             // shape as its own summary state - so it can update its list state directly
@@ -212,6 +217,8 @@ export default function AccessEditor({ mode, moduleId, moduleLabel, pageKey, pag
     };
 
     const restricted = roleIds.length + groupIds.length + userIds.length > 0;
+    // nothing granted: a module, or a page that is not openByDefault, is closed to everyone but developer/administrator
+    const lockedDefault = !restricted && (mode === 'module' || (mode === 'modulePage' && !openByDefault));
 
     return (
         <div style={{ border: '1px solid #ddd', borderRadius: '4px', padding: '14px', marginTop: '10px', backgroundColor: 'white' }}>
@@ -231,12 +238,12 @@ export default function AccessEditor({ mode, moduleId, moduleLabel, pageKey, pag
             ) : (
                 <div style={{
                     fontSize: '13px', padding: '8px 10px', marginBottom: '14px', borderRadius: '4px',
-                    backgroundColor: restricted ? '#fff3cd' : '#e8f5e9', color: restricted ? '#856404' : '#2e7d32'
+                    backgroundColor: restricted || lockedDefault ? '#fff3cd' : '#e8f5e9', color: restricted || lockedDefault ? '#856404' : '#2e7d32'
                 }}>
                     {restricted
                         ? `Restricted: only what's listed below (and developer/administrator) has access. Everyone else ${scopeWord === 'module' ? 'has no menu entry for it' : "can't open it"}.`
                         : scopeWord === 'module'
-                            ? 'Open to everyone: nothing is granted, so every user sees this module.'
+                            ? 'Developer/administrator only: nothing is granted, so only developer/administrator can see this module. Grant roles, groups or users below to open it.'
                             : mode === 'modulePage' && !openByDefault
                                 ? 'Locked: nothing is granted for this page, so only developer/administrator can open it. Grant a role, group or user below to open it to them.'
                                 : 'Open to everyone who already has access to this module: nothing is granted for this page specifically.'}

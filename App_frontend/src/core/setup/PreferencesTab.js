@@ -7,6 +7,9 @@ import AccessEditor from './access/AccessEditor';
 import { useRoles } from '../hooks/useRoles';
 import { nsKey } from '../config/storageKeys';
 
+// What a module with no grants means: closed to everyone but developer/administrator until an admin opens it.
+const MODULE_LOCKED_LABEL = '🔒 Developer/administrator only - grant roles or users to open it';
+
 function PreferencesTab({ userData, accessiblePages = {} }) {
     const { canManageUsers, hasAnyRole } = useRoles(userData);
     const [error, setError] = useState('');
@@ -1122,7 +1125,7 @@ function PreferencesTab({ userData, accessiblePages = {} }) {
                                         {canManageModules && (
                                             <td style={{ padding: '12px', borderBottom: '1px solid #eee' }}>
                                                 <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
-                                                    <AccessSummary granted={accessSummary[mod.id]} lockedRoles={lockedRoles} />
+                                                    <AccessSummary granted={accessSummary[mod.id]} lockedRoles={lockedRoles} emptyLabel={MODULE_LOCKED_LABEL} />
                                                     <button
                                                         onClick={() => setAccessEditing(accessEditing === mod.id ? null : mod.id)}
                                                         style={{ padding: '4px 10px', backgroundColor: '#6f42c1', color: 'white', border: 'none', borderRadius: '4px', cursor: 'pointer', fontSize: '12px' }}
@@ -1941,7 +1944,7 @@ function PreferencesTab({ userData, accessiblePages = {} }) {
             <div>
                 <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap', marginBottom: moduleAccessOpen ? '10px' : 0 }}>
                     <strong>Module access:</strong>
-                    <AccessSummary granted={accessSummary[moduleId]} lockedRoles={lockedRoles} />
+                    <AccessSummary granted={accessSummary[moduleId]} lockedRoles={lockedRoles} emptyLabel={MODULE_LOCKED_LABEL} />
                     <button
                         onClick={() => setModuleAccessOpen(v => !v)}
                         style={{ padding: '4px 10px', backgroundColor: '#6f42c1', color: 'white', border: 'none', borderRadius: '4px', cursor: 'pointer', fontSize: '12px' }}

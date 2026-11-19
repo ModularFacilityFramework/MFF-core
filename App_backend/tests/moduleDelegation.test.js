@@ -12,15 +12,17 @@ const { normalizePublicRoutes } = require('../src/core/services/moduleLoader');
 const alice = { id: 1, group_id: null, roles: ['facility_user'] };   // may use abcfold only
 const bob = { id: 2, group_id: null, roles: ['facility_user'] };     // may use slurm only
 const carol = { id: 3, group_id: null, roles: ['facility_user'] };   // may use neither
-const USERS = { 'tok-alice': alice, 'tok-bob': bob, 'tok-carol': carol };
-const rows = [{ module_id: 'abcfold', subject_type: 'user', subject_id: 1 }, { module_id: 'slurm', subject_type: 'user', subject_id: 2 }];
-const REQUIRES = { abcfold: ['slurm'], slurm: [], alphapulldown: [] };
+const dave = { id: 4, group_id: null, roles: ['facility_user'] };   // may use alphapulldown only (which requires abcfold and slurm)
+const USERS = { 'tok-alice': alice, 'tok-bob': bob, 'tok-carol': carol, 'tok-dave': dave };
+const rows = [{ module_id: 'abcfold', subject_type: 'user', subject_id: 1 }, { module_id: 'slurm', subject_type: 'user', subject_id: 2 }, { module_id: 'alphapulldown', subject_type: 'user', subject_id: 4 }];
+const REQUIRES = { abcfold: ['slurm'], slurm: [], alphapulldown: ['abcfold', 'slurm'] };
 const PUBLIC = { abcfold: [{ method: 'GET', path: '/jobs/:id/report/:ticket/*' }], slurm: [] };
 
 const svc = createModuleAccessService({
     query: async (sql) => (sql.includes('setup_module_access_roles') ? [] : rows),
     superuserRole: '',
     getRequires: (id) => REQUIRES[id] || [],
+    getModuleList: () => Object.keys(REQUIRES).map((id) => ({ id, requires: REQUIRES[id] })),
     getPublicRoutes: (id) => PUBLIC[id] || [],
     isOpenPage: () => false
 });
@@ -81,6 +83,20 @@ describe('delegation: abcfold -> slurm on behalf of a user with no slurm grant',
     });
     test('refused: the caller does not declare the target in "requires"', async () => {
         const r = await request(app).get('/slurm/external/gpu-partitions').set('Authorization', bearer('tok-alice'))
+            .set(HEADER, createDelegation({ caller: 'carolmod', target: 'slurm', authorization: bearer('tok-alice') }));
+        expect(r.status).toBe(404);
+    });
+    test('chain: a user of alphapulldown alone is served by abcfold, and through abcfold by slurm (requires is transitive)', async () => {
+        const viaAbc = await request(app).get('/slurm/external/gpu-partitions').set('Authorization', bearer('tok-dave')).set(HEADER, delegated('tok-dave'));   // caller abcfold
+        expect(viaAbc.status).toBe(200);
+        const direct = await request(app).get('/slurm/external/gpu-partitions').set('Authorization', bearer('tok-dave')).set(HEADER,
+            createDelegation({ caller: 'alphapulldown', target: 'slurm', authorization: bearer('tok-dave') }));
+        expect(direct.status).toBe(200);
+        expect((await request(app).get('/slurm/page').set('Authorization', bearer('tok-dave'))).status).toBe(404);   // still cannot open slurm
+        expect((await request(app).get('/abcfold/settings').set('Authorization', bearer('tok-dave'))).status).toBe(404);   // nor abcfold
+    });
+    test('chain is one-way: a user of abcfold alone is NOT served for alphapulldown, and carol is served by nothing', async () => {
+        const r = await request(app).get('/slurm/external/gpu-partitions').set('Authorization', bearer('tok-alice'))
             .set(HEADER, createDelegation({ caller: 'alphapulldown', target: 'slurm', authorization: bearer('tok-alice') }));
         expect(r.status).toBe(404);
     });
@@ -98,7 +114,8 @@ describe('callModule attaches the delegation only for a declared requirement', (
     const { callModule } = require('../src/core/services/moduleBridge');
     registerModule({ id: 'slurm', label: 'S', version: '1', mountPath: '/slurm', requires: [] });
     registerModule({ id: 'abcfold', label: 'A', version: '1', mountPath: '/abcfold', requires: ['slurm'] });
-    registerModule({ id: 'alphapulldown', label: 'P', version: '1', mountPath: '/alpha', requires: [] });
+    registerModule({ id: 'alphapulldown', label: 'P', version: '1', mountPath: '/alpha', requires: ['slurm', 'abcfold'] });
+    registerModule({ id: 'loner', label: 'L', version: '1', mountPath: '/loner', requires: [] });
     const realFetch = global.fetch;
     afterEach(() => { global.fetch = realFetch; });
     const capture = () => {
@@ -115,7 +132,7 @@ describe('callModule attaches the delegation only for a declared requirement', (
     });
     test('not declared, or no caller: plain user call, no header', async () => {
         const seen = capture();
-        await callModule('Bearer t1', 'slurm', 'GET', '/x', { caller: 'alphapulldown' });
+        await callModule('Bearer t1', 'slurm', 'GET', '/x', { caller: 'loner' });
         await callModule('Bearer t1', 'slurm', 'GET', '/x');
         expect(seen[0][HEADER]).toBeUndefined();
         expect(seen[1][HEADER]).toBeUndefined();

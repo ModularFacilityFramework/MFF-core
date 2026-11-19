@@ -61,10 +61,32 @@ function createModuleAccessService(deps = {}) {
         return !!mod && (mod.declaredPages || []).some((p) => p.key === pageKey && p.openByDefault === true);
     });
     // The modules a module declares in its manifest "requires" (startup snapshot, tests inject their own).
+    const getModuleList = deps.getModuleList || (() => require('./moduleRegistry').getModules());
     const getRequires = deps.getRequires || ((moduleId) => {
-        const mod = require('./moduleRegistry').getModules().find((m) => m.id === moduleId);
+        const mod = getModuleList().find((m) => m.id === moduleId);
         return mod ? (mod.requires || []) : [];
     });
+    // May the module `caller` act on this user's behalf? Yes when the user may use it directly, or may use a module
+    // that (transitively) declares it in "requires" - alphapulldown requires abcfold, abcfold requires slurm: a
+    // user of alphapulldown alone is served by abcfold and, through abcfold, by slurm.
+    async function canActFor(user, caller) {
+        if (await canAccess(user, caller)) return true;
+        for (const m of getModuleList()) {
+            if (m.id === caller) continue;
+            const seen = new Set([m.id]);
+            const queue = [...(m.requires || [])];
+            let reaches = false;
+            while (queue.length) {
+                const id = queue.shift();
+                if (id === caller) { reaches = true; break; }
+                if (seen.has(id)) continue;
+                seen.add(id);
+                queue.push(...getRequires(id));
+            }
+            if (reaches && await canAccess(user, m.id)) return true;
+        }
+        return false;
+    }
     // Routes the module declared public in its manifest ("publicRoutes"): [{ method:'GET', path:'/jobs/:id/report/:ticket/*' }]
     const getPublicRoutes = deps.getPublicRoutes || ((moduleId) => require('./moduleRegistry').getPublicRoutes(moduleId));
     const superuserRole = () => (deps.superuserRole !== undefined ? deps.superuserRole : config.superuserRole);
@@ -376,7 +398,7 @@ function createModuleAccessService(deps = {}) {
                 // moduleDelegation.js): allowed when the user may use that calling module, whatever the user's
                 // own grant on this one. The user still cannot open this module directly.
                 const delegation = verifyDelegation((req.headers || {})[DELEGATION_HEADER], { target: moduleId, authorization: (req.headers || {}).authorization });
-                if (delegation && getRequires(delegation.caller).includes(moduleId) && await canAccess(req.user, delegation.caller)) {
+                if (delegation && getRequires(delegation.caller).includes(moduleId) && await canActFor(req.user, delegation.caller)) {
                     req.delegatedFrom = delegation.caller;
                     return next();
                 }

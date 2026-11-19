@@ -454,6 +454,13 @@ function PreferencesTab({ userData, accessiblePages = {} }) {
                 downSince = null;
                 const job = res.data?.job;
                 if (job) setModuleJob(job);
+                if (job && job.status === 'done' && job.gitCheck && job.gitCheck.clean === false) {
+                    // Finished, but a tracked file was left modified: stay on screen so it is read, not flashed past.
+                    setModuleJobWaiting(false);
+                    setModuleActionMessage('');
+                    setModuleActionError(`${job.gitCheck.message} The update itself finished - reload this page to use it.`);
+                    return;
+                }
                 if (job && job.status === 'done') {
                     setModuleJobWaiting(false);
                     setModuleActionMessage('Done - reloading with the new build...');

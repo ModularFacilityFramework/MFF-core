@@ -88,7 +88,8 @@ function createFinalizeJob(deps = {}) {
         exit = (code) => process.exit(code),
         fsImpl = fs,
         now = () => Date.now(),
-        restartDelayMs = RESTART_DELAY_MS
+        restartDelayMs = RESTART_DELAY_MS,
+        gitCheck = () => null
     } = deps;
 
     let current = null;
@@ -170,7 +171,22 @@ function createFinalizeJob(deps = {}) {
         return snapshot();
     }
 
+    // `git status --porcelain` of the module folder and core, recorded in the job result: a tracked file left
+    // modified would make the next pull abort, so say so here instead of leaving it as a trap.
+    function recordGitCheck() {
+        try {
+            const check = gitCheck(current.moduleId, current.action);
+            if (!check) return;
+            current.gitCheck = check;
+            addLog(check.message);
+            persist();
+        } catch (err) {
+            addLog(`Git check could not run: ${err.message}`);
+        }
+    }
+
     async function run() {
+        recordGitCheck();
         if (nodeEnv === 'production') {
             addLog('Building the frontend (this takes a few minutes)...');
             const code = await runBuild({ frontendDir, onOutput: addLog, persist });
@@ -235,6 +251,9 @@ function getFinalizeJob() {
         const config = require('../config/app');
         instance = createFinalizeJob({
             nodeEnv: config.nodeEnv,
+            gitCheck: (moduleId) => require('./moduleInstallHygiene').checkGitClean({
+                repoRoot, moduleDir: moduleId ? path.join(repoRoot, 'App_frontend', 'src', 'core', moduleId) : null
+            }),
             manualRestartCommand: `sudo systemctl restart ${config.systemdServiceName}`
         });
     }

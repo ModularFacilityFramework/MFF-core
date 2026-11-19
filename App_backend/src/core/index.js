@@ -361,6 +361,16 @@ if (require.main === module) {
             if (conn) conn.release();
         }
 
+        // An earlier module Install appended `App_frontend/src/core/<id>/` lines to the tracked .gitignore, which makes
+        // core's next `git pull` abort. Move exactly those lines to .git/info/exclude and restore the file (anything
+        // else in a modified .gitignore is a person's edit and is left alone). Idempotent; never blocks startup.
+        try {
+            const r = require('./services/moduleInstallHygiene').repairCoreGitignore(path.join(__dirname, '..', '..', '..'));
+            if (r.repaired) logger.warn({ moved: r.moved }, 'Restored the tracked .gitignore: module ignore lines moved to .git/info/exclude');
+        } catch (err) {
+            logger.warn({ err: err.message }, 'Could not check the tracked .gitignore');
+        }
+
         // Job positions (setup_job_positions + setup_users.job_position_id): create/seed on a deployment that predates
         // them, idempotent, so a plain pull + restart is enough. Never blocks startup.
         try {

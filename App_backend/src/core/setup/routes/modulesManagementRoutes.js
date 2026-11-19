@@ -26,16 +26,15 @@ const { getFinalizeJob, sourceNewerThanBuild } = require('../../services/moduleF
 const moduleAccess = require('../../services/moduleAccessService');
 const { normalizeRequires, getRequirementsFor } = require('../../services/moduleManifestFetcher');
 const { discoverModules } = require('../../services/moduleDiscovery');
+const hygiene = require('../../services/moduleInstallHygiene');
 
 const MODULE_ID_PATTERN = /^[a-z][a-z0-9_]*$/;
 const repoRoot = path.join(__dirname, '..', '..', '..', '..', '..');
 
-function appendGitignore(moduleId) {
-    const gitignorePath = path.join(repoRoot, '.gitignore');
-    const line = `App_frontend/src/core/${moduleId}/`;
-    const existing = fs.existsSync(gitignorePath) ? fs.readFileSync(gitignorePath, 'utf8') : '';
-    if (existing.includes(line)) return;
-    fs.appendFileSync(gitignorePath, `${line}\n`);
+// A module's folder is ignored by core through core's own .git/info/exclude, never by editing the tracked
+// .gitignore (an edited tracked file blocks the next `git pull` of core) - see services/moduleInstallHygiene.js.
+function ignoreModuleInCore(moduleId) {
+    hygiene.excludeModuleInCore(repoRoot, moduleId);
 }
 
 // A module's own package.json lists real runtime deps (mariadb, dotenv, ...)
@@ -64,11 +63,24 @@ function appendGitignore(moduleId) {
 // get installed, and peerDependencies are left for Node's module resolution
 // to find one directory up, in App_frontend's own node_modules, where the
 // single shared React instance the whole app renders with already lives.
+// `npm ci` (never `npm install`) so the module's tracked package-lock.json is never rewritten - an
+// Install/Update that leaves a tracked file modified makes the next `git pull` abort. See
+// services/moduleInstallHygiene.js installModuleDependencies for the details and the no-lockfile fallback.
 function npmInstallModule(targetPath) {
-    const result = spawnSync('npm', ['install', '--omit=dev', '--omit=peer'], { cwd: targetPath, encoding: 'utf8' });
-    if (result.status !== 0) {
-        throw new Error(`npm install --omit=dev --omit=peer failed: ${result.stderr}`);
-    }
+    return hygiene.installModuleDependencies(targetPath);
+}
+
+function npmWarning(result) {
+    return result && result.warning ? ` Warning: ${result.warning}` : '';
+}
+
+// Only spoken when something is wrong - a clean check adds nothing to the message.
+function gitNote(check) {
+    return check && !check.clean ? ` ${check.message}` : '';
+}
+
+function gitCheckFor(moduleId) {
+    return hygiene.checkGitClean({ repoRoot, moduleDir: path.join(modulesDir(), moduleId) });
 }
 
 const staffOnly = [authenticateToken, checkRole(['developer', 'administrator'])];
@@ -196,17 +208,20 @@ router.post('/:id/install', ...staffOnly, async (req, res) => {
     }
 
     try {
-        appendGitignore(id);
+        ignoreModuleInCore(id);
     } catch (err) {
         return res.status(500).json({
             success: false,
-            message: `Cloned '${id}' but could not update .gitignore: ${err.message}. ` +
+            message: `Cloned '${id}' but could not exclude it from core's git status: ${err.message}. ` +
                 `The clone is in place - fix the issue and retry via Update, no need to re-clone.`
         });
     }
 
+    hygiene.repairCoreGitignore(repoRoot);
+    hygiene.repairModuleFolder(targetPath);
+    let npmResult;
     try {
-        npmInstallModule(targetPath);
+        npmResult = npmInstallModule(targetPath);
     } catch (err) {
         return res.status(500).json({
             success: false,
@@ -246,11 +261,13 @@ router.post('/:id/install', ...staffOnly, async (req, res) => {
         ? ` Still needs these config values before it will work: ${configResult.missingRequired.map((m) => m.key).join(', ')} (see MODULE_${id.toUpperCase()}_<KEY> in App_backend/.env).`
         : '';
 
+    const gitCheck = gitCheckFor(id);
     const job = getFinalizeJob().start({ action: 'install', moduleId: id });
     res.json({
         success: true,
-        message: `Installed '${id}', its dependencies, and provisioned its database.${missingNote}${finalizeMessage()}`,
+        message: `Installed '${id}', its dependencies, and provisioned its database.${missingNote}${npmWarning(npmResult)}${gitNote(gitCheck)}${finalizeMessage()}`,
         job,
+        gitCheck,
         configGenerated: configResult.generated,
         configMissingRequired: configResult.missingRequired
     });
@@ -269,10 +286,26 @@ router.post('/:id/update', ...staffOnly, async (req, res) => {
         return res.status(404).json({ success: false, message: `'${id}' is not installed` });
     }
 
+    // A checkout left dirty by an earlier Install/Update (the npm-rewritten package-lock.json, a .gitignore line
+    // appended to core's tracked file) would make this pull abort. Repair exactly those, safely, first; anything a
+    // person edited is never touched - it is reported instead of failing with git's own cryptic message.
+    const coreRepair = hygiene.repairCoreGitignore(repoRoot);
+    const folderRepair = hygiene.repairModuleFolder(targetPath, { backupDir: backupsDir(id) });
+    if (folderRepair.blocking.length > 0) {
+        return res.status(409).json({
+            success: false,
+            message: `'${id}' has local changes that were not made by Install/Update (${folderRepair.blocking.join(', ')}), ` +
+                `so pulling could overwrite them. Commit or discard them in App_frontend/src/core/${id}, then retry.`
+        });
+    }
     const result = spawnSync('git', ['-C', targetPath, 'pull'], { encoding: 'utf8' });
     if (result.status !== 0) {
         return res.status(500).json({ success: false, message: 'git pull failed', error: result.stderr });
     }
+    const repairNote = [
+        folderRepair.restored.length ? ` Restored ${folderRepair.restored.join(', ')} (an earlier install had rewritten it; the discarded change is saved under backups/modules/${id}).` : '',
+        coreRepair.repaired ? ' Core\'s .gitignore was restored (the module ignore lines moved to .git/info/exclude).' : ''
+    ].join('');
 
     // Re-validates against the manifest just pulled (already on disk, no
     // remote fetch needed) - the upstream module may have added a new
@@ -301,8 +334,9 @@ router.post('/:id/update', ...staffOnly, async (req, res) => {
         });
     }
 
+    let npmResult;
     try {
-        npmInstallModule(targetPath);
+        npmResult = npmInstallModule(targetPath);
     } catch (err) {
         return res.status(500).json({
             success: false,
@@ -358,10 +392,12 @@ router.post('/:id/update', ...staffOnly, async (req, res) => {
         && !dbProvisioned
         && configResult.generated.length === 0
         && !sourceNewerThanBuild(targetPath, path.join(repoRoot, 'App_frontend'));
+    const gitCheck = gitCheckFor(id);
     if (nothingChanged) {
         return res.json({
             success: true,
-            message: `'${id}' is already up to date. ${dbMessage}${missingNote}`,
+            gitCheck,
+            message: `'${id}' is already up to date. ${dbMessage}${missingNote}${repairNote}${npmWarning(npmResult)}${gitNote(gitCheck)}`,
             output: result.stdout,
             configGenerated: configResult.generated,
             configMissingRequired: configResult.missingRequired
@@ -371,8 +407,9 @@ router.post('/:id/update', ...staffOnly, async (req, res) => {
     const job = getFinalizeJob().start({ action: 'update', moduleId: id });
     res.json({
         success: true,
-        message: `Updated '${id}'. ${dbMessage}${missingNote}${finalizeMessage()}`,
+        message: `Updated '${id}'. ${dbMessage}${missingNote}${repairNote}${npmWarning(npmResult)}${gitNote(gitCheck)}${finalizeMessage()}`,
         job,
+        gitCheck,
         output: result.stdout,
         configGenerated: configResult.generated,
         configMissingRequired: configResult.missingRequired

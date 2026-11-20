@@ -1,0 +1,50 @@
+import React from 'react';
+import { render, screen, act } from '@testing-library/react';
+import { MemoryRouter, useNavigate } from 'react-router-dom';
+import '@testing-library/jest-dom';
+
+jest.mock('../api/client', () => ({
+    __esModule: true,
+    default: { get: () => Promise.resolve({ data: {} }) },
+    buildFileUrl: (p) => p || ''
+}));
+
+import Sidebar from './Sidebar';
+import { registerDashboardTab, registerMenuPage } from '../moduleSlots';
+import { setActiveDashboardTab } from '../dashboardTabState';
+
+const C = () => null;
+registerDashboardTab('abcfold', { key: 'abcfold', label: 'ABCFold', component: C, sidebarEntry: true });
+registerDashboardTab('slurm', { key: 'slurm', label: 'SLURM Monitor', component: C, sidebarEntry: true });
+registerMenuPage('bookings', { key: 'bookings', label: 'Bookings', path: '/bookings', component: C });
+
+const activeModules = [{ id: 'abcfold' }, { id: 'slurm' }, { id: 'bookings' }];
+let nav;
+function Grab() { nav = useNavigate(); return null; }
+
+const renderAt = (url) => render(
+    <MemoryRouter initialEntries={[url]}>
+        <Grab />
+        <Sidebar userData={{ user: {}, roles: [] }} isDeveloper={false} activeModules={activeModules} availableRoles={[]} allUsers={[]} />
+    </MemoryRouter>
+);
+const blue = () => screen.getAllByRole('button').filter((b) => b.className.includes('navButtonActive')).map((b) => b.textContent);
+
+test('only the open module tab is blue, Dashboard only when no module tab is selected', async () => {
+    await act(async () => { setActiveDashboardTab('setup'); });
+    await act(async () => { renderAt('/dashboard'); });
+    expect(blue()).toEqual(['🏠 Dashboard']);
+
+    await act(async () => { setActiveDashboardTab('slurm'); });
+    expect(blue()).toEqual(['SLURM Monitor']);
+
+    await act(async () => { setActiveDashboardTab('abcfold'); });
+    expect(blue()).toEqual(['ABCFold']);
+
+    // just clicked a shortcut, Dashboard has not consumed ?tab= yet
+    await act(async () => { nav('/dashboard?tab=slurm'); });
+    expect(blue()).toEqual(['SLURM Monitor']);
+
+    await act(async () => { nav('/bookings'); });
+    expect(blue()).toEqual(['Bookings']);
+});

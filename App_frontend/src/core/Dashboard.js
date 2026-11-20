@@ -10,6 +10,7 @@ import AnnouncementsTab from './AnnouncementsTab.js';
 import { useRoles } from './hooks/useRoles';
 import { getDashboardTabs, isPageAllowed, sortByLabel } from './moduleSlots';
 import { nsKey } from './config/storageKeys';
+import { setActiveDashboardTab } from './dashboardTabState';
 
 // Tab bar + tab content only - the persistent shell (header, sidebar) lives in
 // components/Layout.js, rendered once by App.js around every protected route.
@@ -104,6 +105,8 @@ function Dashboard() {
     // Save active tab to localStorage when it changes
     useEffect(() => {
         localStorage.setItem(nsKey('dashboardActiveTab'), activeTab);
+        // The Sidebar highlights only the dashboard-tab shortcut whose tab is the one shown.
+        setActiveDashboardTab(activeTab);
     }, [activeTab]);
 
     // Handles navigating here via ?tab=<key> while Dashboard is already mounted (a

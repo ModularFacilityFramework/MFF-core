@@ -3,6 +3,7 @@ import { useNavigate, useLocation } from 'react-router-dom';
 import api, { buildFileUrl } from '../api/client';
 import { getMenuPages, getDashboardTabs, isPageAllowed, sortByLabel } from '../moduleSlots';
 import { nsKey } from '../config/storageKeys';
+import { useActiveDashboardTab, effectiveDashboardTab, isNavEntryActive } from '../dashboardTabState';
 import styles from '../styles/Sidebar.module.css';
 
 // Guard against 'undefined'/'null' string values stored in localStorage
@@ -70,11 +71,17 @@ function Sidebar({ userData, isDeveloper, activeModules, viewAsRole, setViewAsRo
         // Everything after the fixed Dashboard entry is alphabetical by displayed label.
         ...sortByLabel([
             ...dashboardTabShortcuts.map(tab => ({
-                key: `dashboard-tab-${tab.key}`, label: tab.label, path: '/dashboard', to: `/dashboard?tab=${encodeURIComponent(tab.key)}`
+                key: `dashboard-tab-${tab.key}`, tabKey: tab.key, label: tab.label, path: '/dashboard', to: `/dashboard?tab=${encodeURIComponent(tab.key)}`
             })),
             ...menuPages.map(page => ({ key: page.key, label: page.label, path: page.path, to: page.path })),
         ]),
     ];
+
+    // Only the entry that is really open is blue: a dashboard-tab shortcut is active only while its own tab is
+    // the one shown, and "Dashboard" itself only when none of those shortcut tabs is (dashboardTabState.js).
+    const activeDashboardTab = useActiveDashboardTab();
+    const shownTabKey = effectiveDashboardTab(location.search, activeDashboardTab);
+    const shortcutTabKeys = navEntries.filter(e => e.tabKey).map(e => e.tabKey);
 
     return (
         <div style={{
@@ -126,7 +133,7 @@ function Sidebar({ userData, isDeveloper, activeModules, viewAsRole, setViewAsRo
 
             <ul className={styles.navList}>
                 {navEntries.map(entry => {
-                    const active = location.pathname === entry.path;
+                    const active = isNavEntryActive(entry, location.pathname, shownTabKey, shortcutTabKeys);
                     return (
                         <li key={entry.key}>
                             <button

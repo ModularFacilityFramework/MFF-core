@@ -148,19 +148,25 @@ function isUnsafeToAutoAdd(row) {
     return null;
 }
 
+// information_schema.COLUMNS.COLUMN_DEFAULT on MariaDB (10.2.7+) is already an SQL literal or expression, not raw
+// text: a nullable column with no default reads as the UNQUOTED word NULL (not an SQL NULL), a string default reads
+// quoted with doubled quotes ('it''s', and the text "NULL" as 'NULL'), a number as 1.50, current_timestamp() for the
+// function. An SQL NULL means "NOT NULL with no default". So the value is passed through as written; only the
+// unquoted NULL and CURRENT_TIMESTAMP need care. (Quoting it again - what this used to do - turned "no default" into
+// the TEXT 'NULL', broke DATETIME columns outright, and double-quoted every string default.)
 function quoteDefault(row) {
-    if (row.COLUMN_DEFAULT === null) {
+    if (row.COLUMN_DEFAULT === null || row.COLUMN_DEFAULT === undefined) {
         return row.IS_NULLABLE === 'YES' ? 'DEFAULT NULL' : '';
     }
-    if (['timestamp', 'datetime'].includes(row.DATA_TYPE) && /^current_timestamp(\(\d*\))?$/i.test(row.COLUMN_DEFAULT)) {
-        return 'DEFAULT CURRENT_TIMESTAMP';
+    const raw = String(row.COLUMN_DEFAULT).trim();
+    if (/^null$/i.test(raw)) {
+        return row.IS_NULLABLE === 'YES' ? 'DEFAULT NULL' : '';
     }
-    const NUMERIC_TYPES = ['int', 'bigint', 'smallint', 'mediumint', 'tinyint', 'decimal', 'float', 'double', 'year'];
-    if (NUMERIC_TYPES.includes(row.DATA_TYPE)) {
-        return `DEFAULT ${row.COLUMN_DEFAULT}`;
+    const now = raw.match(/^current_timestamp(?:\((\d*)\))?$/i);
+    if (now && ['timestamp', 'datetime'].includes(row.DATA_TYPE)) {
+        return now[1] ? `DEFAULT CURRENT_TIMESTAMP(${now[1]})` : 'DEFAULT CURRENT_TIMESTAMP';
     }
-    const escaped = String(row.COLUMN_DEFAULT).replace(/\\/g, '\\\\').replace(/'/g, "''");
-    return `DEFAULT '${escaped}'`;
+    return `DEFAULT ${raw}`;
 }
 
 function buildAddColumnClause(row) {
@@ -230,5 +236,7 @@ module.exports = {
     createReferenceDatabase,
     dropReferenceDatabase,
     diffColumns,
-    applyColumnAdditions
+    applyColumnAdditions,
+    quoteDefault,
+    buildAddColumnClause
 };

@@ -7,6 +7,9 @@ const crypto = require('crypto');
 const mariadb = require('mariadb');
 const dbOps = require('./dbOpsService');
 const provisionerService = require('./provisionerService');
+const { getLogger } = require('./logger');
+
+const log = getLogger('schemaSync');
 
 // Always prefixed mff_module_ so the throwaway reference database satisfies the
 // exact `mff_module_%` wildcard DB_PROVISION_USER is already granted on - no new
@@ -57,6 +60,11 @@ async function applySchema({ dbConfig, schemaPath, refDbNamePrefix }) {
         const { applied, errors } = await dbOps.applyColumnAdditions(targetConn, toAdd);
         summary.columnsAdded = applied;
         summary.errors = errors;
+        // The server log (journalctl -u <backend unit>) is where a failed or skipped column must be visible: the
+        // response of an Update only reaches whoever clicked it.
+        for (const c of applied) log.info({ db: dbConfig.name, table: c.table, column: c.column, definition: c.definition }, 'schema sync: column added');
+        for (const c of skipped) log.warn({ db: dbConfig.name, table: c.table, column: c.column, reason: c.reason }, 'schema sync: column NOT added (needs a manual change)');
+        for (const e of errors) log.error({ db: dbConfig.name, table: e.table, column: e.column, error: e.error }, 'schema sync: adding a column FAILED');
     } finally {
         if (refConn) await refConn.end();
         // Always attempted, even if the diff/apply steps above threw - a throwaway

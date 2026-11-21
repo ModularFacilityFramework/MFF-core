@@ -1368,7 +1368,7 @@ function PreferencesTab({ userData, accessiblePages = {} }) {
 
     const renderUserSelectionSection = (title, description, field) => {
         const selectedIds = preferences[field] ? preferences[field].split(',').filter(id => id) : [];
-        const selectedUsers = allUsers.filter(user => selectedIds.includes(String(user.id)));
+        const selectedUsers = sortUsersByName(allUsers.filter(user => selectedIds.includes(String(user.id))));
         const [showDropdown, setShowDropdown] = getDropdownState(field);
 
         return (
@@ -1431,7 +1431,7 @@ function PreferencesTab({ userData, accessiblePages = {} }) {
                     <ul style={{ margin: 0, padding: '0 0 0 20px', listStyleType: 'disc' }}>
                         {selectedUsers.map(user => (
                             <li key={user.id} style={{ marginBottom: '8px', fontSize: '14px' }}>
-                                <strong>{user.username}</strong> - {user.first_name} {user.last_name} ({user.email})
+                                <strong>{userOptionLabel(user)}</strong> - {user.email}
                                 {canManageUsers && canRemoveUser(field, user.id) && (
                                     <button
                                         onClick={() => handleUserSelection(field, user.id)}

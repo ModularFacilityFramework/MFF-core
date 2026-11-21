@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import api from '../api/client';
 import CreateNoLoginUser from './CreateNoLoginUser';
+import { sortUsersByName } from '../userOptions';
 
 // Three lists, from two independent facts: a registration awaiting a decision (registration_pending) is its own
 // state; every other account is Active or Inactive by status - whether or not it can log in (account_type).
@@ -13,7 +14,8 @@ export function classifyUsers(users) {
         else if (user.status === 'active') active.push(user);
         else inactive.push(user);
     });
-    return { pending, active, inactive };
+    // Every list of people is sorted by first name, then last name.
+    return { pending: sortUsersByName(pending), active: sortUsersByName(active), inactive: sortUsersByName(inactive) };
 }
 
 const isNoLogin = (user) => user.account_type === 'no_login';

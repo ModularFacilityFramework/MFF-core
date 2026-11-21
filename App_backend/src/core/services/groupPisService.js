@@ -102,13 +102,13 @@ const shape = (r) => ({
 
 // A group's PIs, primary first. coreApi.getGroupPis(groupId).
 async function getGroupPis(pool, groupId) {
-    const rows = await pool.query(`${PI_SELECT} WHERE p.group_id = ? ORDER BY p.is_primary DESC, p.user_id`, [groupId]);
+    const rows = await pool.query(`${PI_SELECT} WHERE p.group_id = ? ORDER BY p.is_primary DESC, u.first_name, u.last_name, u.username`, [groupId]);
     return rows.map(shape);
 }
 
 // Every group's PIs as { [groupId]: [pi, ...] }, primary first. coreApi.listGroupPis().
 async function listGroupPis(pool) {
-    const rows = await pool.query(`${PI_SELECT} ORDER BY p.group_id, p.is_primary DESC, p.user_id`);
+    const rows = await pool.query(`${PI_SELECT} ORDER BY p.group_id, p.is_primary DESC, u.first_name, u.last_name, u.username`);
     const out = {};
     rows.forEach((r) => { (out[r.group_id] = out[r.group_id] || []).push(shape(r)); });
     return out;

@@ -287,7 +287,7 @@ function createModuleAccessService(deps = {}) {
         const users = await run(
             `SELECT u.id, u.username, u.first_name, u.last_name
              FROM setup_module_page_access a JOIN setup_users u ON u.id = a.subject_id
-             WHERE a.module_id = ? AND a.page_key = ? AND a.subject_type = 'user' ORDER BY u.first_name, u.last_name`,
+             WHERE a.module_id = ? AND a.page_key = ? AND a.subject_type = 'user' ORDER BY u.first_name, u.last_name, u.username`,
             [moduleId, pageKey]
         );
         const groups = await run(
@@ -323,7 +323,7 @@ function createModuleAccessService(deps = {}) {
         const users = await run(
             `SELECT a.page_key, u.id, u.username, u.first_name, u.last_name
              FROM setup_module_page_access a JOIN setup_users u ON u.id = a.subject_id
-             WHERE a.module_id = ? AND a.subject_type = 'user' ORDER BY u.first_name, u.last_name`,
+             WHERE a.module_id = ? AND a.subject_type = 'user' ORDER BY u.first_name, u.last_name, u.username`,
             [moduleId]
         );
         for (const u of users) {
@@ -412,7 +412,7 @@ function createModuleAccessService(deps = {}) {
         const users = await run(
             `SELECT u.id, u.username, u.first_name, u.last_name
              FROM setup_module_access a JOIN setup_users u ON u.id = a.subject_id
-             WHERE a.module_id = ? AND a.subject_type = 'user' ORDER BY u.first_name, u.last_name`,
+             WHERE a.module_id = ? AND a.subject_type = 'user' ORDER BY u.first_name, u.last_name, u.username`,
             [moduleId]
         );
         const groups = await run(
@@ -454,7 +454,7 @@ function createModuleAccessService(deps = {}) {
         const users = await run(
             `SELECT a.module_id, u.id, u.username, u.first_name, u.last_name
              FROM setup_module_access a JOIN setup_users u ON u.id = a.subject_id
-             WHERE a.subject_type = 'user' ORDER BY u.first_name, u.last_name`
+             WHERE a.subject_type = 'user' ORDER BY u.first_name, u.last_name, u.username`
         );
         for (const u of users) {
             entryFor(u.module_id).users.push({ id: Number(u.id), name: `${u.first_name} ${u.last_name}`.trim() || u.username });

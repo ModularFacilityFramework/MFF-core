@@ -81,4 +81,39 @@ d('sorted user lists with is_pi (real SQL)', () => {
         expect(r.body.filter((u) => u.is_pi).map((u) => [u.username, u.account_type])).toEqual([['amy_a', 'no_login'], ['amy_b', 'standard']]);
         expect(r.body[0]).toMatchObject({ first_name: 'Amy', last_name: 'Adams', name: 'Amy Adams', job_position: 'PI' });
     });
+
+    const admHeaders = () => ({ Authorization: `Bearer ${signAccessToken({ sub: adminId, username: 'root' })}` });
+
+    test('GET /users default order is by name (first, last, username), not id; explicit sortBy still works', async () => {
+        const r = await request(app).get(`${API}/users`).set(admHeaders());
+        expect(r.body.users.map((u) => u.username)).toEqual(['amy_a', 'amy_b', 'bob', 'cy', 'root']);
+        const byId = await request(app).get(`${API}/users?sortBy=id`).set(admHeaders());
+        expect(byId.body.users.map((u) => u.username)).toEqual(['root', 'amy_b', 'amy_a', 'bob', 'cy']);
+        const desc = await request(app).get(`${API}/users?sortBy=name&sortDir=desc&page=1&limit=10`).set(admHeaders());
+        expect(desc.body.items.map((u) => u.username)).toEqual(['root', 'cy', 'bob', 'amy_b', 'amy_a']);
+    });
+
+    test('search results for users are sorted by name', async () => {
+        const r = await request(app).get(`${API}/search?q=x.org`).set(admHeaders());
+        expect(r.statusCode).toBe(200);
+        expect(r.body.results.users.map((u) => u.username)).toEqual(['amy_a', 'amy_b', 'bob', 'cy', 'root']);
+    });
+
+    test('the users CSV export is sorted by name and starts with the name columns', async () => {
+        const r = await request(app).get(`${API}/reports/users.csv`).set(admHeaders());
+        expect(r.statusCode).toBe(200);
+        const lines = r.text.trim().split('\n');
+        expect(lines[0]).toMatch(/^first_name,last_name,username/);
+        expect(lines.slice(1).map((l) => l.split(',')[2].replace(/"/g, ''))).toEqual(['amy_a', 'amy_b', 'bob', 'cy', 'root']);
+    });
+
+    test('a group\'s PIs: primary first, then by name', async () => {
+        const gid = (await pool.query("INSERT INTO setup_groups (group_name) VALUES ('Lab')")).insertId;
+        const id = async (u) => (await pool.query('SELECT id FROM setup_users WHERE username = ?', [u]))[0].id;
+        await pool.query('INSERT INTO setup_group_pis (group_id, user_id, is_primary) VALUES (?, ?, 0), (?, ?, 1), (?, ?, 0)',
+            [gid, await id('bob'), gid, await id('root'), gid, await id('amy_a')]);
+        const pis = require('../src/core/services/groupPisService');
+        expect((await pis.getGroupPis(pool, gid)).map((p) => p.username)).toEqual(['root', 'amy_a', 'bob']);
+        expect((await pis.listGroupPis(pool))[gid].map((p) => p.username)).toEqual(['root', 'amy_a', 'bob']);
+    });
 });

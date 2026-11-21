@@ -83,8 +83,8 @@ router.get('/:name.csv', authenticateToken, checkRole(['administrator']), async 
   try {
     conn = await pool.getConnection();
     if (name === 'users') {
-      headers = ['id','username','email','status','created_at'];
-      rows = await conn.query('SELECT id, username, email, status, created_at FROM setup_users ORDER BY id');
+      headers = ['first_name','last_name','username','email','status','created_at','id'];
+      rows = await conn.query('SELECT first_name, last_name, username, email, status, created_at, id FROM setup_users ORDER BY first_name, last_name, username');
     } else if (name === 'files') {
       headers = ['id','original_name','file_type','file_size','uploaded_by','upload_timestamp'];
       rows = await conn.query('SELECT id, original_name, file_type, file_size, uploaded_by, upload_timestamp FROM core_file_uploads ORDER BY id');

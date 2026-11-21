@@ -22,6 +22,17 @@ describe('classifyUsers', () => {
         expect(r.active.map(u => u.id)).toEqual([1, 2]);
         expect(r.inactive.map(u => u.id)).toEqual([3, 4]);
     });
+    test('every list is sorted by first name, then last name, whatever order the server sent', () => {
+        const N = (id, first, last, status, extra = {}) => ({ id, username: `u${id}`, first_name: first, last_name: last, status, account_type: 'standard', registration_pending: 0, ...extra });
+        const r = classifyUsers([
+            N(1, 'Zoe', 'Z', 'active'), N(2, 'amy', 'B', 'active'), N(3, 'Amy', 'A', 'active'),
+            N(4, 'Ben', 'Y', 'inactive'), N(5, 'Al', 'Q', 'inactive'),
+            N(6, 'Max', 'M', 'inactive', { registration_pending: 1 }), N(7, 'Eve', 'E', 'inactive', { registration_pending: 1 })
+        ]);
+        expect(r.active.map(u => u.id)).toEqual([3, 2, 1]);
+        expect(r.inactive.map(u => u.id)).toEqual([5, 4]);
+        expect(r.pending.map(u => u.id)).toEqual([7, 6]);
+    });
     test('handles an empty/missing list', () => {
         expect(classifyUsers(undefined)).toEqual({ pending: [], active: [], inactive: [] });
     });

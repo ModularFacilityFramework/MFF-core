@@ -16,16 +16,17 @@ router.get('/', authenticateToken, checkRole(['developer', 'administrator']), as
     const page = parseInt(req.query.page, 10) || null;
     const limit = parseInt(req.query.limit, 10) || 25;
     const offset = page ? (page - 1) * limit : 0;
-    const sortBy = (req.query.sortBy || 'id').toLowerCase();
+    // Default order: by name (first name, last name, username), like every list of people. 'id' etc. stay available.
+    const sortBy = (req.query.sortBy || 'name').toLowerCase();
     const sortDir = (req.query.sortDir || 'asc').toUpperCase() === 'DESC' ? 'DESC' : 'ASC';
     const search = (req.query.search || '').trim();
 
     // Whitelist columns for ORDER BY
-    const sortable = new Set(['id','username','email','status','created_at','last_login','first_name','last_name']);
-    const orderColumn = sortable.has(sortBy) ? sortBy : 'id';
+    const sortable = new Set(['name','id','username','email','status','created_at','last_login','first_name','last_name']);
+    const orderColumn = sortable.has(sortBy) ? sortBy : 'name';
 
     // Cache only for the default unpaginated, no-search request sorted by id ASC
-    const cacheKey = !page && !search && orderColumn === 'id' && sortDir === 'ASC' ? 'users:all:default' : null;
+    const cacheKey = !page && !search && orderColumn === 'name' && sortDir === 'ASC' ? 'users:all:default' : null;
     if (cacheKey) {
         const cached = cache.get(cacheKey);
         if (cached) return res.json(cached);
@@ -65,7 +66,9 @@ router.get('/', authenticateToken, checkRole(['developer', 'administrator']), as
             LEFT JOIN setup_groups g ON u.group_id = g.id
             LEFT JOIN setup_job_positions jp ON u.job_position_id = jp.id
             ${whereSql}
-            ORDER BY u.${orderColumn} ${sortDir}
+            ORDER BY ${orderColumn === 'name'
+                ? `u.first_name ${sortDir}, u.last_name ${sortDir}, u.username ${sortDir}`
+                : `u.${orderColumn} ${sortDir}`}
             ${page ? 'LIMIT ? OFFSET ?' : ''}
         `;
         const usersParams = page ? [...params, limit, offset] : params;

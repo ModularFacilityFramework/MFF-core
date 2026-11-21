@@ -69,7 +69,7 @@ d('group PIs (real SQL)', () => {
         expect(r.statusCode).toBe(201);
         const list = (await request(app).get(`${API}/groups`).set(as('fu'))).body;
         const g = list.find((x) => x.group_name === 'Alpha');
-        expect(g.pis.map((p) => [p.username, p.is_primary])).toEqual([['pi2', true], ['pi1', false], ['pi3', false]]);
+        expect(g.pis.map((p) => [p.username, p.is_primary])).toEqual([['pi2', true], ['pi3', false], ['pi1', false]]);
         expect(g.pi_name).toBe('Paul Two');
         expect(g.pi_email).toBe('pi2@example.org');
     });

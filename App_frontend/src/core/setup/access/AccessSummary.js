@@ -41,7 +41,7 @@ export default function AccessSummary({ granted, lockedRoles = [], emptyLabel = 
             {groups.map((g) => (
                 <span key={`group:${g.id ?? g.name}`} style={chipStyle}>{TYPE_ICON.group} {g.name}</span>
             ))}
-            {users.map((u) => (
+            {[...users].sort((a, b) => String(a.name || '').localeCompare(String(b.name || ''), undefined, { sensitivity: 'base', numeric: true })).map((u) => (
                 <span key={`user:${u.id ?? u.name}`} style={chipStyle}>{TYPE_ICON.user} {u.name}</span>
             ))}
         </span>

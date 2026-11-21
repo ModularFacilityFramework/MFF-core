@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from 'react';
+import { userOptionLabel } from './userOptions';
 import api from './api/client';
 
 function SearchPage() {
@@ -78,7 +79,7 @@ function SearchPage() {
               <h3>Users ({results.users.total})</h3>
               <ul>
                 {results.users.items.map(u => (
-                  <li key={u.id}>{u.username} — {u.email} — {u.status}</li>
+                  <li key={u.id}>{userOptionLabel(u)} — {u.email} — {u.status}</li>
                 ))}
               </ul>
             </div>

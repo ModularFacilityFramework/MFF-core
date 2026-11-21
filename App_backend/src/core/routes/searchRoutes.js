@@ -22,7 +22,7 @@ router.get('/', authenticateToken, async (req, res) => {
         `SELECT id, username, first_name, last_name, email
          FROM setup_users
          WHERE username LIKE ? OR email LIKE ? OR first_name LIKE ? OR last_name LIKE ?
-         ORDER BY id ASC
+         ORDER BY first_name, last_name, username
          LIMIT 10`,
         [like, like, like, like]
       ),

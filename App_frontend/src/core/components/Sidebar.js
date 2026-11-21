@@ -24,7 +24,13 @@ function Sidebar({ userData, isDeveloper, activeModules, viewAsRole, setViewAsRo
     // fetch is what makes it show up even when this is the first page this session has
     // rendered, instead of depending on PreferencesTab having already run once to
     // populate that cache.
+    // Only the stored file path is cached (never a built URL: that carries a login token that expires); the URL is
+    // built from it with the current token.
     const [userImageUrl, setUserImageUrl] = useState(() => buildFileUrl(normalizePath(localStorage.getItem(nsKey('userImage')))));
+    // The picture that failed to load, by URL: a new URL (fresh token, another picture) gets a fresh chance - the
+    // initials stand in only for the URL that really failed.
+    const [failedImageUrl, setFailedImageUrl] = useState('');
+    const showImage = !!userImageUrl && userImageUrl !== failedImageUrl;
 
     useEffect(() => {
         let cancelled = false;
@@ -33,9 +39,8 @@ function Sidebar({ userData, isDeveloper, activeModules, viewAsRole, setViewAsRo
                 if (cancelled) return;
                 const path = res.data?.user_image_path;
                 if (path) {
-                    const url = buildFileUrl(path);
-                    localStorage.setItem(nsKey('userImage'), url);
-                    setUserImageUrl(url);
+                    localStorage.setItem(nsKey('userImage'), path);
+                    setUserImageUrl(buildFileUrl(path));
                 } else {
                     localStorage.removeItem(nsKey('userImage'));
                     setUserImageUrl('');
@@ -93,7 +98,7 @@ function Sidebar({ userData, isDeveloper, activeModules, viewAsRole, setViewAsRo
         }}>
             <div style={{ textAlign: 'center', marginBottom: '10px' }}>
                 {/* User Image */}
-                {userImageUrl ? (
+                {showImage ? (
                     <img
                         src={userImageUrl}
                         alt="User Profile"
@@ -105,11 +110,9 @@ function Sidebar({ userData, isDeveloper, activeModules, viewAsRole, setViewAsRo
                             margin: '0 auto 6px',
                             border: '2px solid #007bff'
                         }}
-                        onError={(e) => {
+                        onError={() => {
                             console.error('User image failed to load');
-                            // Fallback to initials if image fails to load
-                            e.target.style.display = 'none';
-                            e.target.nextSibling.style.display = 'flex';
+                            setFailedImageUrl(userImageUrl);   // initials until a different URL comes along
                         }}
                     />
                 ) : null}
@@ -119,7 +122,7 @@ function Sidebar({ userData, isDeveloper, activeModules, viewAsRole, setViewAsRo
                     borderRadius: '50%',
                     backgroundColor: '#007bff',
                     color: 'white',
-                    display: userImageUrl ? 'none' : 'flex',
+                    display: showImage ? 'none' : 'flex',
                     alignItems: 'center',
                     justifyContent: 'center',
                     fontSize: '14px',

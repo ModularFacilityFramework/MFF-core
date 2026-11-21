@@ -47,7 +47,8 @@ d('facility branding slots (real SQL)', () => {
     const get = () => request(app).get(`${API}/app-branding`);
     const loginLogo = () => request(app).get(`${API}/login-logo`);
     const savePrefs = (body, who = 'adm') => request(app).put(`${API}/user-preferences`).set(as(who)).send(body);
-    const pathOf = (key) => `uploads/${key}.png`;
+    const pathOf = (key) => `uploads/${key}.png`;      // what is stored in core_file_uploads.file_path
+    const nameOf = (key) => `${key}.png`;               // what the API returns (file name only)
 
     beforeAll(async () => {
         admin = await mariadb.createConnection(conf(undefined));
@@ -89,6 +90,20 @@ d('facility branding slots (real SQL)', () => {
         expect(Array.from(new Set(mockPublished))).toEqual(['e.png']);   // not a.png / c.png
     });
 
+    test('the public endpoints never reveal an absolute server path, and are always revalidated', async () => {
+        // production stores absolute paths in file_path
+        await pool.query("UPDATE core_file_uploads SET file_path = CONCAT('/srv/app/App_backend/uploads/', file_name)");
+        await put({ faculty_logo_file_id: files.a, favicon_file_id: files.b, login_logo_file_id: files.c });
+        const r = await get();
+        expect(r.headers['cache-control']).toMatch(/no-cache/);
+        expect(JSON.stringify(r.body)).not.toMatch(/\/srv\/|\/uploads\//);
+        expect(r.body).toMatchObject({ facultyLogoPath: 'a.png', faviconPath: 'b.png', loginLogoPath: 'c.png' });
+        const l = await loginLogo();
+        expect(l.headers['cache-control']).toMatch(/no-cache/);
+        expect(JSON.stringify(l.body)).not.toMatch(/\/srv\/|\/uploads\//);
+        expect(l.body).toMatchObject({ loginLogoUrl: 'c.png', loginLogoPath: 'c.png' });
+    });
+
     test('starts empty: every slot null', async () => {
         const r = await get();
         expect(r.statusCode).toBe(200);
@@ -103,7 +118,7 @@ d('facility branding slots (real SQL)', () => {
         expect((await put({ login_logo_file_id: files.c })).statusCode).toBe(200);
         expect((await get()).body).toMatchObject({
             faculty_logo_file_id: files.a, favicon_file_id: files.b, login_logo_file_id: files.c,
-            facultyLogoPath: pathOf('a'), faviconPath: pathOf('b'), loginLogoPath: pathOf('c')
+            facultyLogoPath: nameOf('a'), faviconPath: nameOf('b'), loginLogoPath: nameOf('c')
         });
     });
 
@@ -141,7 +156,7 @@ d('facility branding slots (real SQL)', () => {
         await put({ faculty_logo_file_id: files.a, favicon_file_id: files.b });
         expect((await loginLogo()).body.loginLogoUrl).toBeNull();
         await put({ login_logo_file_id: files.c });
-        expect((await loginLogo()).body).toMatchObject({ loginLogoUrl: 'c.png', loginLogoPath: pathOf('c') });
+        expect((await loginLogo()).body).toMatchObject({ loginLogoUrl: 'c.png', loginLogoPath: 'c.png' });
         await put({ favicon_file_id: files.e, faculty_logo_file_id: null });
         expect((await loginLogo()).body).toMatchObject({ loginLogoUrl: 'c.png' });
         await put({ login_logo_file_id: null });

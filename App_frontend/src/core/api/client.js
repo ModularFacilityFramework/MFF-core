@@ -309,7 +309,9 @@ export function buildFileUrl(pathOrFilename) {
   if (!pathOrFilename) return '';
   const s = String(pathOrFilename).trim();
   if (!s || /^https?:\/\//i.test(s)) return s;
-  const filename = s.split('/').pop();
+  // Only the file name matters: drop any query/hash, so a URL that was already built (and cached with its token)
+  // can never get a second "?token=" appended.
+  const filename = s.split(/[?#]/)[0].split('/').pop();
   const token = getEffectiveToken();
   const base = getBaseURL();
   return `${base}/files/${filename}${token ? `?token=${encodeURIComponent(token)}` : ''}`;
@@ -327,7 +329,7 @@ export function buildPublicAssetUrl(pathOrFilename) {
   if (!pathOrFilename) return '';
   const s = String(pathOrFilename).trim();
   if (!s || /^https?:\/\//i.test(s)) return s;
-  const filename = s.split('/').pop();
+  const filename = s.split(/[?#]/)[0].split('/').pop();
   const base = getBaseURL();
   return `${base}/public-files/${filename}`;
 }

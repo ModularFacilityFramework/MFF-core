@@ -159,7 +159,7 @@ function PreferencesTab({ userData, accessiblePages = {} }) {
             if (prefs.user_image_path) {
                 const url = buildFileUrl(prefs.user_image_path);
                 setUserImage(url);
-                localStorage.setItem(nsKey('userImage'), url);
+                localStorage.setItem(nsKey('userImage'), prefs.user_image_path);   // the path; never a URL with a token
             }
 
             if (branding.faviconPath) {
@@ -217,7 +217,7 @@ function PreferencesTab({ userData, accessiblePages = {} }) {
                 updatedPreferences.user_image_file_id = parseInt(fileId);
                 const url = buildFileUrl(selectedFile.file_name || selectedFile.file_path);
                 setUserImage(url);
-                localStorage.setItem(nsKey('userImage'), url);
+                localStorage.setItem(nsKey('userImage'), selectedFile.file_name || selectedFile.file_path);
             } else if (type === 'favicon') {
                 updatedPreferences.favicon_file_id = parseInt(fileId);
                 const url = buildPublicAssetUrl(selectedFile.file_name || selectedFile.file_path);

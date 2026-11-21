@@ -223,6 +223,7 @@ async function ensurePublishedToPublicUploads(filename) {
 // slot (core_app_branding), independent of the favicon and the app logo.
 router.get('/login-logo', async (req, res) => {
   let conn;
+  res.set('Cache-Control', 'no-cache');   // always revalidate: a changed logo must show at once
   try {
     conn = await pool.getConnection();
     const slot = (await getBranding(conn)).login_logo;
@@ -231,8 +232,8 @@ router.get('/login-logo', async (req, res) => {
     await ensurePublishedToPublicUploads(slot.filename);
 
     return res.json({
-      loginLogoUrl: String(slot.path).split('/').pop(),
-      loginLogoPath: slot.path
+      loginLogoUrl: slot.filename,
+      loginLogoPath: slot.filename   // the file name only, never the absolute server path
     });
   } catch (err) {
     console.error('Error fetching login logo:', err);
@@ -248,10 +249,13 @@ router.get('/login-logo', async (req, res) => {
 async function brandingResponse(conn) {
   const b = await getBranding(conn);
   for (const slot of Object.values(b)) if (slot) await ensurePublishedToPublicUploads(slot.filename);
+  // File names only (what /public-files/<name> serves) - never the server's absolute file system path, which this
+  // public, unauthenticated endpoint must not reveal.
+  const name = (slot) => (slot ? slot.filename : null);
   return {
-    faviconPath: b.favicon ? b.favicon.path : null,
-    facultyLogoPath: b.faculty_logo ? b.faculty_logo.path : null,
-    loginLogoPath: b.login_logo ? b.login_logo.path : null,
+    faviconPath: name(b.favicon),
+    facultyLogoPath: name(b.faculty_logo),
+    loginLogoPath: name(b.login_logo),
     favicon_file_id: b.favicon ? b.favicon.fileId : null,
     faculty_logo_file_id: b.faculty_logo ? b.faculty_logo.fileId : null,
     login_logo_file_id: b.login_logo ? b.login_logo.fileId : null
@@ -262,6 +266,7 @@ async function brandingResponse(conn) {
 // stored on its own (core_app_branding), not on any one admin's preferences row.
 router.get('/app-branding', async (req, res) => {
   let conn;
+  res.set('Cache-Control', 'no-cache');   // always revalidate: a changed logo/favicon must show at once
   try {
     conn = await pool.getConnection();
     return res.json(await brandingResponse(conn));

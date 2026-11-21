@@ -54,6 +54,8 @@ function Layout({ userData, onLogout }) {
     // resolves; the fetch below is what keeps it correct for a user who never set it
     // themselves.
     const [facultyLogoUrl, setFacultyLogoUrl] = useState(() => normalizePath(localStorage.getItem(nsKey('facultyLogo'))));
+    // The logo URL that failed to load: a different URL (the fetched one after a stale cached one) gets a fresh try.
+    const [failedLogoUrl, setFailedLogoUrl] = useState('');
 
     const hasDeveloperRole = (data) => !!data?.roles?.some(role =>
         (typeof role === 'string' ? role : role.role) === 'developer'
@@ -246,7 +248,7 @@ function Layout({ userData, onLogout }) {
             <header className={styles.appHeader}>
                 <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
                     {/* Faculty Logo in top left */}
-                    {facultyLogoUrl ? (
+                    {facultyLogoUrl && facultyLogoUrl !== failedLogoUrl ? (
                         <img
                             src={facultyLogoUrl}
                             alt="Faculty Logo"
@@ -257,9 +259,9 @@ function Layout({ userData, onLogout }) {
                                 objectFit: 'contain',
                                 marginRight: '8px'
                             }}
-                            onError={(e) => {
+                            onError={() => {
                                 console.error('Faculty logo failed to load');
-                                e.target.style.display = 'none';
+                                setFailedLogoUrl(facultyLogoUrl);
                             }}
                         />
                     ) : (

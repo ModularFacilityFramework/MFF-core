@@ -151,7 +151,7 @@ router.get('/job', ...staffOnly, (req, res) => {
 // ── Update all ───────────────────────────────────────────────────────────────
 // GET  /modules-management/update-all/preview - which installed modules have something to pull (version now -> version
 //      after), for the confirm dialog. Does a `git fetch` per module, nothing else.
-// POST /modules-management/update-all { modules?: [ids] } - ONE background job: backup the database of every module being
+// POST /modules-management/update-all { modules?: [ids] } - starts at once (no confirmation step), ONE background job: backup the database of every module being
 //      updated, git pull each (npm ci only when package.json / the lockfile changed), schema sync + config check for each
 //      in dependency order, then ONE frontend build and ONE backend restart if anything changed. A module that fails is
 //      reported and the others carry on. State: GET /job (the same .module-job.json as a single Update).
@@ -242,7 +242,7 @@ router.post('/update-all', ...staffOnly, async (req, res) => {
         const deps = updateAllDeps();
         const job = getFinalizeJob().startBatch({
             action: 'update-all',
-            modules: chosen.map((u) => ({ id: u.id, label: u.label, from: u.from, to: u.to })),
+            modules: chosen.map((u) => ({ id: u.id, label: u.label, from: u.from, to: u.to, behind: u.behind })),
             work: (api) => updateAll.runUpdateAll({
                 modules: chosen,
                 requiresOf: (id) => requiresById.get(id) || [],

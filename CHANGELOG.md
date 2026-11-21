@@ -5,6 +5,8 @@ All notable changes to this project will be documented in this file.
 The format is based on Keep a Changelog, and this project adheres to Semantic Versioning.
 
 ## [Unreleased]
+### Changed
+- Modules page "Update all": no confirm dialog any more. The click starts the job at once; the modules being updated (version change, commit count) show in the progress area; nothing to update shows a short inline note.
 ### Added
 - Modules page: "Update all" button above the per-module buttons. One confirm lists every module that has an update with its version change (installed -> remote manifest) and commit count; then ONE background job (same `.module-job.json` as a single Update, so nothing else runs meanwhile): database backup of each module being updated, `git pull` of each (dependencies first; its `npm ci` only when package.json / the lockfile changed), schema sync + config check of each in dependency order, then ONE frontend build and ONE backend restart if anything changed. A module that fails (backup, pull conflict, missing requirement, schema error) is reported with the step that failed and the others carry on; a module whose database cannot be backed up is not touched. Per-module progress/results are shown and survive a reload; failures keep the results on screen instead of auto-reloading. `GET /modules-management/update-all/preview`, `POST /modules-management/update-all { modules?: [ids] }` (developer/administrator). `ensureModuleDatabase` takes `{ skipBackup }`, new `backupModuleDatabase`.
 ### Fixed

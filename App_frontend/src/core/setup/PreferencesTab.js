@@ -712,31 +712,24 @@ function PreferencesTab({ userData, accessiblePages = {} }) {
         }
     };
 
-    // "Update all": one confirm listing what will change, then ONE background job on the server (backup, pull, schema for
-    // every module with an update, then a single build and a single restart) - see services/moduleUpdateAll.js.
+    // "Update all": starts at once - one background job on the server (backup, pull, schema for every module with an
+    // update, then a single build and a single restart; see services/moduleUpdateAll.js). The modules being updated,
+    // with versions and commit counts, show in the progress area; nothing to update gives a short inline note.
     const handleUpdateAll = async () => {
         setModuleActionBusy('__all');
         setModuleActionError('');
         setModuleActionMessage('');
         setModuleActionCommand('');
         try {
-            const pre = await api.get('/modules-management/update-all/preview', { cache: false });
-            const updates = pre.data?.updates || [];
-            const unchecked = pre.data?.unchecked || [];
+            const res = await api.post('/modules-management/update-all');
+            const unchecked = res.data?.unchecked || [];
             const uncheckedNote = unchecked.length ? ` Could not check: ${unchecked.map((u) => `${u.id} (${u.reason})`).join('; ')}.` : '';
-            if (updates.length === 0) {
-                setModuleActionMessage(`Every installed module is already up to date.${uncheckedNote}`);
+            if (!res.data?.job) {
+                setModuleActionMessage(`${res.data?.message || 'Every installed module is already up to date.'}${uncheckedNote}`);
                 return;
             }
-            const lines = updates.map((u) => `  - ${u.label || u.id} (${u.id}): ${u.from || '?'} -> ${u.to || 'newer version'}, ${u.behind} new commit${u.behind === 1 ? '' : 's'}`).join('\n');
-            if (!window.confirm(
-                `Update ${updates.length} module${updates.length === 1 ? '' : 's'}?\n\n${lines}\n\n` +
-                'Each module database is backed up first, each module is pulled and its schema synced, then the site is rebuilt ' +
-                'and the backend restarted once (a few minutes).' + uncheckedNote
-            )) return;
-            const res = await api.post('/modules-management/update-all', { modules: updates.map((u) => u.id) });
-            setModuleActionMessage(res.data?.message || 'Updating the modules.');
-            startModuleJobPolling(res.data?.job);
+            setModuleActionMessage(`${res.data?.message || 'Updating the modules.'}${uncheckedNote}`);
+            startModuleJobPolling(res.data.job);
         } catch (err) {
             setModuleActionError(formatActionError(err));
         } finally {
@@ -1122,7 +1115,7 @@ function PreferencesTab({ userData, accessiblePages = {} }) {
                                 {moduleJob.modules.map((m) => (
                                     <tr key={m.id}>
                                         <td style={{ padding: '2px 10px 2px 0', fontWeight: 'bold' }}>{m.label || m.id}</td>
-                                        <td style={{ padding: '2px 10px 2px 0', color: '#666' }}>{m.from || '?'} → {m.to || '?'}</td>
+                                        <td style={{ padding: '2px 10px 2px 0', color: '#666' }}>{m.from || '?'} → {m.to || '?'}{m.behind ? `, ${m.behind} new commit${m.behind === 1 ? '' : 's'}` : ''}</td>
                                         <td style={{ padding: '2px 10px 2px 0', color: m.status === 'failed' ? '#dc3545' : m.status === 'done' ? '#28a745' : '#666' }}>
                                             {m.status === 'failed' ? `failed (${m.step}): ${m.message}` : m.status === 'done' ? `updated${m.message ? ` - ${m.message}` : ''}` : m.status === 'running' ? `${m.step}...` : 'waiting'}
                                         </td>

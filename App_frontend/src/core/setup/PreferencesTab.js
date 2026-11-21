@@ -96,7 +96,7 @@ function PreferencesTab({ userData, accessiblePages = {} }) {
         } catch (err) {
             console.error('Error fetching user files:', err);
             if (err.response?.status !== 404) {
-                setError('Failed to load user files');
+                setError(`Failed to load user files (${err.response ? `server answered ${err.response.status}` : 'no answer from the server'}). Reload the page to try again.`);
             }
             setUserFiles([]);
         }

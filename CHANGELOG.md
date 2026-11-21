@@ -5,6 +5,8 @@ All notable changes to this project will be documented in this file.
 The format is based on Keep a Changelog, and this project adheres to Semantic Versioning.
 
 ## [Unreleased]
+### Fixed
+- A page opened (or a list loaded) while the backend restarts or the network drops no longer shows "Failed to load ..." until reloaded by hand: every read (GET/HEAD) that gets no answer or a 502/503/504 is repeated up to 3 times (0.8 s, 2 s, 4 s) in `api/client.js` before any page sees an error; writes and real answers (500/403/404) are never repeated. The Preferences "Failed to load user files" message now says what happened (server answered N / no answer) and to reload. Added a real-SQL test of `GET /files`.
 ### Added
 - `registerUpgradeHandler(path, handler, { identify })`: for a WebSocket client that cannot send the app access token (e.g. Guacamole's own client owns the `token` URL parameter). `identify(req)` (async, module code) proves who is connecting with the module's own credential (a cookie, a one-time ticket) and returns a user id or null; core then leaves the URL untouched, loads that user's real identity itself, and still runs the module and page access checks at every connect, so a revoked user is refused. With `identify` the app JWT is not read. Without it nothing changes.
 ### Added

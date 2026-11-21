@@ -164,6 +164,20 @@ export function stopViewAs() {
   viewAsLabel = '';
 }
 
+// A read (GET/HEAD) that fails because the server could not be reached (no response) or the web server answered 502/503/504
+// - the backend restarting during a deploy, a brief network drop - is repeated a few times with a growing pause before
+// any page sees an error. Writes are never repeated. Fixed once here so every page behaves the same (a screen opened
+// during a restart used to show "Failed to load ..." until it was reloaded by hand).
+const TRANSIENT_STATUS = [502, 503, 504];
+const TRANSIENT_DELAYS_MS = [800, 2000, 4000];
+function isTransientReadFailure(error) {
+  const cfg = error && error.config;
+  if (!cfg || !SAFE_METHODS.includes(String(cfg.method || 'get').toLowerCase())) return false;
+  if (error.code === 'ERR_CANCELED' || error.__CANCEL__) return false;
+  const status = error.response && error.response.status;
+  return !error.response || TRANSIENT_STATUS.includes(status);
+}
+
 api.interceptors.request.use((config) => {
   // Set baseURL dynamically from runtime config
   const baseURL = getBaseURL();
@@ -212,6 +226,16 @@ api.interceptors.response.use(
     // Serve from cache for GET if request interceptor short-circuited
     if (error && error.__fromCache) {
       return error.data;
+    }
+
+    if (isTransientReadFailure(error)) {
+      const cfg = error.config;
+      const tries = cfg.__transientTries || 0;
+      const delays = cfg.__transientDelays || TRANSIENT_DELAYS_MS;
+      if (tries < delays.length) {
+        await new Promise((resolve) => setTimeout(resolve, delays[tries]));
+        return api.request({ ...cfg, __transientTries: tries + 1 });
+      }
     }
 
     const { response, config } = error || {};

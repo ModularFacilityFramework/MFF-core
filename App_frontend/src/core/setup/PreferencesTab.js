@@ -113,30 +113,23 @@ function PreferencesTab({ userData, accessiblePages = {} }) {
             // actually active for everyone, not just whatever this admin's own
             // setup_user_preferences row happens to hold (which may be nothing, even
             // while a different admin's branding is the one actually live).
-            let branding = { faviconPath: null, facultyLogoPath: null };
-            let loginLogoPath = null;
+            let branding = { faviconPath: null, facultyLogoPath: null, loginLogoPath: null };
             try {
                 const brandingRes = await api.get('/app-branding');
                 branding = brandingRes.data || branding;
             } catch (brandingErr) {
                 console.error('Error fetching app branding:', brandingErr);
             }
-            try {
-                const loginLogoRes = await api.get('/login-logo');
-                loginLogoPath = loginLogoRes.data?.loginLogoPath || null;
-            } catch (loginLogoErr) {
-                console.error('Error fetching login logo:', loginLogoErr);
-            }
+            const loginLogoPath = branding.loginLogoPath || null;
 
             setPreferences({
-                // Not sourced from prefs.*_file_id: that's this viewer's own row, which has
-                // no reliable relationship to which file is globally active (see the
-                // branding fetch above) - the dropdowns below start unselected and only
-                // reflect a file actually picked this session (handleFileSelection).
-                faculty_logo_file_id: null,
+                // The three facility-wide slots come from GET /app-branding (what is live for everyone, each on its
+                // own), so the dropdowns show what is really chosen after a reload. The profile image is this
+                // viewer's own preference.
+                faculty_logo_file_id: branding.faculty_logo_file_id || null,
                 user_image_file_id: prefs.user_image_file_id,
-                favicon_file_id: null,
-                login_logo_file_id: null,
+                favicon_file_id: branding.favicon_file_id || null,
+                login_logo_file_id: branding.login_logo_file_id || null,
                 theme: prefs.theme || 'light',
                 language: prefs.language || 'en',
                 notifications: prefs.notifications !== undefined ? prefs.notifications : true,
@@ -207,6 +200,9 @@ function PreferencesTab({ userData, accessiblePages = {} }) {
         document.head.appendChild(appleLink);
     };
 
+    // the one request key per facility-wide slot (PUT /app-branding is partial: only the keys sent are written)
+    const BRANDING_KEY = { faculty: 'faculty_logo_file_id', favicon: 'favicon_file_id', login: 'login_logo_file_id' };
+
     const handleFileSelection = async (type, fileId) => {
         const selectedFile = userFiles.find(file => file.id === parseInt(fileId));
         if (selectedFile) {
@@ -240,12 +236,10 @@ function PreferencesTab({ userData, accessiblePages = {} }) {
             // Auto-save the preference. Facility-wide branding (faculty/favicon/login)
             // goes through the admin-only /app-branding endpoint, never /user-preferences
             // - see saveAppBranding's own comment for why.
+            // ONLY the slot that was chosen is sent: the others are never part of the request, so they cannot be
+            // changed or cleared by it.
             if (type === 'faculty' || type === 'favicon' || type === 'login') {
-                await saveAppBranding({
-                    faculty_logo_file_id: updatedPreferences.faculty_logo_file_id,
-                    favicon_file_id: updatedPreferences.favicon_file_id,
-                    login_logo_file_id: updatedPreferences.login_logo_file_id
-                });
+                await saveAppBranding({ [BRANDING_KEY[type]]: updatedPreferences[BRANDING_KEY[type]] });
             } else {
                 await savePreferences(updatedPreferences);
             }
@@ -286,11 +280,7 @@ function PreferencesTab({ userData, accessiblePages = {} }) {
 
         // Auto-save the preference (see handleFileSelection's comment above re: branding)
         if (type === 'faculty' || type === 'favicon' || type === 'login') {
-            await saveAppBranding({
-                faculty_logo_file_id: updatedPreferences.faculty_logo_file_id,
-                favicon_file_id: updatedPreferences.favicon_file_id,
-                login_logo_file_id: updatedPreferences.login_logo_file_id
-            });
+            await saveAppBranding({ [BRANDING_KEY[type]]: null });   // clears only this slot
         } else {
             await savePreferences(updatedPreferences);
         }

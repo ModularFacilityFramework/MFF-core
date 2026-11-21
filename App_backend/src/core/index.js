@@ -424,6 +424,15 @@ if (require.main === module) {
             logger.warn({ err: err.message }, 'Could not ensure the background audit schema');
         }
 
+        // Facility-wide branding slots (core_app_branding): create on a deployment that predates it and copy what is live
+        // today (the most recent app logo / favicon / login logo) into it, once. Never blocks startup.
+        try {
+            const r = await require('./services/brandingService').ensureBrandingSchema(pool);
+            if (r.created) logger.warn(r, 'Created core_app_branding and copied the live branding into it');
+        } catch (err) {
+            logger.warn({ err: err.message }, 'Could not ensure the branding schema');
+        }
+
         // Job positions (setup_job_positions + setup_users.job_position_id): create/seed on a deployment that predates
         // them, idempotent, so a plain pull + restart is enough. Never blocks startup.
         try {

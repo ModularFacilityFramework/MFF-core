@@ -123,6 +123,15 @@ CREATE TABLE IF NOT EXISTS setup_user_preferences (
   CONSTRAINT fk_prefs_user FOREIGN KEY (user_id) REFERENCES setup_users(id) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 
+-- Facility-wide branding, one row per slot so each image is stored and changed on its own:
+-- slot = 'faculty_logo' (app / header logo) | 'favicon' | 'login_logo'. See services/brandingService.js.
+CREATE TABLE IF NOT EXISTS core_app_branding (
+  slot VARCHAR(32) NOT NULL PRIMARY KEY,
+  file_id BIGINT NULL,
+  updated_by BIGINT NULL,
+  updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
 CREATE TABLE IF NOT EXISTS setup_page_access (
   id BIGINT AUTO_INCREMENT PRIMARY KEY,
   page_key VARCHAR(100) NOT NULL COMMENT 'Unique identifier for the page (e.g. setup_preferences)',

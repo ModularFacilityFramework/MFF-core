@@ -5,11 +5,11 @@ const path = require('path');
 const pool = require('../../config/database');
 const { authenticateToken, checkRole } = require('../../middleware/auth');
 const { copyToPublicUploads, getPublicUploadsDir } = require('../../services/fileService');
+const { getBranding, setBranding, BrandingError } = require('../../services/brandingService');
 
-// faculty_logo_file_id/favicon_file_id/login_logo_file_id are facility-wide branding,
-// not personal preferences, even though (no-migrations constraint) they're still stored
-// as columns on whichever admin's own setup_user_preferences row last set them - see
-// GET/PUT /app-branding below, which is the only place that reads/writes them now.
+// faculty_logo_file_id/favicon_file_id/login_logo_file_id are facility-wide branding, not personal preferences:
+// each is its own row in core_app_branding (services/brandingService.js) - see GET/PUT /app-branding below, the only
+// place that reads/writes them. (The old setup_user_preferences columns are no longer used.)
 // Restricted to admin-capable roles there: letting any logged-in user set them (as the
 // old, now-removed handling in PUT /user-preferences did) would let any user overwrite
 // the whole facility's branding for every other user, not just themselves.
@@ -219,35 +219,20 @@ async function ensurePublishedToPublicUploads(filename) {
   }
 }
 
-// GET /login-logo - public endpoint to fetch login logo (no auth required)
+// GET /login-logo - public endpoint to fetch login logo (no auth required). Read from the facility-wide branding
+// slot (core_app_branding), independent of the favicon and the app logo.
 router.get('/login-logo', async (req, res) => {
   let conn;
   try {
     conn = await pool.getConnection();
+    const slot = (await getBranding(conn)).login_logo;
+    if (!slot) return res.json({ loginLogoUrl: null });
 
-    // Login logo is a global setting stored on whichever user last saved one: the most
-    // recently saved wins (without ORDER BY an older user's row could be returned forever)
-    const rows = await conn.query(`
-      SELECT
-        login_logo_file.file_path AS login_logo_path,
-        login_logo_file.file_name AS login_logo_filename
-      FROM setup_user_preferences up
-      LEFT JOIN core_file_uploads login_logo_file ON up.login_logo_file_id = login_logo_file.id
-      WHERE up.login_logo_file_id IS NOT NULL
-      ORDER BY up.updated_at DESC
-      LIMIT 1
-    `);
+    await ensurePublishedToPublicUploads(slot.filename);
 
-    if (rows.length === 0 || !rows[0].login_logo_path) {
-      return res.json({ loginLogoUrl: null });
-    }
-
-    await ensurePublishedToPublicUploads(rows[0].login_logo_filename);
-
-    const filename = String(rows[0].login_logo_path).split('/').pop();
     return res.json({
-      loginLogoUrl: filename,
-      loginLogoPath: rows[0].login_logo_path
+      loginLogoUrl: String(slot.path).split('/').pop(),
+      loginLogoPath: slot.path
     });
   } catch (err) {
     console.error('Error fetching login logo:', err);
@@ -257,40 +242,29 @@ router.get('/login-logo', async (req, res) => {
   }
 });
 
-// Shared by GET/PUT /app-branding below: for one branding column, the globally "active"
-// file is whichever row has that column set and was updated most recently - same
-// pattern GET /login-logo above already uses for login_logo_file_id, generalized to the
-// other two branding columns too (each resolved independently, so one admin saving only
-// the favicon never affects which row "wins" for the faculty logo).
-async function getMostRecentBrandingFile(conn, fileIdColumn) {
-  const rows = await conn.query(`
-    SELECT f.file_path AS path, f.file_name AS filename
-    FROM setup_user_preferences up
-    LEFT JOIN core_file_uploads f ON up.${fileIdColumn} = f.id
-    WHERE up.${fileIdColumn} IS NOT NULL
-    ORDER BY up.updated_at DESC
-    LIMIT 1
-  `);
-  if (!rows.length || !rows[0].path) return null;
-  await ensurePublishedToPublicUploads(rows[0].filename);
-  return rows[0].path;
+// What is live for every user, one entry per slot (each independent of the others). Also publishes each file into the
+// public uploads directory if its copy is missing (self-heal). Ids are returned so the Appearance tab can show what
+// is currently chosen in each slot.
+async function brandingResponse(conn) {
+  const b = await getBranding(conn);
+  for (const slot of Object.values(b)) if (slot) await ensurePublishedToPublicUploads(slot.filename);
+  return {
+    faviconPath: b.favicon ? b.favicon.path : null,
+    facultyLogoPath: b.faculty_logo ? b.faculty_logo.path : null,
+    loginLogoPath: b.login_logo ? b.login_logo.path : null,
+    favicon_file_id: b.favicon ? b.favicon.fileId : null,
+    faculty_logo_file_id: b.faculty_logo ? b.faculty_logo.fileId : null,
+    login_logo_file_id: b.login_logo ? b.login_logo.fileId : null
+  };
 }
 
-// GET /app-branding - public, unauthenticated: the facility-wide favicon and app/header
-// logo. These are facility settings an admin sets once for everyone, not personal
-// preferences - read globally (see getMostRecentBrandingFile above) rather than from the
-// current viewer's own setup_user_preferences row, which is what PUT /user-preferences
-// used to (wrongly) write them through, making them visible only to whichever single
-// admin had last set them on their own account.
+// GET /app-branding - public, unauthenticated: the facility-wide favicon, app/header logo and login logo, each
+// stored on its own (core_app_branding), not on any one admin's preferences row.
 router.get('/app-branding', async (req, res) => {
   let conn;
   try {
     conn = await pool.getConnection();
-    const [faviconPath, facultyLogoPath] = await Promise.all([
-      getMostRecentBrandingFile(conn, 'favicon_file_id'),
-      getMostRecentBrandingFile(conn, 'faculty_logo_file_id')
-    ]);
-    return res.json({ faviconPath, facultyLogoPath });
+    return res.json(await brandingResponse(conn));
   } catch (err) {
     console.error('Error fetching app branding:', err);
     return res.status(500).json({ error: 'Failed to fetch app branding' });
@@ -299,58 +273,38 @@ router.get('/app-branding', async (req, res) => {
   }
 });
 
-// PUT /app-branding - sets the facility-wide favicon/app logo/login logo. Restricted to
-// admin-capable roles (BRANDING_ROLES above): every user reads these back through the
-// public GET routes above, so letting any logged-in user write them - as the old,
-// now-removed handling inside PUT /user-preferences did - would let any user silently
-// overwrite the whole facility's branding for everyone, not just change their own.
+// PUT /app-branding - sets the facility-wide favicon / app logo / login logo. Restricted to admin-capable roles
+// (BRANDING_ROLES above): every user reads these back through the public GET routes, so any other user writing
+// them would overwrite the whole facility's branding.
+// PARTIAL: only the keys present in the body are written (faculty_logo_file_id, favicon_file_id, login_logo_file_id);
+// null clears that one slot; an absent key leaves its slot untouched. Choosing or removing one image never changes
+// another.
 router.put('/app-branding', authenticateToken, checkRole(BRANDING_ROLES), async (req, res) => {
   let conn;
   try {
-    const { faculty_logo_file_id, favicon_file_id, login_logo_file_id } = req.body;
     conn = await pool.getConnection();
-
-    const existing = await conn.query('SELECT id FROM setup_user_preferences WHERE user_id = ?', [req.user.id]);
-    if (existing.length > 0) {
-      await conn.query(`
-        UPDATE setup_user_preferences SET
-          faculty_logo_file_id = ?,
-          favicon_file_id = ?,
-          login_logo_file_id = ?
-        WHERE user_id = ?
-      `, [faculty_logo_file_id || null, favicon_file_id || null, login_logo_file_id || null, req.user.id]);
-    } else {
-      await conn.query(`
-        INSERT INTO setup_user_preferences (user_id, faculty_logo_file_id, favicon_file_id, login_logo_file_id)
-        VALUES (?, ?, ?, ?)
-      `, [req.user.id, faculty_logo_file_id || null, favicon_file_id || null, login_logo_file_id || null]);
+    let set;
+    try {
+      set = await setBranding(conn, req.body || {}, req.user.id);
+    } catch (err) {
+      if (err instanceof BrandingError) return res.status(err.status).json({ error: err.message });
+      throw err;
     }
 
-    // Copy any newly-set branding assets into the public (unauthenticated) uploads
-    // directory. A failure here is also caught (and retried) by getMostRecentBrandingFile
-    // below via ensurePublishedToPublicUploads - tracked separately here too so the
-    // response can tell the admin outright if a file could not be published, instead of
-    // silently reporting success while the asset 404s.
-    const ids = { faculty_logo_file_id, favicon_file_id, login_logo_file_id };
+    // Copy newly-set branding assets into the public (unauthenticated) uploads directory. Reported in the response
+    // so the admin hears about a file that could not be published instead of a silent success.
     const copyErrors = [];
-    for (const field of Object.keys(ids)) {
-      const id = ids[field];
-      if (!id) continue;
+    for (const { slot, fileId } of set) {
       try {
-        const rows = await conn.query('SELECT file_name FROM core_file_uploads WHERE id = ?', [id]);
+        const rows = await conn.query('SELECT file_name FROM core_file_uploads WHERE id = ?', [fileId]);
         if (rows.length) await copyToPublicUploads(rows[0].file_name);
       } catch (copyErr) {
-        console.error(`Failed to copy ${field} to public uploads:`, copyErr);
-        copyErrors.push(field);
+        console.error(`Failed to copy ${slot} to public uploads:`, copyErr);
+        copyErrors.push(slot);
       }
     }
 
-    const [faviconPath, facultyLogoPath, loginLogoPath] = await Promise.all([
-      getMostRecentBrandingFile(conn, 'favicon_file_id'),
-      getMostRecentBrandingFile(conn, 'faculty_logo_file_id'),
-      getMostRecentBrandingFile(conn, 'login_logo_file_id')
-    ]);
-    return res.json({ success: copyErrors.length === 0, copyErrors, faviconPath, facultyLogoPath, loginLogoPath });
+    return res.json({ success: copyErrors.length === 0, copyErrors, ...(await brandingResponse(conn)) });
   } catch (err) {
     console.error('Error updating app branding:', err);
     return res.status(500).json({ error: 'Failed to update app branding' });

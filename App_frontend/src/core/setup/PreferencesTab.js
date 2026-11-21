@@ -437,7 +437,7 @@ function PreferencesTab({ userData, accessiblePages = {} }) {
         if (!canManageModules) return;
         api.get('/modules-management/job', { cache: false }).then((res) => {
             const job = res.data?.job;
-            if (job && ['building', 'swapping', 'restarting'].includes(job.status)) {
+            if (job && ['updating', 'building', 'swapping', 'restarting'].includes(job.status)) {
                 setModuleJob(job);
                 setModuleJobWaiting(true);
             }
@@ -461,6 +461,13 @@ function PreferencesTab({ userData, accessiblePages = {} }) {
                     setModuleJobWaiting(false);
                     setModuleActionMessage('');
                     setModuleActionError(`${job.gitCheck.message} The update itself finished - reload this page to use it.`);
+                    return;
+                }
+                if (job && job.status === 'done' && (job.failedModules || []).length > 0) {
+                    // Update all finished and rebuilt, but some modules failed: stay on screen so the results are read.
+                    setModuleJobWaiting(false);
+                    setModuleActionMessage('');
+                    setModuleActionError(`The others are updated and the site was rebuilt, but ${job.failedModules.length} module(s) failed: ${job.failedModules.join(', ')}. See the results below, then reload this page.`);
                     return;
                 }
                 if (job && job.status === 'done') {
@@ -502,6 +509,7 @@ function PreferencesTab({ userData, accessiblePages = {} }) {
         setModuleJobWaiting(true);
     };
     const moduleJobLabel = (job) => ({
+        updating: 'Updating the modules (backup, pull, schema)...',
         building: 'Building the frontend (takes a few minutes)...',
         swapping: 'Switching the site to the new build...',
         restarting: 'Restarting the backend...'
@@ -697,6 +705,38 @@ function PreferencesTab({ userData, accessiblePages = {} }) {
             startModuleJobPolling(res.data?.job);
             fetchInstalledModules();
             fetchAvailableModules();
+        } catch (err) {
+            setModuleActionError(formatActionError(err));
+        } finally {
+            setModuleActionBusy('');
+        }
+    };
+
+    // "Update all": one confirm listing what will change, then ONE background job on the server (backup, pull, schema for
+    // every module with an update, then a single build and a single restart) - see services/moduleUpdateAll.js.
+    const handleUpdateAll = async () => {
+        setModuleActionBusy('__all');
+        setModuleActionError('');
+        setModuleActionMessage('');
+        setModuleActionCommand('');
+        try {
+            const pre = await api.get('/modules-management/update-all/preview', { cache: false });
+            const updates = pre.data?.updates || [];
+            const unchecked = pre.data?.unchecked || [];
+            const uncheckedNote = unchecked.length ? ` Could not check: ${unchecked.map((u) => `${u.id} (${u.reason})`).join('; ')}.` : '';
+            if (updates.length === 0) {
+                setModuleActionMessage(`Every installed module is already up to date.${uncheckedNote}`);
+                return;
+            }
+            const lines = updates.map((u) => `  - ${u.label || u.id} (${u.id}): ${u.from || '?'} -> ${u.to || 'newer version'}, ${u.behind} new commit${u.behind === 1 ? '' : 's'}`).join('\n');
+            if (!window.confirm(
+                `Update ${updates.length} module${updates.length === 1 ? '' : 's'}?\n\n${lines}\n\n` +
+                'Each module database is backed up first, each module is pulled and its schema synced, then the site is rebuilt ' +
+                'and the backend restarted once (a few minutes).' + uncheckedNote
+            )) return;
+            const res = await api.post('/modules-management/update-all', { modules: updates.map((u) => u.id) });
+            setModuleActionMessage(res.data?.message || 'Updating the modules.');
+            startModuleJobPolling(res.data?.job);
         } catch (err) {
             setModuleActionError(formatActionError(err));
         } finally {
@@ -1047,6 +1087,14 @@ function PreferencesTab({ userData, accessiblePages = {} }) {
                     >
                         🔄 Sync
                     </button>
+                    <button
+                        onClick={handleUpdateAll}
+                        disabled={moduleJobWaiting || moduleActionBusy !== '' || modulesList.length === 0}
+                        style={{ padding: '6px 14px', backgroundColor: '#007bff', color: 'white', border: 'none', borderRadius: '4px', cursor: 'pointer', fontSize: '13px', fontWeight: 'bold' }}
+                        title="Update every installed module that has a new version: database backup, git pull, schema sync, then one build and one restart"
+                    >
+                        {moduleActionBusy === '__all' ? 'Checking...' : '⬆ Update all'}
+                    </button>
                     {moduleActionMessage && <span style={{ color: '#28a745', fontSize: '13px' }}>{moduleActionMessage}</span>}
                     {moduleActionError && <span style={{ color: '#dc3545', fontSize: '13px' }}>{moduleActionError}</span>}
                     {moduleResetBackup && (
@@ -1060,14 +1108,29 @@ function PreferencesTab({ userData, accessiblePages = {} }) {
                 </div>
             )}
 
-            {moduleJobWaiting && moduleJob && (
+            {moduleJob && (moduleJobWaiting || moduleJob.action === 'update-all') && (
                 <div style={{
                     marginBottom: '15px', backgroundColor: '#f8f9fa', border: '1px solid #dee2e6',
                     borderRadius: '4px', padding: '10px 12px'
                 }}>
                     <div style={{ fontSize: '13px', fontWeight: 'bold', marginBottom: '6px' }}>
-                        {moduleJobLabel(moduleJob)}
+                        {moduleJobWaiting ? moduleJobLabel(moduleJob) : 'Update all - result'}
                     </div>
+                    {moduleJob.action === 'update-all' && (moduleJob.modules || []).length > 0 && (
+                        <table data-testid="update-all-results" style={{ fontSize: '12px', borderCollapse: 'collapse', marginBottom: '8px' }}>
+                            <tbody>
+                                {moduleJob.modules.map((m) => (
+                                    <tr key={m.id}>
+                                        <td style={{ padding: '2px 10px 2px 0', fontWeight: 'bold' }}>{m.label || m.id}</td>
+                                        <td style={{ padding: '2px 10px 2px 0', color: '#666' }}>{m.from || '?'} → {m.to || '?'}</td>
+                                        <td style={{ padding: '2px 10px 2px 0', color: m.status === 'failed' ? '#dc3545' : m.status === 'done' ? '#28a745' : '#666' }}>
+                                            {m.status === 'failed' ? `failed (${m.step}): ${m.message}` : m.status === 'done' ? `updated${m.message ? ` - ${m.message}` : ''}` : m.status === 'running' ? `${m.step}...` : 'waiting'}
+                                        </td>
+                                    </tr>
+                                ))}
+                            </tbody>
+                        </table>
+                    )}
                     {(moduleJob.log || []).length > 0 && (
                         <pre style={{
                             margin: 0, maxHeight: '160px', overflow: 'auto', fontSize: '11px',

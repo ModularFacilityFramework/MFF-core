@@ -27,7 +27,7 @@ const STATE_FILE = path.join(repoRoot, 'App_backend', '.module-job.json');
 const BUILD_TIMEOUT_MS = 20 * 60 * 1000;
 const RESTART_DELAY_MS = 2000;
 const MAX_LOG_LINES = 300;
-const ACTIVE = ['building', 'swapping', 'restarting'];
+const ACTIVE = ['updating', 'building', 'swapping', 'restarting'];
 
 // '0::/system.slice/mff-core-backend.service' (cgroup v2) or
 // '1:name=systemd:/system.slice/mff-core-backend.service' (v1). Strictly a
@@ -187,6 +187,12 @@ function createFinalizeJob(deps = {}) {
 
     async function run() {
         recordGitCheck();
+        await finalize();
+    }
+
+    // The build / swap / restart tail shared by a single Install/Update/Remove and by "Update all".
+    async function finalize() {
+        setStatus('building');
         if (nodeEnv === 'production') {
             addLog('Building the frontend (this takes a few minutes)...');
             const code = await runBuild({ frontendDir, onOutput: addLog, persist });
@@ -217,7 +223,49 @@ function createFinalizeJob(deps = {}) {
         setTimeout(() => exit(0), restartDelayMs);
     }
 
-    return { start, get, isBusy, recoverAfterRestart };
+    // "Update all": `work(api)` updates the listed modules one by one (api.report(id, patch) records each module's
+    // progress, api.log(text) adds a log line) and resolves { changed, failed }. Only when something changed does the
+    // job go on to ONE build and ONE restart; a module that failed is listed in `modules` and never stops the others.
+    function startBatch({ action, modules, work }) {
+        if (isBusy()) throw new Error('Another module operation is still building or restarting.');
+        current = {
+            id: `${now()}`, action, moduleId: null, status: 'updating',
+            startedAt: now(), finishedAt: null, error: null, command: null, log: [],
+            modules: modules.map((m) => ({ ...m, status: 'pending', step: null, message: '' }))
+        };
+        persist();
+        runBatch(work).catch((err) => {
+            addLog(err.message);
+            setStatus('failed', { finishedAt: now(), error: err.message });
+        });
+        return snapshot();
+    }
+
+    async function runBatch(work) {
+        const api = {
+            log: (text) => { addLog(text); persist(); },
+            report: (id, patch) => {
+                const m = current.modules.find((x) => x.id === id);
+                if (m) Object.assign(m, patch);
+                persist();
+            }
+        };
+        const result = await work(api);
+        const failed = current.modules.filter((m) => m.status === 'failed').map((m) => m.id);
+        current.failedModules = failed;
+        if (!result || !result.changed) {
+            addLog(failed.length ? 'Nothing was changed - no build or restart needed.' : 'Every module is already up to date - no build or restart needed.');
+            setStatus(failed.length ? 'failed' : 'done', {
+                finishedAt: now(),
+                error: failed.length ? `${failed.length} module(s) could not be updated (${failed.join(', ')}) and nothing else changed. See each module's result.` : null
+            });
+            return;
+        }
+        if (failed.length) addLog(`${failed.length} module(s) failed (${failed.join(', ')}); the others are updated. Building and restarting once.`);
+        await finalize();
+    }
+
+    return { start, startBatch, get, isBusy, recoverAfterRestart };
 }
 
 function defaultRunBuild({ onOutput }) {

@@ -208,7 +208,16 @@ async function resetModuleDatabase(moduleId, moduleDir) {
     return { backupFile };
 }
 
-async function ensureModuleDatabase(moduleId, moduleDir) {
+// A dump of the module's own database before anything changes (Update all takes it for every module first).
+// Returns { backupFile } or throws; { backupFile: null } when the module has no provisioned database yet.
+async function backupModuleDatabase(moduleId) {
+    const creds = readModuleDbCredentials(moduleId);
+    if (!creds) return { backupFile: null };
+    return { backupFile: dbOps.backupDatabase(creds, backupsDir(moduleId), moduleId) };
+}
+
+// options.skipBackup: the caller already took a dump of this database in the same operation (Update all).
+async function ensureModuleDatabase(moduleId, moduleDir, options = {}) {
     const { dbName, dbUser } = deriveNames(moduleId);
     const dbHost = process.env.DB_HOST || '127.0.0.1';
     const manifest = JSON.parse(fs.readFileSync(path.join(moduleDir, 'module.manifest.json'), 'utf8'));
@@ -227,7 +236,7 @@ async function ensureModuleDatabase(moduleId, moduleDir) {
         }
 
         if (reachable) {
-            const backupFile = dbOps.backupDatabase(creds, backupsDir(moduleId), moduleId);
+            const backupFile = options.skipBackup ? null : dbOps.backupDatabase(creds, backupsDir(moduleId), moduleId);
             // applySchema() re-runs schema.sql (new tables, unchanged behavior) AND
             // now also diffs+adds any new columns on already-existing tables - see
             // schemaSyncService.js. This is what gives the existing Update button
@@ -245,4 +254,4 @@ async function ensureModuleDatabase(moduleId, moduleDir) {
     return provisionFresh({ moduleId, dbName, dbUser, dbHost, schemaPath });
 }
 
-module.exports = { ensureModuleDatabase, resetModuleDatabase, backupsDir, readModuleDbCredentials };
+module.exports = { ensureModuleDatabase, backupModuleDatabase, resetModuleDatabase, backupsDir, readModuleDbCredentials };

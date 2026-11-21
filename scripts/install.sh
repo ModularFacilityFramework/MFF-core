@@ -255,7 +255,7 @@ fi
 if [ "$WEBSERVER" != none ]; then
     apt_install apache2
     if [ -z "$STAGE_DIR" ]; then
-        run sudo a2enmod proxy proxy_http headers ssl rewrite
+        run sudo a2enmod proxy proxy_http proxy_wstunnel headers ssl rewrite
         run sudo systemctl enable --now apache2
     else note "staging: not enabling Apache modules"; fi
 else note "web server left to you - not installing Apache"; fi

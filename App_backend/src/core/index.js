@@ -9,7 +9,8 @@ const bigIntSerializer = require('./middleware/bigIntSerializer');
 const { initializeUploadsDirectory, initializePublicUploadsDirectory, getPublicUploadsDir } = require('./services/fileService');
 const { getModules } = require('./services/moduleRegistry');
 const { loadModules, getDeclaredPagesLive } = require('./services/moduleLoader');
-const { authenticateToken, authenticateTokenFromHeaderOrQuery, authenticateTokenOptional, checkRole } = require('./middleware/auth');
+const { createModuleUpgradeService } = require('./services/moduleUpgrade');
+const { authenticateToken, authenticateTokenFromHeaderOrQuery, authenticateTokenOptional, checkRole, loadUserFromToken } = require('./middleware/auth');
 const { filterModulesFor, allowedPagesFor, canActFor } = require('./services/moduleAccessService');
 const pool = require('./config/database');
 const { getAllRoles, getRolesForUser } = require('./services/rolesService');
@@ -176,7 +177,20 @@ app.use(`${config.apiBasePath}/predetermined-testers`, predeterminedTestersRoute
 // back as { active: false, reason }, same convention as callModule). Access is
 // per-individual-user (setup_users.workspace_storage_enabled, toggled in Users
 // & Groups admin management), not role-based.
+// One 'upgrade' listener for the whole server (attached where app.listen() is called below): core authenticates and
+// checks module access before a module's WebSocket handler gets the socket. See services/moduleUpgrade.js.
+const moduleAccess = require('./services/moduleAccessService');
+const upgradeService = createModuleUpgradeService({
+    apiBasePath: config.apiBasePath,
+    getModules,
+    loadUser: loadUserFromToken,
+    canAccess: moduleAccess.canAccess,
+    canAccessPage: moduleAccess.canAccessPage,
+    logger: require('./services/logger').logger
+});
+app.upgradeService = upgradeService;
 loadModules(app, {
+    _upgrade: upgradeService,
     authenticateToken,
     authenticateTokenFromHeaderOrQuery,
     checkRole,
@@ -473,9 +487,10 @@ if (require.main === module) {
             logger.warn({ err: err.message }, 'Could not recover module job state');
         }
 
-        app.listen(PORT, () => {
+        const server = app.listen(PORT, () => {
             logger.info({ port: PORT, basePath: config.apiBasePath }, 'Server started');
         });
+        upgradeService.attach(server);   // every WebSocket upgrade goes through core's checks (services/moduleUpgrade.js)
     })();
 }
 

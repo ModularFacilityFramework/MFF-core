@@ -174,6 +174,7 @@ const checkRole = (allowedRoles) => {
 
 module.exports = {
     VIEW_AS_REAL_ROLE,
+    loadUserFromToken,
     authenticateToken,
     authenticateTokenFromHeaderOrQuery,
     authenticateTokenOptional,

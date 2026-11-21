@@ -97,8 +97,8 @@ function renderApache({ mode, unitName, subpath, api, port, buildDir, serverName
     const dir = root ? `${buildDir}/` : buildDir;
     const fallback = root ? '/index.html' : `${subpath}/index.html`;
     const rules = [
-        '# Backend API (also serves <API path>/public-files: branding images).',
-        `ProxyPass ${api} http://127.0.0.1:${port}${api}`,
+        '# Backend API (also serves <API path>/public-files: branding images). "upgrade=websocket" lets a module use a WebSocket (needs mod_proxy_wstunnel).',
+        `ProxyPass ${api} http://127.0.0.1:${port}${api} upgrade=websocket`,
         `ProxyPassReverse ${api} http://127.0.0.1:${port}${api}`,
         '',
         '# Frontend: the static build, served directly by Apache (no Node process).',

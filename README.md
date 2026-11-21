@@ -58,7 +58,7 @@ Run it as your normal user, not root; it asks for your `sudo` password once. Que
 The installer then writes this (shown with the paths it uses; `ProxyPass` is matched before `Alias`, so the API path never reaches the file rules):
 
 ```apache
-ProxyPass /MFF-cloud-api http://127.0.0.1:5000/MFF-cloud-api
+ProxyPass /MFF-cloud-api http://127.0.0.1:5000/MFF-cloud-api upgrade=websocket
 ProxyPassReverse /MFF-cloud-api http://127.0.0.1:5000/MFF-cloud-api
 Alias /MFF-cloud /home/you/MFF-core/App_frontend/build
 <Directory /home/you/MFF-core/App_frontend/build>
@@ -277,7 +277,7 @@ Production has two real differences from development: the frontend is **built on
 ```bash
 sudo apt update
 sudo apt install -y apache2
-sudo a2enmod proxy proxy_http headers ssl rewrite
+sudo a2enmod proxy proxy_http proxy_wstunnel headers ssl rewrite
 sudo systemctl enable --now apache2
 ```
 
@@ -314,7 +314,7 @@ Edit your HTTPS vhost (typically `/etc/apache2/sites-available/yourdomain-ssl.co
 # separate ProxyPass is needed for them. (On a server hosting more than one MFF-core
 # deployment, each must have its own distinct API_BASE_PATH for exactly this reason —
 # a bare, unprefixed /public-files could only ever be routed to one of them.)
-ProxyPass /api http://localhost:BACKEND_PORT/api
+ProxyPass /api http://localhost:BACKEND_PORT/api upgrade=websocket   # lets a module use a WebSocket; needs mod_proxy_wstunnel
 ProxyPassReverse /api http://localhost:BACKEND_PORT/api
 
 # Frontend — static build, served directly by Apache (no proxy, no Node process)
@@ -336,7 +336,7 @@ Replace `/api` with your real `API_BASE_PATH` if you changed it from the default
 **Sub-folder example** (`https://lab.example.org/MFF-cloud`, `API_BASE_PATH=/MFF-cloud-api`, `PUBLIC_URL_PATH=/MFF-cloud`, `BACKEND_PORT=5000`):
 
 ```apache
-ProxyPass /MFF-cloud-api http://localhost:5000/MFF-cloud-api
+ProxyPass /MFF-cloud-api http://localhost:5000/MFF-cloud-api upgrade=websocket
 ProxyPassReverse /MFF-cloud-api http://localhost:5000/MFF-cloud-api
 Alias /MFF-cloud /path/to/mff-core/App_frontend/build
 <Directory /path/to/mff-core/App_frontend/build>

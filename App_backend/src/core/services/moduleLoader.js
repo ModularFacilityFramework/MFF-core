@@ -134,7 +134,7 @@ function loadModules(app, coreApi) {
       const register = require(path.join(moduleDir, manifest.backendEntry));
       // `_background` is core's internal service (takes the caller as a parameter): never handed to a module, which
       // only gets the versions bound to its own id below.
-      const { _background, ...publicApi } = coreApi;
+      const { _background, _upgrade, ...publicApi } = coreApi;
       const { router, moduleId, label } = register({
         ...publicApi,
         getModuleConfig: () => getModuleConfig(manifest.id),
@@ -148,7 +148,14 @@ function loadModules(app, coreApi) {
         // Bound to this module's own id, same reasoning as getModuleConfig above -
         // a module calls coreApi.requirePage('run'), never requirePage(moduleId, 'run'),
         // so it structurally cannot gate a page in a module that isn't itself.
-        requirePage: (pageKey) => requirePage(manifest.id, pageKey)
+        requirePage: (pageKey) => requirePage(manifest.id, pageKey),
+        // WebSocket upgrades on this module's own mount path (services/moduleUpgrade.js). Core authenticates and checks
+        // module (and optional page) access before the handler gets the socket. Only for a module whose manifest says
+        // "websocket": true; bound to this module's id so it can only register under its own mount path.
+        registerUpgradeHandler: (handlerPath, handler, options) => {
+          if (!_upgrade) throw new Error('WebSocket upgrades are not available');
+          _upgrade.register(manifest.id, manifest.websocket === true, handlerPath, handler, options);
+        }
       });
 
       if (moduleId !== manifest.id) {
@@ -190,6 +197,7 @@ function loadModules(app, coreApi) {
       loadedIds.set(moduleId, entry.name);
       console.log(`Loaded module '${moduleId}' v${version} -> ${coreApi.apiBasePath}${manifest.mountPath}`);
     } catch (err) {
+      if (coreApi._upgrade && typeof coreApi._upgrade.unregisterModule === 'function') coreApi._upgrade.unregisterModule(entry.name);   // a skipped module keeps no socket handler
       console.error(`Skipped module at App_frontend/src/core/${entry.name}: ${err.message}`);
     }
   }

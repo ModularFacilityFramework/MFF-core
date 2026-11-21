@@ -5,12 +5,20 @@
 // real need for paginated/filtered access from module backend code ever
 // shows up, extend this then, rather than duplicating that whole query
 // builder speculatively now.
+const { isPiPosition } = require('./jobPositionsService');
+
 async function getAllUsers(pool) {
     const conn = await pool.getConnection();
     try {
-        const users = await conn.query(
-            'SELECT id, username, email, first_name, last_name, status, account_type, registration_pending, group_id FROM setup_users ORDER BY id'
+        // Sorted for drop-downs: first name, then last name, then username (case-insensitive collation).
+        const rows = await conn.query(
+            `SELECT u.id, u.username, u.email, u.first_name, u.last_name, u.status, u.account_type, u.registration_pending, u.group_id,
+                    jp.name AS job_position
+             FROM setup_users u LEFT JOIN setup_job_positions jp ON jp.id = u.job_position_id
+             ORDER BY u.first_name, u.last_name, u.username, u.id`
         );
+        // is_pi: the job position is "PI" (see jobPositionsService.isPiPosition)
+        const users = rows.map((u) => ({ ...u, is_pi: isPiPosition(u.job_position) }));
         if (users.length === 0) return users;
 
         // Same single-query, no-N+1 shape as userRoutes.js's GET /users.

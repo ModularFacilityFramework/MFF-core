@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from 'react';
+import { userOptionLabel, sortUsersByName } from '../userOptions';
 import api, { buildFileUrl, buildPublicAssetUrl, errorMessage } from '../api/client';
 import { getConfigSync } from '../config/appConfig';
 import { getModules, onModulesChanged } from '../config/modules';
@@ -1413,11 +1414,11 @@ function PreferencesTab({ userData, accessiblePages = {} }) {
                             }}
                         >
                             <option value="">Select a user to add...</option>
-                            {allUsers
-                                .filter(user => !isUserSelected(field, user.id))
+                            {sortUsersByName(allUsers
+                                .filter(user => !isUserSelected(field, user.id)))
                                 .map(user => (
                                     <option key={user.id} value={user.id}>
-                                        {user.username} - {user.first_name} {user.last_name} ({user.email})
+                                        {userOptionLabel(user)}
                                     </option>
                                 ))}
                         </select>

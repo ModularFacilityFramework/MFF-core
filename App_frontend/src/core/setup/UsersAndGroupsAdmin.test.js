@@ -143,10 +143,11 @@ describe('Create No-Login User', () => {
 });
 
 describe('PiEditor', () => {
+    const C = (id, first, last, username, extra = {}) => ({ id, first_name: first, last_name: last, username, name: `${first} ${last}`, email: `${username}@x`, account_type: 'standard', is_pi: true, ...extra });
     const candidates = [
-        { id: 1, name: 'Ann A', email: 'a@x', account_type: 'standard' },
-        { id: 2, name: 'Bob B', email: 'b@x', account_type: 'no_login' },
-        { id: 3, name: 'Cy C', email: 'c@x', account_type: 'standard' }
+        C(1, 'Ann', 'A', 'ann'),
+        C(2, 'Bob', 'B', 'bob', { account_type: 'no_login' }),
+        C(3, 'Cy', 'C', 'cy')
     ];
     test('the first PI added is primary; switching primary keeps exactly one; removing the primary promotes another', () => {
         let value = [];
@@ -171,5 +172,19 @@ describe('PiEditor', () => {
         const options = Array.from(screen.getByLabelText('Add a PI').querySelectorAll('option')).map(o => o.textContent);
         expect(options.some(t => t.includes('Ann A'))).toBe(false);
         expect(options.some(t => t.includes('Bob B') && t.includes('no login'))).toBe(true);
+    });
+    test('only users whose job position is PI are offered, as "First Last (username)", sorted by first name then last name', () => {
+        const mixed = [
+            C(10, 'Zed', 'Zulu', 'zed'), C(11, 'amy', 'Young', 'amy'), C(12, 'Amy', 'Adams', 'amya'),
+            C(13, 'Student', 'Person', 'stud', { is_pi: false }), C(14, 'Pat', 'NoPos', 'pat', { is_pi: undefined })
+        ];
+        render(<PiEditor value={[]} onChange={() => {}} candidates={mixed} />);
+        const options = Array.from(screen.getByLabelText('Add a PI').querySelectorAll('option')).map(o => o.textContent).filter(t => t !== 'Add a PI...');
+        expect(options).toEqual(['Amy Adams (amya)', 'amy Young (amy)', 'Zed Zulu (zed)']);
+    });
+    test('a PI already linked stays shown by name even when their position is not PI', () => {
+        const cands = [C(20, 'Old', 'Timer', 'old', { is_pi: false })];
+        render(<PiEditor value={[{ user_id: 20, is_primary: true }]} onChange={() => {}} candidates={cands} />);
+        expect(screen.getByText('Old Timer (old) - primary')).toBeInTheDocument();
     });
 });

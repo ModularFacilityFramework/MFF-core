@@ -4,6 +4,7 @@ const pool = require('../../config/database');
 const { authenticateToken, checkRole } = require('../../middleware/auth');
 const cache = require('../../services/cache');
 const { setGroupPis, listGroupPis, PiError } = require('../../services/groupPisService');
+const { isPiPosition } = require('../../services/jobPositionsService');
 
 // GET /groups - Get all groups
 router.get('/', authenticateToken, async (req, res) => {
@@ -38,13 +39,19 @@ router.get('/', authenticateToken, async (req, res) => {
     }
 });
 
-// GET /groups/pi-candidates - users that can be chosen as a group's PI (any account, login or not)
+// GET /groups/pi-candidates - every user (login or not) that could be shown as a group's PI, sorted by first name then
+// last name. `is_pi` marks the ones whose job position is "PI": only those are OFFERED for a new PI (the Groups page
+// filters on it), while a user already linked as a PI stays visible by name even if their position is not PI.
 router.get('/pi-candidates', authenticateToken, checkRole(['developer', 'administrator', 'facility_manager', 'facility_staff']), async (req, res) => {
     try {
         const rows = await pool.query(
-            'SELECT id, username, first_name, last_name, email, account_type, status FROM setup_users ORDER BY last_name, first_name, username');
+            `SELECT u.id, u.username, u.first_name, u.last_name, u.email, u.account_type, u.status, jp.name AS job_position
+             FROM setup_users u LEFT JOIN setup_job_positions jp ON jp.id = u.job_position_id
+             ORDER BY u.first_name, u.last_name, u.username`);
         res.json(rows.map((u) => ({
-            id: u.id, username: u.username, email: u.email, account_type: u.account_type, status: u.status,
+            id: u.id, username: u.username, first_name: u.first_name, last_name: u.last_name, email: u.email,
+            account_type: u.account_type, status: u.status, job_position: u.job_position || null,
+            is_pi: isPiPosition(u.job_position),
             name: `${u.first_name || ''} ${u.last_name || ''}`.trim() || u.username
         })));
     } catch (err) {

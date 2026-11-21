@@ -1,10 +1,11 @@
 import React, { useState, useEffect } from 'react';
+import { userOptionLabel, sortUsersByName } from '../userOptions';
 import api from '../api/client';
 
 // Edits a group's PIs: any number of users, exactly one primary. value = [{ user_id, is_primary }].
 export function PiEditor({ value, onChange, candidates }) {
     const [adding, setAdding] = useState('');
-    const label = (id) => { const c = candidates.find(u => String(u.id) === String(id)); return c ? `${c.name} (${c.email})` : `User #${id}`; };
+    const label = (id) => { const c = candidates.find(u => String(u.id) === String(id)); return c ? userOptionLabel(c) : `User #${id}`; };
     const setPrimary = (id) => onChange(value.map(p => ({ ...p, is_primary: String(p.user_id) === String(id) })));
     const remove = (id) => {
         const rest = value.filter(p => String(p.user_id) !== String(id));
@@ -15,7 +16,8 @@ export function PiEditor({ value, onChange, candidates }) {
         onChange([...value, { user_id: Number(adding), is_primary: value.length === 0 }]);
         setAdding('');
     };
-    const available = candidates.filter(c => !value.some(p => String(p.user_id) === String(c.id)));
+    // Only users whose job position is PI can be added as a group PI (already-linked PIs stay shown by name above).
+    const available = sortUsersByName(candidates.filter(c => c.is_pi && !value.some(p => String(p.user_id) === String(c.id))));
     return (
         <div style={{ gridColumn: '1 / -1' }}>
             <label>Principal investigators (one primary):</label>
@@ -30,7 +32,7 @@ export function PiEditor({ value, onChange, candidates }) {
             <div style={{ display: 'flex', gap: '8px', marginTop: '6px' }}>
                 <select aria-label="Add a PI" value={adding} onChange={(e) => setAdding(e.target.value)} style={{ flex: 1, padding: '8px' }}>
                     <option value="">Add a PI...</option>
-                    {available.map(c => <option key={c.id} value={c.id}>{c.name} ({c.email}){c.account_type === 'no_login' ? ' - no login' : ''}</option>)}
+                    {available.map(c => <option key={c.id} value={c.id}>{userOptionLabel(c)}{c.account_type === 'no_login' ? ' - no login' : ''}</option>)}
                 </select>
                 <button type="button" onClick={add} disabled={!adding} style={{ padding: '8px 14px' }}>Add</button>
             </div>

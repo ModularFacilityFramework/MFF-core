@@ -48,3 +48,21 @@ test('only the open module tab is blue, Dashboard only when no module tab is sel
     await act(async () => { nav('/bookings'); });
     expect(blue()).toEqual(['Bookings']);
 });
+
+test('the developer "view as user" drop-down lists "First Last (username)" sorted by first name then last name', async () => {
+    const allUsers = [
+        { id: 1, first_name: 'Zoe', last_name: 'Young', username: 'zoe', email: 'z@x' },
+        { id: 2, first_name: 'amy', last_name: 'Brown', username: 'amy', email: 'a@x' },
+        { id: 3, first_name: 'Amy', last_name: 'Adams', username: 'amya', email: 'b@x' }
+    ];
+    await act(async () => {
+        render(
+            <MemoryRouter initialEntries={['/dashboard']}>
+                <Sidebar userData={{ user: {}, roles: [] }} isDeveloper={true} activeModules={[]} availableRoles={[]} allUsers={allUsers} />
+            </MemoryRouter>
+        );
+    });
+    const select = screen.getAllByRole('combobox').filter((s) => Array.from(s.options).some((o) => o.textContent === '-- Current --'))[1]; // [0] is View as Role
+    const labels = Array.from(select.options).map((o) => o.textContent).filter((t) => t !== '-- Current --');
+    expect(labels).toEqual(['Amy Adams (amya)', 'amy Brown (amy)', 'Zoe Young (zoe)']);
+});

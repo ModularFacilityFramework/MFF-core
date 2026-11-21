@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from 'react';
+import { userOptionLabel, sortUsersByName } from '../../userOptions';
 import api from '../../api/client';
 import { TYPE_ICON, LOCK_ICON } from './types';
 
@@ -143,9 +144,8 @@ export default function AccessEditor({ mode, moduleId, moduleLabel, pageKey, pag
                     const groupList = Array.isArray(groups.data) ? groups.data : [];
                     const userList = Array.isArray(users.data) ? users.data : (users.data?.users || []);
                     setAllGroups(groupList.filter(g => !g.archived_at).map(g => ({ id: Number(g.id), name: g.group_name })));
-                    setAllUsers(userList
-                        .filter(u => u.status === 'active')
-                        .map(u => ({ id: Number(u.id), name: `${u.first_name || ''} ${u.last_name || ''}`.trim() || u.username })));
+                    setAllUsers(sortUsersByName(userList.filter(u => u.status === 'active'))
+                        .map(u => ({ id: Number(u.id), name: userOptionLabel(u) })));
                     setAllRoles((data.allRoles || []).map(r => ({ id: Number(r.id), name: r.name })));
                     setLockedRoleNames(locked);
                     setRoleIds((currentlyGranted.roles || []).filter(r => !locked.includes(r.name)).map(r => Number(r.id)));

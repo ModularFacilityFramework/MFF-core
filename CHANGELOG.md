@@ -5,6 +5,10 @@ All notable changes to this project will be documented in this file.
 The format is based on Keep a Changelog, and this project adheres to Semantic Versioning.
 
 ## [Unreleased]
+### Changed
+- Every user drop-down now shows "First Last (username)" sorted by first name, then last name (case-insensitive): group PI selector, ticket assignment, notification recipients (Preferences), module-access user list, developer "view as user". One shared helper, `App_frontend/src/core/userOptions.js` (`userOptionLabel`, `sortUsersByName`).
+- The group PI selector offers only users whose job position is **PI** (the marker core has: the job position named "PI"; there is no separate is_pi column). A PI already linked to a group stays shown by name even if their position is not PI. `GET /groups/pi-candidates` now returns `first_name`, `last_name`, `job_position`, `is_pi`, sorted by first/last name.
+- `coreApi.listUsers()` is now sorted by first name, last name, username (was by id) and each user also carries `job_position` and `is_pi` (true when the job position is "PI"), so a module can build the same PI-only picker. `GET /tickets/notification-users` is sorted the same way.
 ### Added
 - Create a no-login user (a record-only person: PhD student, supervisor, PI): Setup -> Users has a green "+ Create No-Login User" button (developer/administrator) and `POST /users/no-login`. Required: username, first name, last name, email; optional: group, job position, university, company, faculty, institute, building, room, phone, profile/LinkedIn/group-website links, status (default active). Stored exactly like the migrated no-login users: `account_type 'no_login'`, `password_hash '!no_login'`, no MFA, `registration_pending 0`, the default `facility_user` role row. No email is ever sent, and the account cannot log in or reset a password. Duplicate username/email -> 409 (case-insensitive). Turning one into a login user stays in the edit form (Account type -> Standard + a password). New `CreateNoLoginUser.js`; tests `noLoginCreate.test.js` (real SQL, opt-in) and the Create No-Login User block in `UsersAndGroupsAdmin.test.js`.
 ### Added

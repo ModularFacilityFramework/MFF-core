@@ -354,7 +354,7 @@ router.get('/notification-users', authenticateToken, checkRole(TICKET_STAFF_ROLE
 
             if (notificationUserIds.length > 0) {
                 const users = await conn.query(
-                    `SELECT id, username, first_name, last_name, email FROM setup_users WHERE id IN (${notificationUserIds.map(() => '?').join(',')})`,
+                    `SELECT id, username, first_name, last_name, email FROM setup_users WHERE id IN (${notificationUserIds.map(() => '?').join(',')}) ORDER BY first_name, last_name, username`,
                     notificationUserIds
                 );
                 res.json(users);

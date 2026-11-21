@@ -55,4 +55,10 @@ async function listJobPositions(pool) {
     }
 }
 
-module.exports = { ensureJobPositionsSchema, listJobPositions, DEFAULT_JOB_POSITIONS };
+// The marker core has for "this person is a PI": their job position is the one named "PI" (case-insensitive).
+// There is no separate is_pi column; the position list is the single source. coreApi.listUsers() and
+// GET /groups/pi-candidates expose it as `is_pi`.
+const PI_JOB_POSITION = 'PI';
+const isPiPosition = (name) => String(name || '').trim().toLowerCase() === PI_JOB_POSITION.toLowerCase();
+
+module.exports = { ensureJobPositionsSchema, listJobPositions, DEFAULT_JOB_POSITIONS, PI_JOB_POSITION, isPiPosition };

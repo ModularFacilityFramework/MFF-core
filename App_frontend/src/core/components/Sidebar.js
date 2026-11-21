@@ -3,6 +3,7 @@ import { useNavigate, useLocation } from 'react-router-dom';
 import api, { buildFileUrl } from '../api/client';
 import { getMenuPages, getDashboardTabs, isPageAllowed, sortByLabel } from '../moduleSlots';
 import { nsKey } from '../config/storageKeys';
+import { userOptionLabel, sortUsersByName } from '../userOptions';
 import { useActiveDashboardTab, effectiveDashboardTab, isNavEntryActive } from '../dashboardTabState';
 import styles from '../styles/Sidebar.module.css';
 
@@ -223,9 +224,9 @@ function Sidebar({ userData, isDeveloper, activeModules, viewAsRole, setViewAsRo
                             }}
                         >
                             <option value="">-- Current --</option>
-                            {Array.isArray(allUsers) && allUsers.map(user => (
+                            {Array.isArray(allUsers) && sortUsersByName(allUsers).map(user => (
                                 <option key={user.id} value={user.id}>
-                                    {user.first_name} {user.last_name} ({user.email})
+                                    {userOptionLabel(user)}
                                 </option>
                             ))}
                         </select>

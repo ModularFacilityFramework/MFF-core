@@ -10,7 +10,7 @@ const { initializeUploadsDirectory, initializePublicUploadsDirectory, getPublicU
 const { getModules } = require('./services/moduleRegistry');
 const { loadModules, getDeclaredPagesLive } = require('./services/moduleLoader');
 const { createModuleUpgradeService } = require('./services/moduleUpgrade');
-const { authenticateToken, authenticateTokenFromHeaderOrQuery, authenticateTokenOptional, checkRole, loadUserFromToken } = require('./middleware/auth');
+const { authenticateToken, authenticateTokenFromHeaderOrQuery, authenticateTokenOptional, checkRole, loadUserFromToken, loadUserById } = require('./middleware/auth');
 const { filterModulesFor, allowedPagesFor, canActFor } = require('./services/moduleAccessService');
 const pool = require('./config/database');
 const { getAllRoles, getRolesForUser } = require('./services/rolesService');
@@ -184,6 +184,7 @@ const upgradeService = createModuleUpgradeService({
     apiBasePath: config.apiBasePath,
     getModules,
     loadUser: loadUserFromToken,
+    loadUserById,
     canAccess: moduleAccess.canAccess,
     canAccessPage: moduleAccess.canAccessPage,
     logger: require('./services/logger').logger

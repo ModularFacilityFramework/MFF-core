@@ -22,6 +22,7 @@ beforeAll(async () => {
         apiBasePath: '/api',
         getModules: () => MODULES,
         loadUser: async (token) => { if (!USERS[token]) throw new Error('bad token'); return { ...USERS[token], _t: token }; },
+        loadUserById: async (id) => { const t = { 1: 'admin', 2: 'user', 3: 'nogrant' }[id]; return t ? { ...USERS[t], _t: t } : null; },
         canAccess: async (user, moduleId) => GRANTED.has(user._t) && moduleId !== 'none',
         canAccessPage: async (user, moduleId, page) => PAGE_OK.has(user._t) && page === 'remote',
         logger: { error: () => {} }
@@ -29,6 +30,9 @@ beforeAll(async () => {
     seen = [];
     svc.register('desk', true, '/tunnel', (req, socket) => { seen.push({ url: req.url, query: req.query, user: req.user.username, rest: req.upgradePath, moduleId: req.moduleId }); socket.write('HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n\r\n'); socket.end(); });
     svc.register('desk', true, '/guarded', (req, socket) => { seen.push({ url: req.url, guarded: true }); socket.write('HTTP/1.1 101 Switching Protocols\r\n\r\n'); socket.end(); }, { page: 'remote' });
+    // identify: the module proves who it is with its own credential (a cookie), core loads that user and still checks access
+    svc.register('desk', true, '/ticket', (req, socket) => { seen.push({ url: req.url, query: req.query, user: req.user.username, ticket: true }); socket.write('HTTP/1.1 101 Switching Protocols\r\n\r\n'); socket.end(); },
+        { identify: async (req) => { const m = /(?:^|; )sess=([a-z0-9]+)/.exec(req.headers.cookie || ''); if (m && m[1] === 'boom') throw new Error('x'); return { s1: 2, s3: 3, s9: 99, sbad: null }[m && m[1]] ?? null; } });
     server = http.createServer((req, res) => res.end('http'));
     svc.attach(server);
     await new Promise((r) => server.listen(0, '127.0.0.1', r));
@@ -104,6 +108,29 @@ describe('module WebSocket upgrades', () => {
     });
 });
 
+describe('options.identify (module-vouched identity)', () => {
+    const cookie = (v) => ({ headers: { Cookie: `sess=${v}` } });
+    test('the module credential identifies the user; the URL, including a third-party `token` param, is left alone', async () => {
+        expect(await upgrade('/api/desk/ticket?token=GUAC&GUAC_ID=c1', cookie('s1'))).toMatch(/101/);
+        expect(seen).toEqual([{ url: '/api/desk/ticket?token=GUAC&GUAC_ID=c1', query: { token: 'GUAC', GUAC_ID: 'c1' }, user: 'u', ticket: true }]);
+    });
+    test('an app JWT in ?token= is NOT accepted on such a handler', async () => {
+        expect(await upgrade('/api/desk/ticket?token=admin')).toMatch(/401/);
+        expect(seen).toEqual([]);
+    });
+    test('unknown/missing credential, identify throwing, or a user that no longer exists: 401', async () => {
+        expect(await upgrade('/api/desk/ticket')).toMatch(/401/);
+        expect(await upgrade('/api/desk/ticket', cookie('sbad'))).toMatch(/401/);
+        expect(await upgrade('/api/desk/ticket', cookie('boom'))).toMatch(/401/);
+        expect(await upgrade('/api/desk/ticket', cookie('s9'))).toMatch(/401/);
+        expect(seen).toEqual([]);
+    });
+    test('core still checks module access for the identified user (revoked user refused at reconnect)', async () => {
+        expect(await upgrade('/api/desk/ticket', cookie('s3'))).toMatch(/404/);
+        expect(seen).toEqual([]);
+    });
+});
+
 describe('registration rules', () => {
     const mk = () => createModuleUpgradeService({ apiBasePath: '/api', getModules: () => [], loadUser: async () => null, canAccess: async () => true, canAccessPage: async () => true, logger: { error: () => {} } });
     test('a module whose manifest does not declare "websocket": true cannot register', () => {
@@ -116,6 +143,9 @@ describe('registration rules', () => {
         expect(() => s.register('desk', true, '/a/../b', () => {})).toThrow();
         s.register('desk', true, '/t', () => {});
         expect(() => s.register('desk', true, '/t/', () => {})).toThrow(/already/);
+    });
+    test('options.identify must be a function', () => {
+        expect(() => mk().register('desk', true, '/t', () => {}, { identify: 'x' })).toThrow(/identify/);
     });
     test('helpers', () => {
         expect(normalizeHandlerPath(undefined)).toBe('/');

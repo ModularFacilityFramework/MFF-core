@@ -12,6 +12,8 @@
 //      and, when the handler was registered with { page }, to that page (same rule as coreApi.requirePage);
 //   4. a "view as" identity is refused (a WebSocket can change things; viewing is read-only).
 // Only then is handler(req, socket, head) called with req.user, req.query and req.upgradePath set.
+// Option { identify: async (req) => userId | null } replaces step 2 for a handler whose client cannot send the app
+// token: the module proves who it is with its own credential, core loads that user and still runs 3 and 4.
 const { parse } = require('url');
 
 const MODULE_ID = /^[a-z][a-z0-9_-]*$/;
@@ -41,7 +43,7 @@ function splitToken(rawUrl) {
   return { pathname: parsed.pathname || '/', url: (parsed.pathname || '/') + search, query, token: Array.isArray(token) ? token[0] : token };
 }
 
-function createModuleUpgradeService({ apiBasePath, getModules, loadUser, canAccess, canAccessPage, logger = console }) {
+function createModuleUpgradeService({ apiBasePath, getModules, loadUser, loadUserById, canAccess, canAccessPage, logger = console }) {
   const handlers = new Map(); // moduleId -> [{ path, handler, page }]
 
   // Called through moduleLoader.js, bound to the calling module's id. `allowed` is the manifest flag.
@@ -55,7 +57,9 @@ function createModuleUpgradeService({ apiBasePath, getModules, loadUser, canAcce
     const list = handlers.get(moduleId) || [];
     if (list.some((h) => h.path === normalized)) throw new Error(`Module '${moduleId}' already registered an upgrade handler for "${normalized}"`);
     const page = options && typeof options.page === 'string' && options.page ? options.page : null;
-    list.push({ path: normalized, handler, page });
+    if (options && options.identify !== undefined && typeof options.identify !== 'function') throw new Error('registerUpgradeHandler: options.identify must be a function (req) => userId');
+    const identify = options && typeof options.identify === 'function' ? options.identify : null;
+    list.push({ path: normalized, handler, page, identify });
     handlers.set(moduleId, list);
   }
 
@@ -89,15 +93,31 @@ function createModuleUpgradeService({ apiBasePath, getModules, loadUser, canAcce
       const target = resolve(pathname);
       if (!target) return refuse(socket, 404, 'Not Found');   // no module / no handler registered: nothing to talk to
 
-      const authHeader = req.headers.authorization;
-      const bearer = authHeader && authHeader.split(' ')[1];
-      const accessToken = bearer || token;
-      if (!accessToken) return refuse(socket, 401, 'Unauthorized');
-
-      // loadUser checks a background token against req.originalUrl / req.url
-      req.originalUrl = req.url;
       let user;
-      try { user = await loadUser(accessToken, req); } catch (_) { return refuse(socket, 401, 'Unauthorized'); }
+      if (target.entry.identify) {
+        // The module vouches for WHO this is with its own credential (a one-time ticket, a signed cookie, ...), for
+        // callers that cannot send the app access token - e.g. a third-party client that owns the `token` parameter.
+        // The URL is left exactly as received. Core still loads the real identity itself and runs the module/page
+        // access checks below, so a revoked user is refused at every (re)connect whatever the module's credential says.
+        let who = null;
+        try { who = await target.entry.identify(req); } catch (_) { who = null; }
+        if (who && typeof who === 'object') who = who.userId;
+        if (who === null || who === undefined || who === '' || !loadUserById) return refuse(socket, 401, 'Unauthorized');
+        try { user = await loadUserById(who); } catch (_) { user = null; }
+        if (!user) return refuse(socket, 401, 'Unauthorized');
+        req.originalUrl = req.url;
+        req.query = parse(req.url, true).query;
+      } else {
+        const authHeader = req.headers.authorization;
+        const bearer = authHeader && authHeader.split(' ')[1];
+        const accessToken = bearer || token;
+        if (!accessToken) return refuse(socket, 401, 'Unauthorized');
+        // loadUser checks a background token against req.originalUrl / req.url
+        req.originalUrl = req.url;
+        try { user = await loadUser(accessToken, req); } catch (_) { return refuse(socket, 401, 'Unauthorized'); }
+        req.url = url;                 // without the token
+        req.query = query;
+      }
       if (socket.destroyed) return;
       if (user.viewAs) return refuse(socket, 403, 'Forbidden');
 
@@ -105,8 +125,6 @@ function createModuleUpgradeService({ apiBasePath, getModules, loadUser, canAcce
       if (target.entry.page && !(await canAccessPage(user, target.moduleId, target.entry.page))) return refuse(socket, 404, 'Not Found');
       if (socket.destroyed) return;
 
-      req.url = url;                 // without the token
-      req.query = query;
       req.user = user;
       req.moduleId = target.moduleId;
       req.upgradePath = target.rest;

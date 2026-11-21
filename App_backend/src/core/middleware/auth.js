@@ -81,6 +81,22 @@ async function loadUserFromToken(token, req) {
     }
 }
 
+// The real (never view-as) identity of a user id, same shape as loadUserFromToken: { id, username, email, group_id, roles },
+// or null when no such user. For a module that has verified who someone is by its own credential (coreApi upgrade handler
+// { identify }); core still applies every access check to the returned identity.
+async function loadUserById(userId) {
+    const id = Number(userId);
+    if (!Number.isSafeInteger(id) || id <= 0) return null;
+    let conn;
+    try {
+        conn = await pool.getConnection();
+        const rows = await queryIdentity(conn, id);
+        return rows.length ? identityFrom(id, rows[0].username, rows) : null;
+    } finally {
+        if (conn) conn.release();
+    }
+}
+
 async function authenticateWithToken(token, req, res, next) {
     if (!token) {
         return res.status(401).json({ error: 'Authentication required' });
@@ -175,6 +191,7 @@ const checkRole = (allowedRoles) => {
 module.exports = {
     VIEW_AS_REAL_ROLE,
     loadUserFromToken,
+    loadUserById,
     authenticateToken,
     authenticateTokenFromHeaderOrQuery,
     authenticateTokenOptional,

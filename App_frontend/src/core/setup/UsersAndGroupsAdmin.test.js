@@ -77,6 +77,71 @@ describe('UsersManagement', () => {
     });
 });
 
+describe('Create No-Login User', () => {
+    const admin = { roles: [{ role: 'administrator' }] };
+    beforeEach(() => {
+        jest.clearAllMocks();
+        api.get.mockImplementation(async (url) => {
+            if (url === '/users') return { data: { users: [U(1, 'active', 'standard')] } };
+            if (url === '/groups') return { data: [{ id: 7, group_name: 'Smith lab' }] };
+            if (url === '/users/job-positions') return { data: { jobPositions: [{ id: 3, name: 'PhD student' }] } };
+            return { data: [] };
+        });
+        api.post.mockResolvedValue({ data: { success: true, id: 99 } });
+    });
+    const open = async () => {
+        render(<UsersManagement userData={admin} />);
+        await screen.findByText('User Management');
+        fireEvent.click(screen.getByText('+ Create No-Login User'));
+        await screen.findByRole('heading', { name: 'Create No-Login User' });
+    };
+    const fill = (label, value) => fireEvent.change(screen.getByLabelText(label), { target: { value } });
+
+    test('the button opens the form; missing required fields send nothing; a valid form posts to /users/no-login and returns to the list', async () => {
+        await open();
+        fireEvent.click(screen.getByRole('button', { name: 'Create No-Login User' }));
+        expect(await screen.findByText(/required/)).toBeInTheDocument();
+        expect(api.post).not.toHaveBeenCalled();
+        fill('Username *', 'phd1'); fill('First name *', 'Pia'); fill('Last name *', 'Student'); fill('Email *', 'pia@x.org');
+        fill('Group', '7'); fill('Job position', '3'); fill('Room', 'B12');
+        fireEvent.click(screen.getByRole('button', { name: 'Create No-Login User' }));
+        await waitFor(() => expect(api.post).toHaveBeenCalledWith('/users/no-login', expect.objectContaining({ username: 'phd1', email: 'pia@x.org', group_id: '7', job_position_id: '3', room: 'B12' })));
+        expect(await screen.findByText('User Management')).toBeInTheDocument();
+    });
+
+    test('a username or email already in the list is refused before anything is sent (case-insensitive)', async () => {
+        await open();
+        fill('Username *', 'U1'); fill('First name *', 'A'); fill('Last name *', 'B'); fill('Email *', 'new@x.org');
+        expect(screen.getByText('This username is already taken.')).toBeInTheDocument();
+        fireEvent.click(screen.getByRole('button', { name: 'Create No-Login User' }));
+        expect(api.post).not.toHaveBeenCalled();
+        fill('Username *', 'free'); fill('Email *', 'U1@X');
+        expect(screen.getByText('A user with this email already exists.')).toBeInTheDocument();
+    });
+
+    test('a server refusal is shown and the form stays', async () => {
+        api.post.mockRejectedValue({ response: { data: { message: 'Username already exists' } } });
+        await open();
+        fill('Username *', 'zzz'); fill('First name *', 'A'); fill('Last name *', 'B'); fill('Email *', 'z@x.org');
+        fireEvent.click(screen.getByRole('button', { name: 'Create No-Login User' }));
+        expect(await screen.findByText('Username already exists')).toBeInTheDocument();
+        expect(screen.getByLabelText('Username *')).toBeInTheDocument();
+    });
+
+    test('Cancel returns to the list without sending anything', async () => {
+        await open();
+        fireEvent.click(screen.getByText('Cancel'));
+        expect(await screen.findByText('User Management')).toBeInTheDocument();
+        expect(api.post).not.toHaveBeenCalled();
+    });
+
+    test('a non-admin does not see the button', async () => {
+        render(<UsersManagement userData={{ roles: [{ role: 'facility_manager' }] }} />);
+        await screen.findByText('User Management');
+        expect(screen.queryByText('+ Create No-Login User')).toBeNull();
+    });
+});
+
 describe('PiEditor', () => {
     const candidates = [
         { id: 1, name: 'Ann A', email: 'a@x', account_type: 'standard' },

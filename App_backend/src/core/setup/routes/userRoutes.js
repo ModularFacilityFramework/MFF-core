@@ -7,7 +7,7 @@ const cache = require('../../services/cache');
 const { ensureDefaultRole, setUserRole } = require('../../services/rolesService');
 const { loginUrl, escapeHtml, linkHtml } = require('../../utils/emailLinks');
 const { listJobPositions } = require('../../services/jobPositionsService');
-const { ACCOUNT_TYPES, STATUSES, NO_LOGIN_HASH, PASSWORD_RULE } = require('../../services/accountsService');
+const { ACCOUNT_TYPES, STATUSES, NO_LOGIN_HASH, PASSWORD_RULE, normalizeNoLoginInput, NO_LOGIN_OPTIONAL_FIELDS } = require('../../services/accountsService');
 const bcrypt = require('bcrypt');
 const appConfig = require('../../config/app');
 
@@ -185,6 +185,52 @@ router.get('/:id', authenticateToken, async (req, res) => {
 });
 
 // PUT /users/:id - Update user information
+// POST /users/no-login - create a record-only person (PhD student, supervisor, PI ...): a name, an email and
+// optionally a group, who has no password, cannot sign in or reset a password, and is NEVER emailed (nothing is
+// sent here). Stored exactly like the migrated no-login users: account_type 'no_login', password_hash
+// '!no_login', registration_pending 0, no MFA, the default role row, status active unless an admin says otherwise.
+// Later turned into a login user from the edit form (Account type -> Standard + a password) - see PUT /:id.
+router.post('/no-login', authenticateToken, checkRole(['developer', 'administrator']), async (req, res) => {
+    const { error, value } = normalizeNoLoginInput(req.body);
+    if (error) return res.status(400).json({ success: false, message: error });
+
+    let conn;
+    try {
+        conn = await pool.getConnection();
+        if ((await conn.query('SELECT id FROM setup_users WHERE username = ?', [value.username])).length > 0) {
+            return res.status(409).json({ success: false, message: 'Username already exists' });
+        }
+        if ((await conn.query('SELECT id FROM setup_users WHERE email = ?', [value.email])).length > 0) {
+            return res.status(409).json({ success: false, message: 'A user with this email already exists' });
+        }
+        if (value.group_id !== null && (await conn.query('SELECT id FROM setup_groups WHERE id = ?', [value.group_id])).length === 0) {
+            return res.status(400).json({ success: false, message: 'Unknown group' });
+        }
+        if (value.job_position_id !== null && (await conn.query('SELECT id FROM setup_job_positions WHERE id = ?', [value.job_position_id])).length === 0) {
+            return res.status(400).json({ success: false, message: 'Unknown job position' });
+        }
+
+        const cols = ['username', 'first_name', 'last_name', 'email', 'status', 'group_id', 'job_position_id', ...NO_LOGIN_OPTIONAL_FIELDS];
+        const result = await conn.query(
+            `INSERT INTO setup_users (${cols.join(', ')}, password_hash, account_type, registration_pending, totp_enabled)
+             VALUES (${cols.map(() => '?').join(', ')}, ?, 'no_login', 0, 0)`,
+            [...cols.map((c) => value[c]), NO_LOGIN_HASH]
+        );
+        const id = Number(result.insertId);
+        await ensureDefaultRole(conn, id);
+        try { cache.del('users:all:default'); } catch (_) {}
+        res.status(201).json({ success: true, id, message: 'No-login user created' });
+    } catch (err) {
+        if (err && (err.code === 'ER_DUP_ENTRY' || err.errno === 1062)) {
+            return res.status(409).json({ success: false, message: 'Username or email already exists' });
+        }
+        console.error('Error creating no-login user:', err);
+        res.status(500).json({ success: false, message: 'Failed to create the user' });
+    } finally {
+        if (conn) conn.release();
+    }
+});
+
 router.put('/:id', authenticateToken, checkRole(['developer', 'administrator']), async (req, res) => {
     const userId = parseInt(req.params.id);
     const { first_name, last_name, email, university, company, faculty, institute,

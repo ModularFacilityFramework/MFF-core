@@ -43,4 +43,36 @@ async function ensureAccountSchema(pool) {
     }
 }
 
-module.exports = { ensureAccountSchema, canLogin, NO_LOGIN_HASH, ACCOUNT_TYPES, STATUSES, PASSWORD_RULE };
+// Optional profile columns a no-login account may carry (same names as setup_users; empty becomes NULL).
+const NO_LOGIN_OPTIONAL_FIELDS = ['university', 'company', 'faculty', 'institute', 'building', 'room', 'phone_number',
+    'profile_link', 'linkedin_link', 'group_website'];
+const EMAIL_SHAPE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
+// Validates + normalises the body of POST /users/no-login (a record-only person: no password, no login).
+// Returns { error } (a plain message for a 400) or { value } ready to INSERT. Required, as in the old app:
+// username, first_name, last_name, email. Pure - no database access (uniqueness and existence of group /
+// job position are checked by the route).
+function normalizeNoLoginInput(body) {
+    const b = body || {};
+    const text = (v) => (v === undefined || v === null ? '' : String(v).trim());
+    const value = { username: text(b.username), first_name: text(b.first_name), last_name: text(b.last_name), email: text(b.email) };
+    if (!value.username || !value.first_name || !value.last_name || !value.email) {
+        return { error: 'Username, first name, last name and email are required' };
+    }
+    if (value.username.length > 50) return { error: 'Username can be at most 50 characters' };
+    if (value.first_name.length > 100 || value.last_name.length > 100) return { error: 'First and last name can be at most 100 characters' };
+    if (value.email.length > 255 || !EMAIL_SHAPE.test(value.email)) return { error: 'Enter a valid email address' };
+    const status = b.status === undefined || b.status === null || b.status === '' ? 'active' : b.status;
+    if (!STATUSES.includes(status)) return { error: 'Invalid status. Must be "active" or "inactive"' };
+    value.status = status;
+    for (const f of NO_LOGIN_OPTIONAL_FIELDS) value[f] = text(b[f]) || null;
+    const gid = b.group_id === undefined || b.group_id === null || b.group_id === '' ? null : Number(b.group_id);
+    if (gid !== null && !(Number.isInteger(gid) && gid > 0)) return { error: 'Unknown group' };
+    value.group_id = gid;
+    const jid = b.job_position_id === undefined || b.job_position_id === null || b.job_position_id === '' ? null : Number(b.job_position_id);
+    if (jid !== null && !(Number.isInteger(jid) && jid > 0)) return { error: 'Unknown job position' };
+    value.job_position_id = jid;
+    return { value };
+}
+
+module.exports = { ensureAccountSchema, canLogin, NO_LOGIN_HASH, ACCOUNT_TYPES, STATUSES, PASSWORD_RULE, normalizeNoLoginInput, NO_LOGIN_OPTIONAL_FIELDS };

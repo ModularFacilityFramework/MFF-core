@@ -1,5 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import api from '../api/client';
+import CreateNoLoginUser from './CreateNoLoginUser';
 
 // Three lists, from two independent facts: a registration awaiting a decision (registration_pending) is its own
 // state; every other account is Active or Inactive by status - whether or not it can log in (account_type).
@@ -40,6 +41,7 @@ function UsersManagement({ userData }) {
     const [loading, setLoading] = useState(true);
     const [editingUser, setEditingUser] = useState(null);
     const [editForm, setEditForm] = useState({});
+    const [creatingNoLogin, setCreatingNoLogin] = useState(false);
 
     useEffect(() => {
         fetchUsers();
@@ -518,9 +520,31 @@ function UsersManagement({ userData }) {
         );
     }
 
+    if (creatingNoLogin) {
+        return (
+            <CreateNoLoginUser
+                users={[...pendingUsers, ...activeUsers, ...archivedUsers]}
+                groups={groups}
+                jobPositions={jobPositions}
+                onCancel={() => setCreatingNoLogin(false)}
+                onCreated={() => { setCreatingNoLogin(false); fetchUsers(true); }}
+            />
+        );
+    }
+
     return (
         <div style={{ padding: '20px' }}>
-            <h2>User Management</h2>
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '10px' }}>
+                <h2>User Management</h2>
+                {hasRole(['developer', 'administrator']) && <button
+                    type="button"
+                    onClick={() => setCreatingNoLogin(true)}
+                    title="Add a person who has no login: a PhD student, supervisor or PI. No password, no email is sent."
+                    style={{ padding: '8px 14px', backgroundColor: '#28a745', color: 'white', border: 'none', borderRadius: '4px', cursor: 'pointer' }}
+                >
+                    + Create No-Login User
+                </button>}
+            </div>
             {error && <div style={{ color: 'red', marginBottom: '15px' }}>{error}</div>}
 
             <div style={{ marginBottom: '30px' }}>

@@ -1,21 +1,19 @@
 import React, { useState, useEffect } from 'react';
 import api, { buildFileUrl } from './api/client';
 import { announcementsChanged } from './config/announcementsEvents';
+import { usePageState } from './hooks/usePageState';
 
 function AnnouncementsTab({ userData }) {
     const [announcements, setAnnouncements] = useState([]);
     const [userFiles, setUserFiles] = useState([]);
     const [error, setError] = useState('');
     const [notification, setNotification] = useState('');
-    const [editingAnnouncement, setEditingAnnouncement] = useState(null);
-    const [showForm, setShowForm] = useState(false);
-    const [formData, setFormData] = useState({
-        title: '',
-        content: '',
-        image_file_id: null,
-        weight: 5,
-        status: 'active'
-    });
+    // Remembered per user (pageState.js): the form being open, which announcement it edits (just its id) and what is
+    // typed in it - a draft that survives leaving the page or a reload, cleared on Create/Update/Cancel.
+    const EMPTY_FORM = { title: '', content: '', image_file_id: null, weight: 5, status: 'active' };
+    const [editingAnnouncement, setEditingAnnouncement] = usePageState('core.announcements.editing', null);
+    const [showForm, setShowForm] = usePageState('core.announcements.showForm', false);
+    const [formData, setFormData, resetFormData] = usePageState('core.announcements.draft', EMPTY_FORM);
 
     useEffect(() => {
         fetchAnnouncements();
@@ -26,6 +24,9 @@ function AnnouncementsTab({ userData }) {
         try {
             const res = await api.get('/announcements/all');
             setAnnouncements(res.data || []);
+            // an announcement that was being edited and is gone now: close the form quietly
+            const list = res.data || [];
+            if (editingAnnouncement && !list.some((a) => a.id === editingAnnouncement.id)) { setEditingAnnouncement(null); resetFormData(); setShowForm(false); }
             setError('');
         } catch (err) {
             console.error('Error fetching announcements:', err);
@@ -48,7 +49,7 @@ function AnnouncementsTab({ userData }) {
     };
 
     const handleEdit = (announcement) => {
-        setEditingAnnouncement(announcement);
+        setEditingAnnouncement({ id: announcement.id });
         setFormData({
             title: announcement.title,
             content: announcement.content,
@@ -61,13 +62,7 @@ function AnnouncementsTab({ userData }) {
 
     const handleCancel = () => {
         setEditingAnnouncement(null);
-        setFormData({
-            title: '',
-            content: '',
-            image_file_id: null,
-            weight: 5,
-            status: 'active'
-        });
+        resetFormData();
         setShowForm(false);
     };
 

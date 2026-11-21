@@ -2,6 +2,7 @@ import React, { useState, useEffect } from 'react';
 import api from '../api/client';
 import CreateNoLoginUser from './CreateNoLoginUser';
 import { sortUsersByName } from '../userOptions';
+import { usePageState } from '../hooks/usePageState';
 
 // Three lists, from two independent facts: a registration awaiting a decision (registration_pending) is its own
 // state; every other account is Active or Inactive by status - whether or not it can log in (account_type).
@@ -41,15 +42,34 @@ function UsersManagement({ userData }) {
     const [jobPositions, setJobPositions] = useState([]);
     const [error, setError] = useState('');
     const [loading, setLoading] = useState(true);
-    const [editingUser, setEditingUser] = useState(null);
-    const [editForm, setEditForm] = useState({});
-    const [creatingNoLogin, setCreatingNoLogin] = useState(false);
+    // The edit form being open, what is typed in it (never the password) and the "create no-login user" form being
+    // open are remembered per user (pageState.js): leaving the page or reloading brings the same form back.
+    const [savedForm, setSavedForm, resetSavedForm] = usePageState('core.users.editForm', null);
+    const [editPassword, setEditPassword] = useState('');
+    const editingUser = savedForm ? savedForm : null;
+    const editForm = savedForm ? { ...savedForm, password: editPassword } : {};
+    const setEditForm = (next) => {
+        const value = typeof next === 'function' ? next(editForm) : next;
+        if (!value || Object.keys(value).length === 0) { resetSavedForm(); setEditPassword(''); return; }
+        const { password, ...rest } = value;
+        setEditPassword(password || '');
+        setSavedForm(rest);
+    };
+    const [creatingNoLogin, setCreatingNoLogin] = usePageState('core.users.creatingNoLogin', false);
 
     useEffect(() => {
         fetchUsers();
         fetchGroups();
         fetchJobPositions();
     }, []);
+
+    // A remembered edit form for a user that no longer exists (deleted since) is dropped quietly.
+    useEffect(() => {
+        if (loading || !savedForm || savedForm.id == null) return;
+        const all = [...pendingUsers, ...activeUsers, ...archivedUsers];
+        if (all.length > 0 && !all.some((u) => u.id === savedForm.id)) { resetSavedForm(); setEditPassword(''); }
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [loading, pendingUsers, activeUsers, archivedUsers]);
 
     const fetchUsers = async (forceRefresh = false) => {
         setLoading(true);
@@ -89,7 +109,6 @@ function UsersManagement({ userData }) {
     };
 
     const handleEdit = (user) => {
-        setEditingUser(user);
         setEditForm({
             id: user.id,
             username: user.username || '',
@@ -121,7 +140,6 @@ function UsersManagement({ userData }) {
     };
 
     const handleCancelEdit = () => {
-        setEditingUser(null);
         setEditForm({});
     };
 
@@ -146,7 +164,6 @@ function UsersManagement({ userData }) {
             }
             await api.put(`/users/${editForm.id}`, payload);
             fetchUsers(true);
-            setEditingUser(null);
             setEditForm({});
         } catch (err) {
             setError((err.response && err.response.data && err.response.data.error) || 'Failed to update user. Please try again.');

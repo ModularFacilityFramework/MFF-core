@@ -7,6 +7,10 @@ import '@testing-library/jest-dom';
 import api from '../api/client';
 import UsersManagement, { classifyUsers } from './UsersManagement';
 import GroupsTab, { PiEditor } from './GroupsTab';
+import { __resetPageStateForTests } from '../pageState';
+
+// remembered page state (open forms, drafts) lives for the whole test file: start every test clean
+beforeEach(() => { __resetPageStateForTests(); });
 
 jest.mock('../api/client', () => ({ __esModule: true, default: { get: jest.fn(), put: jest.fn(), post: jest.fn(), delete: jest.fn() } }));
 

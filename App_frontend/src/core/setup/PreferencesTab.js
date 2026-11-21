@@ -7,6 +7,7 @@ import { useModulesUnreachable } from '../hooks/useModulesStatus';
 import AccessSummary from './access/AccessSummary';
 import AccessEditor from './access/AccessEditor';
 import { useRoles } from '../hooks/useRoles';
+import { usePageState } from '../hooks/usePageState';
 import { nsKey } from '../config/storageKeys';
 
 // What a module with no grants means: closed to everyone but developer/administrator until an admin opens it.
@@ -17,9 +18,9 @@ function PreferencesTab({ userData, accessiblePages = {} }) {
     const [error, setError] = useState('');
 
     // Sub-section navigation
-    const [activeSubTab, setActiveSubTab] = useState(() => {
-        return localStorage.getItem(nsKey('preferencesActiveSubTab')) || 'notifications';
-    });
+    // Remembered per user (pageState.js): the section, the Page Access module tab, the open/closed module editor and
+    // the tester form values.
+    const [activeSubTab, setActiveSubTab] = usePageState('core.preferences.tab', 'notifications');
 
     const [preferences, setPreferences] = useState({
         faculty_logo_file_id: null,
@@ -59,7 +60,6 @@ function PreferencesTab({ userData, accessiblePages = {} }) {
     // Handle sub-tab changes
     const handleSubTabChange = (subTab) => {
         setActiveSubTab(subTab);
-        localStorage.setItem(nsKey('preferencesActiveSubTab'), subTab);
     };
 
     const fetchAllUsers = async () => {
@@ -390,8 +390,10 @@ function PreferencesTab({ userData, accessiblePages = {} }) {
     // Cancel is clicked. moduleAccessOpen is the module-level editor's own collapsed-by-
     // default toggle - same pattern pageEditing already uses per page row, so the module
     // panel and its page rows now behave the same way instead of one always being open.
-    const [accessModuleTab, setAccessModuleTab] = useState('core');
-    const [moduleAccessOpen, setModuleAccessOpen] = useState(false);
+    // a remembered module tab is only honoured while that module is still in the list (once the list is known)
+    const [accessModuleTab, setAccessModuleTab] = usePageState('core.preferences.accessModuleTab', 'core',
+        (v) => v === 'core' || !modulesKnown || modulesList.some((m) => m.id === v));
+    const [moduleAccessOpen, setModuleAccessOpen] = usePageState('core.preferences.moduleAccessOpen', false);
     const [moduleEditorVersion, setModuleEditorVersion] = useState(0);
     const [modulePages, setModulePages] = useState([]);
     const [modulePagesSummary, setModulePagesSummary] = useState({});
@@ -532,8 +534,8 @@ function PreferencesTab({ userData, accessiblePages = {} }) {
     // route re-checks this itself too; this is just so the tab doesn't appear at all on
     // a normal deployment). See docs/MFF-Core_predetermined-mode.md.
     const isPredeterminedMode = getConfigSync().deploymentMode === 'predetermined';
-    const [testerCount, setTesterCount] = useState(10);
-    const [testerRole, setTesterRole] = useState('facility_user');
+    const [testerCount, setTesterCount] = usePageState('core.preferences.testerCount', 10);
+    const [testerRole, setTesterRole] = usePageState('core.preferences.testerRole', 'facility_user');
     const [testerBusy, setTesterBusy] = useState(false);
     const [testerError, setTesterError] = useState('');
     const [resetBusy, setResetBusy] = useState(false);

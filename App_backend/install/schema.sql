@@ -132,6 +132,17 @@ CREATE TABLE IF NOT EXISTS core_app_branding (
   updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 
+-- Per-user page state: selected tab, filters, selections, open sections, unsaved form drafts. One row per (user, key),
+-- value = any JSON. See services/pageStateService.js and the frontend usePageState hook.
+CREATE TABLE IF NOT EXISTS core_page_state (
+  user_id BIGINT NOT NULL,
+  state_key VARCHAR(120) NOT NULL,
+  state_value MEDIUMTEXT NOT NULL,
+  updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  PRIMARY KEY (user_id, state_key),
+  CONSTRAINT fk_page_state_user FOREIGN KEY (user_id) REFERENCES setup_users(id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
 CREATE TABLE IF NOT EXISTS setup_page_access (
   id BIGINT AUTO_INCREMENT PRIMARY KEY,
   page_key VARCHAR(100) NOT NULL COMMENT 'Unique identifier for the page (e.g. setup_preferences)',

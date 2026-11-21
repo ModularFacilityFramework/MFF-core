@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { userOptionLabel, sortUsersByName } from '../userOptions';
 import api from '../api/client';
+import { usePageState } from '../hooks/usePageState';
 
 // Edits a group's PIs: any number of users, exactly one primary. value = [{ user_id, is_primary }].
 export function PiEditor({ value, onChange, candidates }) {
@@ -64,19 +65,30 @@ function GroupsTab({ userData }) {
     const [groups, setGroups] = useState([]);
     const [error, setError] = useState('');
     const [loading, setLoading] = useState(true);
-    const [editingGroup, setEditingGroup] = useState(null);
-    const [editForm, setEditForm] = useState({});
-    const [showCreateForm, setShowCreateForm] = useState(false);
-    const [showArchived, setShowArchived] = useState(false);
-    const [createForm, setCreateForm] = useState({
-        group_name: '',
-        pis: []
-    });
+    // Remembered per user (pageState.js): the edit form being open (and what is typed in it), the create form and its
+    // draft, and whether archived groups are shown.
+    const [savedForm, setSavedForm, resetSavedForm] = usePageState('core.groups.editForm', null);
+    const editingGroup = savedForm ? savedForm : null;
+    const editForm = savedForm || {};
+    const setEditForm = (next) => {
+        const value = typeof next === 'function' ? next(editForm) : next;
+        if (!value || Object.keys(value).length === 0) resetSavedForm(); else setSavedForm(value);
+    };
+    const [showCreateForm, setShowCreateForm] = usePageState('core.groups.showCreate', false);
+    const [showArchived, setShowArchived] = usePageState('core.groups.showArchived', false);
+    const [createForm, setCreateForm, resetCreateForm] = usePageState('core.groups.createDraft', { group_name: '', pis: [] });
 
     useEffect(() => {
         fetchGroups();
         api.get('/groups/pi-candidates').then(r => setCandidates(r.data || [])).catch(() => setCandidates([]));
     }, []);
+
+    // A remembered edit form for a group that no longer exists is dropped quietly.
+    useEffect(() => {
+        if (loading || !savedForm || savedForm.id == null || groups.length === 0) return;
+        if (!groups.some((g) => g.id === savedForm.id)) resetSavedForm();
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [loading, groups]);
 
     const fetchGroups = async () => {
         setLoading(true);
@@ -92,7 +104,6 @@ function GroupsTab({ userData }) {
     };
 
     const handleEdit = (group) => {
-        setEditingGroup(group);
         setEditForm({
             id: group.id,
             group_name: group.group_name,
@@ -102,7 +113,6 @@ function GroupsTab({ userData }) {
     };
 
     const handleCancelEdit = () => {
-        setEditingGroup(null);
         setEditForm({});
     };
 
@@ -128,7 +138,6 @@ function GroupsTab({ userData }) {
             const missing = missingPis(editForm.pis, res && res.data, candidates);
             if (missing) { setError(missing); fetchGroups(); return; }
             fetchGroups();
-            setEditingGroup(null);
             setEditForm({});
         } catch (err) {
             setError((err.response && err.response.data && err.response.data.error) || 'Failed to update group. Please try again.');
@@ -143,7 +152,7 @@ function GroupsTab({ userData }) {
             if (missing) { setError(missing); fetchGroups(); return; }
             fetchGroups();
             setShowCreateForm(false);
-            setCreateForm({ group_name: '', pis: [] });
+            resetCreateForm();
         } catch (err) {
             setError((err.response && err.response.data && err.response.data.error) || 'Failed to create group. Please try again.');
             console.error('Error creating group:', err);
@@ -270,7 +279,7 @@ function GroupsTab({ userData }) {
                             Create Group
                         </button>
                         <button 
-                            onClick={() => { setShowCreateForm(false); setCreateForm({ group_name: '', pis: [] }); }}
+                            onClick={() => { setShowCreateForm(false); resetCreateForm(); }}
                             style={{ padding: '10px 20px' }}
                         >
                             Cancel

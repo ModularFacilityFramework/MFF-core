@@ -2,6 +2,7 @@ import React, { createContext, useContext, useEffect, useMemo, useState, useCall
 import api, { startViewAs as clientStartViewAs, stopViewAs as clientStopViewAs, setViewAsLabel } from '../api/client';
 import { ACCESS_TOKEN_KEY, REFRESH_TOKEN_KEY, USER_DATA_KEY } from '../config/storageKeys';
 import { resetModules } from '../config/modules';
+import { setPageStateUser, flushPageState } from '../pageState';
 
 const AuthContext = createContext(null);
 
@@ -126,6 +127,8 @@ export function AuthProvider({ children }) {
   }, []);
 
   const logout = useCallback(async () => {
+    // Page state still waiting to be saved goes to the server first, while the token is still valid.
+    try { await flushPageState(); } catch (_) { /* silent */ }
     viewAsSeq.current += 1;
     clientStopViewAs();
     setViewAs(null);
@@ -177,6 +180,11 @@ export function AuthProvider({ children }) {
     setTokens,
     refreshProfile,
   }), [accessToken, refreshToken, userData, viewAs, viewedUserData, startViewAs, stopViewAs, persistUserData, login, finalizeLogin, logout, setTokens, profileHydrated, refreshProfile]);
+
+  // Per-user page state (tabs, filters, drafts - pageState.js) belongs to the REAL logged-in user, never to a
+  // developer's "view as" preview.
+  const realUserId = userData && userData.user ? userData.user.id : null;
+  useEffect(() => { setPageStateUser(realUserId == null ? null : realUserId); }, [realUserId]);
 
   // Sync hydration flag to window for components that need a non-hook check
   useEffect(() => {

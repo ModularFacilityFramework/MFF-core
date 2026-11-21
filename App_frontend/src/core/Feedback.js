@@ -1,10 +1,12 @@
 import React, { useState } from 'react';
+import { usePageState } from './hooks/usePageState';
 
 function Feedback({ userData }) {
-    const [activeTab, setActiveTab] = useState('submit');
+    // Remembered per user (pageState.js): the tab and the feedback being written (a draft, cleared on submit)
+    const [activeTab, setActiveTab] = usePageState('core.feedback.tab', 'submit', ['submit', 'view']);
     const [showThankYou, setShowThankYou] = useState(false);
     const [error, setError] = useState('');
-    const [feedback, setFeedback] = useState({
+    const [feedback, setFeedback, resetFeedback] = usePageState('core.feedback.draft', {
         type: 'suggestion',
         category: 'general',
         title: '',
@@ -31,7 +33,7 @@ function Feedback({ userData }) {
         };
 
         setFeedbackList([newFeedback, ...feedbackList]);
-        setFeedback({ type: 'suggestion', category: 'general', title: '', description: '', rating: 5, anonymous: false });
+        resetFeedback();
         setShowThankYou(true);
         setError('');
 

@@ -1,10 +1,12 @@
 import React, { useEffect, useState } from 'react';
 import { userOptionLabel } from './userOptions';
 import api from './api/client';
+import { usePageState } from './hooks/usePageState';
 
 function SearchPage() {
-  const [q, setQ] = useState('');
-  const [entity, setEntity] = useState('all');
+  // Remembered per user (pageState.js): the search text and what is searched; the search is run again on return
+  const [q, setQ] = usePageState('core.search.q', '');
+  const [entity, setEntity] = usePageState('core.search.entity', 'all', ['all', 'users', 'files']);
   const [results, setResults] = useState(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
@@ -42,6 +44,7 @@ function SearchPage() {
     } catch (_) {}
   };
   useEffect(() => { loadSaved(); }, []);
+  useEffect(() => { if (q.trim()) runSearch(); /* eslint-disable-next-line react-hooks/exhaustive-deps */ }, []);
 
   return (
     <div style={{ padding: 20 }}>

@@ -1,14 +1,16 @@
 import React, { useState, useEffect } from 'react';
 import { userOptionLabel, sortUsersByName } from './userOptions';
 import api from './api/client';
+import { usePageState } from './hooks/usePageState';
 
 function Tickets({ userData }) {
-    const [activeTab, setActiveTab] = useState('open');
-    const [showNewTicketForm, setShowNewTicketForm] = useState(false);
+    // Remembered per user (pageState.js): the list tab, the new-ticket form being open and what is typed in it.
+    const [activeTab, setActiveTab] = usePageState('core.tickets.tab', 'open', ['open', 'resolved']);
+    const [showNewTicketForm, setShowNewTicketForm] = usePageState('core.tickets.showNew', false);
     const [notification, setNotification] = useState('');
     const [loading, setLoading] = useState(true);
     const [error, setError] = useState('');
-    const [newTicket, setNewTicket] = useState({
+    const [newTicket, setNewTicket, resetNewTicket] = usePageState('core.tickets.newDraft', {
         title: '',
         category: 'technical',
         priority: 'medium',
@@ -85,7 +87,7 @@ function Tickets({ userData }) {
 
         try {
             await api.post('/tickets', newTicket);
-            setNewTicket({ title: '', category: 'technical', priority: 'medium', description: '' });
+            resetNewTicket();
             setShowNewTicketForm(false);
             setNotification('✅ Ticket created successfully!');
             setTimeout(() => setNotification(''), 5000);
@@ -357,7 +359,7 @@ function Tickets({ userData }) {
                             <div style={{ display: 'flex', gap: '10px', justifyContent: 'flex-end' }}>
                                 <button
                                     type="button"
-                                    onClick={() => setShowNewTicketForm(false)}
+                                    onClick={() => { setShowNewTicketForm(false); resetNewTicket(); }}
                                     style={{
                                         padding: '10px 20px',
                                         backgroundColor: '#6c757d',

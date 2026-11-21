@@ -9,7 +9,7 @@ import Feedback from './Feedback.js';
 import AnnouncementsTab from './AnnouncementsTab.js';
 import { useRoles } from './hooks/useRoles';
 import { getDashboardTabs, isPageAllowed, sortByLabel } from './moduleSlots';
-import { nsKey } from './config/storageKeys';
+import { usePageState } from './hooks/usePageState';
 import { setActiveDashboardTab } from './dashboardTabState';
 
 // Tab bar + tab content only - the persistent shell (header, sidebar) lives in
@@ -26,15 +26,11 @@ function Dashboard() {
     // registerDashboardTab sidebarEntry option) wins over the remembered tab on
     // first render - the whole point is landing on a SPECIFIC tab on request, not
     // wherever the user happened to leave off.
-    const [activeTab, setActiveTab] = useState(() => {
-        return searchParams.get('tab') || localStorage.getItem(nsKey('dashboardActiveTab')) || 'setup';
-    });
-    const [activeSetupTab, setActiveSetupTab] = useState(() => {
-        return localStorage.getItem(nsKey('dashboardActiveSetupTab')) || 'preferences';
-    });
-    const [activeSupportTab, setActiveSupportTab] = useState(() => {
-        return localStorage.getItem(nsKey('dashboardActiveSupportTab')) || 'tickets';
-    });
+    // Remembered per user (pageState.js): the main tab and the Setup / Support sub-tab. A tab that no longer exists
+    // for this user falls back below, silently. ?tab=<key> still lands on a specific tab (effect further down).
+    const [activeTab, setActiveTab] = usePageState('core.dashboard.tab', 'setup');
+    const [activeSetupTab, setActiveSetupTab] = usePageState('core.dashboard.setupTab', 'preferences', ['preferences', 'file-upload']);
+    const [activeSupportTab, setActiveSupportTab] = usePageState('core.dashboard.supportTab', 'tickets', ['tickets', 'feedback', 'announcements']);
     const [users, setUsers] = useState([]);
     const [loading, setLoading] = useState(false);
     const [error, setError] = useState('');
@@ -102,9 +98,8 @@ function Dashboard() {
         fetchData();
     }, []); // Only run once on mount
 
-    // Save active tab to localStorage when it changes
+    // Publish the shown tab
     useEffect(() => {
-        localStorage.setItem(nsKey('dashboardActiveTab'), activeTab);
         // The Sidebar highlights only the dashboard-tab shortcut whose tab is the one shown.
         setActiveDashboardTab(activeTab);
     }, [activeTab]);
@@ -115,7 +110,7 @@ function Dashboard() {
     // initializer above only runs once, so this is what a *second* ?tab= navigation
     // actually applies. The param is consumed immediately (stripped from the URL)
     // so it behaves as a one-shot "land on this tab" instruction: manual tab clicks
-    // keep working exactly as before, persisted via localStorage only, and the URL
+    // keep working exactly as before, persisted per user (pageState.js) only, and the URL
     // doesn't stay permanently tied to whichever tab is active.
     useEffect(() => {
         const tabParam = searchParams.get('tab');
@@ -127,14 +122,6 @@ function Dashboard() {
             return next;
         }, { replace: true });
     }, [searchParams, setSearchParams]);
-
-    useEffect(() => {
-        localStorage.setItem(nsKey('dashboardActiveSetupTab'), activeSetupTab);
-    }, [activeSetupTab]);
-
-    useEffect(() => {
-        localStorage.setItem(nsKey('dashboardActiveSupportTab'), activeSupportTab);
-    }, [activeSupportTab]);
 
     // Defensive: if userData is not yet available, show a lightweight loader.
     // Kept after all hooks above so hook call order stays constant across renders.

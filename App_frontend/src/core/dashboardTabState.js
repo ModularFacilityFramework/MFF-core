@@ -3,7 +3,7 @@
 // shortcut in the sidebar has the same path ('/dashboard'), so the URL alone cannot say which one
 // is current - Dashboard.js consumes and strips ?tab= straight away.
 import { useEffect, useState } from 'react';
-import { nsKey } from './config/storageKeys';
+import { getPageState } from './pageState';
 
 let current = null;
 const listeners = new Set();
@@ -19,7 +19,7 @@ export function setActiveDashboardTab(key) {
 // value Dashboard's own initial state reads.
 export function getActiveDashboardTab() {
   if (current) return current;
-  try { return localStorage.getItem(nsKey('dashboardActiveTab')) || null; } catch (_) { return null; }
+  try { return getPageState('core.dashboard.tab') || null; } catch (_) { return null; }
 }
 
 export function useActiveDashboardTab() {

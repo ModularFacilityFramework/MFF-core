@@ -135,6 +135,9 @@ app.use(`${config.apiBasePath}/groups`, groupsRoutes);
 // Tickets routes
 const ticketsRoutes = require('./routes/ticketsRoutes');
 app.use(`${config.apiBasePath}/tickets`, ticketsRoutes);
+// Per-user page state (selected tab, filters, drafts ...)
+const pageStateRoutes = require('./routes/pageStateRoutes');
+app.use(`${config.apiBasePath}/page-state`, pageStateRoutes);
 // Announcements routes
 const announcementsRoutes = require('./routes/announcementsRoutes');
 app.use(`${config.apiBasePath}/announcements`, announcementsRoutes);
@@ -431,6 +434,13 @@ if (require.main === module) {
             if (r.created) logger.warn(r, 'Created core_app_branding and copied the live branding into it');
         } catch (err) {
             logger.warn({ err: err.message }, 'Could not ensure the branding schema');
+        }
+
+        // Per-user page state table (core_page_state): create on a deployment that predates it. Never blocks startup.
+        try {
+            await require('./services/pageStateService').ensurePageStateSchema(pool);
+        } catch (err) {
+            logger.warn({ err: err.message }, 'Could not ensure the page state schema');
         }
 
         // Job positions (setup_job_positions + setup_users.job_position_id): create/seed on a deployment that predates

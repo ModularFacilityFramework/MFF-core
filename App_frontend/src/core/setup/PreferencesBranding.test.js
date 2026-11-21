@@ -6,6 +6,7 @@ import { render, screen, fireEvent, waitFor, within } from '@testing-library/rea
 import '@testing-library/jest-dom';
 import api from '../api/client';
 import PreferencesTab from './PreferencesTab';
+import { setPageState, __resetPageStateForTests } from '../pageState';
 
 jest.mock('../api/client', () => ({
     __esModule: true,
@@ -29,14 +30,14 @@ function setup(branding) {
         return { data: [] };
     });
     api.put.mockResolvedValue({ data: { success: true, copyErrors: [] } });
-    localStorage.setItem('preferencesActiveSubTab', 'appearance');
+    setPageState('core.preferences.tab', 'appearance');
     return render(<PreferencesTab userData={admin} accessiblePages={{}} />);
 }
 const BRANDING = { facultyLogoPath: 'p/f1.png', faviconPath: 'p/f2.png', loginLogoPath: 'p/f3.png', faculty_logo_file_id: 1, favicon_file_id: 2, login_logo_file_id: 3 };
 // the select whose current value is this file id (each slot's select is the only one holding its id)
 const selectWith = (container, value) => Array.from(container.querySelectorAll('select')).filter((s) => s.value === String(value));
 
-beforeEach(() => { jest.clearAllMocks(); localStorage.clear(); });
+beforeEach(() => { jest.clearAllMocks(); localStorage.clear(); __resetPageStateForTests(); });
 
 test('after loading, each slot shows the file that is saved for it', async () => {
     const { container } = setup(BRANDING);

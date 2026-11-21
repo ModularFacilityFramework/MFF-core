@@ -1,5 +1,6 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import api from '../api/client';
+import { usePageState } from '../hooks/usePageState';
 
 // "Create No-Login User": a record-only person (PhD student, supervisor, PI ...) with a name, an email and
 // optionally a group. No password, cannot sign in or reset a password, no email is sent. They can be picked in
@@ -29,11 +30,26 @@ export function findDuplicate(form, users) {
 }
 
 function CreateNoLoginUser({ users, groups, jobPositions, onCreated, onCancel }) {
-    const [form, setForm] = useState(EMPTY);
+    // The typed-in form is a draft that survives leaving the page / a reload (pageState.js); cleared on save or Cancel.
+    const [form, setForm, resetForm] = usePageState('core.users.noLoginDraft', EMPTY);
     const [error, setError] = useState('');
     const [saving, setSaving] = useState(false);
 
     const change = (e) => setForm(prev => ({ ...prev, [e.target.name]: e.target.value }));
+    const cancel = () => { resetForm(); onCancel(); };
+
+    // A remembered group / job position that no longer exists is dropped quietly (nothing to pick it from).
+    useEffect(() => {
+        const gone = (id, list) => id !== '' && id != null && Array.isArray(list) && list.length > 0 && !list.some((x) => String(x.id) === String(id));
+        if (gone(form.group_id, groups) || gone(form.job_position_id, jobPositions)) {
+            setForm((prev) => ({
+                ...prev,
+                group_id: gone(prev.group_id, groups) ? '' : prev.group_id,
+                job_position_id: gone(prev.job_position_id, jobPositions) ? '' : prev.job_position_id
+            }));
+        }
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [groups, jobPositions, form.group_id, form.job_position_id]);
     const duplicate = findDuplicate(form, users);
 
     const save = async (e) => {
@@ -47,6 +63,7 @@ function CreateNoLoginUser({ users, groups, jobPositions, onCreated, onCancel })
         setSaving(true);
         try {
             await api.post('/users/no-login', form);
+            resetForm();
             onCreated();
         } catch (err) {
             setError((err.response && err.response.data && err.response.data.message) || 'Failed to create the user. Please try again.');
@@ -91,7 +108,7 @@ function CreateNoLoginUser({ users, groups, jobPositions, onCreated, onCancel })
                     </div>
                 ))}
                 <div style={{ marginTop: '20px', display: 'flex', justifyContent: 'flex-end', gap: '10px' }}>
-                    <button type="button" onClick={onCancel} style={{ padding: '10px 20px' }}>Cancel</button>
+                    <button type="button" onClick={cancel} style={{ padding: '10px 20px' }}>Cancel</button>
                     <button type="submit" disabled={saving} style={{ padding: '10px 20px', backgroundColor: '#28a745', color: 'white', border: 'none' }}>
                         {saving ? 'Creating...' : 'Create No-Login User'}
                     </button>

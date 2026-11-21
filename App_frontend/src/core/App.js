@@ -5,6 +5,8 @@ import Layout from './components/Layout.js';
 import { AuthProvider, useAuth } from './context/AuthContext';
 import { useRoles } from './hooks/useRoles';
 import { useModuleAccess } from './hooks/useModuleAccess';
+import { usePageState } from './hooks/usePageState';
+import { resetPageState } from './pageState';
 import ErrorBoundary from './components/ErrorBoundary';
 import { getConfig } from './config/appConfig';
 import { getModules, onModulesChanged } from './config/modules';
@@ -35,6 +37,8 @@ loadModules({
     api, apiGet, apiPost, apiPut, apiDelete,
     buildFileUrl, buildPublicAssetUrl,
     useAuth, useRoles, useModuleAccess,
+    // Per-user page state: usePageState(key, default, { validate }) -> [value, setValue, reset]; clearPageState(key)
+    usePageState, clearPageState: resetPageState,
     registerDashboardTab, registerMenuPage,
     // The one shared drill-down pie + its data helpers (a module uses these, never its own copy)
     DrillDownPie, fetchSlices, normalizeSlices,

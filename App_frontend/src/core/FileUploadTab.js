@@ -1,6 +1,7 @@
 import React, { useState, useRef, useEffect } from 'react';
 import api, { buildFileUrl } from './api/client';
 import { useAuth } from './context/AuthContext';
+import { usePageState } from './hooks/usePageState';
 
 function FileUploadTab() {
     const [selectedFiles, setSelectedFiles] = useState([]);
@@ -8,8 +9,9 @@ function FileUploadTab() {
     const [uploadProgress, setUploadProgress] = useState({});
     const [uploadResults, setUploadResults] = useState([]);
     const [fileUploads, setFileUploads] = useState([]);
-    const [fileCategory, setFileCategory] = useState('document');
-    const [description, setDescription] = useState('');
+    // Remembered per user (pageState.js): the category and the description typed for the next upload
+    const [fileCategory, setFileCategory] = usePageState('core.files.category', 'document');
+    const [description, setDescription, resetDescription] = usePageState('core.files.description', '');
     const [loading, setLoading] = useState(false);
     const [error, setError] = useState('');
     const fileInputRef = useRef(null);
@@ -253,7 +255,7 @@ function FileUploadTab() {
         setUploading(false);
         setSelectedFiles([]);
         setUploadProgress({});
-        setDescription('');
+        resetDescription();
 
         if (fileInputRef.current) {
             fileInputRef.current.value = '';

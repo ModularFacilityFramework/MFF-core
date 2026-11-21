@@ -1,15 +1,17 @@
 import React, { useEffect, useState } from 'react';
 import api from './api/client';
+import { usePageState } from './hooks/usePageState';
 
 function CollaborationPage() {
-  const [entity, setEntity] = useState('files');
-  const [entityId, setEntityId] = useState('');
+  // Remembered per user (pageState.js): the chosen item, the comment being typed and the share form
+  const [entity, setEntity] = usePageState('core.collaboration.entity', 'files', ['files', 'users']);
+  const [entityId, setEntityId] = usePageState('core.collaboration.entityId', '');
 
   const [comments, setComments] = useState([]);
-  const [newComment, setNewComment] = useState('');
+  const [newComment, setNewComment, resetNewComment] = usePageState('core.collaboration.comment', '');
   const [shares, setShares] = useState([]);
-  const [shareTargetUserId, setShareTargetUserId] = useState('');
-  const [shareCanEdit, setShareCanEdit] = useState(false);
+  const [shareTargetUserId, setShareTargetUserId, resetShareTarget] = usePageState('core.collaboration.shareTarget', '');
+  const [shareCanEdit, setShareCanEdit, resetShareCanEdit] = usePageState('core.collaboration.shareCanEdit', false);
   const [error, setError] = useState('');
 
   const canLoad = entity && parseInt(entityId, 10) > 0;
@@ -36,6 +38,12 @@ function CollaborationPage() {
 
   useEffect(() => { setComments([]); setShares([]); }, [entity, entityId]);
 
+  // Back on the page with an item remembered: show its comments and shares again without pressing Load.
+  useEffect(() => {
+    if (canLoad) { loadComments(); loadShares(); }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
   const onLoad = async (e) => {
     e.preventDefault();
     setError('');
@@ -46,7 +54,7 @@ function CollaborationPage() {
     if (!newComment.trim() || !canLoad) return;
     try {
       await api.post('/comments', { entity, entityId: Number(entityId), body: newComment.trim() });
-      setNewComment('');
+      resetNewComment();
       await loadComments();
     } catch (err) {
       setError(err.response?.data?.message || 'Failed to add comment');
@@ -62,8 +70,8 @@ function CollaborationPage() {
         targetUserId: shareTargetUserId ? Number(shareTargetUserId) : undefined,
         canEdit: !!shareCanEdit
       });
-      setShareTargetUserId('');
-      setShareCanEdit(false);
+      resetShareTarget();
+      resetShareCanEdit();
       await loadShares();
     } catch (err) {
       setError(err.response?.data?.message || 'Failed to create share');

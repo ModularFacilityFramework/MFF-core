@@ -10,7 +10,7 @@ import { ACCESS_TOKEN_KEY, REFRESH_TOKEN_KEY } from '../config/storageKeys';
  * @module api/client
  */
 // Get base URL from runtime config or use default
-function getBaseURL() {
+export function getBaseURL() {
   if (typeof window !== 'undefined' && window._runtimeConfig?.apiBasePath) {
     return window._runtimeConfig.apiBasePath;
   }

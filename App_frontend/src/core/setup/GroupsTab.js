@@ -16,8 +16,11 @@ export function PiEditor({ value, onChange, candidates }) {
         onChange([...value, { user_id: Number(adding), is_primary: value.length === 0 }]);
         setAdding('');
     };
-    // Only users whose job position is PI can be added as a group PI (already-linked PIs stay shown by name above).
-    const available = sortUsersByName(candidates.filter(c => c.is_pi && !value.some(p => String(p.user_id) === String(c.id))));
+    // NEW PI picks are limited to users whose job position is PI. A PI already linked to this group when the editor
+    // opened is never locked out: it stays shown above, is kept on save whatever its position, and if it is removed
+    // it can be put back (so an edit can always be undone).
+    const [initialIds] = useState(() => new Set(value.map(p => String(p.user_id))));
+    const available = sortUsersByName(candidates.filter(c => (c.is_pi || initialIds.has(String(c.id))) && !value.some(p => String(p.user_id) === String(c.id))));
     return (
         <div style={{ gridColumn: '1 / -1' }}>
             <label>Principal investigators (one primary):</label>

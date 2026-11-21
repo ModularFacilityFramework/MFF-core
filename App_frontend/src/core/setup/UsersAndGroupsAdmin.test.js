@@ -6,7 +6,7 @@ import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 import '@testing-library/jest-dom';
 import api from '../api/client';
 import UsersManagement, { classifyUsers } from './UsersManagement';
-import { PiEditor } from './GroupsTab';
+import GroupsTab, { PiEditor } from './GroupsTab';
 
 jest.mock('../api/client', () => ({ __esModule: true, default: { get: jest.fn(), put: jest.fn(), post: jest.fn(), delete: jest.fn() } }));
 
@@ -150,6 +150,50 @@ describe('Create No-Login User', () => {
         render(<UsersManagement userData={{ roles: [{ role: 'facility_manager' }] }} />);
         await screen.findByText('User Management');
         expect(screen.queryByText('+ Create No-Login User')).toBeNull();
+    });
+});
+
+describe('GroupsTab editing a group whose PIs are not job-position PI', () => {
+    const cand = (id, first, last, extra = {}) => ({ id, first_name: first, last_name: last, username: first.toLowerCase(), name: `${first} ${last}`, email: `${first}@x`, account_type: 'standard', is_pi: false, ...extra });
+    const group = { id: 5, group_name: 'Facility', created_at: '2026-01-01', member_count: 3, pi_name: 'Nia', pi_email: 'n@x', archived_at: null,
+        pis: [{ user_id: 1, is_primary: true, name: 'Nia L', email: 'n@x' }, { user_id: 2, is_primary: false, name: 'Sue R', email: 's@x' }] };
+    beforeEach(() => {
+        jest.clearAllMocks();
+        api.get.mockImplementation(async (url) => {
+            if (url === '/groups') return { data: [group] };
+            if (url === '/groups/pi-candidates') return { data: [cand(1, 'Nia', 'L'), cand(2, 'Sue', 'R', { job_position: 'SRA' }), cand(3, 'Pia', 'Pi', { is_pi: true, job_position: 'PI' }), cand(4, 'Stu', 'Dent')] };
+            return { data: [] };
+        });
+        api.put.mockResolvedValue({ data: { message: 'ok' } });
+    });
+    const openEdit = async () => {
+        render(<GroupsTab userData={{ roles: [{ role: 'administrator' }] }} />);
+        await screen.findByText('Facility');
+        fireEvent.click(screen.getByText('Edit'));
+        await screen.findByText('Edit Group');
+    };
+
+    test('the group can be saved as it is: the linked non-PI PIs are kept and sent unchanged', async () => {
+        await openEdit();
+        expect(screen.getByLabelText(/Primary: Nia L/)).toBeChecked();
+        fireEvent.click(screen.getByText('Save Changes'));
+        await waitFor(() => expect(api.put).toHaveBeenCalledWith('/groups/5', {
+            group_name: 'Facility', pis: [{ user_id: 1, is_primary: true }, { user_id: 2, is_primary: false }]
+        }));
+    });
+
+    test('new picks are limited to job-position PI; a removed linked PI can be put back; removing and changing the primary save', async () => {
+        await openEdit();
+        const offered = () => Array.from(screen.getByLabelText('Add a PI').querySelectorAll('option')).map(o => o.textContent).filter(t => t !== 'Add a PI...');
+        expect(offered()).toEqual(['Pia Pi (pia)']);   // Stu (no position) is not offered; Nia and Sue are already linked
+        fireEvent.click(screen.getAllByText('Remove')[1]);   // Sue (not primary)
+        expect(offered()).toEqual(['Pia Pi (pia)', 'Sue R (sue)']);   // she can be put back
+        fireEvent.change(screen.getByLabelText('Add a PI'), { target: { value: '3' } });
+        fireEvent.click(screen.getByText('Add'));
+        fireEvent.click(screen.getByLabelText(/Primary: Pia Pi/));
+        fireEvent.click(screen.getByText('Save Changes'));
+        await waitFor(() => expect(api.put).toHaveBeenCalled());
+        expect(api.put.mock.calls[0][1].pis).toEqual([{ user_id: 1, is_primary: false }, { user_id: 3, is_primary: true }]);
     });
 });
 

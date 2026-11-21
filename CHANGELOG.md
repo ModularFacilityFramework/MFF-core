@@ -5,6 +5,8 @@ All notable changes to this project will be documented in this file.
 The format is based on Keep a Changelog, and this project adheres to Semantic Versioning.
 
 ## [Unreleased]
+### Fixed
+- Group edit with PIs whose job position is not "PI": the PI-only rule limits only NEW picks. PIs already linked to the group stay shown, are sent back and accepted on save whatever their position (the backend has no position check at all), can be removed or have the primary changed, and a PI removed during the edit can be put back (the picker also offers the PIs the group had when the editor opened). Tests: `groupPis.test.js` (a group with no-position and SRA PIs, one of them primary of two groups: save unchanged, rename only, change primary, remove, add, clear) and the "editing a group whose PIs are not job-position PI" block in `UsersAndGroupsAdmin.test.js`.
 ### Changed
 - Every list of people is sorted by first name, then last name (case-insensitive), not only drop-downs: the Setup -> Users tables (pending / active / inactive), `GET /users` (default order is now by name instead of id; `sortBy=id` etc. still work, `sortBy=name` added), the recipient lists in Preferences (shown as "First Last (username)"), a group's PIs (primary first, then by name), module-access user lists, user search results (`GET /search`, shown as "First Last (username)"), and the users CSV export (`/reports/users.csv`, now starts with `first_name,last_name,username` and is sorted by name). Tests: `userLists.test.js` (real SQL), `UsersAndGroupsAdmin.test.js`.
 ### Changed

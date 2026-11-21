@@ -142,6 +142,28 @@ d('group PIs (real SQL)', () => {
         expect(all[id].map((p) => p.user_id)).toEqual([ids.pi3, ids.pi1]);
     });
 
+    test('a group whose PIs are not job-position PI (no position, SRA ...) can always be saved, edited and have those PIs removed or replaced', async () => {
+        // pi1/pi2/pi3 have no job position; give one an SRA position. None is a "PI" by job position.
+        await pool.query("UPDATE setup_users SET job_position_id = (SELECT id FROM setup_job_positions WHERE name = 'SRA') WHERE username = 'pi3'");
+        const g1 = (await create({ group_name: 'NonPi1', pis: [{ user_id: ids.pi1, is_primary: true }, { user_id: ids.pi3 }] })).body.id;
+        const g2 = (await create({ group_name: 'NonPi2', pis: [{ user_id: ids.pi1, is_primary: true }] })).body.id;   // pi1 is primary PI of two groups
+        const put = (id, body) => request(app).put(`${API}/groups/${id}`).set(as('adm')).send(body);
+        // saving with the already-linked non-PI PIs unchanged (the edit form sends them back as they are)
+        let r = await put(g1, { group_name: 'NonPi1', pis: [{ user_id: ids.pi1, is_primary: true }, { user_id: ids.pi3, is_primary: false }] });
+        expect(r.statusCode).toBe(200);
+        // rename only, PIs omitted
+        expect((await put(g1, { group_name: 'NonPi1 renamed' })).statusCode).toBe(200);
+        // change the primary among the existing non-PI PIs
+        expect((await put(g1, { group_name: 'NonPi1 renamed', pis: [{ user_id: ids.pi1 }, { user_id: ids.pi3, is_primary: true }] })).statusCode).toBe(200);
+        expect((await pis.getGroupPis(pool, g1)).map((p) => [p.username, p.is_primary])).toEqual([['pi3', true], ['pi1', false]]);
+        // remove one, then add another user as a new pick (the backend accepts any user; the picker offers only PIs)
+        expect((await put(g1, { group_name: 'NonPi1 renamed', pis: [{ user_id: ids.pi3, is_primary: true }, { user_id: ids.pi2 }] })).statusCode).toBe(200);
+        expect((await pis.getGroupPis(pool, g1)).map((p) => p.username).sort()).toEqual(['pi2', 'pi3']);
+        // clear them all
+        expect((await put(g2, { group_name: 'NonPi2', pis: [] })).statusCode).toBe(200);
+        expect(await pis.getGroupPis(pool, g2)).toEqual([]);
+    });
+
     test('startup repair: links a group whose free-text PI email matches a user, once; promotes a primary-less group', async () => {
         await pool.query("INSERT INTO setup_groups (group_name, pi_name, pi_email) VALUES ('Legacy', 'x', 'PI1@example.org'), ('Unmatched', 'y', 'nobody@example.org')");
         const r = await pis.ensureGroupPisSchema(pool);

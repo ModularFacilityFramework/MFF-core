@@ -184,6 +184,8 @@ loadModules(app, {
     // A group's PIs (users, primary first): [{ user_id, is_primary, username, name, email, ... }] / { [groupId]: [...] }
     getGroupPis: (groupId) => require('./services/groupPisService').getGroupPis(pool, groupId),
     listGroupPis: () => require('./services/groupPisService').listGroupPis(pool),
+    // Every group, archived ones included and marked: [{ id, group_name, archived_at }] (archived_at null = active)
+    listGroups: () => require('./services/groupsService').listGroups(pool),
     // Chart data helper: rows -> [{key,name,value}] for the shared DrillDownPie (utils/chartData.js)
     toChartSlices: require('./utils/chartData').toChartSlices,
     chartResponse: require('./utils/chartData').chartResponse,

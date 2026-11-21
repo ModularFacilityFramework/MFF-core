@@ -5,6 +5,8 @@ All notable changes to this project will be documented in this file.
 The format is based on Keep a Changelog, and this project adheres to Semantic Versioning.
 
 ## [Unreleased]
+### Added
+- `coreApi.listGroups()`: every group, archived ones included and marked, as `[{ id, group_name, archived_at }]` (`archived_at` null = active), ordered by name. Read-only, so a module needs no raw SQL on `setup_groups` (requested by mff-finance). New `services/groupsService.js`; test `groupsService.test.js`.
 ### Fixed
 - Sidebar highlight: only the entry that is really open is blue. Dashboard-tab shortcuts (`registerDashboardTab` with `sidebarEntry`) all share the path `/dashboard`, so every one of them used to turn blue together with "Dashboard". Each shortcut is now blue only while its own dashboard tab is shown, and "Dashboard" only when none of those shortcut tabs is selected; standalone pages (`registerMenuPage`) are blue on their own path as before. Dashboard publishes its shown tab to `dashboardTabState.js`; the Sidebar rule is `isNavEntryActive`. Frontend only, no module change. Tests: `dashboardTabState.test.js`, `components/Sidebar.test.js`.
 ### Fixed

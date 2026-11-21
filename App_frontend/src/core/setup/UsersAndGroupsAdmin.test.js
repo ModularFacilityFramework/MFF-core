@@ -189,11 +189,69 @@ describe('GroupsTab editing a group whose PIs are not job-position PI', () => {
         fireEvent.click(screen.getAllByText('Remove')[1]);   // Sue (not primary)
         expect(offered()).toEqual(['Pia Pi (pia)', 'Sue R (sue)']);   // she can be put back
         fireEvent.change(screen.getByLabelText('Add a PI'), { target: { value: '3' } });
-        fireEvent.click(screen.getByText('Add'));
         fireEvent.click(screen.getByLabelText(/Primary: Pia Pi/));
         fireEvent.click(screen.getByText('Save Changes'));
         await waitFor(() => expect(api.put).toHaveBeenCalled());
         expect(api.put.mock.calls[0][1].pis).toEqual([{ user_id: 1, is_primary: false }, { user_id: 3, is_primary: true }]);
+    });
+});
+
+describe('GroupsTab: choosing a PI is never silently lost', () => {
+    const cand = (id, first, last, extra = {}) => ({ id, first_name: first, last_name: last, username: first.toLowerCase(), name: `${first} ${last}`, email: `${first}@x`, account_type: 'standard', is_pi: true, job_position: 'PI', ...extra });
+    beforeEach(() => {
+        jest.clearAllMocks();
+        api.get.mockImplementation(async (url) => {
+            if (url === '/groups') return { data: [{ id: 5, group_name: 'Old', created_at: '2026-01-01', member_count: 0, pis: [] }] };
+            if (url === '/groups/pi-candidates') return { data: [cand(3, 'Pia', 'Pi'), cand(4, 'Stu', 'Dent', { is_pi: false, job_position: null })] };
+            return { data: [] };
+        });
+    });
+    const admin = { roles: [{ role: 'administrator' }] };
+
+    test('picking a PI in the list adds them at once (no separate Add click needed) and Create sends them', async () => {
+        api.post.mockResolvedValue({ data: { id: 9, pis: [{ user_id: 3, is_primary: true }] } });
+        render(<GroupsTab userData={admin} />);
+        await screen.findByText('Old');
+        fireEvent.click(screen.getByText('Create New Group'));
+        fireEvent.change(document.querySelector('input[name="group_name"]'), { target: { name: 'group_name', value: 'Beckham' } });
+        fireEvent.change(screen.getByLabelText('Add a PI'), { target: { value: '3' } });
+        expect(screen.getByText('Pia Pi (pia) - primary')).toBeInTheDocument();
+        fireEvent.click(screen.getByText('Create Group'));
+        await waitFor(() => expect(api.post).toHaveBeenCalledWith('/groups', { group_name: 'Beckham', pis: [{ user_id: 3, is_primary: true }] }));
+    });
+
+    test('when the server reports the PI was not stored, the form stays open with an error - never a silent success', async () => {
+        api.put.mockResolvedValue({ data: { message: 'Group updated successfully', pis: [] } });
+        render(<GroupsTab userData={admin} />);
+        await screen.findByText('Old');
+        fireEvent.click(screen.getByText('Edit'));
+        fireEvent.change(await screen.findByLabelText('Add a PI'), { target: { value: '3' } });
+        fireEvent.click(screen.getByText('Save Changes'));
+        expect(await screen.findByText(/PI .* was not saved/)).toBeInTheDocument();
+        expect(screen.getByText('Edit Group')).toBeInTheDocument();
+    });
+
+    test('a group saved with its PI shows no error and closes', async () => {
+        api.put.mockResolvedValue({ data: { message: 'ok', pis: [{ user_id: 3, is_primary: true }] } });
+        render(<GroupsTab userData={admin} />);
+        await screen.findByText('Old');
+        fireEvent.click(screen.getByText('Edit'));
+        fireEvent.change(await screen.findByLabelText('Add a PI'), { target: { value: '3' } });
+        fireEvent.click(screen.getByText('Save Changes'));
+        await waitFor(() => expect(screen.queryByText('Edit Group')).toBeNull());
+        expect(screen.queryByText(/was not saved/)).toBeNull();
+    });
+
+    test('with nobody marked PI the editor says why the list is empty', async () => {
+        api.get.mockImplementation(async (url) => {
+            if (url === '/groups') return { data: [{ id: 5, group_name: 'Old', created_at: '2026-01-01', member_count: 0, pis: [] }] };
+            if (url === '/groups/pi-candidates') return { data: [cand(4, 'Stu', 'Dent', { is_pi: false, job_position: null })] };
+            return { data: [] };
+        });
+        render(<GroupsTab userData={admin} />);
+        await screen.findByText('Old');
+        fireEvent.click(screen.getByText('Edit'));
+        expect(await screen.findByText(/No user has the job position PI/)).toBeInTheDocument();
     });
 });
 
@@ -209,11 +267,9 @@ describe('PiEditor', () => {
         const onChange = jest.fn((v) => { value = v; });
         const { rerender } = render(<PiEditor value={value} onChange={onChange} candidates={candidates} />);
         fireEvent.change(screen.getByLabelText('Add a PI'), { target: { value: '1' } });
-        fireEvent.click(screen.getByText('Add'));
         expect(value).toEqual([{ user_id: 1, is_primary: true }]);
         rerender(<PiEditor value={value} onChange={onChange} candidates={candidates} />);
         fireEvent.change(screen.getByLabelText('Add a PI'), { target: { value: '2' } });
-        fireEvent.click(screen.getByText('Add'));
         expect(value).toEqual([{ user_id: 1, is_primary: true }, { user_id: 2, is_primary: false }]);
         rerender(<PiEditor value={value} onChange={onChange} candidates={candidates} />);
         fireEvent.click(screen.getByLabelText(/Primary: Bob B/));

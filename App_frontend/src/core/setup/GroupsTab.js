@@ -4,17 +4,17 @@ import api from '../api/client';
 
 // Edits a group's PIs: any number of users, exactly one primary. value = [{ user_id, is_primary }].
 export function PiEditor({ value, onChange, candidates }) {
-    const [adding, setAdding] = useState('');
     const label = (id) => { const c = candidates.find(u => String(u.id) === String(id)); return c ? userOptionLabel(c) : `User #${id}`; };
     const setPrimary = (id) => onChange(value.map(p => ({ ...p, is_primary: String(p.user_id) === String(id) })));
     const remove = (id) => {
         const rest = value.filter(p => String(p.user_id) !== String(id));
         onChange(rest.length > 0 && !rest.some(p => p.is_primary) ? rest.map((p, i) => ({ ...p, is_primary: i === 0 })) : rest);
     };
-    const add = () => {
-        if (!adding) return;
-        onChange([...value, { user_id: Number(adding), is_primary: value.length === 0 }]);
-        setAdding('');
+    // Choosing someone in the list adds them at once. (It used to need a second "Add" click: picking a PI and then
+    // pressing Save/Create dropped the pick, the group was saved without a PI and nothing said so.)
+    const add = (id) => {
+        if (!id) return;
+        onChange([...value, { user_id: Number(id), is_primary: value.length === 0 }]);
     };
     // NEW PI picks are limited to users whose job position is PI. A PI already linked to this group when the editor
     // opened is never locked out: it stays shown above, is kept on save whatever its position, and if it is removed
@@ -33,14 +33,28 @@ export function PiEditor({ value, onChange, candidates }) {
                 </div>
             ))}
             <div style={{ display: 'flex', gap: '8px', marginTop: '6px' }}>
-                <select aria-label="Add a PI" value={adding} onChange={(e) => setAdding(e.target.value)} style={{ flex: 1, padding: '8px' }}>
+                <select aria-label="Add a PI" value="" onChange={(e) => add(e.target.value)} style={{ flex: 1, padding: '8px' }}>
                     <option value="">Add a PI...</option>
                     {available.map(c => <option key={c.id} value={c.id}>{userOptionLabel(c)}{c.account_type === 'no_login' ? ' - no login' : ''}</option>)}
                 </select>
-                <button type="button" onClick={add} disabled={!adding} style={{ padding: '8px 14px' }}>Add</button>
             </div>
+            {available.length === 0 && !candidates.some(c => c.is_pi) && (
+                <div style={{ color: '#856404', marginTop: '6px' }}>
+                    No user has the job position PI yet, so nobody can be added here. Set a user's Job position to PI in Setup &rarr; Users first.
+                </div>
+            )}
         </div>
     );
+}
+
+// The server answers with the PIs it stored. If a PI we sent is not among them, say so loudly (the form stays open).
+export function missingPis(sent, data, candidates) {
+    if (!Array.isArray(sent) || sent.length === 0 || !data || !Array.isArray(data.pis)) return '';
+    const stored = new Set(data.pis.map(p => String(p.user_id)));
+    const lost = sent.filter(p => !stored.has(String(p.user_id)));
+    if (lost.length === 0) return '';
+    const names = lost.map(p => { const c = (candidates || []).find(u => String(u.id) === String(p.user_id)); return c ? userOptionLabel(c) : `User #${p.user_id}`; });
+    return `The group was saved, but the PI ${names.join(', ')} was not saved. Please try again.`;
 }
 
 const piRowsOf = (group) => (group.pis || []).map(p => ({ user_id: p.user_id, is_primary: !!p.is_primary }));
@@ -110,7 +124,9 @@ function GroupsTab({ userData }) {
 
     const handleSaveGroup = async () => {
         try {
-            await api.put(`/groups/${editForm.id}`, { group_name: editForm.group_name, pis: editForm.pis });
+            const res = await api.put(`/groups/${editForm.id}`, { group_name: editForm.group_name, pis: editForm.pis });
+            const missing = missingPis(editForm.pis, res && res.data, candidates);
+            if (missing) { setError(missing); fetchGroups(); return; }
             fetchGroups();
             setEditingGroup(null);
             setEditForm({});
@@ -122,7 +138,9 @@ function GroupsTab({ userData }) {
 
     const handleCreateGroup = async () => {
         try {
-            await api.post('/groups', createForm);
+            const res = await api.post('/groups', createForm);
+            const missing = missingPis(createForm.pis, res && res.data, candidates);
+            if (missing) { setError(missing); fetchGroups(); return; }
             fetchGroups();
             setShowCreateForm(false);
             setCreateForm({ group_name: '', pis: [] });

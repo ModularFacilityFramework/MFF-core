@@ -3,7 +3,7 @@ const router = express.Router();
 const pool = require('../../config/database');
 const { authenticateToken, checkRole } = require('../../middleware/auth');
 const cache = require('../../services/cache');
-const { setGroupPis, listGroupPis, PiError } = require('../../services/groupPisService');
+const { setGroupPis, listGroupPis, getGroupPis, PiError } = require('../../services/groupPisService');
 const { isPiPosition } = require('../../services/jobPositionsService');
 
 // GET /groups - Get all groups
@@ -80,9 +80,11 @@ router.post('/', authenticateToken, checkRole(['developer', 'administrator', 'fa
         );
         conn.release();
         conn = null;
+        let storedPis = [];
         if (Array.isArray(pis) && pis.length > 0) {
             try {
-                await setGroupPis(pool, result.insertId, pis);
+                storedPis = await setGroupPis(pool, result.insertId, pis);
+                if (storedPis.length !== pis.length) throw new Error(`Stored ${storedPis.length} of ${pis.length} PIs`);
             } catch (err) {
                 await pool.query('DELETE FROM setup_groups WHERE id = ?', [result.insertId]);   // no half-created group
                 throw err;
@@ -90,7 +92,7 @@ router.post('/', authenticateToken, checkRole(['developer', 'administrator', 'fa
         }
 
         cache.del('groups:all');
-        res.status(201).json({ id: result.insertId, message: 'Group created successfully' });
+        res.status(201).json({ id: result.insertId, message: 'Group created successfully', pis: storedPis });
     } catch (err) {
         if (conn) conn.release();
         if (err instanceof PiError) return res.status(err.status).json({ error: err.message });
@@ -127,10 +129,17 @@ router.put('/:id', authenticateToken, checkRole(['developer', 'administrator', '
         }
         conn.release();
         conn = null;
-        if (Array.isArray(pis)) await setGroupPis(pool, Number(id), pis);   // [] clears the linked PIs
+        let storedPis;
+        if (Array.isArray(pis)) {
+            storedPis = await setGroupPis(pool, Number(id), pis);   // [] clears the linked PIs
+            // Never a silent success: what we report as stored is what is in the table.
+            if (storedPis.length !== pis.length) throw new Error(`Stored ${storedPis.length} of ${pis.length} PIs`);
+        } else {
+            storedPis = await getGroupPis(pool, Number(id));
+        }
 
         cache.del('groups:all');
-        res.json({ message: 'Group updated successfully' });
+        res.json({ message: 'Group updated successfully', pis: storedPis });
     } catch (err) {
         if (conn) conn.release();
         if (err instanceof PiError) return res.status(err.status).json({ error: err.message });

@@ -164,6 +164,21 @@ d('group PIs (real SQL)', () => {
         expect(await pis.getGroupPis(pool, g2)).toEqual([]);
     });
 
+    test('POST and PUT answer with the PIs actually stored, so a lost PI is never a silent success', async () => {
+        const c = await create({ group_name: 'Echo', pis: [{ user_id: ids.pi1 }, { user_id: ids.pi3, is_primary: true }] });
+        expect(c.statusCode).toBe(201);
+        expect(c.body.pis.map((p) => [p.username, p.is_primary])).toEqual([['pi3', true], ['pi1', false]]);
+        expect((await pis.getGroupPis(pool, c.body.id)).length).toBe(2);
+        const put = (id, body) => request(app).put(`${API}/groups/${id}`).set(as('adm')).send(body);
+        const u = await put(c.body.id, { group_name: 'Echo', pis: [{ user_id: ids.pi2, is_primary: true }] });
+        expect(u.statusCode).toBe(200);
+        expect(u.body.pis.map((p) => p.username)).toEqual(['pi2']);
+        // PIs omitted: the answer still reports what the group has
+        expect((await put(c.body.id, { group_name: 'Echo' })).body.pis.map((p) => p.username)).toEqual(['pi2']);
+        // a group created with no PI answers with an empty list
+        expect((await create({ group_name: 'Foxtrot' })).body.pis).toEqual([]);
+    });
+
     test('startup repair: links a group whose free-text PI email matches a user, once; promotes a primary-less group', async () => {
         await pool.query("INSERT INTO setup_groups (group_name, pi_name, pi_email) VALUES ('Legacy', 'x', 'PI1@example.org'), ('Unmatched', 'y', 'nobody@example.org')");
         const r = await pis.ensureGroupPisSchema(pool);

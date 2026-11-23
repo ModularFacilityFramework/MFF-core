@@ -13,6 +13,9 @@ import { getModules, onModulesChanged } from './config/modules';
 import { getMenuPages, registerDashboardTab, registerMenuPage, isPageAllowed } from './moduleSlots';
 import api, { apiGet, apiPost, apiPut, apiDelete, buildFileUrl, buildPublicAssetUrl } from './api/client';
 import { loadModules } from './moduleLoader';
+import { registerProjectsProvider } from './projectsProvider';
+import ProjectPicker from './components/ProjectPicker';
+import ShareDialog from './components/ShareDialog';
 import DrillDownPie from './components/charts/DrillDownPie';
 import { fetchSlices, normalizeSlices } from './components/charts/chartData';
 import styles from './styles/AppLayout.module.css';
@@ -40,6 +43,10 @@ loadModules({
     // Per-user page state: usePageState(key, default, { validate }) -> [value, setValue, reset]; clearPageState(key)
     usePageState, clearPageState: resetPageState,
     registerDashboardTab, registerMenuPage,
+    // Projects: the owner module (Science) registers its provider; every module picks projects through the one shared
+    // ProjectPicker (see projectsProvider.js, components/ProjectPicker.js). ShareDialog is the reusable share-with-people/groups dialog.
+    registerProjectsProvider,
+    ui: { ProjectPicker, ShareDialog },
     // The one shared drill-down pie + its data helpers (a module uses these, never its own copy)
     DrillDownPie, fetchSlices, normalizeSlices,
     getAllRoles: () => apiGet('/files/available-roles').then((res) => res.data.roles),

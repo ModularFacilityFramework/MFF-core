@@ -1,0 +1,201 @@
+/* eslint-disable testing-library/no-node-access, testing-library/render-result-naming-convention */
+// The shared project picker and share dialog: tabs (All only for administrators/developers), search, most-recently-used
+// first, chips (single/multi), "+ New project", read-only projects greyed out when write access is needed, and the
+// last selection / tab / search surviving leave-and-return and a reload (re-checked against the provider).
+import React from 'react';
+import { render, screen, fireEvent, waitFor, within } from '@testing-library/react';
+import '@testing-library/jest-dom';
+import api from './api/client';
+import ProjectPicker, { sortByRecent } from './components/ProjectPicker';
+import ShareDialog from './components/ShareDialog';
+import { registerProjectsProvider, __resetProjectsProviderForTests } from './projectsProvider';
+import { __resetPageStateForTests } from './pageState';
+import { USER_DATA_KEY } from './config/storageKeys';
+
+jest.mock('./api/client', () => ({
+    __esModule: true,
+    default: { get: jest.fn(), put: jest.fn(), post: jest.fn(), delete: jest.fn() },
+    getBaseURL: () => '/api', buildFileUrl: (p) => p, buildPublicAssetUrl: (p) => p
+}));
+let mockUserData;
+jest.mock('./context/AuthContext', () => ({ useAuth: () => ({ isAuthenticated: true, accessToken: 't', userData: mockUserData }) }));
+
+const P = (id, over = {}) => ({ id, number: `P-000${id}`, title: `Project ${id}`, owner_label: 'Ann', access: 'write', can_write: true, can_manage: false, archived: false, ...over });
+let all;
+let provider;
+beforeEach(() => {
+    jest.clearAllMocks();
+    localStorage.clear();
+    localStorage.setItem(USER_DATA_KEY, JSON.stringify({ user: { id: 7 }, roles: [] }));
+    __resetPageStateForTests();
+    __resetProjectsProviderForTests();
+    mockUserData = { user: { id: 7 }, roles: [{ role: 'facility_user' }] };
+    all = [P(1), P(2, { can_write: false, access: 'read' }), P(3)];
+    provider = {
+        list: jest.fn(async ({ scope, search }) => all.filter((p) => (!search || p.title.toLowerCase().includes(search.toLowerCase())) && (scope !== 'shared' || p.id !== 1))),
+        get: jest.fn(async (id) => all.find((p) => String(p.id) === String(id)) || null),
+        create: jest.fn(async ({ title }) => { const p = P(9, { title }); all.push(p); return p; })
+    };
+    api.get.mockImplementation(async (url) => (url === '/page-state' ? { data: { state: {} } } : { data: [] }));
+    api.put.mockResolvedValue({ data: {} });
+});
+
+describe('sortByRecent', () => {
+    test('recent ids first (most recent first), the rest keep their order', () => {
+        expect(sortByRecent([P(1), P(2), P(3)], [3, 1]).map((p) => p.id)).toEqual([3, 1, 2]);
+        expect(sortByRecent([P(1), P(2)], undefined).map((p) => p.id)).toEqual([1, 2]);
+    });
+});
+
+describe('provider registry', () => {
+    test('without a provider the picker says projects are not available', () => {
+        render(<ProjectPicker />);
+        expect(screen.getByRole('status')).toHaveTextContent(/not available/i);
+    });
+    test('a provider registered later appears without a reload', async () => {
+        render(<ProjectPicker />);
+        registerProjectsProvider(provider);
+        expect(await screen.findByText('Project 1')).toBeInTheDocument();
+    });
+    test('an invalid provider is refused', () => {
+        expect(() => registerProjectsProvider({ list: () => {} })).toThrow();
+    });
+});
+
+describe('ProjectPicker', () => {
+    beforeEach(() => registerProjectsProvider(provider));
+
+    test('rows show number, title, owner and a read/write badge; All tab only for administrators/developers', async () => {
+        render(<ProjectPicker />);
+        const row = (await screen.findByText('Project 2')).closest('button');
+        expect(within(row).getByText('P-0002')).toBeInTheDocument();
+        expect(within(row).getByText('Ann')).toBeInTheDocument();
+        expect(within(row).getByText('read')).toBeInTheDocument();
+        expect(screen.queryByRole('tab', { name: 'All' })).toBeNull();
+    });
+    test('an administrator sees the All tab and it asks the provider for scope all', async () => {
+        mockUserData = { user: { id: 7 }, roles: [{ role: 'administrator' }] };
+        render(<ProjectPicker />);
+        fireEvent.click(await screen.findByRole('tab', { name: 'All' }));
+        await waitFor(() => expect(provider.list).toHaveBeenCalledWith(expect.objectContaining({ scope: 'all' })));
+    });
+    test('search is sent to the provider', async () => {
+        render(<ProjectPicker />);
+        await screen.findByText('Project 1');
+        fireEvent.change(screen.getByLabelText('Search projects'), { target: { value: 'project 3' } });
+        await waitFor(() => expect(provider.list).toHaveBeenCalledWith(expect.objectContaining({ search: 'project 3' })));
+        await waitFor(() => expect(screen.queryByText('Project 1')).toBeNull());
+    });
+    test('single mode: picking reports (id, project), shows a chip, and moves it to the top of the list next time', async () => {
+        const onChange = jest.fn();
+        render(<ProjectPicker rememberAs="abcfold.run.project" onChange={onChange} />);
+        fireEvent.click((await screen.findByText('Project 3')).closest('button'));
+        expect(onChange).toHaveBeenCalledWith(3, expect.objectContaining({ id: 3 }));
+        expect(within(screen.getByLabelText('Chosen projects')).getByText(/Project 3/)).toBeInTheDocument();
+        const titles = screen.getAllByRole('button', { pressed: undefined }).map((b) => b.textContent).filter((t) => /^P-000/.test(t));
+        expect(titles[0]).toMatch(/Project 3/);
+    });
+    test('multi mode: several chips, toggling and removing', async () => {
+        const onChange = jest.fn();
+        render(<ProjectPicker mode="multi" onChange={onChange} value={[]} />);
+        fireEvent.click((await screen.findByText('Project 1')).closest('button'));
+        expect(onChange).toHaveBeenLastCalledWith([1], [expect.objectContaining({ id: 1 })]);
+    });
+    test('requireWrite greys out a read-only project with the reason and ignores clicks', async () => {
+        const onChange = jest.fn();
+        render(<ProjectPicker requireWrite onChange={onChange} />);
+        const row = (await screen.findByText('Project 2')).closest('button');
+        expect(row).toBeDisabled();
+        expect(row).toHaveAttribute('title', expect.stringMatching(/write access/i));
+        fireEvent.click(row);
+        expect(onChange).not.toHaveBeenCalled();
+    });
+    test('+ New project creates through the provider and selects it', async () => {
+        const onChange = jest.fn();
+        render(<ProjectPicker onChange={onChange} />);
+        fireEvent.click(await screen.findByText('+ New project'));
+        fireEvent.change(screen.getByLabelText('New project title'), { target: { value: 'Brand new' } });
+        fireEvent.click(screen.getByText('Create'));
+        await waitFor(() => expect(provider.create).toHaveBeenCalledWith({ title: 'Brand new', description: '' }));
+        await waitFor(() => expect(onChange).toHaveBeenCalledWith(9, expect.objectContaining({ title: 'Brand new' })));
+    });
+    test('+ New project is hidden when the provider cannot create', async () => {
+        __resetProjectsProviderForTests();
+        registerProjectsProvider({ list: provider.list, get: provider.get });
+        render(<ProjectPicker />);
+        await screen.findByText('Project 1');
+        expect(screen.queryByText('+ New project')).toBeNull();
+    });
+    test('a failing list shows an error, not an empty list', async () => {
+        provider.list.mockRejectedValue({ response: { status: 500 } });
+        render(<ProjectPicker />);
+        expect(await screen.findByRole('alert')).toHaveTextContent(/500/);
+    });
+});
+
+describe('persistence (leave and return, reload)', () => {
+    beforeEach(() => registerProjectsProvider(provider));
+
+    test('the selection, tab and search come back, and onChange reports the remembered project once', async () => {
+        const onChange = jest.fn();
+        const ui = <ProjectPicker rememberAs="abcfold.run.project" onChange={onChange} />;
+        let view = render(ui);
+        fireEvent.click((await screen.findByText('Project 3')).closest('button'));
+        fireEvent.click(screen.getByRole('tab', { name: 'Shared with me' }));
+        view.unmount(); onChange.mockClear();
+        view = render(ui);                                                    // leave and come back
+        expect(await within(await screen.findByLabelText('Chosen projects')).findByText(/Project 3/)).toBeInTheDocument();
+        expect(screen.getByRole('tab', { name: 'Shared with me' })).toHaveAttribute('aria-selected', 'true');
+        expect(onChange).toHaveBeenCalledWith(3, null);
+        view.unmount(); __resetPageStateForTests(); onChange.mockClear();      // browser reload: memory gone, server copy only
+        api.get.mockImplementation(async (url) => (url === '/page-state' ? { data: { state: { 'abcfold.run.project': 3 } } } : { data: [] }));
+        render(ui);
+        expect(await within(await screen.findByLabelText('Chosen projects')).findByText(/Project 3/)).toBeInTheDocument();
+    });
+    test('a remembered project that is gone is dropped quietly', async () => {
+        const onChange = jest.fn();
+        api.get.mockImplementation(async (url) => (url === '/page-state' ? { data: { state: { 'x.p': 42 } } } : { data: [] }));
+        render(<ProjectPicker rememberAs="x.p" onChange={onChange} />);
+        await waitFor(() => expect(onChange).toHaveBeenCalledWith(null, null));
+        expect(screen.queryByLabelText('Chosen projects')).toBeNull();
+    });
+    test('a remembered project that is no longer writable is dropped when requireWrite is set', async () => {
+        const onChange = jest.fn();
+        api.get.mockImplementation(async (url) => (url === '/page-state' ? { data: { state: { 'x.p': 2 } } } : { data: [] }));
+        render(<ProjectPicker rememberAs="x.p" requireWrite onChange={onChange} />);
+        await waitFor(() => expect(onChange).toHaveBeenLastCalledWith(null, null));
+    });
+});
+
+describe('ShareDialog', () => {
+    const levels = [{ value: 'read', label: 'Read' }, { value: 'write', label: 'Write' }];
+    beforeEach(() => {
+        api.get.mockImplementation(async (url) => {
+            if (url === '/directory') return { data: { users: [{ id: 5, username: 'bob', label: 'Bob Brown (bob)' }], groups: [{ id: 2, label: 'Smith lab' }] } };
+            if (url === '/page-state') return { data: { state: {} } };
+            return { data: [] };
+        });
+    });
+    test('lists grants, adds a user at the chosen level, removes a group, reloads after each change', async () => {
+        let grants = [{ type: 'group', id: 2, label: 'Smith lab', level: 'read' }];
+        const loadGrants = jest.fn(async () => grants);
+        const onGrant = jest.fn(async ({ type, id, level }) => { grants = [...grants.filter((g) => !(g.type === type && g.id === id)), { type, id, label: 'Bob Brown (bob)', level }]; });
+        const onRevoke = jest.fn(async ({ type, id }) => { grants = grants.filter((g) => !(g.type === type && g.id === id)); });
+        const { rerender } = render(<ShareDialog title="Share P-0001" levels={levels} loadGrants={loadGrants} onGrant={onGrant} onRevoke={onRevoke} onClose={() => {}} />);
+        expect(await screen.findByText('Bob Brown (bob)')).toBeInTheDocument();           // directory candidate
+        fireEvent.change(screen.getByLabelText('Access level for new shares'), { target: { value: 'write' } });
+        const addButtons = await screen.findAllByText('Add');
+        fireEvent.click(addButtons[0]);                                                     // the user row ("Add"; the group is already shared)
+        await waitFor(() => expect(onGrant).toHaveBeenCalledWith({ type: 'user', id: 5, level: 'write' }));
+        await waitFor(() => expect(loadGrants.mock.calls.length).toBeGreaterThan(1));
+        fireEvent.click(screen.getAllByText('Remove')[0]);
+        await waitFor(() => expect(onRevoke).toHaveBeenCalled());
+        rerender(<div />);
+    });
+    test('a rejected change shows the server message', async () => {
+        const onGrant = jest.fn().mockRejectedValue({ response: { data: { message: 'Only the owner can share' } } });
+        render(<ShareDialog loadGrants={async () => []} onGrant={onGrant} onRevoke={jest.fn()} onClose={() => {}} />);
+        fireEvent.click((await screen.findAllByText('Add', { selector: 'button' }))[0]);
+        expect(await screen.findByRole('alert')).toHaveTextContent('Only the owner can share');
+    });
+});

@@ -1,0 +1,100 @@
+// Reusable "share with people and groups" dialog (coreApi.ui.ShareDialog). It knows nothing about what is shared: the
+// owner module passes how to read, add and remove grants. Candidates come from core's GET /directory (any logged-in user).
+//
+//   <coreApi.ui.ShareDialog title="Share P-0001" levels={[{value:'read',label:'Read'},{value:'write',label:'Write'}]}
+//       loadGrants={() => [{type:'user'|'group', id, label, level}]}  (sync or async)
+//       onGrant={({type, id, level}) => Promise}  onRevoke={({type, id}) => Promise}  onClose={() => ...} />
+// The list reloads after every change. Rejections show the server message inside the dialog.
+import React, { useCallback, useEffect, useRef, useState } from 'react';
+import api from '../api/client';
+import { usePageState } from '../hooks/usePageState';
+
+const DEFAULT_LEVELS = [{ value: 'read', label: 'Read' }, { value: 'write', label: 'Write' }];
+const errText = (err, fallback) => (err && err.response && err.response.data && (err.response.data.message || err.response.data.error)) || fallback;
+
+export default function ShareDialog({ title = 'Share', levels = DEFAULT_LEVELS, loadGrants, onGrant, onRevoke, onClose, rememberAs = 'core.shareDialog' }) {
+    const [grants, setGrants] = useState([]);
+    const [loadError, setLoadError] = useState('');
+    const [error, setError] = useState('');
+    const [busy, setBusy] = useState(false);
+    const [search, setSearch] = usePageState(`${rememberAs}.search`, '');
+    const [level, setLevel] = usePageState(`${rememberAs}.level`, levels[0].value, levels.map((l) => l.value));
+    const [candidates, setCandidates] = useState({ users: [], groups: [] });
+    const seq = useRef(0);
+
+    const reload = useCallback(async () => {
+        try { setGrants((await loadGrants()) || []); setLoadError(''); }
+        catch (err) { setLoadError(errText(err, 'Could not load who this is shared with.')); }
+    }, [loadGrants]);
+    useEffect(() => { reload(); }, [reload]);
+
+    useEffect(() => {
+        const mine = ++seq.current;
+        const t = setTimeout(async () => {
+            try {
+                const res = await api.get('/directory', { params: { search: search.trim(), limit: 30 } });
+                if (mine === seq.current) setCandidates({ users: res.data.users || [], groups: res.data.groups || [] });
+            } catch (_) { if (mine === seq.current) setCandidates({ users: [], groups: [] }); }
+        }, search ? 250 : 0);
+        return () => clearTimeout(t);
+    }, [search]);
+
+    const run = async (fn) => {
+        setBusy(true); setError('');
+        try { await fn(); await reload(); } catch (err) { setError(errText(err, 'The change was not saved.')); } finally { setBusy(false); }
+    };
+    const has = (type, id) => grants.some((g) => g.type === type && String(g.id) === String(id));
+
+    const candidateRow = (type, c) => (
+        <li key={`${type}-${c.id}`} style={{ display: 'flex', alignItems: 'center', gap: '8px', padding: '4px 0', borderBottom: '1px solid #f1f3f5' }}>
+            <span style={{ fontSize: '11px', color: '#6c757d', width: '42px' }}>{type}</span>
+            <span style={{ flex: 1 }}>{c.label}</span>
+            <button type="button" disabled={busy || has(type, c.id)} onClick={() => run(() => onGrant({ type, id: c.id, level }))}
+                style={{ padding: '3px 10px', border: 'none', borderRadius: '4px', backgroundColor: '#0066cc', color: 'white', cursor: 'pointer', opacity: has(type, c.id) ? 0.4 : 1 }}>
+                {has(type, c.id) ? 'Shared' : 'Add'}
+            </button>
+        </li>
+    );
+
+    return (
+        <div role="dialog" aria-modal="true" aria-label={title} style={{ position: 'fixed', inset: 0, backgroundColor: 'rgba(0,0,0,0.4)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 1000 }}>
+            <div style={{ backgroundColor: 'white', borderRadius: '8px', padding: '16px', width: 'min(560px, 94vw)', maxHeight: '86vh', overflow: 'auto' }}>
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '10px' }}>
+                    <h3 style={{ margin: 0 }}>{title}</h3>
+                    <button type="button" onClick={onClose} aria-label="Close" style={{ border: 'none', background: 'transparent', fontSize: '20px', cursor: 'pointer' }}>×</button>
+                </div>
+
+                {error && <div role="alert" style={{ color: '#dc3545', fontSize: '13px', marginBottom: '8px' }}>{error}</div>}
+
+                <h4 style={{ margin: '8px 0 4px' }}>Shared with</h4>
+                {loadError && <div role="alert" style={{ color: '#dc3545', fontSize: '13px' }}>{loadError}</div>}
+                {!loadError && grants.length === 0 && <div style={{ color: '#6c757d', fontSize: '13px' }}>Not shared with anyone yet.</div>}
+                <ul style={{ listStyle: 'none', margin: 0, padding: 0 }}>
+                    {grants.map((g) => (
+                        <li key={`${g.type}-${g.id}`} style={{ display: 'flex', alignItems: 'center', gap: '8px', padding: '4px 0', borderBottom: '1px solid #f1f3f5' }}>
+                            <span style={{ fontSize: '11px', color: '#6c757d', width: '42px' }}>{g.type}</span>
+                            <span style={{ flex: 1 }}>{g.label}</span>
+                            <select aria-label={`Level for ${g.label}`} value={g.level} disabled={busy} onChange={(e) => run(() => onGrant({ type: g.type, id: g.id, level: e.target.value }))}>
+                                {levels.map((l) => <option key={l.value} value={l.value}>{l.label}</option>)}
+                            </select>
+                            <button type="button" disabled={busy} onClick={() => run(() => onRevoke({ type: g.type, id: g.id }))} style={{ padding: '3px 10px', border: '1px solid #dc3545', color: '#dc3545', background: 'white', borderRadius: '4px', cursor: 'pointer' }}>Remove</button>
+                        </li>
+                    ))}
+                </ul>
+
+                <h4 style={{ margin: '14px 0 4px' }}>Add people or groups</h4>
+                <div style={{ display: 'flex', gap: '8px', marginBottom: '6px' }}>
+                    <input type="search" value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Search name or group" aria-label="Search people and groups" style={{ flex: 1, padding: '6px' }} />
+                    <select aria-label="Access level for new shares" value={level} onChange={(e) => setLevel(e.target.value)}>
+                        {levels.map((l) => <option key={l.value} value={l.value}>{l.label}</option>)}
+                    </select>
+                </div>
+                <ul style={{ listStyle: 'none', margin: 0, padding: 0, maxHeight: '200px', overflow: 'auto' }}>
+                    {candidates.groups.map((c) => candidateRow('group', c))}
+                    {candidates.users.map((c) => candidateRow('user', c))}
+                </ul>
+                {candidates.users.length === 0 && candidates.groups.length === 0 && <div style={{ color: '#6c757d', fontSize: '13px' }}>No match.</div>}
+            </div>
+        </div>
+    );
+}

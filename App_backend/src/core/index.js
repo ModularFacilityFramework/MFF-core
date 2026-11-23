@@ -137,6 +137,9 @@ app.use(`${config.apiBasePath}/groups`, groupsRoutes);
 const ticketsRoutes = require('./routes/ticketsRoutes');
 app.use(`${config.apiBasePath}/tickets`, ticketsRoutes);
 // Per-user page state (selected tab, filters, drafts ...)
+const directoryRoutes = require('./routes/directoryRoutes');
+app.use(`${config.apiBasePath}/directory`, directoryRoutes);
+
 const pageStateRoutes = require('./routes/pageStateRoutes');
 app.use(`${config.apiBasePath}/page-state`, pageStateRoutes);
 // Announcements routes
@@ -204,6 +207,10 @@ loadModules(app, {
     listGroupPis: () => require('./services/groupPisService').listGroupPis(pool),
     // Every group, archived ones included and marked: [{ id, group_name, archived_at }] (archived_at null = active)
     listGroups: () => require('./services/groupsService').listGroups(pool),
+    // The modules this user may use right now (module access applied): [{ id, label, version }]. For a module that
+    // wants to know, on the server, whether another module's item can be opened by this user.
+    getModulesForUser: async (user) => (await moduleAccess.filterModulesFor(user, getModules()))
+        .map((m) => ({ id: m.id, label: m.label, version: m.version })),
     // Chart data helper: rows -> [{key,name,value}] for the shared DrillDownPie (utils/chartData.js)
     toChartSlices: require('./utils/chartData').toChartSlices,
     chartResponse: require('./utils/chartData').chartResponse,

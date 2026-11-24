@@ -10,6 +10,8 @@
 //   onChange        (id | ids, user | users) => void; single: (null, null) when cleared
 //   includeNoLogin  also offer active no-login contacts (PIs, students who never log in); default false = accounts that can log in
 //   placeholder     text of the search box; label  optional text shown above
+//   showUsername    default true = "First Last (username)"; false = "First Last" in the rows, the chip and its Remove label
+//                   (the " - no login" / " (inactive)" tags stay; the search still matches the username). A user with no name still shows the username.
 //   disabled, rememberAs (page-state key: the last choice is remembered per user when `value` is not given)
 //   allowFreeText   (single mode) pick OR type: the last row of the list is `Use "<what you typed>" (not in the app)`.
 //                   Choosing it reports onChange(null, null) and onTextChange(text); choosing a person clears the text
@@ -20,12 +22,12 @@
 import React, { useEffect, useRef, useState } from 'react';
 import api from '../api/client';
 import { usePageState } from '../hooks/usePageState';
-import { userOptionLabel, sortUsersByName } from '../userOptions';
+import { userOptionLabel, userDisplayName, sortUsersByName } from '../userOptions';
 
 const NO_LOGIN = ' - no login';
-const labelOf = (u) => `${userOptionLabel(u)}${u.account_type === 'no_login' ? NO_LOGIN : ''}${u.inactive ? ' (inactive)' : ''}`;
+const labelOf = (u, showUsername = true) => `${showUsername ? userOptionLabel(u) : userDisplayName(u)}${u.account_type === 'no_login' ? NO_LOGIN : ''}${u.inactive ? ' (inactive)' : ''}`;
 
-export default function UserPicker({ mode = 'single', value, onChange, includeNoLogin = false, placeholder = 'Search people', label, disabled = false, rememberAs, allowFreeText = false, text, onTextChange }) {
+export default function UserPicker({ mode = 'single', value, onChange, includeNoLogin = false, placeholder = 'Search people', label, disabled = false, rememberAs, allowFreeText = false, text, onTextChange, showUsername = true }) {
     const multi = mode === 'multi';
     const [saved, setSaved] = usePageState(rememberAs || 'core.userPicker.unused', multi ? [] : null);
     const [local, setLocal] = useState(multi ? [] : null);   // used when the parent gives no `value` and no rememberAs
@@ -130,8 +132,8 @@ export default function UserPicker({ mode = 'single', value, onChange, includeNo
                     )}
                     {selectedIds.map((id) => (
                         <span key={id} style={{ display: 'inline-flex', alignItems: 'center', gap: '6px', padding: '3px 10px', borderRadius: '14px', backgroundColor: '#e7f1ff', color: '#0b4a8f', fontSize: '12px' }}>
-                            {chosen[id] ? labelOf(chosen[id]) : `User ${id}`}
-                            {!disabled && <button type="button" onClick={() => remove(id)} aria-label={`Remove ${chosen[id] ? userOptionLabel(chosen[id]) : id}`} style={{ border: 'none', background: 'transparent', cursor: 'pointer', color: '#0b4a8f', fontSize: '14px', lineHeight: 1 }}>×</button>}
+                            {chosen[id] ? labelOf(chosen[id], showUsername) : `User ${id}`}
+                            {!disabled && <button type="button" onClick={() => remove(id)} aria-label={`Remove ${chosen[id] ? (showUsername ? userOptionLabel(chosen[id]) : userDisplayName(chosen[id])) : id}`} style={{ border: 'none', background: 'transparent', cursor: 'pointer', color: '#0b4a8f', fontSize: '14px', lineHeight: 1 }}>×</button>}
                         </span>
                     ))}
                 </div>
@@ -149,7 +151,7 @@ export default function UserPicker({ mode = 'single', value, onChange, includeNo
                                 <li key={u.id} role="option" aria-selected={selectedIds.includes(u.id)}>
                                     <button type="button" onClick={() => pick(u)}
                                         style={{ display: 'block', width: '100%', textAlign: 'left', padding: '6px 8px', border: 'none', borderBottom: '1px solid #f1f3f5', cursor: 'pointer', backgroundColor: selectedIds.includes(u.id) ? '#e7f1ff' : 'transparent' }}>
-                                        {labelOf(u)}
+                                        {labelOf(u, showUsername)}
                                     </button>
                                 </li>
                             ))}

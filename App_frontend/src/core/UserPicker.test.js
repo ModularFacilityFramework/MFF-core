@@ -132,6 +132,21 @@ describe('GroupPicker and JobPositionPicker', () => {
     });
 });
 
+describe('showUsername', () => {
+    test('showUsername={false}: rows and chip show "First Last" only, no-login tag stays, search still matches the username', async () => {
+        const onChange = jest.fn();
+        render(<UserPicker includeNoLogin showUsername={false} onChange={onChange} />);
+        fireEvent.focus(screen.getByLabelText('Search people'));
+        const options = await screen.findAllByRole('option');
+        expect(options.map((o) => o.textContent)).toEqual(['Ann Adams', 'Ann Baker', 'Nora Nologin - no login', 'Zoe Young']);
+        fireEvent.change(screen.getByLabelText('Search people'), { target: { value: 'abaker' } });
+        fireEvent.click(await screen.findByText('Ann Baker'));
+        expect(onChange).toHaveBeenCalledWith(2, expect.objectContaining({ id: 2 }));
+        expect(await screen.findByLabelText('Remove Ann Baker')).toBeInTheDocument();
+        expect(screen.queryByText(/abaker/)).toBeNull();
+    });
+});
+
 describe('pick OR type (allowFreeText)', () => {
     test('UserPicker: typing offers `Use "x" (not in the app)`; choosing it reports (null, null) and the text, and shows a chip', async () => {
         const onChange = jest.fn();

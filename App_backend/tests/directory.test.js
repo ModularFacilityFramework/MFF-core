@@ -94,10 +94,52 @@ d('GET /directory (real SQL)', () => {
         const us = await request(app).get(`${API}/directory`).query({ search: '_' }).set(as('ann'));
         expect(us.body.users).toEqual([]);
     });
-    test('limit is capped', async () => {
+    test('a limit is honoured only when the caller asks for one', async () => {
         const res = await request(app).get(`${API}/directory`).query({ limit: 1 }).set(as('ann'));
         expect(res.body.users).toHaveLength(1);
         expect(res.body.groups).toHaveLength(1);
+    });
+    test('NO row cap: with 400 users and 150 groups every one is returned, A to Z, and a search finds a user whatever the letter', async () => {
+        const roleId = (await pool.query("SELECT id FROM setup_roles WHERE role = 'facility_user'"))[0].id;
+        const letters = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ';
+        try {
+            for (let i = 0; i < 400; i++) {
+                const first = `${letters[i % 26]}first${String(i).padStart(3, '0')}`;
+                const last = `${letters[(i * 7) % 26]}last`;
+                const nl = i % 10 === 0;
+                const r = await pool.query(
+                    'INSERT INTO setup_users (username, password_hash, first_name, last_name, email, status, account_type, registration_pending) VALUES (?, ?, ?, ?, ?, ?, ?, 0)',
+                    [`bulk_${i}`, 'x', first, last, `bulk_${i}@example.org`, 'active', nl ? 'no_login' : 'standard']);
+                await pool.query('INSERT INTO setup_user_roles (user_id, role_id) VALUES (?, ?)', [r.insertId, roleId]);
+            }
+            await pool.query('INSERT INTO setup_users (username, password_hash, first_name, last_name, email, status, account_type, registration_pending) VALUES (?, ?, ?, ?, ?, ?, ?, 0)', ['zed', 'x', 'Zed', 'Zimmerman', 'zed@example.org', 'active', 'standard']);
+            for (let g = 0; g < 150; g++) await pool.query('INSERT INTO setup_groups (group_name) VALUES (?)', [`Bulk group ${String(g).padStart(3, '0')}`]);
+
+            const all = await request(app).get(`${API}/directory`).query({ type: 'users', includeNoLogin: 1 }).set(as('ann'));
+            const bulk = all.body.users.filter((u) => u.username.startsWith('bulk_'));
+            expect(bulk).toHaveLength(400);                                   // login AND no-login, none left out
+            expect(all.body.users.length).toBeGreaterThan(400);
+            expect(all.body.users.map((u) => u.first_name[0]).filter((c) => c >= 'W').length).toBeGreaterThan(0);   // names after M are there
+            expect(all.body.users.some((u) => u.username === 'zed')).toBe(true);
+            const sorted = [...all.body.users].sort((a, b) => a.first_name.localeCompare(b.first_name));
+            expect(all.body.users[0].first_name).toBe(sorted[0].first_name);
+            expect(all.body.users[all.body.users.length - 1].first_name).toBe(sorted[sorted.length - 1].first_name);
+
+            const standardOnly = await request(app).get(`${API}/directory`).query({ type: 'users' }).set(as('ann'));
+            expect(standardOnly.body.users.filter((u) => u.username.startsWith('bulk_'))).toHaveLength(360);
+
+            const found = await request(app).get(`${API}/directory`).query({ type: 'users', search: 'Zimmerman' }).set(as('ann'));
+            expect(found.body.users.map((u) => u.username)).toEqual(['zed']);
+
+            const both = await request(app).get(`${API}/directory`).set(as('ann'));
+            expect(both.body.groups.filter((g) => g.label.startsWith('Bulk group'))).toHaveLength(150);
+            const groups = await request(app).get(`${API}/directory/groups`).set(as('ann'));
+            expect(groups.body.groups.filter((g) => g.label.startsWith('Bulk group'))).toHaveLength(150);
+        } finally {
+            await pool.query("DELETE ur FROM setup_user_roles ur JOIN setup_users u ON u.id = ur.user_id WHERE u.username LIKE 'bulk\\_%' OR u.username = 'zed'");
+            await pool.query("DELETE FROM setup_users WHERE username LIKE 'bulk\\_%' OR username = 'zed'");
+            await pool.query("DELETE FROM setup_groups WHERE group_name LIKE 'Bulk group %'");
+        }
     });
 
     test('no-login contacts only with includeNoLogin=1, and only the active ones', async () => {

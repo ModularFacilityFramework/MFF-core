@@ -7,6 +7,7 @@
 //     offers active no-login contacts (PIs, students who never log in). Self-registrations awaiting approval are never
 //     offered. type=users leaves the groups out. ids=... looks those users up whatever their status/type (so a stored
 //     value that was disabled since can still be shown; `inactive: true`), still never a pending registration.
+//     No row cap: with no `limit` every matching user/group is returned (A to Z); `limit=N` is honoured only if asked.
 //   GET /directory/groups          -> { groups: [{ id, label }] }                non-archived groups
 //   GET /directory/job-positions   -> { jobPositions: [{ id, name }] }
 const express = require('express');
@@ -17,7 +18,10 @@ const { listJobPositions } = require('../services/jobPositionsService');
 
 router.use((req, res, next) => { res.set('Cache-Control', 'no-store'); next(); });
 
-const MAX_LIMIT = 100;
+// No cap: a picker must offer EVERY person, A to Z. A caller may still ask for a smaller `limit` (a positive number);
+// with none given, everything is returned.
+const parseLimit = (v) => { const n = parseInt(v, 10); return Number.isInteger(n) && n > 0 ? n : null; };
+const limitSql = (n) => (n ? ` LIMIT ${n}` : '');
 
 function escapeLike(s) { return s.replace(/[\\%_]/g, (c) => `\\${c}`); }
 
@@ -27,13 +31,13 @@ const userRow = (u) => ({
     label: `${[u.first_name, u.last_name].filter(Boolean).join(' ').trim() || u.username} (${u.username})`
 });
 
-async function searchDirectory(db, { search = '', limit = 50, includeNoLogin = false, ids = null, groups = true } = {}) {
-    const n = Math.min(Math.max(parseInt(limit, 10) || 50, 1), MAX_LIMIT);
+async function searchDirectory(db, { search = '', limit = null, includeNoLogin = false, ids = null, groups = true } = {}) {
+    const n = parseLimit(limit);
     const term = String(search || '').trim().slice(0, 100);
     const like = `%${escapeLike(term)}%`;
     let users;
     if (Array.isArray(ids)) {
-        const clean = [...new Set(ids.map((i) => parseInt(i, 10)).filter((i) => Number.isInteger(i) && i > 0))].slice(0, 50);
+        const clean = [...new Set(ids.map((i) => parseInt(i, 10)).filter((i) => Number.isInteger(i) && i > 0))];
         users = clean.length === 0 ? [] : await db.query(
             `SELECT u.id, u.username, u.first_name, u.last_name, u.status, u.account_type FROM setup_users u
              WHERE u.registration_pending = 0 AND u.id IN (${clean.map(() => '?').join(',')})
@@ -46,7 +50,7 @@ async function searchDirectory(db, { search = '', limit = 50, includeNoLogin = f
             `SELECT u.id, u.username, u.first_name, u.last_name, u.status, u.account_type FROM setup_users u
              WHERE u.status = 'active' AND ${includeNoLogin ? "u.account_type IN ('standard','no_login')" : "u.account_type = 'standard'"}
                AND u.registration_pending = 0 ${userWhere}
-             ORDER BY u.first_name, u.last_name, u.username, u.id LIMIT ${n}`,
+             ORDER BY u.first_name, u.last_name, u.username, u.id${limitSql(n)}`,
             term ? [like, like, like, like] : []
         );
     }
@@ -55,11 +59,11 @@ async function searchDirectory(db, { search = '', limit = 50, includeNoLogin = f
     return out;
 }
 
-async function listGroupChoices(db, { search = '', limit = MAX_LIMIT } = {}) {
+async function listGroupChoices(db, { search = '', limit = null } = {}) {
     const term = String(search || '').trim();
     const rows = await db.query(
         `SELECT g.id, g.group_name FROM setup_groups g WHERE g.archived_at IS NULL ${term ? 'AND g.group_name LIKE ?' : ''}
-         ORDER BY g.group_name, g.id LIMIT ${Math.min(Math.max(parseInt(limit, 10) || MAX_LIMIT, 1), 1000)}`,
+         ORDER BY g.group_name, g.id${limitSql(parseLimit(limit))}`,
         term ? [`%${escapeLike(term)}%`] : []
     );
     return rows.map((g) => ({ id: Number(g.id), label: g.group_name }));
@@ -84,7 +88,7 @@ router.get('/', authenticateToken, async (req, res) => {
 
 router.get('/groups', authenticateToken, async (req, res) => {
     try {
-        res.json({ success: true, groups: await listGroupChoices(pool, { limit: 1000 }) });
+        res.json({ success: true, groups: await listGroupChoices(pool) });
     } catch (err) {
         console.error('Error listing groups for a picker:', err);
         res.status(500).json({ success: false, message: 'Failed to list groups' });

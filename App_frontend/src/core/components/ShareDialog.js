@@ -32,7 +32,7 @@ export default function ShareDialog({ title = 'Share', levels = DEFAULT_LEVELS, 
         const mine = ++seq.current;
         const t = setTimeout(async () => {
             try {
-                const res = await api.get('/directory', { params: { search: search.trim(), limit: 30 } });
+                const res = await api.get('/directory', { params: { search: search.trim() } });
                 if (mine === seq.current) setCandidates({ users: res.data.users || [], groups: res.data.groups || [] });
             } catch (_) { if (mine === seq.current) setCandidates({ users: [], groups: [] }); }
         }, search ? 250 : 0);

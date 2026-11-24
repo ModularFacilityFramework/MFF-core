@@ -59,7 +59,7 @@ export default function UserPicker({ mode = 'single', value, onChange, includeNo
         const mine = ++seq.current;
         const t = setTimeout(async () => {
             try {
-                const res = await api.get('/directory', { params: { search: search.trim(), limit: 50, type: 'users', includeNoLogin: includeNoLogin ? 1 : 0 } });
+                const res = await api.get('/directory', { params: { search: search.trim(), type: 'users', includeNoLogin: includeNoLogin ? 1 : 0 } });
                 if (mine !== seq.current) return;
                 setOptions(sortUsersByName(res.data.users || []));
                 setError('');

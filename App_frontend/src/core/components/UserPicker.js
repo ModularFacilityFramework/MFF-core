@@ -1,0 +1,137 @@
+// One person picker for every module (coreApi.ui.UserPicker): a searchable list, labelled "First Last (username)",
+// sorted by first then last name (core's userOptions.js), fed by GET /directory (any logged-in user may call it).
+//
+//   <coreApi.ui.UserPicker value={userId} onChange={(id, user) => ...} includeNoLogin />                    single
+//   <coreApi.ui.UserPicker mode="multi" value={[1, 2]} onChange={(ids, users) => ...} />                   several
+//
+// Props
+//   mode            'single' (default) | 'multi'
+//   value           user id (single) / array of ids (multi); null/'' = nobody
+//   onChange        (id | ids, user | users) => void; single: (null, null) when cleared
+//   includeNoLogin  also offer active no-login contacts (PIs, students who never log in); default false = accounts that can log in
+//   placeholder     text of the search box; label  optional text shown above
+//   disabled, rememberAs (page-state key: the last choice is remembered per user when `value` is not given)
+// Only active accounts are offered for a new choice; a stored value that was disabled since is still shown (marked
+// "inactive") so it is never silently dropped. Self-registrations awaiting approval never appear.
+import React, { useEffect, useRef, useState } from 'react';
+import api from '../api/client';
+import { usePageState } from '../hooks/usePageState';
+import { userOptionLabel, sortUsersByName } from '../userOptions';
+
+const NO_LOGIN = ' - no login';
+const labelOf = (u) => `${userOptionLabel(u)}${u.account_type === 'no_login' ? NO_LOGIN : ''}${u.inactive ? ' (inactive)' : ''}`;
+
+export default function UserPicker({ mode = 'single', value, onChange, includeNoLogin = false, placeholder = 'Search people', label, disabled = false, rememberAs }) {
+    const multi = mode === 'multi';
+    const [saved, setSaved] = usePageState(rememberAs || 'core.userPicker.unused', multi ? [] : null);
+    const [local, setLocal] = useState(multi ? [] : null);   // used when the parent gives no `value` and no rememberAs
+    const current = value !== undefined ? value : (rememberAs ? saved : local);
+    const selectedIds = (multi ? (Array.isArray(current) ? current : []) : (current === null || current === undefined || current === '' ? [] : [current])).map(Number).filter(Boolean);
+    const idsKey = selectedIds.join(',');
+
+    const [search, setSearch] = useState('');
+    const [open, setOpen] = useState(false);
+    const [options, setOptions] = useState([]);
+    const [chosen, setChosen] = useState({});
+    const [error, setError] = useState('');
+    const seq = useRef(0);
+    const onChangeRef = useRef(onChange);
+    onChangeRef.current = onChange;
+
+    // the choices, for the current search (debounced; a slow answer never overwrites a newer one)
+    useEffect(() => {
+        if (!open) return undefined;
+        const mine = ++seq.current;
+        const t = setTimeout(async () => {
+            try {
+                const res = await api.get('/directory', { params: { search: search.trim(), limit: 50, type: 'users', includeNoLogin: includeNoLogin ? 1 : 0 } });
+                if (mine !== seq.current) return;
+                setOptions(sortUsersByName(res.data.users || []));
+                setError('');
+            } catch (_) {
+                if (mine === seq.current) { setOptions([]); setError('Could not load people.'); }
+            }
+        }, search ? 250 : 0);
+        return () => clearTimeout(t);
+    }, [open, search, includeNoLogin]);
+
+    // the labels of what is selected (looked up by id: a stored value may be outside the current search, or disabled since)
+    useEffect(() => {
+        const missing = selectedIds.filter((id) => !chosen[id]);
+        if (missing.length === 0) return undefined;
+        let cancelled = false;
+        (async () => {
+            try {
+                const res = await api.get('/directory', { params: { ids: missing.join(',') } });
+                if (cancelled) return;
+                const map = {};
+                (res.data.users || []).forEach((u) => { map[u.id] = u; });
+                setChosen((c) => ({ ...c, ...map }));
+            } catch (_) { /* the id is shown as "User <id>" until it can be read */ }
+        })();
+        return () => { cancelled = true; };
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [idsKey]);
+
+    const commit = (ids, users) => {
+        if (rememberAs) setSaved(multi ? ids : (ids[0] ?? null));
+        else setLocal(multi ? ids : (ids[0] ?? null));
+        if (onChangeRef.current) onChangeRef.current(multi ? ids : (ids[0] ?? null), multi ? users : (users[0] ?? null));
+    };
+    const pick = (user) => {
+        setChosen((c) => ({ ...c, [user.id]: user }));
+        if (multi) {
+            const has = selectedIds.includes(user.id);
+            const ids = has ? selectedIds.filter((i) => i !== user.id) : [...selectedIds, user.id];
+            commit(ids, ids.map((i) => (i === user.id ? user : chosen[i])).filter(Boolean));
+        } else {
+            commit([user.id], [user]);
+            setOpen(false);
+            setSearch('');
+        }
+    };
+    const remove = (id) => {
+        const ids = selectedIds.filter((i) => i !== id);
+        commit(ids, ids.map((i) => chosen[i]).filter(Boolean));
+    };
+
+    return (
+        <div style={{ maxWidth: '420px' }} data-testid="user-picker">
+            {label && <div style={{ fontSize: '13px', marginBottom: '4px' }}>{label}</div>}
+            {selectedIds.length > 0 && (
+                <div style={{ display: 'flex', flexWrap: 'wrap', gap: '6px', marginBottom: '6px' }} aria-label="Chosen people">
+                    {selectedIds.map((id) => (
+                        <span key={id} style={{ display: 'inline-flex', alignItems: 'center', gap: '6px', padding: '3px 10px', borderRadius: '14px', backgroundColor: '#e7f1ff', color: '#0b4a8f', fontSize: '12px' }}>
+                            {chosen[id] ? labelOf(chosen[id]) : `User ${id}`}
+                            {!disabled && <button type="button" onClick={() => remove(id)} aria-label={`Remove ${chosen[id] ? userOptionLabel(chosen[id]) : id}`} style={{ border: 'none', background: 'transparent', cursor: 'pointer', color: '#0b4a8f', fontSize: '14px', lineHeight: 1 }}>×</button>}
+                        </span>
+                    ))}
+                </div>
+            )}
+            {!disabled && (multi || selectedIds.length === 0 || open) && (
+                <div>
+                    <input type="search" value={search} placeholder={placeholder} aria-label={label || placeholder}
+                        onFocus={() => setOpen(true)} onChange={(e) => { setSearch(e.target.value); setOpen(true); }}
+                        style={{ width: '100%', padding: '6px', boxSizing: 'border-box' }} />
+                    {open && (
+                        <ul role="listbox" style={{ listStyle: 'none', margin: '2px 0 0', padding: 0, maxHeight: '220px', overflow: 'auto', border: '1px solid #ced4da', borderRadius: '4px', backgroundColor: 'white' }}>
+                            {error && <li role="alert" style={{ padding: '6px 8px', color: '#dc3545', fontSize: '13px' }}>{error}</li>}
+                            {!error && options.length === 0 && <li style={{ padding: '6px 8px', color: '#6c757d', fontSize: '13px' }}>No match.</li>}
+                            {options.map((u) => (
+                                <li key={u.id} role="option" aria-selected={selectedIds.includes(u.id)}>
+                                    <button type="button" onClick={() => pick(u)}
+                                        style={{ display: 'block', width: '100%', textAlign: 'left', padding: '6px 8px', border: 'none', borderBottom: '1px solid #f1f3f5', cursor: 'pointer', backgroundColor: selectedIds.includes(u.id) ? '#e7f1ff' : 'transparent' }}>
+                                        {labelOf(u)}
+                                    </button>
+                                </li>
+                            ))}
+                        </ul>
+                    )}
+                </div>
+            )}
+            {!disabled && !multi && selectedIds.length > 0 && !open && (
+                <button type="button" onClick={() => setOpen(true)} style={{ padding: '3px 10px', border: '1px solid #ced4da', backgroundColor: 'white', borderRadius: '4px', cursor: 'pointer', fontSize: '12px' }}>Change</button>
+            )}
+        </div>
+    );
+}

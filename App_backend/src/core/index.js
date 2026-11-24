@@ -207,6 +207,8 @@ loadModules(app, {
     listGroupPis: () => require('./services/groupPisService').listGroupPis(pool),
     // Every group, archived ones included and marked: [{ id, group_name, archived_at }] (archived_at null = active)
     listGroups: () => require('./services/groupsService').listGroups(pool),
+    // Every job position a user can hold, in the order core shows them: [{ id, name }] (a user has one, or none: job_position_id)
+    listJobPositions: () => require('./services/jobPositionsService').listJobPositions(pool),
     // The modules this user may use right now (module access applied): [{ id, label, version }]. For a module that
     // wants to know, on the server, whether another module's item can be opened by this user.
     getModulesForUser: async (user) => (await moduleAccess.filterModulesFor(user, getModules()))

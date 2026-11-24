@@ -16,6 +16,9 @@ import { loadModules } from './moduleLoader';
 import { registerProjectsProvider } from './projectsProvider';
 import ProjectPicker from './components/ProjectPicker';
 import ShareDialog from './components/ShareDialog';
+import UserPicker from './components/UserPicker';
+import GroupPicker from './components/GroupPicker';
+import JobPositionPicker from './components/JobPositionPicker';
 import DrillDownPie from './components/charts/DrillDownPie';
 import { fetchSlices, normalizeSlices } from './components/charts/chartData';
 import styles from './styles/AppLayout.module.css';
@@ -46,7 +49,7 @@ loadModules({
     // Projects: the owner module (Science) registers its provider; every module picks projects through the one shared
     // ProjectPicker (see projectsProvider.js, components/ProjectPicker.js). ShareDialog is the reusable share-with-people/groups dialog.
     registerProjectsProvider,
-    ui: { ProjectPicker, ShareDialog },
+    ui: { ProjectPicker, ShareDialog, UserPicker, GroupPicker, JobPositionPicker },
     // The one shared drill-down pie + its data helpers (a module uses these, never its own copy)
     DrillDownPie, fetchSlices, normalizeSlices,
     getAllRoles: () => apiGet('/files/available-roles').then((res) => res.data.roles),

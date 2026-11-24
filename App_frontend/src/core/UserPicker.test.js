@@ -131,3 +131,92 @@ describe('GroupPicker and JobPositionPicker', () => {
         expect(onChange).toHaveBeenCalledWith(3, { id: 3, name: 'PI' });
     });
 });
+
+describe('pick OR type (allowFreeText)', () => {
+    test('UserPicker: typing offers `Use "x" (not in the app)`; choosing it reports (null, null) and the text, and shows a chip', async () => {
+        const onChange = jest.fn();
+        const onTextChange = jest.fn();
+        render(<UserPicker allowFreeText onChange={onChange} onTextChange={onTextChange} />);
+        const box = screen.getByLabelText('Search people');
+        fireEvent.focus(box);
+        fireEvent.change(box, { target: { value: 'Dr Visitor' } });
+        fireEvent.click(await screen.findByText('Use "Dr Visitor" (not in the app)'));
+        expect(onChange).toHaveBeenLastCalledWith(null, null);
+        expect(onTextChange).toHaveBeenLastCalledWith('Dr Visitor');
+        expect(within(screen.getByLabelText('Chosen people')).getByText(/Dr Visitor \(not in the app\)/)).toBeInTheDocument();
+    });
+    test('UserPicker: no free-text row unless allowFreeText', async () => {
+        render(<UserPicker onChange={() => {}} />);
+        const box = screen.getByLabelText('Search people');
+        fireEvent.focus(box);
+        fireEvent.change(box, { target: { value: 'Dr Visitor' } });
+        await waitFor(() => expect(screen.getByText('No match.')).toBeInTheDocument());
+        expect(screen.queryByText(/not in the app/)).toBeNull();
+    });
+    test('UserPicker: a controlled `text` is shown when no id is set; picking a person clears the text', async () => {
+        const onChange = jest.fn();
+        const onTextChange = jest.fn();
+        render(<UserPicker allowFreeText text="Dr Visitor" value={null} onChange={onChange} onTextChange={onTextChange} />);
+        expect(within(screen.getByLabelText('Chosen people')).getByText(/Dr Visitor/)).toBeInTheDocument();
+        fireEvent.click(screen.getByText('Change'));
+        fireEvent.click(await screen.findByText('Ann Adams (aadams)'));
+        expect(onChange).toHaveBeenCalledWith(1, expect.objectContaining({ id: 1 }));
+        expect(onTextChange).toHaveBeenCalledWith('');
+    });
+    test('UserPicker: switching from a picked person to typed text reports (null, null)', async () => {
+        const onChange = jest.fn();
+        render(<UserPicker allowFreeText value={1} onChange={onChange} onTextChange={() => {}} />);
+        fireEvent.click(await screen.findByText('Change'));
+        const box = screen.getByLabelText('Search people');
+        fireEvent.change(box, { target: { value: 'Someone Else' } });
+        fireEvent.click(await screen.findByText('Use "Someone Else" (not in the app)'));
+        expect(onChange).toHaveBeenLastCalledWith(null, null);
+    });
+    test('UserPicker: with rememberAs the typed name is remembered and comes back', async () => {
+        const ui = <UserPicker allowFreeText rememberAs="cryoem.proposal.applicant" onChange={() => {}} />;
+        let view = render(ui);
+        const box = screen.getByLabelText('Search people');
+        fireEvent.focus(box);
+        fireEvent.change(box, { target: { value: 'Dr Visitor' } });
+        fireEvent.click(await screen.findByText('Use "Dr Visitor" (not in the app)'));
+        view.unmount(); view = render(ui);
+        expect(within(await screen.findByLabelText('Chosen people')).getByText(/Dr Visitor \(not in the app\)/)).toBeInTheDocument();
+        view.unmount(); __resetPageStateForTests();
+        api.get.mockImplementation(async (url) => (url === '/page-state' ? { data: { state: { 'cryoem.proposal.applicant.text': 'Dr Visitor' } } } : { data: { users: [] } }));
+        render(ui);
+        expect(within(await screen.findByLabelText('Chosen people')).getByText(/Dr Visitor/)).toBeInTheDocument();
+    });
+    test('GroupPicker: "Other (type a name)" shows a text box; typing reports the text; picking a group clears it', async () => {
+        const onChange = jest.fn();
+        const onTextChange = jest.fn();
+        render(<GroupPicker allowFreeText onChange={onChange} onTextChange={onTextChange} />);
+        await screen.findByRole('option', { name: 'Smith lab' });
+        fireEvent.change(screen.getByLabelText('Group'), { target: { value: '__other__' } });
+        const box = screen.getByLabelText('Group (typed name)');
+        fireEvent.change(box, { target: { value: 'Visitors lab' } });
+        expect(onTextChange).toHaveBeenLastCalledWith('Visitors lab');
+        expect(box).toHaveValue('Visitors lab');
+        fireEvent.change(screen.getByLabelText('Group'), { target: { value: '6' } });
+        expect(onChange).toHaveBeenLastCalledWith(6, { id: 6, label: 'Jones lab' });
+        expect(onTextChange).toHaveBeenLastCalledWith('');
+        expect(screen.queryByLabelText('Group (typed name)')).toBeNull();
+    });
+    test('GroupPicker: a given `text` with no id opens on "Other" with the text shown; no Other option without allowFreeText', async () => {
+        const { unmount } = render(<GroupPicker allowFreeText text="Visitors lab" onChange={() => {}} onTextChange={() => {}} />);
+        await screen.findByRole('option', { name: 'Smith lab' });
+        expect(screen.getByLabelText('Group')).toHaveValue('__other__');
+        expect(screen.getByLabelText('Group (typed name)')).toHaveValue('Visitors lab');
+        unmount();
+        render(<GroupPicker onChange={() => {}} />);
+        await screen.findByRole('option', { name: 'Smith lab' });
+        expect(screen.queryByRole('option', { name: /Other/ })).toBeNull();
+    });
+    test('JobPositionPicker: choosing Other after a core position reports (null, null) and shows the text box', async () => {
+        const onChange = jest.fn();
+        render(<JobPositionPicker allowFreeText value={3} onChange={onChange} onTextChange={() => {}} />);
+        await screen.findByRole('option', { name: 'PI' });
+        fireEvent.change(screen.getByLabelText('Job position'), { target: { value: '__other__' } });
+        expect(onChange).toHaveBeenLastCalledWith(null, null);
+    });
+});
+

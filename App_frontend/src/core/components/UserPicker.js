@@ -11,6 +11,10 @@
 //   includeNoLogin  also offer active no-login contacts (PIs, students who never log in); default false = accounts that can log in
 //   placeholder     text of the search box; label  optional text shown above
 //   disabled, rememberAs (page-state key: the last choice is remembered per user when `value` is not given)
+//   allowFreeText   (single mode) pick OR type: the last row of the list is `Use "<what you typed>" (not in the app)`.
+//                   Choosing it reports onChange(null, null) and onTextChange(text); choosing a person clears the text
+//                   (onTextChange('')). `text` is the typed name (controlled; remembered under `${rememberAs}.text`
+//                   when rememberAs is used and `text` is not given). The text has no id and is never validated.
 // Only active accounts are offered for a new choice; a stored value that was disabled since is still shown (marked
 // "inactive") so it is never silently dropped. Self-registrations awaiting approval never appear.
 import React, { useEffect, useRef, useState } from 'react';
@@ -21,13 +25,22 @@ import { userOptionLabel, sortUsersByName } from '../userOptions';
 const NO_LOGIN = ' - no login';
 const labelOf = (u) => `${userOptionLabel(u)}${u.account_type === 'no_login' ? NO_LOGIN : ''}${u.inactive ? ' (inactive)' : ''}`;
 
-export default function UserPicker({ mode = 'single', value, onChange, includeNoLogin = false, placeholder = 'Search people', label, disabled = false, rememberAs }) {
+export default function UserPicker({ mode = 'single', value, onChange, includeNoLogin = false, placeholder = 'Search people', label, disabled = false, rememberAs, allowFreeText = false, text, onTextChange }) {
     const multi = mode === 'multi';
     const [saved, setSaved] = usePageState(rememberAs || 'core.userPicker.unused', multi ? [] : null);
     const [local, setLocal] = useState(multi ? [] : null);   // used when the parent gives no `value` and no rememberAs
     const current = value !== undefined ? value : (rememberAs ? saved : local);
     const selectedIds = (multi ? (Array.isArray(current) ? current : []) : (current === null || current === undefined || current === '' ? [] : [current])).map(Number).filter(Boolean);
     const idsKey = selectedIds.join(',');
+
+    const freeText = allowFreeText && !multi;
+    const [savedText, setSavedText] = usePageState(rememberAs ? `${rememberAs}.text` : 'core.userPicker.unusedText', '');
+    const [localText, setLocalText] = useState('');
+    const typedText = !freeText ? '' : (text !== undefined ? text : (rememberAs ? savedText : localText));
+    const setTyped = (t) => {
+        if (text === undefined) { if (rememberAs) setSavedText(t); else setLocalText(t); }
+        if (onTextChange) onTextChange(t);
+    };
 
     const [search, setSearch] = useState('');
     const [open, setOpen] = useState(false);
@@ -78,7 +91,16 @@ export default function UserPicker({ mode = 'single', value, onChange, includeNo
         else setLocal(multi ? ids : (ids[0] ?? null));
         if (onChangeRef.current) onChangeRef.current(multi ? ids : (ids[0] ?? null), multi ? users : (users[0] ?? null));
     };
+    const useTyped = () => {
+        const t = search.trim();
+        if (!t) return;
+        commit([], []);
+        setTyped(t);
+        setOpen(false);
+        setSearch('');
+    };
     const pick = (user) => {
+        if (typedText) setTyped('');
         setChosen((c) => ({ ...c, [user.id]: user }));
         if (multi) {
             const has = selectedIds.includes(user.id);
@@ -98,8 +120,14 @@ export default function UserPicker({ mode = 'single', value, onChange, includeNo
     return (
         <div style={{ maxWidth: '420px' }} data-testid="user-picker">
             {label && <div style={{ fontSize: '13px', marginBottom: '4px' }}>{label}</div>}
-            {selectedIds.length > 0 && (
+            {(selectedIds.length > 0 || !!typedText) && (
                 <div style={{ display: 'flex', flexWrap: 'wrap', gap: '6px', marginBottom: '6px' }} aria-label="Chosen people">
+                    {typedText && selectedIds.length === 0 && (
+                        <span style={{ display: 'inline-flex', alignItems: 'center', gap: '6px', padding: '3px 10px', borderRadius: '14px', backgroundColor: '#fff3cd', color: '#856404', fontSize: '12px' }}>
+                            {typedText} (not in the app)
+                            {!disabled && <button type="button" onClick={() => setTyped('')} aria-label={`Remove ${typedText}`} style={{ border: 'none', background: 'transparent', cursor: 'pointer', color: '#856404', fontSize: '14px', lineHeight: 1 }}>×</button>}
+                        </span>
+                    )}
                     {selectedIds.map((id) => (
                         <span key={id} style={{ display: 'inline-flex', alignItems: 'center', gap: '6px', padding: '3px 10px', borderRadius: '14px', backgroundColor: '#e7f1ff', color: '#0b4a8f', fontSize: '12px' }}>
                             {chosen[id] ? labelOf(chosen[id]) : `User ${id}`}
@@ -108,7 +136,7 @@ export default function UserPicker({ mode = 'single', value, onChange, includeNo
                     ))}
                 </div>
             )}
-            {!disabled && (multi || selectedIds.length === 0 || open) && (
+            {!disabled && (multi || (selectedIds.length === 0 && !typedText) || open) && (
                 <div>
                     <input type="search" value={search} placeholder={placeholder} aria-label={label || placeholder}
                         onFocus={() => setOpen(true)} onChange={(e) => { setSearch(e.target.value); setOpen(true); }}
@@ -116,7 +144,7 @@ export default function UserPicker({ mode = 'single', value, onChange, includeNo
                     {open && (
                         <ul role="listbox" style={{ listStyle: 'none', margin: '2px 0 0', padding: 0, maxHeight: '220px', overflow: 'auto', border: '1px solid #ced4da', borderRadius: '4px', backgroundColor: 'white' }}>
                             {error && <li role="alert" style={{ padding: '6px 8px', color: '#dc3545', fontSize: '13px' }}>{error}</li>}
-                            {!error && options.length === 0 && <li style={{ padding: '6px 8px', color: '#6c757d', fontSize: '13px' }}>No match.</li>}
+                            {!error && options.length === 0 && !(freeText && search.trim()) && <li style={{ padding: '6px 8px', color: '#6c757d', fontSize: '13px' }}>No match.</li>}
                             {options.map((u) => (
                                 <li key={u.id} role="option" aria-selected={selectedIds.includes(u.id)}>
                                     <button type="button" onClick={() => pick(u)}
@@ -125,11 +153,19 @@ export default function UserPicker({ mode = 'single', value, onChange, includeNo
                                     </button>
                                 </li>
                             ))}
+                            {freeText && search.trim() && (
+                                <li role="option" aria-selected={false}>
+                                    <button type="button" onClick={useTyped}
+                                        style={{ display: 'block', width: '100%', textAlign: 'left', padding: '6px 8px', border: 'none', cursor: 'pointer', backgroundColor: '#fff8e1' }}>
+                                        {`Use "${search.trim()}" (not in the app)`}
+                                    </button>
+                                </li>
+                            )}
                         </ul>
                     )}
                 </div>
             )}
-            {!disabled && !multi && selectedIds.length > 0 && !open && (
+            {!disabled && !multi && (selectedIds.length > 0 || !!typedText) && !open && (
                 <button type="button" onClick={() => setOpen(true)} style={{ padding: '3px 10px', border: '1px solid #ced4da', backgroundColor: 'white', borderRadius: '4px', cursor: 'pointer', fontSize: '12px' }}>Change</button>
             )}
         </div>

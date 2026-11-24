@@ -8,7 +8,7 @@ const path = require('path');
 const { spawnSync } = require('child_process');
 
 const CACHE_TTL_MS = 10 * 60 * 1000;
-const cache = new Map(); // id -> { fetchedAt, requires, error }
+const cache = new Map(); // repo name -> { fetchedAt, requires, error } (keyed by repo: two repos may declare the same module id)
 
 // Same "core is implicit, never declared" reasoning as moduleLoader.js's
 // 'example' sentinel check - "core" can never be a real registry/getModules()
@@ -67,7 +67,7 @@ function fetchRemoteManifest(repoUrl, { timeoutMs = 15000 } = {}) {
 // cadence as a success, so a broken/renamed repo doesn't get retried faster
 // than a working one just because it errors.
 function getRequirementsFor({ id, repo }, { forceRefresh = false } = {}) {
-    const cached = cache.get(id);
+    const cached = cache.get(repo);
     if (!forceRefresh && cached && (Date.now() - cached.fetchedAt) < CACHE_TTL_MS) {
         return cached;
     }
@@ -83,7 +83,7 @@ function getRequirementsFor({ id, repo }, { forceRefresh = false } = {}) {
         // this couldn't be verified, distinct from a real, confirmed [].
         entry = { fetchedAt: Date.now(), requires: null, error: err.message };
     }
-    cache.set(id, entry);
+    cache.set(repo, entry);
     return entry;
 }
 

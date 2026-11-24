@@ -101,7 +101,8 @@ function finalizeMessage() {
     return ' The frontend is now being rebuilt and the backend restarted automatically - this page reloads when it is done.';
 }
 
-// GET /modules-management/available - registry entries not yet installed.
+// GET /modules-management/available - every org repo with a module.manifest.json whose module id is not yet installed
+// (no name filter; repos sharing an id are all listed, flagged duplicateId). skippedRepos = repos without a usable manifest.
 // "Not yet installed" means not yet registered (not in getModules()) - that's
 // not the same as "no folder exists for it". Install's own git-clone step is
 // the very first thing it does, so a module that failed partway through
@@ -113,7 +114,7 @@ function finalizeMessage() {
 // Update instead of Install for exactly that stuck state.
 router.get('/available', ...staffOnly, async (req, res) => {
     try {
-        const { modules: registry, error: discoveryError } = await discoverModules();
+        const { modules: registry, skipped, reposSeen, error: discoveryError } = await discoverModules();
         const installedIds = new Set(getModules().map((m) => m.id));
         const available = registry
             .filter((m) => !installedIds.has(m.id))
@@ -135,7 +136,7 @@ router.get('/available', ...staffOnly, async (req, res) => {
         // no GITHUB_TOKEN) - the list served is whatever was last cached (maybe
         // empty), and the frontend needs to know it may be stale/incomplete
         // rather than assume it's a genuinely empty "nothing available".
-        res.json({ success: true, available, discoveryError });
+        res.json({ success: true, available, discoveryError, skippedRepos: skipped || [], reposSeen: reposSeen || [] });
     } catch (err) {
         res.status(500).json({ success: false, message: 'Failed to discover available modules', error: err.message });
     }
@@ -278,7 +279,23 @@ router.post('/:id/install', ...staffOnly, async (req, res) => {
         if (discoveryError) {
             return res.status(500).json({ success: false, message: `Failed to discover modules from GitHub: ${discoveryError}` });
         }
-        entry = modules.find((m) => m.id === id);
+        // Install targets the repo the admin clicked (body.repo), never "the first match by id": two repos may declare
+        // the same module id. Without body.repo the id must be declared by exactly one repo.
+        const sameId = modules.filter((m) => m.id === id);
+        const wantedRepo = req.body && typeof req.body.repo === 'string' ? req.body.repo : '';
+        if (wantedRepo) {
+            entry = sameId.find((m) => m.repo === wantedRepo);
+            if (!entry) {
+                return res.status(404).json({ success: false, message: `Repo '${wantedRepo}' on GitHub does not declare module id '${id}' (or has no module.manifest.json)` });
+            }
+        } else if (sameId.length > 1) {
+            return res.status(409).json({
+                success: false,
+                message: `More than one repo declares module id '${id}': ${sameId.map((m) => m.repo).join(', ')}. Say which repo to install.`
+            });
+        } else {
+            entry = sameId[0];
+        }
     } catch (err) {
         return res.status(500).json({ success: false, message: `Failed to discover modules from GitHub: ${err.message}` });
     }

@@ -368,6 +368,7 @@ function PreferencesTab({ userData, accessiblePages = {} }) {
     const CANT_REACH = "Can't reach the server \u2014 retrying\u2026";
     const [modulesLoading, setModulesLoading] = useState(false);
     const [availableModules, setAvailableModules] = useState([]);
+    const [skippedRepos, setSkippedRepos] = useState([]);
     const [availableLoading, setAvailableLoading] = useState(false);
     const [discoveryError, setDiscoveryError] = useState('');
     const [moduleActionError, setModuleActionError] = useState('');
@@ -649,6 +650,7 @@ function PreferencesTab({ userData, accessiblePages = {} }) {
         api.get('/modules-management/available')
             .then(res => {
                 setAvailableModules(res.data?.available || []);
+                setSkippedRepos(res.data?.skippedRepos || []);
                 setDiscoveryError(res.data?.discoveryError || '');
             })
             .catch(err => setModuleActionError(err.response?.data?.message || err.message))
@@ -674,13 +676,13 @@ function PreferencesTab({ userData, accessiblePages = {} }) {
     // output the backend already had.
     const formatActionError = (err) => errorMessage(err);
 
-    const handleModuleInstall = async (moduleId) => {
+    const handleModuleInstall = async (moduleId, repo) => {
         setModuleActionBusy(moduleId);
         setModuleActionError('');
         setModuleActionMessage('');
         setModuleActionCommand('');
         try {
-            const res = await api.post(`/modules-management/${moduleId}/install`);
+            const res = await api.post(`/modules-management/${moduleId}/install`, repo ? { repo } : {});
             setModuleActionMessage(res.data?.message || `Installed '${moduleId}'.`);
             setModuleActionCommand(res.data?.command || '');
             startModuleJobPolling(res.data?.job);
@@ -1284,8 +1286,17 @@ function PreferencesTab({ userData, accessiblePages = {} }) {
                                 </thead>
                                 <tbody>
                                     {availableModules.map(mod => (
-                                        <tr key={mod.id}>
-                                            <td style={{ padding: '12px', borderBottom: '1px solid #eee' }}>{mod.label}</td>
+                                        <tr key={mod.repo || mod.id}>
+                                            <td style={{ padding: '12px', borderBottom: '1px solid #eee' }}>
+                                                {mod.label}
+                                                {mod.repo && <div style={{ fontSize: '11px', color: '#888' }}>repo: {mod.repo}</div>}
+                                                {mod.duplicateId && (
+                                                    <span style={{ display: 'inline-block', marginTop: '2px', padding: '1px 6px', borderRadius: '3px', fontSize: '11px', backgroundColor: '#fff3cd', color: '#856404' }}
+                                                        title="More than one repo in the org declares this module id; only one can be installed (they share one folder)">
+                                                        duplicate id
+                                                    </span>
+                                                )}
+                                            </td>
                                             <td style={{ padding: '12px', borderBottom: '1px solid #eee', color: '#666' }}>{mod.id}</td>
                                             <td style={{ padding: '12px', borderBottom: '1px solid #eee', color: !mod.alreadyCloned ? '#999' : mod.pendingRestart ? '#856404' : '#c0392b' }}>
                                                 {!mod.alreadyCloned ? 'Not installed' : mod.pendingRestart ? 'Cloned & provisioned — restart backend to register' : 'Cloned, not registered'}
@@ -1337,7 +1348,7 @@ function PreferencesTab({ userData, accessiblePages = {} }) {
                                                     </>
                                                 ) : (
                                                     <button
-                                                        onClick={() => handleModuleInstall(mod.id)}
+                                                        onClick={() => handleModuleInstall(mod.id, mod.repo)}
                                                         disabled={moduleJobWaiting || moduleActionBusy === mod.id || hasUnmetRequirements(mod)}
                                                         style={{ padding: '4px 10px', backgroundColor: '#28a745', color: 'white', border: 'none', borderRadius: '4px', cursor: 'pointer', fontSize: '12px' }}
                                                         title={
@@ -1354,6 +1365,11 @@ function PreferencesTab({ userData, accessiblePages = {} }) {
                                     ))}
                                 </tbody>
                             </table>
+                        </div>
+                    )}
+                    {skippedRepos.length > 0 && (
+                        <div style={{ marginTop: '8px', fontSize: '12px', color: '#666' }}>
+                            Other repos in the organisation (no usable module.manifest.json on the default branch): {skippedRepos.map((r) => r.repo).join(', ')}
                         </div>
                     )}
                 </div>

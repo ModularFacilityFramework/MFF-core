@@ -11,6 +11,7 @@ const { getModules } = require('./services/moduleRegistry');
 const { loadModules, getDeclaredPagesLive } = require('./services/moduleLoader');
 const { createProjectsService } = require('./services/projectsService');
 const { createProjectsRouter } = require('./routes/projectsRoutes');
+const { createDocsService } = require('./services/docsService');
 const { createModuleUpgradeService } = require('./services/moduleUpgrade');
 const { authenticateToken, authenticateTokenFromHeaderOrQuery, authenticateTokenOptional, checkRole, loadUserFromToken, loadUserById } = require('./middleware/auth');
 const { filterModulesFor, allowedPagesFor, canActFor } = require('./services/moduleAccessService');
@@ -227,6 +228,8 @@ loadModules(app, {
     toChartSlices: require('./utils/chartData').toChartSlices,
     chartResponse: require('./utils/chartData').chartResponse,
     getUserWorkspacePath: (user) => getUserWorkspacePath(pool, user),
+    // Read-only shared documentation (services/docsService.js): available() / list() / read(name). Never a path.
+    docs: createDocsService({ logger: require('./services/logger').getLogger('docs') }),
     callModule,
     // Internal (stripped by moduleLoader.js, never reaches a module): the background identity service. A module only
     // gets callModuleAsUser / getUserWorkspacePathForUserId bound to its own id. See services/moduleBackground.js.

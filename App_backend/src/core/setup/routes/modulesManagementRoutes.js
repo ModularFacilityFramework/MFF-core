@@ -22,6 +22,7 @@ const { modulesDir } = require('../../services/moduleLoader');
 const { getModules } = require('../../services/moduleRegistry');
 const { ensureModuleDatabase, backupModuleDatabase, resetModuleDatabase, backupsDir, readModuleDbCredentials } = require('../../services/moduleDatabaseProvisioner');
 const updateAll = require('../../services/moduleUpdateAll');
+const { getModuleHealth } = require('../../services/moduleHealth');
 const { ensureModuleConfig } = require('../../services/moduleConfigService');
 const { getFinalizeJob, sourceNewerThanBuild } = require('../../services/moduleFinalizeJob');
 const moduleAccess = require('../../services/moduleAccessService');
@@ -156,11 +157,48 @@ router.get('/job', ...staffOnly, (req, res) => {
 //      updated, git pull each (npm ci only when package.json / the lockfile changed), schema sync + config check for each
 //      in dependency order, then ONE frontend build and ONE backend restart if anything changed. A module that fails is
 //      reported and the others carry on. State: GET /job (the same .module-job.json as a single Update).
+// Every installed module folder: the loaded ones, and those that were installed (they have their database credentials,
+// or a recorded failure) but are NOT loaded - a module whose update failed can drop out of the registry at the next
+// restart, and must still be offered a retry.
 function installedModulesForUpdate() {
-    return getModules()
+    const out = getModules()
         .filter((m) => MODULE_ID_PATTERN.test(m.id) && fs.existsSync(path.join(modulesDir(), m.id, '.git')))
-        .map((m) => ({ id: m.id, label: m.label, version: m.version, requires: m.requires || [] }));
+        .map((m) => ({ id: m.id, label: m.label, version: m.version, requires: m.requires || [], registered: true }));
+    const known = new Set(out.map((m) => m.id));
+    let folders = [];
+    try { folders = fs.readdirSync(modulesDir(), { withFileTypes: true }); } catch (_) { /* no frontend folder */ }
+    for (const entry of folders) {
+        const id = entry.name;
+        const dir = path.join(modulesDir(), id);
+        if (!entry.isDirectory() || known.has(id) || !MODULE_ID_PATTERN.test(id) || !fs.existsSync(path.join(dir, '.git'))) continue;
+        let manifest;
+        try { manifest = JSON.parse(fs.readFileSync(path.join(dir, 'module.manifest.json'), 'utf8')); } catch (_) { continue; }
+        if (!readModuleDbCredentials(id) && !getModuleHealth().hasRecordedFailure(id)) continue;
+        let requires = [];
+        try { requires = normalizeRequires(manifest.requires, { selfId: id }); } catch (_) { /* reported by the update itself */ }
+        out.push({ id, label: manifest.label || id, version: manifest.version || null, requires, registered: false });
+    }
+    return out;
 }
+
+const reasonsOf = (id) => getModuleHealth().reasons(id);
+
+function checkAllUpdates(mods) {
+    return updateAll.checkUpdates({ modules: mods, moduleDirOf: (id) => path.join(modulesDir(), id), reasonsOf });
+}
+
+// GET /modules-management/health - installed modules whose last update is NOT finished (no network access):
+// { modules: [{ id, label, registered, reasons: [{ code: 'failed'|'deps'|'build'|'loaded', message }] }] }
+router.get('/health', ...staffOnly, (req, res) => {
+    try {
+        const modules = installedModulesForUpdate()
+            .map((m) => ({ id: m.id, label: m.label || m.id, registered: m.registered, reasons: reasonsOf(m.id) }))
+            .filter((m) => m.reasons.length > 0);
+        res.json({ success: true, modules });
+    } catch (err) {
+        res.status(500).json({ success: false, message: 'Could not check the state of the installed modules', error: err.message });
+    }
+});
 
 function updateAllDeps() {
     const dirOf = (id) => path.join(modulesDir(), id);
@@ -192,7 +230,7 @@ function updateAllDeps() {
             }
             return { before, after, depsChanged };
         },
-        installDeps: async (id) => { npmInstallModule(dirOf(id)); },
+        installDeps: async (id) => { npmInstallModule(dirOf(id)); getModuleHealth().depsInstalled(id); },
         schema: async (id) => {
             const dbResult = await ensureModuleDatabase(id, dirOf(id), { skipBackup: true });
             if (dbResult.provisioned) return { changed: true, message: 'Database provisioned.' };
@@ -221,7 +259,7 @@ function updateAllDeps() {
 router.get('/update-all/preview', ...staffOnly, async (req, res) => {
     try {
         const mods = installedModulesForUpdate();
-        const { updates, unchecked } = await updateAll.checkUpdates({ modules: mods, moduleDirOf: (id) => path.join(modulesDir(), id) });
+        const { updates, unchecked } = await checkAllUpdates(mods);
         res.json({ success: true, updates, unchecked });
     } catch (err) {
         res.status(500).json({ success: false, message: 'Could not check the modules for updates', error: err.message });
@@ -232,23 +270,28 @@ router.post('/update-all', ...staffOnly, async (req, res) => {
     if (refuseIfFinalizing(res)) return;
     try {
         const mods = installedModulesForUpdate();
-        const { updates, unchecked } = await updateAll.checkUpdates({ modules: mods, moduleDirOf: (id) => path.join(modulesDir(), id) });
+        const { updates, unchecked } = await checkAllUpdates(mods);
         // The dialog lists exactly what it will update; if the caller names modules, only those (that still have an update).
         const wanted = Array.isArray(req.body && req.body.modules) ? new Set(req.body.modules.map(String)) : null;
         const chosen = wanted ? updates.filter((u) => wanted.has(u.id)) : updates;
         if (chosen.length === 0) {
-            return res.json({ success: true, job: null, updates: [], unchecked, message: 'Every installed module is already up to date.' });
+            const message = unchecked.length ? 'Nothing to update among the modules that could be checked.' : 'Every installed module is already up to date.';
+            return res.json({ success: true, job: null, updates: [], unchecked, message });
         }
         const requiresById = new Map(mods.map((m) => [m.id, m.requires]));
         const deps = updateAllDeps();
         const job = getFinalizeJob().startBatch({
             action: 'update-all',
-            modules: chosen.map((u) => ({ id: u.id, label: u.label, from: u.from, to: u.to, behind: u.behind })),
+            modules: chosen.map((u) => ({ id: u.id, label: u.label, from: u.from, to: u.to, behind: u.behind, retry: !!u.retry, reasons: u.reasons || [] })),
             work: (api) => updateAll.runUpdateAll({
                 modules: chosen,
                 requiresOf: (id) => requiresById.get(id) || [],
                 deps,
-                report: api.report,
+                report: (id, patch) => {
+                    api.report(id, patch);
+                    if (patch.status === 'failed') getModuleHealth().recordFailure(id, patch.step, patch.message);
+                    if (patch.status === 'done') getModuleHealth().clearFailure(id);
+                },
                 log: api.log
             })
         });
@@ -352,7 +395,9 @@ router.post('/:id/install', ...staffOnly, async (req, res) => {
     let npmResult;
     try {
         npmResult = npmInstallModule(targetPath);
+        getModuleHealth().depsInstalled(id);
     } catch (err) {
+        getModuleHealth().recordFailure(id, 'npm', err.message);
         return res.status(500).json({
             success: false,
             message: `Cloned '${id}' but its dependencies could not be installed: ${err.message}. ` +
@@ -363,6 +408,7 @@ router.post('/:id/install', ...staffOnly, async (req, res) => {
     try {
         await ensureModuleDatabase(id, targetPath);
     } catch (err) {
+        getModuleHealth().recordFailure(id, 'database', err.message);
         return res.status(500).json({
             success: false,
             message: `Cloned '${id}' but its database could not be provisioned: ${err.message}. ` +
@@ -391,6 +437,7 @@ router.post('/:id/install', ...staffOnly, async (req, res) => {
         ? ` Still needs these config values before it will work: ${configResult.missingRequired.map((m) => m.key).join(', ')} (see MODULE_${id.toUpperCase()}_<KEY> in App_backend/.env).`
         : '';
 
+    getModuleHealth().clearFailure(id);
     const gitCheck = gitCheckFor(id);
     const job = getFinalizeJob().start({ action: 'install', moduleId: id });
     res.json({
@@ -416,6 +463,10 @@ router.post('/:id/update', ...staffOnly, async (req, res) => {
         return res.status(404).json({ success: false, message: `'${id}' is not installed` });
     }
 
+    // Was an earlier update left unfinished? Asked before anything is touched: then build + restart run again even if
+    // the pull below brings nothing new.
+    const unfinished = reasonsOf(id);
+
     // A checkout left dirty by an earlier Install/Update (the npm-rewritten package-lock.json, a .gitignore line
     // appended to core's tracked file) would make this pull abort. Repair exactly those, safely, first; anything a
     // person edited is never touched - it is reported instead of failing with git's own cryptic message.
@@ -430,6 +481,7 @@ router.post('/:id/update', ...staffOnly, async (req, res) => {
     }
     const result = spawnSync('git', ['-C', targetPath, 'pull'], { encoding: 'utf8' });
     if (result.status !== 0) {
+        getModuleHealth().recordFailure(id, 'pull', result.stderr);
         return res.status(500).json({ success: false, message: 'git pull failed', error: result.stderr });
     }
     const repairNote = [
@@ -449,6 +501,7 @@ router.post('/:id/update', ...staffOnly, async (req, res) => {
         const installedIds = new Set(getModules().map((m) => m.id));
         const missing = requires.filter((r) => !installedIds.has(r));
         if (missing.length > 0) {
+            getModuleHealth().recordFailure(id, 'requirements', `requires module(s) that are not installed: ${missing.join(', ')}`);
             return res.status(409).json({
                 success: false,
                 message: `Pulled '${id}' but it now requires the following module(s), which are not ` +
@@ -457,6 +510,7 @@ router.post('/:id/update', ...staffOnly, async (req, res) => {
             });
         }
     } catch (err) {
+        getModuleHealth().recordFailure(id, 'requirements', err.message);
         return res.status(409).json({
             success: false,
             message: `Pulled '${id}' but its requirements could not be checked: ${err.message}.`,
@@ -467,7 +521,9 @@ router.post('/:id/update', ...staffOnly, async (req, res) => {
     let npmResult;
     try {
         npmResult = npmInstallModule(targetPath);
+        getModuleHealth().depsInstalled(id);
     } catch (err) {
+        getModuleHealth().recordFailure(id, 'npm', err.message);
         return res.status(500).json({
             success: false,
             message: `Pulled '${id}' but its dependencies could not be installed: ${err.message}.`,
@@ -492,6 +548,7 @@ router.post('/:id/update', ...staffOnly, async (req, res) => {
                 (skippedCols.length ? ` ${skippedCols.length} column(s) need a manual change: ${skippedCols.map((e) => `${e.table}.${e.column}`).join(', ')}.` : '');
         }
     } catch (err) {
+        getModuleHealth().recordFailure(id, 'database', err.message);
         return res.status(500).json({
             success: false,
             message: `Pulled '${id}' but its database could not be updated: ${err.message}. ` +
@@ -525,7 +582,9 @@ router.post('/:id/update', ...staffOnly, async (req, res) => {
         && getModules().some((m) => m.id === id)
         && !dbProvisioned
         && configResult.generated.length === 0
+        && unfinished.length === 0
         && !sourceNewerThanBuild(targetPath, path.join(repoRoot, 'App_frontend'));
+    getModuleHealth().clearFailure(id);
     const gitCheck = gitCheckFor(id);
     if (nothingChanged) {
         return res.json({
@@ -579,6 +638,7 @@ router.post('/:id/reset', ...staffOnly, async (req, res) => {
     }
 
     fs.rmSync(targetPath, { recursive: true, force: true });
+    getModuleHealth().forget(id);
 
     res.json({
         success: true,
@@ -631,6 +691,7 @@ router.post('/:id/remove', ...staffOnly, async (req, res) => {
 
     fs.rmSync(targetPath, { recursive: true, force: true });
     await moduleAccess.deleteRules(id);
+    getModuleHealth().forget(id);
 
     const job = getFinalizeJob().start({ action: 'remove', moduleId: id });
     res.json({

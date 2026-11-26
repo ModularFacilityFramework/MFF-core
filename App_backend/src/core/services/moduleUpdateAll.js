@@ -37,24 +37,34 @@ function defaultGit(cwd, args, timeoutMs = 60000) {
     });
 }
 
-// Which of the given installed modules have something to pull? [{ id, label, from, to, behind, note? }] - `from` is the
-// version running now, `to` the version in the remote manifest (or null when it could not be read). A module whose
-// remote cannot be reached or that has no upstream is listed in `unchecked` with the reason, never silently skipped.
-async function checkUpdates({ modules, moduleDirOf, git = defaultGit }) {
+// Which of the given installed modules need an update? [{ id, label, from, to, behind, retry?, reasons?, noPull? }] -
+// `from` is the version running now, `to` the version in the remote manifest (or null when it could not be read). A module
+// needs one when it has something to pull, OR `reasonsOf(id)` says its last update is unfinished (a step failed, or its
+// packages, built site or loaded code are behind its checkout - services/moduleHealth.js): then `retry` is true,
+// `reasons` says why, and install + build + restart run again. A module whose remote cannot be reached or that has no
+// upstream is listed in `unchecked` with the reason, never silently skipped (and still retried if unfinished, without a pull).
+async function checkUpdates({ modules, moduleDirOf, git = defaultGit, reasonsOf = () => [] }) {
     const updates = [];
     const unchecked = [];
     await Promise.all(modules.map(async (m) => {
         const dir = moduleDirOf(m.id);
+        const reasons = reasonsOf(m.id).map((r) => r.message);
+        const retry = reasons.length > 0 ? { retry: true, reasons } : {};
+        const entry = (to, behind) => ({ id: m.id, label: m.label || m.id, from: m.version || null, to, behind, ...retry });
+        const cannotCheck = (reason) => {
+            unchecked.push({ id: m.id, reason });
+            if (reasons.length) updates.push({ ...entry(m.version || null, 0), noPull: true });
+        };
         const fetched = await git(dir, ['fetch', '--quiet']);
-        if (!fetched.ok) { unchecked.push({ id: m.id, reason: `git fetch failed: ${fetched.stderr.trim().slice(0, 200)}` }); return; }
+        if (!fetched.ok) { cannotCheck(`git fetch failed: ${fetched.stderr.trim().slice(0, 200)}`); return; }
         const behind = await git(dir, ['rev-list', '--count', 'HEAD..@{u}']);
-        if (!behind.ok) { unchecked.push({ id: m.id, reason: 'no upstream branch to compare with' }); return; }
+        if (!behind.ok) { cannotCheck('no upstream branch to compare with'); return; }
         const count = parseInt(behind.stdout.trim(), 10) || 0;
-        if (count === 0) return;
+        if (count === 0 && reasons.length === 0) return;
         let to = null;
         const shown = await git(dir, ['show', '@{u}:module.manifest.json']);
         if (shown.ok) { try { to = JSON.parse(shown.stdout).version || null; } catch (_) { /* unreadable manifest: version unknown */ } }
-        updates.push({ id: m.id, label: m.label || m.id, from: m.version || null, to, behind: count });
+        updates.push(entry(to, count));
     }));
     const order = new Map(modules.map((m, i) => [m.id, i]));
     updates.sort((a, b) => order.get(a.id) - order.get(b.id));
@@ -70,6 +80,7 @@ async function runUpdateAll({ modules, requiresOf, deps, report, log }) {
     const ok = new Set(ids);
     const failed = [];
     const changedIds = new Set();
+    const byId = new Map(modules.map((m) => [m.id, m]));
     const fail = (id, step, err) => {
         ok.delete(id);
         failed.push(id);
@@ -90,18 +101,24 @@ async function runUpdateAll({ modules, requiresOf, deps, report, log }) {
     log('Step 2/3: pulling the modules (dependencies first)...');
     for (const id of ids.filter((i) => ok.has(i))) {
         report(id, { status: 'running', step: 'pull' });
+        let step = 'pull';
         try {
-            const r = await deps.pull(id);
+            const { retry, noPull } = byId.get(id);
+            if (retry) log(`${id}: its last update is not finished (${(byId.get(id).reasons || []).join('; ')}) - installing, building and restarting again`);
+            const r = noPull ? null : await deps.pull(id);
             if (r && r.before !== r.after) changedIds.add(id);
-            log(`${id}: pulled${r && r.before !== r.after ? ` ${String(r.before).slice(0, 7)} -> ${String(r.after).slice(0, 7)}` : ' (already up to date)'}`);
-            if (r && r.depsChanged) {
-                report(id, { step: 'npm' });
+            if (noPull) log(`${id}: not pulled (the remote could not be checked)`);
+            else log(`${id}: pulled${r && r.before !== r.after ? ` ${String(r.before).slice(0, 7)} -> ${String(r.after).slice(0, 7)}` : ' (already up to date)'}`);
+            if (retry || (r && r.depsChanged)) {
+                step = 'npm';
+                report(id, { step });
                 await deps.installDeps(id);
-                log(`${id}: dependencies installed (package.json / lockfile changed)`);
+                log(`${id}: dependencies installed (${retry ? 'retry of an unfinished update' : 'package.json / lockfile changed'})`);
+                if (retry) changedIds.add(id);   // build + restart again, even though nothing new was pulled
             } else {
                 log(`${id}: dependencies unchanged - npm skipped`);
             }
-        } catch (err) { fail(id, 'pull', err); }
+        } catch (err) { fail(id, step, err); }
     }
 
     log('Step 3/3: schema sync and config (dependencies first)...');

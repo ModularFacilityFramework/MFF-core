@@ -89,8 +89,20 @@ function createFinalizeJob(deps = {}) {
         fsImpl = fs,
         now = () => Date.now(),
         restartDelayMs = RESTART_DELAY_MS,
-        gitCheck = () => null
+        gitCheck = () => null,
+        // What the frontend build contains (services/moduleHealth.js): starting() -> token, succeeded(token),
+        // failed(token, job, message). A failure here never fails the job.
+        buildHooks = null
     } = deps;
+
+    function hook(name, ...args) {
+        try {
+            return buildHooks && buildHooks[name] ? buildHooks[name](...args) : null;
+        } catch (err) {
+            addLog(`Could not record the build result: ${err.message}`);
+            return null;
+        }
+    }
 
     let current = null;
 
@@ -195,9 +207,11 @@ function createFinalizeJob(deps = {}) {
         setStatus('building');
         if (nodeEnv === 'production') {
             addLog('Building the frontend (this takes a few minutes)...');
+            const built = hook('starting', current);
             const code = await runBuild({ frontendDir, onOutput: addLog, persist });
             if (code !== 0) {
                 fsImpl.rmSync(path.join(frontendDir, 'build.next'), { recursive: true, force: true });
+                hook('failed', built, current, 'The frontend build failed.');
                 setStatus('failed', {
                     finishedAt: now(),
                     error: 'The frontend build failed, so nothing was changed - the current site is still being served ' +
@@ -208,6 +222,7 @@ function createFinalizeJob(deps = {}) {
             setStatus('swapping');
             addLog('Build succeeded - switching the site to the new build...');
             swap(frontendDir, fsImpl);
+            hook('succeeded', built);
         } else {
             addLog(`NODE_ENV=${nodeEnv || 'unset'}: not a production deployment, skipping the production build.`);
         }
@@ -299,6 +314,19 @@ function getFinalizeJob() {
         const config = require('../config/app');
         instance = createFinalizeJob({
             nodeEnv: config.nodeEnv,
+            buildHooks: {
+                starting: () => {
+                    const { modulesDir } = require('./moduleLoader');
+                    const ids = fs.readdirSync(modulesDir(), { withFileTypes: true }).filter((e) => e.isDirectory() && fs.existsSync(path.join(modulesDir(), e.name, '.git'))).map((e) => e.name);
+                    return require('./moduleHealth').getModuleHealth().buildStarting(ids);
+                },
+                succeeded: (heads) => require('./moduleHealth').getModuleHealth().buildSucceeded(heads),
+                // the modules this job was updating are the ones whose new code is not in the live site
+                failed: (_heads, job, message) => {
+                    const ids = job.modules ? job.modules.filter((m) => m.status !== 'failed').map((m) => m.id) : (job.action === 'remove' || !job.moduleId ? [] : [job.moduleId]);
+                    require('./moduleHealth').getModuleHealth().buildFailed(ids, message);
+                }
+            },
             gitCheck: (moduleId) => require('./moduleInstallHygiene').checkGitClean({
                 repoRoot, moduleDir: moduleId ? path.join(repoRoot, 'App_frontend', 'src', 'core', moduleId) : null
             }),

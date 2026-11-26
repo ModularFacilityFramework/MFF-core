@@ -19,10 +19,12 @@ jest.mock('../config/modules', () => ({ getModules: async () => MODS, onModulesC
 
 const dev = { user: { id: 1 }, roles: [{ role: 'developer' }] };
 let job;
+let problems;
 function setup(preview) {
     api.get.mockImplementation(async (url) => {
         if (url === '/modules-management/update-all/preview') return { data: { success: true, ...preview } };
         if (url === '/modules-management/job') return { data: { job } };
+        if (url === '/modules-management/health') return { data: { modules: problems } };
         if (url === '/modules-management/available') return { data: { available: [] } };
         if (url === '/modules-management/access-summary') return { data: {} };
         return { data: [] };
@@ -31,7 +33,7 @@ function setup(preview) {
     setPageState('core.preferences.tab', 'modules');
     return render(<PreferencesTab userData={dev} accessiblePages={{}} />);
 }
-beforeEach(() => { jest.clearAllMocks(); localStorage.clear(); __resetPageStateForTests(); job = null; window.confirm = jest.fn(() => true); });
+beforeEach(() => { jest.clearAllMocks(); localStorage.clear(); __resetPageStateForTests(); job = null; problems = []; window.confirm = jest.fn(() => true); });
 
 test('Update all is above the table of per-module buttons', async () => {
     const { container } = setup({ updates: [], unchecked: [] });
@@ -73,4 +75,33 @@ test('a running update-all job is picked up after a reload and shows each module
     const table = await screen.findByTestId('update-all-results');
     expect(table).toHaveTextContent('updated - Schema up to date.');
     expect(table).toHaveTextContent('failed (pull): pull failed: conflict');
+});
+
+test('a module whose update did not finish is shown as failed (not as up to date), with the reasons', async () => {
+    problems = [{ id: 'desk', label: 'Desk', registered: true, reasons: [{ code: 'failed', message: 'last update failed (npm): npm ci failed' }, { code: 'build', message: 'the live site was built before its code moved to 1cbd2ee' }] }];
+    setup({ updates: [], unchecked: [] });
+    const panel = await screen.findByTestId('module-problems');
+    expect(panel).toHaveTextContent('1 module has an update that did not finish');
+    expect(panel).toHaveTextContent('Desk: last update failed (npm): npm ci failed; the live site was built before its code moved to 1cbd2ee');
+    expect(await screen.findAllByText('Update failed - retry needed')).toHaveLength(1);
+});
+
+test('only a not-loaded module left: Update all is still enabled, and the retry is marked in the job', async () => {
+    MODS.splice(0, MODS.length);
+    problems = [{ id: 'ai', label: 'AI', registered: false, reasons: [{ code: 'deps', message: 'its packages are not installed (missing: x)' }] }];
+    setup({ updates: [], unchecked: [] });
+    api.post.mockResolvedValue({ data: { success: true, message: 'Updating 1 module(s): ai.', job: { id: '2', action: 'update-all', status: 'updating', log: [], modules: [{ id: 'ai', label: 'AI', from: '1.0.0', to: '1.0.0', behind: 0, retry: true, status: 'pending' }] } } });
+    expect(await screen.findByTestId('module-problems')).toHaveTextContent('AI (not loaded): its packages are not installed');
+    const btn = screen.getByText('⬆ Update all');
+    expect(btn).not.toBeDisabled();
+    fireEvent.click(btn);
+    expect(await screen.findByTestId('update-all-results')).toHaveTextContent('1.0.0 → 1.0.0, retrying an unfinished update');
+});
+
+test('no unfinished update: no failed panel or badge', async () => {
+    setup({ updates: [], unchecked: [] });
+    await screen.findByText('⬆ Update all');
+    await waitFor(() => expect(api.get).toHaveBeenCalledWith('/modules-management/health', expect.anything()));
+    expect(screen.queryByTestId('module-problems')).toBeNull();
+    expect(screen.queryByText('Update failed - retry needed')).toBeNull();
 });

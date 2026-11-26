@@ -25,6 +25,7 @@ const { normalizeRequires } = require('./moduleManifestFetcher');
 const { getModuleConfig } = require('./moduleConfigService');
 const { moduleAccessGate, requirePage } = require('./moduleAccessService');
 const { setPublicRoutes } = require('./moduleRegistry');
+const { headOf } = require('./moduleHealth');
 
 // module.manifest.json's optional "pages": [{ key, label, openByDefault? }, ...]. "openByDefault": true
 // means a page with no grants yet is usable by everyone with module access (default: false = locked to
@@ -82,6 +83,11 @@ function modulesDir() {
   return path.join(__dirname, '..', '..', '..', '..', 'App_frontend', 'src', 'core');
 }
 
+// What each module folder was when this process loaded it: { head: commit or null, error: why it was skipped or null }.
+// moduleHealth.js compares it with the folder's current commit ("pulled but not running yet").
+const loadState = new Map();
+const getLoadState = (id) => loadState.get(id) || null;
+
 function loadModules(app, coreApi) {
   const coreDir = modulesDir();
   if (!fs.existsSync(coreDir)) return; // App_frontend not present - nothing to load
@@ -104,6 +110,7 @@ function loadModules(app, coreApi) {
     // MFF-Module-template and never customized (id/label/tablePrefix all
     // still said "example") - it loaded "successfully", as a duplicate of
     // the real example module, and never appeared under its own id anywhere.
+    const loadedHead = headOf(moduleDir);
     try {
       const manifest = JSON.parse(fs.readFileSync(manifestPath, 'utf8'));
 
@@ -195,9 +202,11 @@ function loadModules(app, coreApi) {
         router
       );
       loadedIds.set(moduleId, entry.name);
+      loadState.set(entry.name, { head: loadedHead, error: null });
       console.log(`Loaded module '${moduleId}' v${version} -> ${coreApi.apiBasePath}${manifest.mountPath}`);
     } catch (err) {
       if (coreApi._upgrade && typeof coreApi._upgrade.unregisterModule === 'function') coreApi._upgrade.unregisterModule(entry.name);   // a skipped module keeps no socket handler
+      loadState.set(entry.name, { head: loadedHead, error: String(err.message || err).split('\n')[0].slice(0, 300) });
       console.error(`Skipped module at App_frontend/src/core/${entry.name}: ${err.message}`);
     }
   }
@@ -224,4 +233,4 @@ function getDeclaredPagesLive(moduleId, fallback) {
   }
 }
 
-module.exports = { loadModules, modulesDir, getDeclaredPagesLive, normalizePages, normalizePublicRoutes };
+module.exports = { loadModules, getLoadState, modulesDir, getDeclaredPagesLive, normalizePages, normalizePublicRoutes };

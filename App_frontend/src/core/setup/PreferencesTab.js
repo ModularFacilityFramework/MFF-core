@@ -434,6 +434,29 @@ function PreferencesTab({ userData, accessiblePages = {} }) {
     const [moduleJob, setModuleJob] = useState(null);
     const [moduleJobWaiting, setModuleJobWaiting] = useState(false);
 
+    // Installed modules whose last update is NOT finished (a failed step, or packages / built site / running code behind
+    // the module's checkout) - shown as such, never as "up to date"; Update all and Update retry them.
+    const [moduleProblems, setModuleProblems] = useState([]);
+    const fetchModuleHealth = () => {
+        if (!canManageModules) return;
+        api.get('/modules-management/health', { cache: false })
+            .then((res) => setModuleProblems(res.data?.modules || []))
+            .catch(() => { /* unknown (server restarting): keep what is shown */ });
+    };
+    const problemOf = (id) => moduleProblems.find((m) => m.id === id);
+    const problemText = (p) => p.reasons.map((r) => r.message).join('; ');
+    const problemBadge = (p) => (
+        <span title={problemText(p)} style={{ display: 'inline-block', marginLeft: '6px', padding: '1px 6px', borderRadius: '3px', fontSize: '11px', backgroundColor: '#dc3545', color: 'white' }}>
+            Update failed - retry needed
+        </span>
+    );
+
+    // A job that ended badly changes what is unfinished.
+    useEffect(() => {
+        if (!moduleJobWaiting && moduleJob) fetchModuleHealth();
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [moduleJobWaiting]);
+
     useEffect(() => {
         if (!canManageModules) return;
         api.get('/modules-management/job', { cache: false }).then((res) => {
@@ -635,6 +658,7 @@ function PreferencesTab({ userData, accessiblePages = {} }) {
             .catch(() => { /* unknown: keep the list we have; core retries and tells us when the server is back */ })
             .finally(() => setModulesLoading(false));
         fetchAccessSummary();
+        fetchModuleHealth();
     };
 
     // The server came back after being unreachable (config/modules.js announces it): re-read the list on its own.
@@ -709,6 +733,7 @@ function PreferencesTab({ userData, accessiblePages = {} }) {
             fetchAvailableModules();
         } catch (err) {
             setModuleActionError(formatActionError(err));
+            fetchModuleHealth();
         } finally {
             setModuleActionBusy('');
         }
@@ -1084,9 +1109,9 @@ function PreferencesTab({ userData, accessiblePages = {} }) {
                     </button>
                     <button
                         onClick={handleUpdateAll}
-                        disabled={moduleJobWaiting || moduleActionBusy !== '' || modulesList.length === 0}
+                        disabled={moduleJobWaiting || moduleActionBusy !== '' || (modulesList.length === 0 && moduleProblems.length === 0)}
                         style={{ padding: '6px 14px', backgroundColor: '#007bff', color: 'white', border: 'none', borderRadius: '4px', cursor: 'pointer', fontSize: '13px', fontWeight: 'bold' }}
-                        title="Update every installed module that has a new version: database backup, git pull, schema sync, then one build and one restart"
+                        title="Update every installed module that has a new version or an unfinished update: database backup, git pull, packages, schema sync, then one build and one restart"
                     >
                         {moduleActionBusy === '__all' ? 'Checking...' : '⬆ Update all'}
                     </button>
@@ -1100,6 +1125,19 @@ function PreferencesTab({ userData, accessiblePages = {} }) {
                             Download backup ({moduleResetBackup.filename})
                         </button>
                     )}
+                </div>
+            )}
+
+            {canManageModules && !moduleJobWaiting && moduleProblems.length > 0 && (
+                <div role="alert" data-testid="module-problems" style={{ marginBottom: '15px', backgroundColor: '#f8d7da', border: '1px solid #f5c6cb', borderRadius: '4px', padding: '10px 12px', color: '#721c24', fontSize: '13px' }}>
+                    <div style={{ fontWeight: 'bold', marginBottom: '4px' }}>
+                        {moduleProblems.length === 1 ? '1 module has' : `${moduleProblems.length} modules have`} an update that did not finish. “Update all” (or the module's own Update) installs, builds and restarts again.
+                    </div>
+                    <ul style={{ margin: 0, paddingLeft: '18px' }}>
+                        {moduleProblems.map((p) => (
+                            <li key={p.id}><strong>{p.label || p.id}</strong>{p.registered === false ? ' (not loaded)' : ''}: {problemText(p)}</li>
+                        ))}
+                    </ul>
                 </div>
             )}
 
@@ -1117,7 +1155,7 @@ function PreferencesTab({ userData, accessiblePages = {} }) {
                                 {moduleJob.modules.map((m) => (
                                     <tr key={m.id}>
                                         <td style={{ padding: '2px 10px 2px 0', fontWeight: 'bold' }}>{m.label || m.id}</td>
-                                        <td style={{ padding: '2px 10px 2px 0', color: '#666' }}>{m.from || '?'} → {m.to || '?'}{m.behind ? `, ${m.behind} new commit${m.behind === 1 ? '' : 's'}` : ''}</td>
+                                        <td style={{ padding: '2px 10px 2px 0', color: '#666' }}>{m.from || '?'} → {m.to || '?'}{m.behind ? `, ${m.behind} new commit${m.behind === 1 ? '' : 's'}` : ''}{m.retry ? ', retrying an unfinished update' : ''}</td>
                                         <td style={{ padding: '2px 10px 2px 0', color: m.status === 'failed' ? '#dc3545' : m.status === 'done' ? '#28a745' : '#666' }}>
                                             {m.status === 'failed' ? `failed (${m.step}): ${m.message}` : m.status === 'done' ? `updated${m.message ? ` - ${m.message}` : ''}` : m.status === 'running' ? `${m.step}...` : 'waiting'}
                                         </td>
@@ -1188,7 +1226,10 @@ function PreferencesTab({ userData, accessiblePages = {} }) {
                                     <tr>
                                         <td style={{ padding: '12px', borderBottom: '1px solid #eee' }}>{mod.label}</td>
                                         <td style={{ padding: '12px', borderBottom: '1px solid #eee', color: '#666' }}>{mod.id}</td>
-                                        <td style={{ padding: '12px', borderBottom: '1px solid #eee' }}>{mod.version}</td>
+                                        <td style={{ padding: '12px', borderBottom: '1px solid #eee' }}>
+                                            {mod.version}
+                                            {canManageModules && problemOf(mod.id) && problemBadge(problemOf(mod.id))}
+                                        </td>
                                         <td style={{ padding: '12px', borderBottom: '1px solid #eee', color: '#666' }}>
                                             {mod.requires && mod.requires.length > 0 ? mod.requires.join(', ') : '—'}
                                         </td>
@@ -1299,7 +1340,7 @@ function PreferencesTab({ userData, accessiblePages = {} }) {
                                             </td>
                                             <td style={{ padding: '12px', borderBottom: '1px solid #eee', color: '#666' }}>{mod.id}</td>
                                             <td style={{ padding: '12px', borderBottom: '1px solid #eee', color: !mod.alreadyCloned ? '#999' : mod.pendingRestart ? '#856404' : '#c0392b' }}>
-                                                {!mod.alreadyCloned ? 'Not installed' : mod.pendingRestart ? 'Cloned & provisioned — restart backend to register' : 'Cloned, not registered'}
+                                                {!mod.alreadyCloned ? 'Not installed' : problemOf(mod.id) ? <>Not loaded{problemBadge(problemOf(mod.id))}<div style={{ fontSize: '11px', color: '#c0392b' }}>{problemText(problemOf(mod.id))}</div></> : mod.pendingRestart ? 'Cloned & provisioned — restart backend to register' : 'Cloned, not registered'}
                                             </td>
                                             <td style={{ padding: '12px', borderBottom: '1px solid #eee' }}>
                                                 {mod.requirementsError ? (

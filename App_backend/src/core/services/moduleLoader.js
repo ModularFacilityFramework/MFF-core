@@ -141,10 +141,17 @@ function loadModules(app, coreApi) {
       const register = require(path.join(moduleDir, manifest.backendEntry));
       // `_background` is core's internal service (takes the caller as a parameter): never handed to a module, which
       // only gets the versions bound to its own id below.
-      const { _background, _upgrade, ...publicApi } = coreApi;
+      const { _background, _upgrade, _projects, ...publicApi } = coreApi;
       const { router, moduleId, label } = register({
         ...publicApi,
         getModuleConfig: () => getModuleConfig(manifest.id),
+        // Projects (services/projectsService.js): the module that owns them registers the server provider (bound to its
+        // own id; core serves it at /api/projects to every signed-in user), and any module asks "may this user read or
+        // write this project?" with coreApi.projects.access(req.user or a user id, projectId).
+        ...(_projects ? {
+          projects: _projects.publicApi,
+          registerProjectsProvider: (provider) => _projects.register(manifest.id, provider)
+        } : {}),
         // Bound to this module's own id: core, not the module, says who is calling, so only a module that lists the
         // target in its manifest "requires" can act on behalf of its user there (see moduleDelegation.js).
         callModule: (token, targetId, method, callPath, opts = {}) => coreApi.callModule(token, targetId, method, callPath, { ...opts, caller: manifest.id }),
@@ -206,6 +213,7 @@ function loadModules(app, coreApi) {
       console.log(`Loaded module '${moduleId}' v${version} -> ${coreApi.apiBasePath}${manifest.mountPath}`);
     } catch (err) {
       if (coreApi._upgrade && typeof coreApi._upgrade.unregisterModule === 'function') coreApi._upgrade.unregisterModule(entry.name);   // a skipped module keeps no socket handler
+      if (coreApi._projects) coreApi._projects.unregisterModule(entry.name);   // ... and no projects provider
       loadState.set(entry.name, { head: loadedHead, error: String(err.message || err).split('\n')[0].slice(0, 300) });
       console.error(`Skipped module at App_frontend/src/core/${entry.name}: ${err.message}`);
     }

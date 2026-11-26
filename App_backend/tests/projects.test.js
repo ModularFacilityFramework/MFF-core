@@ -1,0 +1,201 @@
+// Core's projects service and /api/projects: a member sees a project and a non-member does not, whatever their grant on
+// the module that owns projects; modules ask the same question through coreApi.projects, which fails closed.
+const express = require('express');
+const request = require('supertest');
+const { createProjectsService, toProject } = require('../src/core/services/projectsService');
+const { createProjectsRouter } = require('../src/core/routes/projectsRoutes');
+
+const USERS = {
+    owner: { id: 1, username: 'owner', roles: ['facility_user'], group_id: null },
+    member: { id: 2, username: 'member', roles: ['facility_user'], group_id: null },
+    outsider: { id: 3, username: 'outsider', roles: ['facility_user'], group_id: null },
+    admin: { id: 4, username: 'admin', roles: ['administrator'], group_id: null }
+};
+
+// An owner module in miniature: membership rows decide everything.
+function ownerModule() {
+    const projects = [
+        { id: 1, number: 'P-0001', title: 'Kinase', folder_path: '/secret/path', members: { 1: 'owner', 2: 'read' }, archived: false },
+        { id: 2, number: 'P-0002', title: 'Old', members: { 1: 'owner' }, archived: true }
+    ];
+    const levelFor = (user, p) => (user.roles.includes('administrator') ? 'admin' : p.members[user.id]);
+    const shape = (user, p) => {
+        const level = levelFor(user, p);
+        if (!level) return null;
+        return {
+            id: p.id, number: p.number, title: p.title, folder_path: p.folder_path, members: p.members, archived: p.archived,
+            owner_label: 'Olive Owner', access: level, can_write: level !== 'read', can_manage: level === 'owner' || level === 'admin'
+        };
+    };
+    return {
+        projects,
+        list: jest.fn(async (user, { search }) => projects.filter((p) => !search || p.title.includes(search)).map((p) => shape(user, p)).filter(Boolean)),
+        get: jest.fn(async (user, id) => {
+            const p = projects.find((x) => String(x.id) === String(id));
+            return p ? shape(user, p) : null;
+        }),
+        create: jest.fn(async (user, { title }) => {
+            const p = { id: projects.length + 1, number: 'P-0003', title, members: { [user.id]: 'owner' }, archived: false };
+            projects.push(p);
+            return shape(user, p);
+        })
+    };
+}
+
+const quiet = { error: jest.fn() };
+function setup(provider = ownerModule()) {
+    const service = createProjectsService({
+        loadUserById: async (id) => Object.values(USERS).find((u) => u.id === Number(id)) || null,
+        logger: quiet
+    });
+    if (provider) service.register('science', provider);
+    const app = express();
+    app.use(express.json());
+    const authenticateToken = (req, res, next) => {
+        const user = USERS[req.headers['x-user']];
+        if (!user) return res.status(401).json({ error: 'Authentication required' });
+        req.user = user;
+        return next();
+    };
+    app.use('/api/projects', createProjectsRouter({ service, authenticateToken, logger: quiet }));
+    const as = (who) => ({
+        get: (url) => request(app).get(url).set('x-user', who),
+        post: (url, body) => request(app).post(url).set('x-user', who).send(body)
+    });
+    return { service, provider, app, as };
+}
+
+describe('GET /api/projects', () => {
+    test('needs a login', async () => {
+        const { app } = setup();
+        expect((await request(app).get('/api/projects')).status).toBe(401);
+        expect((await request(app).get('/api/projects/provider')).status).toBe(401);
+    });
+
+    test('a member sees the project, a non-member does not (list and single, 404)', async () => {
+        const { as } = setup();
+        const member = await as('member').get('/api/projects');
+        expect(member.status).toBe(200);
+        expect(member.body.map((p) => p.number)).toEqual(['P-0001']);
+        expect((await as('member').get('/api/projects/1')).body).toMatchObject({ title: 'Kinase', access: 'read', can_write: false });
+        expect((await as('outsider').get('/api/projects')).body).toEqual([]);
+        const refused = await as('outsider').get('/api/projects/1');
+        expect(refused.status).toBe(404);
+        expect(JSON.stringify(refused.body)).not.toMatch(/Kinase/);
+    });
+
+    test('only the documented Project fields leave core', async () => {
+        const { as } = setup();
+        const [row] = (await as('owner').get('/api/projects')).body;
+        expect(Object.keys(row).sort()).toEqual(['access', 'archived', 'can_manage', 'can_write', 'id', 'number', 'owner_label', 'title']);
+    });
+
+    test('scope all is refused to anyone who is not administrator or developer, before the provider is asked', async () => {
+        const { as, provider } = setup();
+        expect((await as('member').get('/api/projects?scope=all')).status).toBe(403);
+        expect(provider.list).not.toHaveBeenCalled();
+        expect((await as('admin').get('/api/projects?scope=all')).status).toBe(200);
+        expect((await as('admin').get('/api/projects?scope=everything')).status).toBe(400);
+    });
+
+    test('search and archived are passed on; archived projects are left out unless asked for', async () => {
+        const { as, provider } = setup();
+        expect((await as('owner').get('/api/projects?search=Kin')).body).toHaveLength(1);
+        expect(provider.list).toHaveBeenLastCalledWith(USERS.owner, { scope: 'mine', search: 'Kin', includeArchived: false });
+        expect((await as('owner').get('/api/projects')).body.map((p) => p.id)).toEqual([1]);
+        expect((await as('owner').get('/api/projects?archived=1')).body.map((p) => p.id)).toEqual([1, 2]);
+    });
+
+    test('without a provider: status says unavailable and the list is 404', async () => {
+        const { as } = setup(null);
+        expect((await as('member').get('/api/projects/provider')).body).toEqual({ available: false, module_id: null, can_create: false });
+        expect((await as('member').get('/api/projects')).status).toBe(404);
+    });
+
+    test('a failing provider is a 500 without its internals; a 4xx it raises keeps its message', async () => {
+        const provider = ownerModule();
+        provider.list.mockRejectedValueOnce(new Error('ER_ACCESS_DENIED password=hunter2'));
+        provider.create.mockRejectedValueOnce(Object.assign(new Error('That title is taken'), { status: 409 }));
+        const { as } = setup(provider);
+        const broken = await as('owner').get('/api/projects');
+        expect(broken.status).toBe(500);
+        expect(JSON.stringify(broken.body)).not.toMatch(/hunter2/);
+        const taken = await as('owner').post('/api/projects', { title: 'Kinase' });
+        expect([taken.status, taken.body.message]).toEqual([409, 'That title is taken']);
+    });
+});
+
+describe('POST /api/projects', () => {
+    test('creates for the signed-in user and returns the flat project', async () => {
+        const { as } = setup();
+        const made = await as('outsider').post('/api/projects', { title: '  Mine  ', owner_user_id: 1 });
+        expect(made.status).toBe(201);
+        expect(made.body).toMatchObject({ title: 'Mine', access: 'owner', can_write: true });
+        expect((await as('member').get(`/api/projects/${made.body.id}`)).status).toBe(404);
+    });
+
+    test('a title is required; canCreate false refuses and hides the button', async () => {
+        const provider = ownerModule();
+        provider.canCreate = async (user) => user.roles.includes('administrator');
+        const { as } = setup(provider);
+        expect((await as('member').get('/api/projects/provider')).body).toEqual({ available: true, module_id: 'science', can_create: false });
+        expect((await as('member').post('/api/projects', { title: 'x' })).status).toBe(403);
+        expect(provider.create).not.toHaveBeenCalled();
+        expect((await as('admin').post('/api/projects', { title: '   ' })).status).toBe(400);
+    });
+});
+
+describe('coreApi.projects (membership checks for other modules)', () => {
+    test('access by req.user or by user id', async () => {
+        const { service } = setup();
+        expect(await service.publicApi.access(USERS.member, 1)).toMatchObject({ ok: true, access: 'read', can_read: true, can_write: false, can_manage: false });
+        expect(await service.publicApi.access(1, '1')).toMatchObject({ ok: true, access: 'owner', can_read: true, can_write: true, can_manage: true });
+        expect(await service.publicApi.access(USERS.outsider, 1)).toMatchObject({ ok: true, access: 'none', can_read: false, can_write: false, project: null });
+        expect((await service.publicApi.get(2, 1)).title).toBe('Kinase');
+        expect(await service.publicApi.get(3, 1)).toBeNull();
+        expect(await service.publicApi.list(3)).toEqual([]);
+    });
+
+    test('fails closed: unknown user, no id, provider error, no provider, wrong project returned, loose booleans', async () => {
+        const provider = ownerModule();
+        const { service } = setup(provider);
+        const denied = (r) => expect(r).toMatchObject({ can_read: false, can_write: false, can_manage: false, project: null });
+        denied(await service.publicApi.access(999, 1));
+        denied(await service.publicApi.access(undefined, 1));
+        denied(await service.publicApi.access({ username: 'no id' }, 1));
+        denied(await service.publicApi.access(USERS.owner, ''));
+        provider.get.mockRejectedValueOnce(new Error('db down'));
+        const broken = await service.publicApi.access(USERS.owner, 1);
+        denied(broken);
+        expect(broken.ok).toBe(false);
+        provider.get.mockResolvedValueOnce({ id: 2, access: 'owner', can_write: true });
+        denied(await service.publicApi.access(USERS.owner, 1));
+        provider.get.mockResolvedValueOnce({ id: 1, access: 'read', can_write: 'false', can_manage: 'no' });
+        expect(await service.publicApi.access(USERS.owner, 1)).toMatchObject({ can_read: true, can_write: false, can_manage: false });
+        provider.get.mockRejectedValueOnce(Object.assign(new Error('nope'), { status: 404 }));
+        expect(await service.publicApi.access(USERS.owner, 1)).toMatchObject({ ok: true, access: 'none' });
+        const none = setup(null).service;
+        expect(none.publicApi.available()).toBe(false);
+        denied(await none.publicApi.access(USERS.owner, 1));
+        expect(await none.publicApi.list(USERS.owner)).toEqual([]);
+    });
+});
+
+describe('registration', () => {
+    test('shape is checked, a second module cannot take over, a skipped module is removed', () => {
+        const { service, provider } = setup();
+        expect(() => service.register('science', { list() {} })).toThrow(/needs list/);
+        expect(() => service.register('other', ownerModule())).toThrow(/already provides projects/);
+        expect(() => service.register('science', provider)).not.toThrow();
+        service.unregisterModule('other');
+        expect(service.publicApi.available()).toBe(true);
+        service.unregisterModule('science');
+        expect(service.publicApi.available()).toBe(false);
+    });
+    test('toProject drops anything not marked readable', () => {
+        expect(toProject(null)).toBeNull();
+        expect(toProject({ title: 'no id' })).toBeNull();
+        expect(toProject({ id: 1, access: 'none' })).toBeNull();
+        expect(toProject({ id: 1, can_read: false })).toBeNull();
+    });
+});

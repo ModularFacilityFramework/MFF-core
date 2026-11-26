@@ -9,6 +9,8 @@ const bigIntSerializer = require('./middleware/bigIntSerializer');
 const { initializeUploadsDirectory, initializePublicUploadsDirectory, getPublicUploadsDir } = require('./services/fileService');
 const { getModules } = require('./services/moduleRegistry');
 const { loadModules, getDeclaredPagesLive } = require('./services/moduleLoader');
+const { createProjectsService } = require('./services/projectsService');
+const { createProjectsRouter } = require('./routes/projectsRoutes');
 const { createModuleUpgradeService } = require('./services/moduleUpgrade');
 const { authenticateToken, authenticateTokenFromHeaderOrQuery, authenticateTokenOptional, checkRole, loadUserFromToken, loadUserById } = require('./middleware/auth');
 const { filterModulesFor, allowedPagesFor, canActFor } = require('./services/moduleAccessService');
@@ -193,8 +195,16 @@ const upgradeService = createModuleUpgradeService({
     logger: require('./services/logger').logger
 });
 app.upgradeService = upgradeService;
+// Projects: the owner module registers a provider while loading; core serves it to every signed-in user (not behind
+// that module's access gate - project membership, decided by the provider, is the control). See services/projectsService.js.
+const projectsService = createProjectsService({ loadUserById, logger: require('./services/logger').getLogger('projects') });
+app.projectsService = projectsService;
+app.use(`${config.apiBasePath}/projects`, createProjectsRouter({
+    service: projectsService, authenticateToken, logger: require('./services/logger').getLogger('projects')
+}));
 loadModules(app, {
     _upgrade: upgradeService,
+    _projects: projectsService,
     authenticateToken,
     authenticateTokenFromHeaderOrQuery,
     checkRole,

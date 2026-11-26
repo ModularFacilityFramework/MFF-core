@@ -48,9 +48,9 @@ describe('sortByRecent', () => {
 });
 
 describe('provider registry', () => {
-    test('without a provider the picker says projects are not available', () => {
+    test('without a provider the picker says projects are not available', async () => {
         render(<ProjectPicker />);
-        expect(screen.getByRole('status')).toHaveTextContent(/not available/i);
+        await waitFor(() => expect(screen.getByRole('status')).toHaveTextContent(/not available/i));
     });
     test('a provider registered later appears without a reload', async () => {
         render(<ProjectPicker />);
@@ -164,6 +164,78 @@ describe('persistence (leave and return, reload)', () => {
         api.get.mockImplementation(async (url) => (url === '/page-state' ? { data: { state: { 'x.p': 2 } } } : { data: [] }));
         render(<ProjectPicker rememberAs="x.p" requireWrite onChange={onChange} />);
         await waitFor(() => expect(onChange).toHaveBeenLastCalledWith(null, null));
+    });
+});
+
+describe("core's server provider (/api/projects)", () => {
+    const httpError = (status) => Object.assign(new Error(`http ${status}`), { response: { status, data: {} } });
+    let state;
+    let server;
+    let canCreate;
+    beforeEach(() => {
+        state = {};
+        server = [P(11, { title: 'Server project' }), P(12, { title: 'Read only', can_write: false })];
+        canCreate = true;
+        api.get.mockImplementation(async (url) => {
+            if (url === '/page-state') return { data: { state } };
+            if (url === '/projects/provider') return { data: { available: true, module_id: 'science', can_create: canCreate } };
+            if (url === '/projects') return { data: server };
+            const m = url.match(/^\/projects\/(\d+)$/);
+            if (m) {
+                const p = server.find((x) => String(x.id) === m[1]);
+                if (!p) throw httpError(404);
+                return { data: p };
+            }
+            return { data: [] };
+        });
+    });
+
+    test("is used instead of the module's browser provider, which a user without that module cannot call", async () => {
+        provider.list.mockRejectedValue(httpError(404));            // what the owner module's gate answers
+        registerProjectsProvider(provider);
+        render(<ProjectPicker includeArchived />);
+        expect(await screen.findByText('Server project')).toBeInTheDocument();
+        expect(provider.list).not.toHaveBeenCalled();
+        expect(api.get).toHaveBeenCalledWith('/projects', { params: { scope: 'mine', search: '', archived: 1 } });
+    });
+    test('works with no browser provider at all; create goes to POST /projects and selects the new project', async () => {
+        api.post.mockResolvedValue({ data: P(13, { title: 'Made on server' }) });
+        const onChange = jest.fn();
+        render(<ProjectPicker onChange={onChange} />);
+        fireEvent.click(await screen.findByText('+ New project'));
+        fireEvent.change(screen.getByLabelText('New project title'), { target: { value: 'Made on server' } });
+        fireEvent.click(screen.getByText('Create'));
+        await waitFor(() => expect(onChange).toHaveBeenCalledWith(13, expect.objectContaining({ title: 'Made on server' })));
+        expect(api.post).toHaveBeenCalledWith('/projects', { title: 'Made on server', description: '' });
+    });
+    test('no create button when the server says this user cannot create', async () => {
+        canCreate = false;
+        render(<ProjectPicker />);
+        await screen.findByText('Server project');
+        expect(screen.queryByText('+ New project')).toBeNull();
+    });
+    test('a remembered project the user can no longer read (404) is dropped; one it can still read comes back', async () => {
+        const onChange = jest.fn();
+        state = { 'x.keep': 11, 'x.lost': 99 };
+        const keep = render(<ProjectPicker rememberAs="x.keep" onChange={onChange} />);
+        expect(await within(await screen.findByLabelText('Chosen projects')).findByText(/Server project/)).toBeInTheDocument();
+        keep.unmount(); onChange.mockClear();
+        render(<ProjectPicker rememberAs="x.lost" onChange={onChange} />);
+        await waitFor(() => expect(onChange).toHaveBeenLastCalledWith(null, null));
+    });
+    test('a failing request (500, or the provider cannot be asked) keeps the remembered project and shows the error', async () => {
+        const onChange = jest.fn();
+        state = { 'x.p': 11 };
+        api.get.mockImplementation(async (url) => {
+            if (url === '/page-state') return { data: { state } };
+            throw httpError(500);
+        });
+        registerProjectsProvider(provider);
+        render(<ProjectPicker rememberAs="x.p" onChange={onChange} />);
+        expect(await screen.findByRole('alert')).toHaveTextContent(/500/);
+        await waitFor(() => expect(within(screen.getByLabelText('Chosen projects')).getByText(/Project 11/)).toBeInTheDocument());
+        expect(onChange).not.toHaveBeenCalledWith(null, null);
+        expect(provider.list).not.toHaveBeenCalled();
     });
 });
 

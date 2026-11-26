@@ -4,6 +4,9 @@
 //   <coreApi.ui.ProjectPicker mode="single" rememberAs="abcfold.run.project" requireWrite onChange={(id, project) => ...} />
 //   <coreApi.ui.ProjectPicker mode="multi"  rememberAs="finance.invoices.projects" onChange={(ids, projects) => ...} />
 //
+// Where the projects come from: core's /api/projects when the owner module registered a server provider, else the
+// provider it registered in the browser (projectsProvider.js).
+//
 // Props
 //   mode           'single' (pick one, default) | 'multi' (a set, shown as chips)
 //   rememberAs     page-state key (moduleId.page.what): the last selection is remembered per user and, after a reload,
@@ -21,6 +24,7 @@ import { useAuth } from '../context/AuthContext';
 import { useRoles } from '../hooks/useRoles';
 import { usePageState } from '../hooks/usePageState';
 import { getProjectsProvider, subscribeProjectsProvider } from '../projectsProvider';
+import { fetchServerProvider } from '../serverProjectsProvider';
 
 const RECENT_KEY = 'core.projectPicker.recent';
 const MAX_RECENT = 12;
@@ -42,10 +46,20 @@ export function sortByRecent(projects, recent) {
     });
 }
 
+// undefined = still asking core; null = there is none. Core's own provider (/api/projects) comes first: it works for
+// every signed-in user, whereas the owner module's browser provider calls that module's routes and so fails for a user
+// without access to that module. The latter is used when the server has none (an older owner module).
 function useProvider() {
     const [, bump] = useState(0);
+    const [server, setServer] = useState(undefined);
     useEffect(() => subscribeProjectsProvider(() => bump((n) => n + 1)), []);
-    return getProjectsProvider();
+    useEffect(() => {
+        let cancelled = false;
+        fetchServerProvider().then((p) => { if (!cancelled) setServer(p); });
+        return () => { cancelled = true; };
+    }, []);
+    if (server === undefined) return undefined;
+    return server || getProjectsProvider();
 }
 
 export default function ProjectPicker({ mode = 'single', rememberAs, value, onChange, requireWrite = false, includeArchived = false }) {
@@ -112,7 +126,11 @@ export default function ProjectPicker({ mode = 'single', rememberAs, value, onCh
                 if (cancelled) return;
                 if (p && (!requireWrite || p.can_write !== false) && !(p.archived && !includeArchived)) setChosen((c) => ({ ...c, [id]: p }));
                 else dropSelected(id);
-            } catch (_) { if (!cancelled) dropSelected(id); }
+            } catch (err) {
+                // Only "no such project for you" drops it; a failed request (server restarting, network) keeps it.
+                const status = err && err.response && err.response.status;
+                if (!cancelled && (status === 404 || status === 403)) dropSelected(id);
+            }
         });
         return () => { cancelled = true; };
         // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -173,8 +191,11 @@ export default function ProjectPicker({ mode = 'single', rememberAs, value, onCh
     const rows = useMemo(() => sortByRecent(projects, recent), [projects, recent]);
     const box = { border: '1px solid #ced4da', borderRadius: '6px', padding: '10px', backgroundColor: 'white', maxWidth: '720px' };
 
+    if (provider === undefined) {
+        return <div role="status" style={{ ...box, color: '#6c757d', fontSize: '13px' }}>Loading projects...</div>;
+    }
     if (!provider) {
-        return <div role="status" style={{ ...box, color: '#6c757d', fontSize: '13px' }}>Projects are not available here (the module that provides them is not installed, or you cannot use it).</div>;
+        return <div role="status" style={{ ...box, color: '#6c757d', fontSize: '13px' }}>Projects are not available here (the module that provides them is not installed).</div>;
     }
 
     return (

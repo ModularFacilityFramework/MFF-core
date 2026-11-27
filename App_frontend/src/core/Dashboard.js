@@ -126,7 +126,9 @@ function Dashboard() {
     }
 
     return (
-        <div style={{ flex: 1, padding: '0', display: 'flex', flexDirection: 'column' }}>
+        // minWidth 0: this column sits in the app shell's flex row. Without it, anything wide inside a tab (a wide table,
+        // many project tabs) stretches the whole page instead of scrolling where it is.
+        <div style={{ flex: 1, minWidth: 0, padding: '0', display: 'flex', flexDirection: 'column' }}>
             {/* Tab Navigation */}
             <div style={{ display: 'flex', flexWrap: 'wrap', borderBottom: '1px solid #ddd' }}>
                 {allTabs.map(tab => (

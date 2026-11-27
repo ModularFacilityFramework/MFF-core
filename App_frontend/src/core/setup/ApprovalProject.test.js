@@ -43,6 +43,7 @@ beforeEach(() => {
         if (url === '/users') return { data: { users } };
         if (url === '/page-state') return { data: { state: {} } };
         if (url === '/users/job-positions') return { data: { jobPositions: [] } };
+        if (url === '/users/12/project-options' && users.some((u) => u.id === 12 && u.account_type === 'no_login')) throw httpError(400, 'A no-login record cannot have projects');
         if (/\/project-options$/.test(url)) return { data: { success: true, available: projects, projects: projects ? OPTIONS : [] } };
         if (url === '/projects/provider') return { data: { available: projects } };
         if (url === '/projects/settings') return { data: { members_may_create: membersMayCreate } };
@@ -103,7 +104,7 @@ test('create a project and give access in the same step', async () => {
     fireEvent.change(screen.getByLabelText('Access to Ligands'), { target: { value: 'read' } });
     expect(screen.getByLabelText('Access to Theirs')).toBeDisabled();
     fireEvent.click(screen.getByText('Approve and set up the project'));
-    expect(await screen.findByText('Project "Their project" created for them. Access given to 2 projects.')).toBeInTheDocument();
+    expect(await screen.findByText('New Person is approved. Project "Their project" created for them. Access given to 2 projects.')).toBeInTheDocument();
     expect(callsTo('/users/30/approve')).toHaveLength(1);
     expect(api.post).toHaveBeenCalledWith('/users/30/project-assignment', { create: { title: 'Their project', description: '' }, grants: [{ project_id: 5, access: 'write' }, { project_id: 7, access: 'read' }] });
     const order = api.post.mock.calls.map(([url]) => url);
@@ -208,10 +209,12 @@ const confirmMerge = () => {
     fireEvent.click(screen.getByRole('button', { name: 'Approve & merge' }));
 };
 
-test('Approve & merge offers the same step, for the record that is kept', async () => {
+test('Approve & merge offers the same step; the list is asked for the registration, the access goes to the record', async () => {
     await open();
     await startMerge();
-    expect(api.get.mock.calls.some(([url]) => url === '/users/12/project-options')).toBe(true);
+    // the real owner of projects refuses a no-login record, which the record still is before the merge
+    expect(api.get.mock.calls.some(([url]) => url === '/users/30/project-options')).toBe(true);
+    expect(api.get.mock.calls.some(([url]) => url === '/users/12/project-options')).toBe(false);
     fireEvent.change(screen.getByLabelText('Access to Kinases'), { target: { value: 'write' } });
     confirmMerge();
     expect(await screen.findByText('rec can now log in. Access given to 1 project.')).toBeInTheDocument();

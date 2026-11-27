@@ -158,18 +158,14 @@ export function ApprovalPanel({ user, state, onChange, onClose, onDone }) {
         setBusy(true);
         setError('');
         let done = approved;
-        let message = '';
+        const said = approved ? [] : [`${name} is approved.`];
         try {
             if (!done) {
-                const res = await api.post(`/users/${userId}/approve`, {});
-                message = (res && res.data && res.data.message) || '';
+                await api.post(`/users/${userId}/approve`, {});
                 done = true;
             }
-            if (withProject && body) {
-                const result = await applyProject(userId, body);
-                message = [message, projectDoneText(result)].filter(Boolean).join(' ');
-            }
-            onDone(message || `${name} is approved.`);
+            if (withProject && body) said.push(projectDoneText(await applyProject(userId, body)));
+            onDone(said.filter(Boolean).join(' '));
         } catch (err) {
             if (done) {
                 const text = `Approved. The project step failed: ${serverMessage(err, 'the server could not do it.')}`;

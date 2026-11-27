@@ -103,11 +103,12 @@ export default function MergeAccounts({ state, onChange, onClose, onMerged }) {
         return () => { cancelled = true; };
     }, [sourceId, targetId, choiceKey, ready, reload]);
 
-    // what a person has now differs per record, so the choice of projects starts again with another record
-    const choose = (id) => { setError(''); update({ targetId: id, choices: {}, project: null }); };
+    const choose = (id) => { setError(''); update({ targetId: id, choices: {} }); };
 
-    // A project for the record that is kept (optional), given once the merge has gone through.
-    const options = useProjectOptions(ready ? targetId : null);
+    // A project for the record that is kept (optional), given once the merge has gone through. The list is asked for
+    // the registration: until the merge the record is a no-login one, which the owner of projects may not accept
+    // (Science does not: it cannot have projects, so there is nothing of its own to show either).
+    const options = useProjectOptions(ready ? sourceId : null);
     const offerProject = ready && options.state === 'ready';
 
     const confirm = async () => {

@@ -19,6 +19,9 @@ import ShareDialog from './components/ShareDialog';
 import UserPicker from './components/UserPicker';
 import GroupPicker from './components/GroupPicker';
 import JobPositionPicker from './components/JobPositionPicker';
+import SortHeader from './tables/SortHeader';
+import { useSortedRows } from './tables/useSortedRows';
+import { naturalCompare, sortRows } from './tables/naturalSort';
 import DrillDownPie from './components/charts/DrillDownPie';
 import { fetchSlices, normalizeSlices } from './components/charts/chartData';
 import styles from './styles/AppLayout.module.css';
@@ -49,7 +52,10 @@ loadModules({
     // Projects: the owner module (Science) registers its provider; every module picks projects through the one shared
     // ProjectPicker (see projectsProvider.js, components/ProjectPicker.js). ShareDialog is the reusable share-with-people/groups dialog.
     registerProjectsProvider,
-    ui: { ProjectPicker, ShareDialog, UserPicker, GroupPicker, JobPositionPicker },
+    ui: { ProjectPicker, ShareDialog, UserPicker, GroupPicker, JobPositionPicker, SortHeader },
+    // Every table sorts the same way: const table = useSortedRows(rows, columns, { rememberAs }); one
+    // <ui.SortHeader table={table} column="x"> per column; render table.rows. naturalCompare/sortRows for other lists.
+    useSortedRows, sortRows, naturalCompare,
     // The one shared drill-down pie + its data helpers (a module uses these, never its own copy)
     DrillDownPie, fetchSlices, normalizeSlices,
     getAllRoles: () => apiGet('/files/available-roles').then((res) => res.data.roles),

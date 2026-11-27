@@ -2,6 +2,8 @@ import React, { useState, useEffect } from 'react';
 import api from '../api/client';
 import CreateNoLoginUser from './CreateNoLoginUser';
 import MergeAccounts, { MergeLog } from './MergeAccounts';
+import SortHeader from '../tables/SortHeader';
+import { useSortedRows } from '../tables/useSortedRows';
 import { sortUsersByName } from '../userOptions';
 import { usePageState } from '../hooks/usePageState';
 
@@ -39,6 +41,19 @@ const shownEmail = (user) => user.requested_email || user.email;
 const canBeMerged = (user) => !isNoLogin(user) && !user.last_login && (!!user.registration_pending || user.status !== 'active');
 const mergeButton = { marginRight: '5px', padding: '5px 10px', backgroundColor: '#0066cc', color: 'white', border: 'none' };
 // What is really stored: the first role's name, or '' when the user has none.
+// What each sortable column of the user tables sorts by (the raw values, not the formatted cell text).
+const text = (value) => ({ value, type: 'text' });
+const USER_COLUMNS = {
+    id: { value: (u) => u.id, type: 'number' },
+    username: text(shownUsername),
+    name: text((u) => `${u.first_name || ''} ${u.last_name || ''}`),
+    email: text(shownEmail),
+    group: text((u) => u.group_name),
+    role: text((u) => (u.roles || []).map((r) => r.role)),
+    registered: { value: (u) => u.created_at, type: 'date' },
+    lastLogin: { value: (u) => u.last_login, type: 'date' },
+    storage: (u) => !!u.workspace_storage_enabled
+};
 const storedRoleOf = (user) => (user.roles && user.roles[0] && user.roles[0].role) || '';
 // For the lists: every stored role, or an honest "(no role)" - never a guess.
 const rolesLabel = (user) => ((user.roles || []).map(r => r.role).join(', ')) || '(no role)';
@@ -70,6 +85,10 @@ function UsersManagement({ userData }) {
     const [mergeLogOpen, setMergeLogOpen] = usePageState('core.users.mergeLogOpen', false);
     const [mergedMessage, setMergedMessage] = useState('');
     const [logVersion, setLogVersion] = useState(0);
+    // Each table has its own remembered sort; with none chosen the rows stay in name order (classifyUsers).
+    const pendingTable = useSortedRows(pendingUsers, USER_COLUMNS, { rememberAs: 'core.users.pendingTable' });
+    const activeTable = useSortedRows(activeUsers, USER_COLUMNS, { rememberAs: 'core.users.activeTable' });
+    const inactiveTable = useSortedRows(archivedUsers, USER_COLUMNS, { rememberAs: 'core.users.inactiveTable' });
 
     useEffect(() => {
         fetchUsers();
@@ -609,14 +628,14 @@ function UsersManagement({ userData }) {
                 <table style={{ width: '100%', borderCollapse: 'collapse' }}>
                     <thead>
                         <tr>
-                            <th style={{ textAlign: 'left', padding: '8px', borderBottom: '1px solid #ddd' }}>ID</th>
-                            <th style={{ textAlign: 'left', padding: '8px', borderBottom: '1px solid #ddd' }}>Username</th>
-                            <th style={{ textAlign: 'left', padding: '8px', borderBottom: '1px solid #ddd' }}>Name</th>
-                            <th style={{ textAlign: 'left', padding: '8px', borderBottom: '1px solid #ddd' }}>Email</th>
-                            <th style={{ textAlign: 'left', padding: '8px', borderBottom: '1px solid #ddd' }}>Group</th>
-                            <th style={{ textAlign: 'left', padding: '8px', borderBottom: '1px solid #ddd' }}>Requested Role</th>
-                            <th style={{ textAlign: 'left', padding: '8px', borderBottom: '1px solid #ddd' }}>Date Registered</th>
-                            <th style={{ textAlign: 'center', padding: '8px', borderBottom: '1px solid #ddd' }}>Server Storage</th>
+                            <SortHeader table={pendingTable} column="id" style={{ textAlign: 'left', padding: '8px', borderBottom: '1px solid #ddd' }}>ID</SortHeader>
+                            <SortHeader table={pendingTable} column="username" style={{ textAlign: 'left', padding: '8px', borderBottom: '1px solid #ddd' }}>Username</SortHeader>
+                            <SortHeader table={pendingTable} column="name" style={{ textAlign: 'left', padding: '8px', borderBottom: '1px solid #ddd' }}>Name</SortHeader>
+                            <SortHeader table={pendingTable} column="email" style={{ textAlign: 'left', padding: '8px', borderBottom: '1px solid #ddd' }}>Email</SortHeader>
+                            <SortHeader table={pendingTable} column="group" style={{ textAlign: 'left', padding: '8px', borderBottom: '1px solid #ddd' }}>Group</SortHeader>
+                            <SortHeader table={pendingTable} column="role" style={{ textAlign: 'left', padding: '8px', borderBottom: '1px solid #ddd' }}>Requested Role</SortHeader>
+                            <SortHeader table={pendingTable} column="registered" style={{ textAlign: 'left', padding: '8px', borderBottom: '1px solid #ddd' }}>Date Registered</SortHeader>
+                            <SortHeader table={pendingTable} column="storage" style={{ textAlign: 'center', padding: '8px', borderBottom: '1px solid #ddd' }}>Server Storage</SortHeader>
                             <th style={{ textAlign: 'left', padding: '8px', borderBottom: '1px solid #ddd' }}>Actions</th>
                         </tr>
                     </thead>
@@ -626,7 +645,7 @@ function UsersManagement({ userData }) {
                                 <td colSpan="9" style={{ textAlign: 'center', padding: '8px' }}>No pending users</td>
                             </tr>
                         ) : (
-                            pendingUsers.map(user => (
+                            pendingTable.rows.map(user => (
                                 <tr key={user.id}>
                                     <td style={{ padding: '8px', borderBottom: '1px solid #ddd', color: '#666' }}>{user.id}</td>
                                     <td style={{ padding: '8px', borderBottom: '1px solid #ddd' }}>{shownUsername(user)}<TypeBadge user={user} />
@@ -700,14 +719,14 @@ function UsersManagement({ userData }) {
                 <table style={{ width: '100%', borderCollapse: 'collapse' }}>
                     <thead>
                         <tr>
-                            <th style={{ textAlign: 'left', padding: '8px', borderBottom: '1px solid #ddd' }}>ID</th>
-                            <th style={{ textAlign: 'left', padding: '8px', borderBottom: '1px solid #ddd' }}>Username</th>
-                            <th style={{ textAlign: 'left', padding: '8px', borderBottom: '1px solid #ddd' }}>Name</th>
-                            <th style={{ textAlign: 'left', padding: '8px', borderBottom: '1px solid #ddd' }}>Email</th>
-                            <th style={{ textAlign: 'left', padding: '8px', borderBottom: '1px solid #ddd' }}>Group</th>
-                            <th style={{ textAlign: 'left', padding: '8px', borderBottom: '1px solid #ddd' }}>Role</th>
-                            <th style={{ textAlign: 'left', padding: '8px', borderBottom: '1px solid #ddd' }}>Last Login</th>
-                            <th style={{ textAlign: 'center', padding: '8px', borderBottom: '1px solid #ddd' }}>Server Storage</th>
+                            <SortHeader table={activeTable} column="id" style={{ textAlign: 'left', padding: '8px', borderBottom: '1px solid #ddd' }}>ID</SortHeader>
+                            <SortHeader table={activeTable} column="username" style={{ textAlign: 'left', padding: '8px', borderBottom: '1px solid #ddd' }}>Username</SortHeader>
+                            <SortHeader table={activeTable} column="name" style={{ textAlign: 'left', padding: '8px', borderBottom: '1px solid #ddd' }}>Name</SortHeader>
+                            <SortHeader table={activeTable} column="email" style={{ textAlign: 'left', padding: '8px', borderBottom: '1px solid #ddd' }}>Email</SortHeader>
+                            <SortHeader table={activeTable} column="group" style={{ textAlign: 'left', padding: '8px', borderBottom: '1px solid #ddd' }}>Group</SortHeader>
+                            <SortHeader table={activeTable} column="role" style={{ textAlign: 'left', padding: '8px', borderBottom: '1px solid #ddd' }}>Role</SortHeader>
+                            <SortHeader table={activeTable} column="lastLogin" style={{ textAlign: 'left', padding: '8px', borderBottom: '1px solid #ddd' }}>Last Login</SortHeader>
+                            <SortHeader table={activeTable} column="storage" style={{ textAlign: 'center', padding: '8px', borderBottom: '1px solid #ddd' }}>Server Storage</SortHeader>
                             <th style={{ textAlign: 'left', padding: '8px', borderBottom: '1px solid #ddd' }}>Actions</th>
                         </tr>
                     </thead>
@@ -717,7 +736,7 @@ function UsersManagement({ userData }) {
                                 <td colSpan="9" style={{ textAlign: 'center', padding: '8px' }}>No active users</td>
                             </tr>
                         ) : (
-                            activeUsers.map(user => (
+                            activeTable.rows.map(user => (
                                 <tr key={user.id}>
                                     <td style={{ padding: '8px', borderBottom: '1px solid #ddd', color: '#666' }}>{user.id}</td>
                                     <td style={{ padding: '8px', borderBottom: '1px solid #ddd' }}>{user.username}<TypeBadge user={user} /></td>
@@ -772,14 +791,14 @@ function UsersManagement({ userData }) {
                 <table style={{ width: '100%', borderCollapse: 'collapse' }}>
                     <thead>
                         <tr>
-                            <th style={{ textAlign: 'left', padding: '8px', borderBottom: '1px solid #ddd' }}>ID</th>
-                            <th style={{ textAlign: 'left', padding: '8px', borderBottom: '1px solid #ddd' }}>Username</th>
-                            <th style={{ textAlign: 'left', padding: '8px', borderBottom: '1px solid #ddd' }}>Name</th>
-                            <th style={{ textAlign: 'left', padding: '8px', borderBottom: '1px solid #ddd' }}>Email</th>
-                            <th style={{ textAlign: 'left', padding: '8px', borderBottom: '1px solid #ddd' }}>Group</th>
-                            <th style={{ textAlign: 'left', padding: '8px', borderBottom: '1px solid #ddd' }}>Role</th>
-                            <th style={{ textAlign: 'left', padding: '8px', borderBottom: '1px solid #ddd' }}>Last Login</th>
-                            <th style={{ textAlign: 'center', padding: '8px', borderBottom: '1px solid #ddd' }}>Server Storage</th>
+                            <SortHeader table={inactiveTable} column="id" style={{ textAlign: 'left', padding: '8px', borderBottom: '1px solid #ddd' }}>ID</SortHeader>
+                            <SortHeader table={inactiveTable} column="username" style={{ textAlign: 'left', padding: '8px', borderBottom: '1px solid #ddd' }}>Username</SortHeader>
+                            <SortHeader table={inactiveTable} column="name" style={{ textAlign: 'left', padding: '8px', borderBottom: '1px solid #ddd' }}>Name</SortHeader>
+                            <SortHeader table={inactiveTable} column="email" style={{ textAlign: 'left', padding: '8px', borderBottom: '1px solid #ddd' }}>Email</SortHeader>
+                            <SortHeader table={inactiveTable} column="group" style={{ textAlign: 'left', padding: '8px', borderBottom: '1px solid #ddd' }}>Group</SortHeader>
+                            <SortHeader table={inactiveTable} column="role" style={{ textAlign: 'left', padding: '8px', borderBottom: '1px solid #ddd' }}>Role</SortHeader>
+                            <SortHeader table={inactiveTable} column="lastLogin" style={{ textAlign: 'left', padding: '8px', borderBottom: '1px solid #ddd' }}>Last Login</SortHeader>
+                            <SortHeader table={inactiveTable} column="storage" style={{ textAlign: 'center', padding: '8px', borderBottom: '1px solid #ddd' }}>Server Storage</SortHeader>
                             <th style={{ textAlign: 'left', padding: '8px', borderBottom: '1px solid #ddd' }}>Actions</th>
                         </tr>
                     </thead>
@@ -789,7 +808,7 @@ function UsersManagement({ userData }) {
                                 <td colSpan="9" style={{ textAlign: 'center', padding: '8px' }}>No inactive users</td>
                             </tr>
                         ) : (
-                            archivedUsers.map(user => (
+                            inactiveTable.rows.map(user => (
                                 <tr key={user.id}>
                                     <td style={{ padding: '8px', borderBottom: '1px solid #ddd', color: '#666' }}>{user.id}</td>
                                     <td style={{ padding: '8px', borderBottom: '1px solid #ddd' }}>{user.username}<TypeBadge user={user} /></td>

@@ -2,6 +2,23 @@ import React, { useState, useEffect } from 'react';
 import { userOptionLabel, sortUsersByName } from '../userOptions';
 import api from '../api/client';
 import { usePageState } from '../hooks/usePageState';
+import SortHeader from '../tables/SortHeader';
+import { useSortedRows } from '../tables/useSortedRows';
+
+// What the cells of the groups table show, as raw values for sorting.
+const pisText = (group) => ((group.pis || []).length === 0
+    ? (group.pi_name || '')
+    : group.pis.map(p => (p.is_primary ? `${p.name} (primary)` : p.name)).join(', '));
+const latestLogin = (group) => (group.users && group.users.length > 0 ? group.users[0].last_login : null);
+const GROUP_COLUMNS = {
+    name: { value: (g) => g.group_name, type: 'text' },
+    pis: { value: pisText, type: 'text' },
+    email: { value: (g) => g.pi_email, type: 'text' },
+    members: { value: (g) => g.member_count || 0, type: 'number' },
+    lastLogin: { value: latestLogin, type: 'date' },
+    created: { value: (g) => g.created_at, type: 'date' },
+    archived: { value: (g) => g.archived_at, type: 'date' }
+};
 
 // Edits a group's PIs: any number of users, exactly one primary. value = [{ user_id, is_primary }].
 export function PiEditor({ value, onChange, candidates }) {
@@ -77,6 +94,10 @@ function GroupsTab({ userData }) {
     const [showCreateForm, setShowCreateForm] = usePageState('core.groups.showCreate', false);
     const [showArchived, setShowArchived] = usePageState('core.groups.showArchived', false);
     const [createForm, setCreateForm, resetCreateForm] = usePageState('core.groups.createDraft', { group_name: '', pis: [] });
+    // The "Archived" column only exists in the archived view; a sort on it is kept for when that view is shown again.
+    const { archived, ...shownColumns } = GROUP_COLUMNS;
+    const table = useSortedRows(groups.filter(group => !group.archived_at === !showArchived),
+        showArchived ? GROUP_COLUMNS : shownColumns, { rememberAs: 'core.groups.table' });
 
     useEffect(() => {
         fetchGroups();
@@ -217,9 +238,6 @@ function GroupsTab({ userData }) {
 
     const canManageGroups = hasRole(['developer', 'administrator', 'facility_manager', 'facility_staff']);
 
-    const activeGroups = groups.filter(group => !group.archived_at);
-    const archivedGroups = groups.filter(group => group.archived_at);
-
     if (loading) {
         return <div style={{ textAlign: 'center', padding: '20px' }}>Loading groups...</div>;
     }
@@ -329,38 +347,34 @@ function GroupsTab({ userData }) {
             <table style={{ width: '100%', borderCollapse: 'collapse' }}>
                 <thead>
                     <tr>
-                        <th style={{ textAlign: 'left', padding: '8px', borderBottom: '1px solid #ddd' }}>Group Name</th>
-                        <th style={{ textAlign: 'left', padding: '8px', borderBottom: '1px solid #ddd' }}>PIs (primary first)</th>
-                        <th style={{ textAlign: 'left', padding: '8px', borderBottom: '1px solid #ddd' }}>Primary PI email</th>
-                        <th style={{ textAlign: 'left', padding: '8px', borderBottom: '1px solid #ddd' }}>Members</th>
-                        <th style={{ textAlign: 'left', padding: '8px', borderBottom: '1px solid #ddd' }}>Last Login</th>
-                        <th style={{ textAlign: 'left', padding: '8px', borderBottom: '1px solid #ddd' }}>Created</th>
+                        <SortHeader table={table} column="name" style={{ textAlign: 'left', padding: '8px', borderBottom: '1px solid #ddd' }}>Group Name</SortHeader>
+                        <SortHeader table={table} column="pis" style={{ textAlign: 'left', padding: '8px', borderBottom: '1px solid #ddd' }}>PIs (primary first)</SortHeader>
+                        <SortHeader table={table} column="email" style={{ textAlign: 'left', padding: '8px', borderBottom: '1px solid #ddd' }}>Primary PI email</SortHeader>
+                        <SortHeader table={table} column="members" style={{ textAlign: 'left', padding: '8px', borderBottom: '1px solid #ddd' }}>Members</SortHeader>
+                        <SortHeader table={table} column="lastLogin" style={{ textAlign: 'left', padding: '8px', borderBottom: '1px solid #ddd' }}>Last Login</SortHeader>
+                        <SortHeader table={table} column="created" style={{ textAlign: 'left', padding: '8px', borderBottom: '1px solid #ddd' }}>Created</SortHeader>
                         {showArchived && (
-                            <th style={{ textAlign: 'left', padding: '8px', borderBottom: '1px solid #ddd' }}>Archived</th>
+                            <SortHeader table={table} column="archived" style={{ textAlign: 'left', padding: '8px', borderBottom: '1px solid #ddd' }}>Archived</SortHeader>
                         )}
                         <th style={{ textAlign: 'left', padding: '8px', borderBottom: '1px solid #ddd' }}>Actions</th>
                     </tr>
                 </thead>
                 <tbody>
-                    {(showArchived ? archivedGroups : activeGroups).length === 0 ? (
+                    {table.rows.length === 0 ? (
                         <tr>
                             <td colSpan={showArchived ? "8" : "7"} style={{ textAlign: 'center', padding: '8px' }}>
                                 {showArchived ? 'No archived groups found' : 'No active groups found'}
                             </td>
                         </tr>
                     ) : (
-                        (showArchived ? archivedGroups : activeGroups).map(group => {
-                            const mostRecentLogin = group.users && group.users.length > 0 && group.users[0].last_login
-                                ? new Date(group.users[0].last_login).toLocaleDateString()
-                                : 'Never';
+                        table.rows.map(group => {
+                            const mostRecentLogin = latestLogin(group) ? new Date(latestLogin(group)).toLocaleDateString() : 'Never';
 
                             return (
                                 <tr key={group.id}>
                                     <td style={{ padding: '8px', borderBottom: '1px solid #ddd' }}>{group.group_name}</td>
                                     <td style={{ padding: '8px', borderBottom: '1px solid #ddd' }}>
-                                        {(group.pis || []).length === 0
-                                            ? (group.pi_name || '')
-                                            : group.pis.map(p => (p.is_primary ? `${p.name} (primary)` : p.name)).join(', ')}
+                                        {pisText(group)}
                                     </td>
                                     <td style={{ padding: '8px', borderBottom: '1px solid #ddd' }}>{group.pi_email}</td>
                                     <td style={{ padding: '8px', borderBottom: '1px solid #ddd' }}>{group.member_count || 0}</td>

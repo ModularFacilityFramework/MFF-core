@@ -2,6 +2,19 @@ import React, { useState, useRef, useEffect } from 'react';
 import api, { buildFileUrl } from './api/client';
 import { useAuth } from './context/AuthContext';
 import { usePageState } from './hooks/usePageState';
+import SortHeader from './tables/SortHeader';
+import { useSortedRows } from './tables/useSortedRows';
+
+// What each sortable column of the file list sorts by: the raw size and time, not the formatted text.
+const FILE_COLUMNS = {
+    name: { value: (f) => f.original_name, type: 'text' },
+    description: { value: (f) => f.description, type: 'text' },
+    category: { value: (f) => f.file_category, type: 'text' },
+    roles: { value: (f) => f.roles, type: 'text' },
+    size: { value: (f) => f.file_size, type: 'number' },
+    uploadedBy: { value: (f) => `${f.first_name || ''} ${f.last_name || ''}`, type: 'text' },
+    uploaded: { value: (f) => f.upload_timestamp, type: 'date' }
+};
 
 function FileUploadTab() {
     const [selectedFiles, setSelectedFiles] = useState([]);
@@ -9,6 +22,7 @@ function FileUploadTab() {
     const [uploadProgress, setUploadProgress] = useState({});
     const [uploadResults, setUploadResults] = useState([]);
     const [fileUploads, setFileUploads] = useState([]);
+    const table = useSortedRows(fileUploads, FILE_COLUMNS, { rememberAs: 'core.files.table' });
     // Remembered per user (pageState.js): the category and the description typed for the next upload
     const [fileCategory, setFileCategory] = usePageState('core.files.category', 'document');
     const [description, setDescription, resetDescription] = usePageState('core.files.description', '');
@@ -518,13 +532,13 @@ function FileUploadTab() {
                         <table style={{ width: '100%', borderCollapse: 'collapse' }}>
                             <thead style={{ backgroundColor: '#f8f9fa' }}>
                                 <tr>
-                                    <th style={{ padding: '12px', textAlign: 'left', borderBottom: '1px solid #ddd' }}>File Name</th>
-                                    <th style={{ padding: '12px', textAlign: 'left', borderBottom: '1px solid #ddd' }}>Description</th>
-                                    <th style={{ padding: '12px', textAlign: 'left', borderBottom: '1px solid #ddd' }}>Category</th>
-                                    <th style={{ padding: '12px', textAlign: 'left', borderBottom: '1px solid #ddd' }}>Roles</th>
-                                    <th style={{ padding: '12px', textAlign: 'left', borderBottom: '1px solid #ddd' }}>Size</th>
-                                    <th style={{ padding: '12px', textAlign: 'left', borderBottom: '1px solid #ddd' }}>Uploaded By</th>
-                                    <th style={{ padding: '12px', textAlign: 'left', borderBottom: '1px solid #ddd' }}>Upload Date</th>
+                                    <SortHeader table={table} column="name" style={{ padding: '12px', textAlign: 'left', borderBottom: '1px solid #ddd' }}>File Name</SortHeader>
+                                    <SortHeader table={table} column="description" style={{ padding: '12px', textAlign: 'left', borderBottom: '1px solid #ddd' }}>Description</SortHeader>
+                                    <SortHeader table={table} column="category" style={{ padding: '12px', textAlign: 'left', borderBottom: '1px solid #ddd' }}>Category</SortHeader>
+                                    <SortHeader table={table} column="roles" style={{ padding: '12px', textAlign: 'left', borderBottom: '1px solid #ddd' }}>Roles</SortHeader>
+                                    <SortHeader table={table} column="size" style={{ padding: '12px', textAlign: 'left', borderBottom: '1px solid #ddd' }}>Size</SortHeader>
+                                    <SortHeader table={table} column="uploadedBy" style={{ padding: '12px', textAlign: 'left', borderBottom: '1px solid #ddd' }}>Uploaded By</SortHeader>
+                                    <SortHeader table={table} column="uploaded" style={{ padding: '12px', textAlign: 'left', borderBottom: '1px solid #ddd' }}>Upload Date</SortHeader>
                                     <th style={{ padding: '12px', textAlign: 'left', borderBottom: '1px solid #ddd' }}>Actions</th>
                                 </tr>
                             </thead>
@@ -542,7 +556,7 @@ function FileUploadTab() {
                                         </td>
                                     </tr>
                                 ) : (
-                                    fileUploads.map((upload, index) => {
+                                    table.rows.map((upload, index) => {
                                         return (
                                         <tr key={upload.id} style={{ backgroundColor: index % 2 === 0 ? '#fff' : '#f9f9f9' }}>
                                             <td style={{ padding: '12px', borderBottom: '1px solid #eee' }}>

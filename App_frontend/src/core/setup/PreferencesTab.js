@@ -8,10 +8,24 @@ import AccessSummary from './access/AccessSummary';
 import AccessEditor from './access/AccessEditor';
 import { useRoles } from '../hooks/useRoles';
 import { usePageState } from '../hooks/usePageState';
+import SortHeader from '../tables/SortHeader';
+import { useSortedRows } from '../tables/useSortedRows';
 import { nsKey } from '../config/storageKeys';
 
 // What a module with no grants means: closed to everyone but developer/administrator until an admin opens it.
 const MODULE_LOCKED_LABEL = '🔒 Developer/administrator only - grant roles or users to open it';
+
+// For sorting an "Access" column: the names shown as chips; nothing granted is an empty value (sorts last).
+const grantedNames = (granted, lockedRoles = []) => [
+    ...(granted?.roles || []).filter((r) => !lockedRoles.includes(r.name)),
+    ...(granted?.groups || []),
+    ...(granted?.users || [])
+].map((g) => g.name);
+const rolesGranted = (page) => ({ roles: (page.allowed_roles || '').split(',').map(r => r.trim()).filter(Boolean).map(name => ({ name })) });
+const textColumn = (value) => ({ value, type: 'text' });
+const updateResultText = (m) => (m.status === 'failed' ? `failed (${m.step}): ${m.message}`
+    : m.status === 'done' ? `updated${m.message ? ` - ${m.message}` : ''}`
+        : m.status === 'running' ? `${m.step}...` : 'waiting');
 
 function PreferencesTab({ userData, accessiblePages = {} }) {
     const { canManageUsers, hasAnyRole } = useRoles(userData);
@@ -450,6 +464,41 @@ function PreferencesTab({ userData, accessiblePages = {} }) {
             Update failed - retry needed
         </span>
     );
+
+    const availableStatus = (mod) => {
+        if (!mod.alreadyCloned) return 'Not installed';
+        if (problemOf(mod.id)) return `Not loaded: ${problemText(problemOf(mod.id))}`;
+        return mod.pendingRestart ? 'Cloned & provisioned — restart backend to register' : 'Cloned, not registered';
+    };
+
+    // Sorting of every table on this page (each with its own remembered column and direction).
+    const updateResultsTable = useSortedRows(moduleJob?.modules || [], {
+        module: textColumn((m) => m.label || m.id),
+        version: textColumn((m) => m.to),
+        result: textColumn(updateResultText)
+    }, { rememberAs: 'core.preferences.updateResultsTable' });
+    const installedTable = useSortedRows(modulesList, {
+        module: textColumn((m) => m.label),
+        id: textColumn((m) => m.id),
+        version: textColumn((m) => m.version),
+        requirements: textColumn((m) => m.requires),
+        access: textColumn((m) => grantedNames(accessSummary[m.id], lockedRoles))
+    }, { rememberAs: 'core.preferences.installedModulesTable' });
+    const availableTable = useSortedRows(availableModules, {
+        module: textColumn((m) => m.label),
+        id: textColumn((m) => m.id),
+        status: textColumn(availableStatus),
+        requirements: textColumn((m) => m.requires)
+    }, { rememberAs: 'core.preferences.availableModulesTable' });
+    const modulePagesTable = useSortedRows(modulePages, {
+        page: textColumn((page) => page.label),
+        access: textColumn((page) => grantedNames(modulePagesSummary[page.key], lockedRoles))
+    }, { rememberAs: 'core.preferences.modulePagesTable' });
+    // a tree: pages are sorted among the pages that share their parent
+    const corePagesTable = useSortedRows(pages, {
+        page: textColumn((page) => page.page_name),
+        access: textColumn((page) => grantedNames(rolesGranted(page), lockedRoles))
+    }, { rememberAs: 'core.preferences.corePagesTable' });
 
     // A job that ended badly changes what is unfinished.
     useEffect(() => {
@@ -1151,13 +1200,20 @@ function PreferencesTab({ userData, accessiblePages = {} }) {
                     </div>
                     {moduleJob.action === 'update-all' && (moduleJob.modules || []).length > 0 && (
                         <table data-testid="update-all-results" style={{ fontSize: '12px', borderCollapse: 'collapse', marginBottom: '8px' }}>
+                            <thead>
+                                <tr>
+                                    {[['module', 'Module'], ['version', 'Version'], ['result', 'Result']].map(([column, title]) => (
+                                        <SortHeader key={column} table={updateResultsTable} column={column} style={{ textAlign: 'left', padding: '2px 10px 2px 0' }}>{title}</SortHeader>
+                                    ))}
+                                </tr>
+                            </thead>
                             <tbody>
-                                {moduleJob.modules.map((m) => (
+                                {updateResultsTable.rows.map((m) => (
                                     <tr key={m.id}>
                                         <td style={{ padding: '2px 10px 2px 0', fontWeight: 'bold' }}>{m.label || m.id}</td>
                                         <td style={{ padding: '2px 10px 2px 0', color: '#666' }}>{m.from || '?'} → {m.to || '?'}{m.behind ? `, ${m.behind} new commit${m.behind === 1 ? '' : 's'}` : ''}{m.retry ? ', retrying an unfinished update' : ''}</td>
                                         <td style={{ padding: '2px 10px 2px 0', color: m.status === 'failed' ? '#dc3545' : m.status === 'done' ? '#28a745' : '#666' }}>
-                                            {m.status === 'failed' ? `failed (${m.step}): ${m.message}` : m.status === 'done' ? `updated${m.message ? ` - ${m.message}` : ''}` : m.status === 'running' ? `${m.step}...` : 'waiting'}
+                                            {updateResultText(m)}
                                         </td>
                                     </tr>
                                 ))}
@@ -1212,16 +1268,16 @@ function PreferencesTab({ userData, accessiblePages = {} }) {
                     <table style={{ width: '100%', borderCollapse: 'collapse' }}>
                         <thead style={{ backgroundColor: '#f8f9fa' }}>
                             <tr>
-                                <th style={{ padding: '12px', textAlign: 'left', borderBottom: '1px solid #ddd' }}>Module</th>
-                                <th style={{ padding: '12px', textAlign: 'left', borderBottom: '1px solid #ddd' }}>ID</th>
-                                <th style={{ padding: '12px', textAlign: 'left', borderBottom: '1px solid #ddd' }}>Version</th>
-                                <th style={{ padding: '12px', textAlign: 'left', borderBottom: '1px solid #ddd' }}>Requirements</th>
-                                {canManageModules && <th style={{ padding: '12px', textAlign: 'left', borderBottom: '1px solid #ddd' }}>Access</th>}
+                                <SortHeader table={installedTable} column="module" style={{ padding: '12px', textAlign: 'left', borderBottom: '1px solid #ddd' }}>Module</SortHeader>
+                                <SortHeader table={installedTable} column="id" style={{ padding: '12px', textAlign: 'left', borderBottom: '1px solid #ddd' }}>ID</SortHeader>
+                                <SortHeader table={installedTable} column="version" style={{ padding: '12px', textAlign: 'left', borderBottom: '1px solid #ddd' }}>Version</SortHeader>
+                                <SortHeader table={installedTable} column="requirements" style={{ padding: '12px', textAlign: 'left', borderBottom: '1px solid #ddd' }}>Requirements</SortHeader>
+                                {canManageModules && <SortHeader table={installedTable} column="access" style={{ padding: '12px', textAlign: 'left', borderBottom: '1px solid #ddd' }}>Access</SortHeader>}
                                 {canManageModules && <th style={{ padding: '12px', textAlign: 'left', borderBottom: '1px solid #ddd' }}>Actions</th>}
                             </tr>
                         </thead>
                         <tbody>
-                            {modulesList.map(mod => (
+                            {installedTable.rows.map(mod => (
                                 <React.Fragment key={mod.id}>
                                     <tr>
                                         <td style={{ padding: '12px', borderBottom: '1px solid #eee' }}>{mod.label}</td>
@@ -1318,15 +1374,15 @@ function PreferencesTab({ userData, accessiblePages = {} }) {
                             <table style={{ width: '100%', borderCollapse: 'collapse' }}>
                                 <thead style={{ backgroundColor: '#f8f9fa' }}>
                                     <tr>
-                                        <th style={{ padding: '12px', textAlign: 'left', borderBottom: '1px solid #ddd' }}>Module</th>
-                                        <th style={{ padding: '12px', textAlign: 'left', borderBottom: '1px solid #ddd' }}>ID</th>
-                                        <th style={{ padding: '12px', textAlign: 'left', borderBottom: '1px solid #ddd' }}>Status</th>
-                                        <th style={{ padding: '12px', textAlign: 'left', borderBottom: '1px solid #ddd' }}>Requirements</th>
+                                        <SortHeader table={availableTable} column="module" style={{ padding: '12px', textAlign: 'left', borderBottom: '1px solid #ddd' }}>Module</SortHeader>
+                                        <SortHeader table={availableTable} column="id" style={{ padding: '12px', textAlign: 'left', borderBottom: '1px solid #ddd' }}>ID</SortHeader>
+                                        <SortHeader table={availableTable} column="status" style={{ padding: '12px', textAlign: 'left', borderBottom: '1px solid #ddd' }}>Status</SortHeader>
+                                        <SortHeader table={availableTable} column="requirements" style={{ padding: '12px', textAlign: 'left', borderBottom: '1px solid #ddd' }}>Requirements</SortHeader>
                                         <th style={{ padding: '12px', textAlign: 'left', borderBottom: '1px solid #ddd' }}>Actions</th>
                                     </tr>
                                 </thead>
                                 <tbody>
-                                    {availableModules.map(mod => (
+                                    {availableTable.rows.map(mod => (
                                         <tr key={mod.repo || mod.id}>
                                             <td style={{ padding: '12px', borderBottom: '1px solid #eee' }}>
                                                 {mod.label}
@@ -1340,7 +1396,7 @@ function PreferencesTab({ userData, accessiblePages = {} }) {
                                             </td>
                                             <td style={{ padding: '12px', borderBottom: '1px solid #eee', color: '#666' }}>{mod.id}</td>
                                             <td style={{ padding: '12px', borderBottom: '1px solid #eee', color: !mod.alreadyCloned ? '#999' : mod.pendingRestart ? '#856404' : '#c0392b' }}>
-                                                {!mod.alreadyCloned ? 'Not installed' : problemOf(mod.id) ? <>Not loaded{problemBadge(problemOf(mod.id))}<div style={{ fontSize: '11px', color: '#c0392b' }}>{problemText(problemOf(mod.id))}</div></> : mod.pendingRestart ? 'Cloned & provisioned — restart backend to register' : 'Cloned, not registered'}
+                                                {mod.alreadyCloned && problemOf(mod.id) ? <>Not loaded{problemBadge(problemOf(mod.id))}<div style={{ fontSize: '11px', color: '#c0392b' }}>{problemText(problemOf(mod.id))}</div></> : availableStatus(mod)}
                                             </td>
                                             <td style={{ padding: '12px', borderBottom: '1px solid #eee' }}>
                                                 {mod.requirementsError ? (
@@ -2113,13 +2169,13 @@ function PreferencesTab({ userData, accessiblePages = {} }) {
                         <table style={{ width: '100%', borderCollapse: 'collapse' }}>
                             <thead style={{ backgroundColor: '#f8f9fa' }}>
                                 <tr>
-                                    <th style={{ padding: '10px 12px', textAlign: 'left', borderBottom: '1px solid #ddd' }}>Page</th>
-                                    <th style={{ padding: '10px 12px', textAlign: 'left', borderBottom: '1px solid #ddd' }}>Access</th>
+                                    <SortHeader table={modulePagesTable} column="page" style={{ padding: '10px 12px', textAlign: 'left', borderBottom: '1px solid #ddd' }}>Page</SortHeader>
+                                    <SortHeader table={modulePagesTable} column="access" style={{ padding: '10px 12px', textAlign: 'left', borderBottom: '1px solid #ddd' }}>Access</SortHeader>
                                     <th style={{ padding: '10px 12px', textAlign: 'left', borderBottom: '1px solid #ddd' }}></th>
                                 </tr>
                             </thead>
                             <tbody>
-                                {modulePages.map(page => (
+                                {modulePagesTable.rows.map(page => (
                                     <React.Fragment key={page.key}>
                                         <tr>
                                             <td style={{ padding: '10px 12px', borderBottom: '1px solid #eee' }}>
@@ -2183,14 +2239,12 @@ function PreferencesTab({ userData, accessiblePages = {} }) {
     // Render Page Access subsection
     const renderPageAccessSection = () => {
         // Build hierarchy
-        const rootPages = pages.filter(p => !p.parent_key);
-        const childPages = (parentKey) => pages.filter(p => p.parent_key === parentKey);
+        const rootPages = corePagesTable.rows.filter(p => !p.parent_key);
+        const childPages = (parentKey) => corePagesTable.rows.filter(p => p.parent_key === parentKey);
 
         const renderPageRow = (page, depth = 0) => {
             const indent = depth * 30;
-            const granted = {
-                roles: (page.allowed_roles || '').split(',').map(r => r.trim()).filter(Boolean).map(name => ({ name }))
-            };
+            const granted = rolesGranted(page);
             return (
                 <React.Fragment key={page.id}>
                     <tr style={{ backgroundColor: depth % 2 === 0 ? '#fff' : '#f9f9f9' }}>
@@ -2251,8 +2305,8 @@ function PreferencesTab({ userData, accessiblePages = {} }) {
                         <table style={{ width: '100%', borderCollapse: 'collapse' }}>
                             <thead style={{ backgroundColor: '#f8f9fa' }}>
                                 <tr>
-                                    <th style={{ padding: '12px', textAlign: 'left', borderBottom: '1px solid #ddd' }}>Page / Feature</th>
-                                    <th style={{ padding: '12px', textAlign: 'left', borderBottom: '1px solid #ddd' }}>Access</th>
+                                    <SortHeader table={corePagesTable} column="page" style={{ padding: '12px', textAlign: 'left', borderBottom: '1px solid #ddd' }}>Page / Feature</SortHeader>
+                                    <SortHeader table={corePagesTable} column="access" style={{ padding: '12px', textAlign: 'left', borderBottom: '1px solid #ddd' }}>Access</SortHeader>
                                     <th style={{ padding: '12px', textAlign: 'left', borderBottom: '1px solid #ddd' }}></th>
                                 </tr>
                             </thead>

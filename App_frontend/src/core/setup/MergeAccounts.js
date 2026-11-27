@@ -4,11 +4,30 @@
 // page or reloading brings the same screen back; the "same person" tick is deliberately asked again every time.
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import api from '../api/client';
+import SortHeader from '../tables/SortHeader';
+import { useSortedRows } from '../tables/useSortedRows';
 
 const cell = { textAlign: 'left', padding: '6px 8px', borderBottom: '1px solid #ddd', verticalAlign: 'top' };
 const note = (color, background) => ({ border: `1px solid ${color}`, background, borderRadius: '4px', padding: '8px 12px', marginBottom: '8px' });
 const serverMessage = (err, fallback) => (err && err.response && err.response.data && err.response.data.message) || fallback;
 const fullName = (u) => `${u.first_name || ''} ${u.last_name || ''}`.trim();
+
+const logRecord = (id, name) => (id ? `#${id}${name ? ` ${name}` : ''}` : '-');
+const actionLabel = (action) => (action === 'merge' ? 'Approved and merged' : 'Registration rejected');
+const text = (value) => ({ value, type: 'text' });
+const FIELD_COLUMNS = {
+    field: text((f) => f.label),
+    record: text((f) => f.record),
+    registration: text((f) => f.registration),
+    result: text((f) => f.result)
+};
+const LOG_COLUMNS = {
+    when: { value: (e) => e.created_at, type: 'date' },
+    who: text((e) => e.performed_by_username || `#${e.performed_by}`),
+    action: text((e) => actionLabel(e.action)),
+    registration: text((e) => (e.source_user_id ? logRecord(e.source_user_id, e.source_username) : null)),
+    record: text((e) => (e.target_user_id ? logRecord(e.target_user_id, e.target_username) : null))
+};
 
 export const filterRecords = (records, text) => {
     const needle = String(text || '').trim().toLowerCase();
@@ -40,6 +59,7 @@ export default function MergeAccounts({ state, onChange, onClose, onMerged }) {
     const [samePerson, setSamePerson] = useState(false);
     const [busy, setBusy] = useState(false);
     const [reload, setReload] = useState(0);
+    const fieldTable = useSortedRows(plan ? plan.fields : [], FIELD_COLUMNS, { rememberAs: 'core.users.mergeFields' });
     const stateRef = useRef(state);
     stateRef.current = state;
     const update = useCallback((patch) => onChange({ ...stateRef.current, ...patch }), [onChange]);
@@ -145,9 +165,16 @@ export default function MergeAccounts({ state, onChange, onClose, onMerged }) {
                             {plan.blockers.length === 0 && <ul>{plan.changes.map((c) => <li key={c}>{c}</li>)}</ul>}
 
                             <table style={{ width: '100%', borderCollapse: 'collapse', marginBottom: '12px' }}>
-                                <thead><tr><th style={cell}>Field</th><th style={cell}>Record #{plan.target.id}</th><th style={cell}>Registration #{plan.source.id}</th><th style={cell}>After merge</th></tr></thead>
+                                <thead>
+                                    <tr>
+                                        <SortHeader table={fieldTable} column="field" style={cell}>Field</SortHeader>
+                                        <SortHeader table={fieldTable} column="record" label="Record" style={cell}>Record #{plan.target.id}</SortHeader>
+                                        <SortHeader table={fieldTable} column="registration" label="Registration" style={cell}>Registration #{plan.source.id}</SortHeader>
+                                        <SortHeader table={fieldTable} column="result" style={cell}>After merge</SortHeader>
+                                    </tr>
+                                </thead>
                                 <tbody>
-                                    {plan.fields.map((f) => (
+                                    {fieldTable.rows.map((f) => (
                                         <tr key={f.field} style={{ background: f.choice ? '#fffdf3' : 'transparent' }}>
                                             <td style={cell}>{f.label}</td>
                                             {['record', 'registration'].map((side) => (
@@ -200,7 +227,7 @@ export function MergeLog({ open, onToggle, version }) {
             .catch(() => { if (!cancelled) setFailed(true); });
         return () => { cancelled = true; };
     }, [open, version]);
-    const record = (id, name) => (id ? `#${id}${name ? ` ${name}` : ''}` : '-');
+    const table = useSortedRows(entries || [], LOG_COLUMNS, { rememberAs: 'core.users.mergeLogTable' });
     return (
         <div style={{ marginTop: '30px' }}>
             <button type="button" onClick={() => onToggle(!open)} aria-expanded={open} style={{ background: 'none', border: 'none', padding: 0, fontSize: '16px', fontWeight: 'bold', cursor: 'pointer' }}>
@@ -209,15 +236,21 @@ export function MergeLog({ open, onToggle, version }) {
             {open && failed && <div role="alert" style={{ color: 'red' }}>Could not load the merge log.</div>}
             {open && !failed && entries && (entries.length === 0 ? <p>Nothing has been merged yet.</p> : (
                 <table style={{ width: '100%', borderCollapse: 'collapse', marginTop: '8px' }}>
-                    <thead><tr><th style={cell}>When</th><th style={cell}>Who</th><th style={cell}>Action</th><th style={cell}>Registration</th><th style={cell}>Record</th></tr></thead>
+                    <thead>
+                        <tr>
+                            {[['when', 'When'], ['who', 'Who'], ['action', 'Action'], ['registration', 'Registration'], ['record', 'Record']].map(([column, title]) => (
+                                <SortHeader key={column} table={table} column={column} style={cell}>{title}</SortHeader>
+                            ))}
+                        </tr>
+                    </thead>
                     <tbody>
-                        {entries.map((e) => (
+                        {table.rows.map((e) => (
                             <tr key={e.id}>
                                 <td style={cell}>{new Date(e.created_at).toLocaleString()}</td>
                                 <td style={cell}>{e.performed_by_username || `#${e.performed_by}`}</td>
-                                <td style={cell}>{e.action === 'merge' ? 'Approved and merged' : 'Registration rejected'}</td>
-                                <td style={cell}>{record(e.source_user_id, e.source_username)}</td>
-                                <td style={cell}>{record(e.target_user_id, e.target_username)}</td>
+                                <td style={cell}>{actionLabel(e.action)}</td>
+                                <td style={cell}>{logRecord(e.source_user_id, e.source_username)}</td>
+                                <td style={cell}>{logRecord(e.target_user_id, e.target_username)}</td>
                             </tr>
                         ))}
                     </tbody>

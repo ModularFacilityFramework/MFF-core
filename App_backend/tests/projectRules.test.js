@@ -147,6 +147,39 @@ describe('who may create a project', () => {
         expect(await setup({ owner: null }).service.publicApi.mayCreate(USERS.admin)).toBe(false);
     });
 
+    // What Science does: its status() asks coreApi.projects.mayCreate() to fill can_request. Before this was handled,
+    // the two called each other until the backend ran out of memory.
+    test('a provider that asks core back, from any of its functions, gets an answer instead of a loop', async () => {
+        let api;
+        const calls = { status: 0, canCreate: 0, list: 0 };
+        const base = provider();
+        const owner = {
+            ...base,
+            list: async (user, options) => { calls.list += 1; await api.hasWritableProject(user); await api.mayCreate(user); return base.list(user, options); },
+            status: async (user) => {
+                calls.status += 1;
+                return { can_request: !(await api.mayCreate(user)), has_project: undefined, pending_request: null, is_approver: await api.hasWritableProject(user.id) };
+            },
+            canCreate: async (user) => { calls.canCreate += 1; await api.mayCreate(user); await api.status(user); return true; },
+            requests: { create: async () => null, mine: async () => [], cancel: async () => {} }
+        };
+        const { service, as } = setup({ owner });
+        api = service.publicApi;
+        expect(await api.mayCreate(USERS.writer)).toBe(true);
+        expect(await api.hasWritableProject(USERS.reader)).toBe(false);
+        expect((await as('writer').get('/api/projects/status')).body).toMatchObject({ has_writable_project: true, can_create: true });
+        expect((await as('nobody').get('/api/projects/status')).body).toMatchObject({ has_writable_project: false, can_create: false, can_request: true });
+        expect((await as('writer').post('/api/projects', { title: 'Mine' })).status).toBe(201);
+        expect(calls.status + calls.canCreate + calls.list).toBeLessThan(400);
+    }, 10000);
+
+    test('the guard is per chain of calls: two requests at once each ask the provider', async () => {
+        const status = jest.fn(async () => { await new Promise((r) => setTimeout(r, 20)); return { has_project: true }; });
+        const { service } = setup({ owner: provider({ status }) });
+        expect(await Promise.all([service.publicApi.hasWritableProject(USERS.nobody), service.publicApi.hasWritableProject(USERS.nobody)])).toEqual([true, true]);
+        expect(status).toHaveBeenCalledTimes(2);
+    });
+
     test('anyone reads the setting; only administrators and developers change it', async () => {
         const { as, settings } = setup();
         expect((await as('nobody').get('/api/projects/settings')).body).toEqual({ members_may_create: true });

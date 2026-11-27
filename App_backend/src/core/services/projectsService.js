@@ -27,6 +27,8 @@
 //   }
 //   user = { id, username, email, group_id, roles: [names] }  (core's req.user)
 
+const { AsyncLocalStorage } = require('async_hooks');
+
 const SCOPES = ['mine', 'shared', 'all'];
 const ADMIN_ROLES = ['administrator', 'developer'];
 const FIELDS = ['id', 'number', 'title', 'owner_label', 'access', 'item_count', 'updated_at'];
@@ -105,6 +107,14 @@ const optionalFns = (object, names) => object === undefined || (!!object && type
 function createProjectsService({ loadUserById, canAccessModule, settings, logger = console } = {}) {
     let owner = null; // { moduleId, provider }
 
+    // A provider may ask core the same questions core is asking it (its status() calling coreApi.projects.mayCreate()
+    // is the natural way to fill can_request). Core must then answer without calling that provider function again, or
+    // the two call each other until the process runs out of memory. This remembers, along each chain of calls, which
+    // question about which user is already being asked.
+    const asking = new AsyncLocalStorage();
+    const isAsking = (what, user) => !!asking.getStore() && asking.getStore().has(`${what}:${user && user.id}`);
+    const whileAsking = (what, user, fn) => asking.run(new Set([...(asking.getStore() || []), `${what}:${user && user.id}`]), fn);
+
     function register(moduleId, provider) {
         const ok = provider && isFn(provider.list) && isFn(provider.get)
             && ['create', 'canCreate', 'status', 'items'].every((n) => provider[n] === undefined || isFn(provider[n]))
@@ -171,9 +181,9 @@ function createProjectsService({ loadUserById, canAccessModule, settings, logger
 
     // What the provider says about this user, or {} (no status(), or it failed).
     async function providerStatus(user) {
-        if (!owner || !owner.provider.status) return {};
+        if (!owner || !owner.provider.status || isAsking('status', user)) return {};
         try {
-            return (await owner.provider.status(user)) || {};
+            return (await whileAsking('status', user, () => owner.provider.status(user))) || {};
         } catch (err) {
             logger.error(`projects: status failed: ${err.message}`);
             return {};
@@ -186,12 +196,15 @@ function createProjectsService({ loadUserById, canAccessModule, settings, logger
         if (!owner) return null;
         const fromProvider = said || await providerStatus(user);
         if (typeof fromProvider.has_project === 'boolean') return fromProvider.has_project;
+        if (isAsking('lists', user)) return null;
         try {
-            const scopes = isAdmin(user) ? ['mine', 'shared', 'all'] : ['mine', 'shared'];
-            for (const scope of scopes) {
-                if ((await list(user, { scope })).some(isOwnWork)) return true;
-            }
-            return false;
+            return await whileAsking('lists', user, async () => {
+                const scopes = isAdmin(user) ? ['mine', 'shared', 'all'] : ['mine', 'shared'];
+                for (const scope of scopes) {
+                    if ((await list(user, { scope })).some(isOwnWork)) return true;
+                }
+                return false;
+            });
         } catch (err) {
             logger.error(`projects: could not tell whether user ${user.id} has a project: ${err.message}`);
             return null;
@@ -206,7 +219,9 @@ function createProjectsService({ loadUserById, canAccessModule, settings, logger
         try {
             if (settings && !(await settings.getMembersMayCreate())) return false;
             if ((has === undefined ? await hasWritableProject(user) : has) !== true) return false;
-            return provider.canCreate ? yes(await provider.canCreate(user)) : true;
+            // asked from inside canCreate itself: core's own rule is the answer
+            if (!provider.canCreate || isAsking('canCreate', user)) return true;
+            return yes(await whileAsking('canCreate', user, () => provider.canCreate(user)));
         } catch (err) {
             logger.error(`projects: canCreate failed: ${err.message}`);
             return false;

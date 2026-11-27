@@ -74,6 +74,39 @@ CREATE TABLE IF NOT EXISTS setup_users (
   CONSTRAINT fk_users_job_position FOREIGN KEY (job_position_id) REFERENCES setup_job_positions(id) ON DELETE SET NULL
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 
+-- A self-registration whose username or email is held by a no-login record: the pending row has a placeholder for
+-- whatever collides, this row keeps what the person asked for and which record it matches, until an administrator
+-- approves it (merged into the record) or rejects it. See services/accountMergeService.js.
+CREATE TABLE IF NOT EXISTS setup_registration_claims (
+  user_id BIGINT NOT NULL PRIMARY KEY,
+  target_user_id BIGINT NULL,
+  requested_username VARCHAR(50) NOT NULL,
+  requested_email VARCHAR(255) NOT NULL,
+  created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+  UNIQUE KEY uq_claim_username (requested_username),
+  UNIQUE KEY uq_claim_email (requested_email),
+  KEY idx_claim_target (target_user_id),
+  CONSTRAINT fk_claim_user FOREIGN KEY (user_id) REFERENCES setup_users(id) ON DELETE CASCADE,
+  CONSTRAINT fk_claim_target FOREIGN KEY (target_user_id) REFERENCES setup_users(id) ON DELETE SET NULL
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+-- Every merge of a registration into a no-login record, and every rejected matched registration: who, when, which
+-- records, and in details a snapshot of both (never a password hash or MFA secret). No foreign keys: it outlives users.
+CREATE TABLE IF NOT EXISTS core_user_merge_log (
+  id BIGINT AUTO_INCREMENT PRIMARY KEY,
+  created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+  action ENUM('merge','reject') NOT NULL,
+  performed_by BIGINT NULL,
+  performed_by_username VARCHAR(50) NULL,
+  source_user_id BIGINT NOT NULL,
+  source_username VARCHAR(50) NOT NULL,
+  target_user_id BIGINT NULL,
+  target_username VARCHAR(50) NULL,
+  details MEDIUMTEXT NOT NULL,
+  KEY idx_merge_log_target (target_user_id),
+  KEY idx_merge_log_source (source_user_id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
 -- Principal investigators of a group: any number of users per group, exactly one primary (kept by the app:
 -- services/groupPisService.js). setup_groups.pi_name/pi_email are only a derived copy of the primary PI.
 CREATE TABLE IF NOT EXISTS setup_group_pis (

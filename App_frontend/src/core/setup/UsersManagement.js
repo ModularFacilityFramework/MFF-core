@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import api from '../api/client';
 import CreateNoLoginUser from './CreateNoLoginUser';
+import MergeAccounts, { MergeLog } from './MergeAccounts';
 import { sortUsersByName } from '../userOptions';
 import { usePageState } from '../hooks/usePageState';
 
@@ -29,6 +30,14 @@ const TypeBadge = ({ user }) => (
     </span>
 );
 
+// A registration made with the username or email of a no-login record: the stored row holds a placeholder for what
+// collided, and it can only be merged into a record (or rejected).
+const isMatched = (user) => !!user.requested_username;
+const shownUsername = (user) => user.requested_username || user.username;
+const shownEmail = (user) => user.requested_email || user.email;
+// What may be merged into a record: a waiting registration, or an inactive login account that never logged in.
+const canBeMerged = (user) => !isNoLogin(user) && !user.last_login && (!!user.registration_pending || user.status !== 'active');
+const mergeButton = { marginRight: '5px', padding: '5px 10px', backgroundColor: '#0066cc', color: 'white', border: 'none' };
 // What is really stored: the first role's name, or '' when the user has none.
 const storedRoleOf = (user) => (user.roles && user.roles[0] && user.roles[0].role) || '';
 // For the lists: every stored role, or an honest "(no role)" - never a guess.
@@ -56,6 +65,11 @@ function UsersManagement({ userData }) {
         setSavedForm(rest);
     };
     const [creatingNoLogin, setCreatingNoLogin] = usePageState('core.users.creatingNoLogin', false);
+    // The open "Approve & merge" screen ({ sourceId, targetId, choices, search }) and whether the merge log is open.
+    const [merging, setMerging, resetMerging] = usePageState('core.users.merge', null);
+    const [mergeLogOpen, setMergeLogOpen] = usePageState('core.users.mergeLogOpen', false);
+    const [mergedMessage, setMergedMessage] = useState('');
+    const [logVersion, setLogVersion] = useState(0);
 
     useEffect(() => {
         fetchUsers();
@@ -68,6 +82,14 @@ function UsersManagement({ userData }) {
         if (loading || !savedForm || savedForm.id == null) return;
         const all = [...pendingUsers, ...activeUsers, ...archivedUsers];
         if (all.length > 0 && !all.some((u) => u.id === savedForm.id)) { resetSavedForm(); setEditPassword(''); }
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [loading, pendingUsers, activeUsers, archivedUsers]);
+
+    // ... and so is a remembered merge screen whose registration was settled since.
+    useEffect(() => {
+        if (loading || !merging) return;
+        const all = [...pendingUsers, ...activeUsers, ...archivedUsers];
+        if (all.length > 0 && !all.some((u) => u.id === merging.sourceId && canBeMerged(u))) resetMerging();
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [loading, pendingUsers, activeUsers, archivedUsers]);
 
@@ -166,7 +188,7 @@ function UsersManagement({ userData }) {
             fetchUsers(true);
             setEditForm({});
         } catch (err) {
-            setError((err.response && err.response.data && err.response.data.error) || 'Failed to update user. Please try again.');
+            setError((err.response && err.response.data && (err.response.data.message || err.response.data.error)) || 'Failed to update user. Please try again.');
             console.error('Error updating user:', err);
         }
     };
@@ -176,7 +198,7 @@ function UsersManagement({ userData }) {
             await api.post(`/users/${userId}/approve`, {});
             fetchUsers(true);
         } catch (err) {
-            setError('Failed to approve user. Please try again.');
+            setError(err.response?.data?.message || 'Failed to approve user. Please try again.');
             console.error('Error approving user:', err);
         }
     };
@@ -206,7 +228,7 @@ function UsersManagement({ userData }) {
             await api.post(`/users/${userId}/activate`, {});
             fetchUsers(true);
         } catch (err) {
-            setError('Failed to activate user. Please try again.');
+            setError(err.response?.data?.message || 'Failed to activate user. Please try again.');
             console.error('Error activating user:', err);
         }
     };
@@ -263,9 +285,24 @@ function UsersManagement({ userData }) {
 
     const canEditUsers = hasRole(['developer', 'administrator', 'facility_manager']);
     const canDeleteUsers = hasRole(['developer', 'facility_manager', 'facility_staff']);
+    // exactly the roles the merge endpoints accept
+    const canMergeUsers = !!userData?.roles?.some(r => r.role === 'developer' || r.role === 'administrator');
+    const openMerge = (user) => { setError(''); setMergedMessage(''); setMerging({ sourceId: user.id, targetId: null, choices: {}, search: '' }); };
 
     if (loading) {
         return <div style={{ textAlign: 'center', padding: '20px' }}>Loading user data...</div>;
+    }
+
+    if (merging && canMergeUsers) {
+        return (
+            <MergeAccounts
+                key={merging.sourceId}
+                state={merging}
+                onChange={setMerging}
+                onClose={() => { resetMerging(); fetchUsers(true); }}
+                onMerged={(message) => { resetMerging(); setMergedMessage(message); setLogVersion((v) => v + 1); fetchUsers(true); }}
+            />
+        );
     }
 
     if (editingUser) {
@@ -565,6 +602,7 @@ function UsersManagement({ userData }) {
                 </button>}
             </div>
             {error && <div style={{ color: 'red', marginBottom: '15px' }}>{error}</div>}
+            {mergedMessage && <div role="status" style={{ color: 'green', marginBottom: '15px' }}>{mergedMessage}</div>}
 
             <div style={{ marginBottom: '30px' }}>
                 <h3>Pending Approval</h3>
@@ -591,9 +629,16 @@ function UsersManagement({ userData }) {
                             pendingUsers.map(user => (
                                 <tr key={user.id}>
                                     <td style={{ padding: '8px', borderBottom: '1px solid #ddd', color: '#666' }}>{user.id}</td>
-                                    <td style={{ padding: '8px', borderBottom: '1px solid #ddd' }}>{user.username}<TypeBadge user={user} /></td>
+                                    <td style={{ padding: '8px', borderBottom: '1px solid #ddd' }}>{shownUsername(user)}<TypeBadge user={user} />
+                                        {isMatched(user) && (
+                                            <div style={{ fontSize: '12px', color: '#0b4a8f' }}>
+                                                {user.merge_target_id ? `Matches no-login record #${user.merge_target_id} (${user.merge_target_username})` : 'The record it matched has been deleted'}
+                                                {user.merge_target_id && !canMergeUsers ? ' - an administrator has to merge it' : ''}
+                                            </div>
+                                        )}
+                                    </td>
                                     <td style={{ padding: '8px', borderBottom: '1px solid #ddd' }}>{user.first_name} {user.last_name}</td>
-                                    <td style={{ padding: '8px', borderBottom: '1px solid #ddd' }}>{user.email}</td>
+                                    <td style={{ padding: '8px', borderBottom: '1px solid #ddd' }}>{shownEmail(user)}</td>
                                     <td style={{ padding: '8px', borderBottom: '1px solid #ddd' }}>{user.group_name || 'N/A'}</td>
                                     <td style={{ padding: '8px', borderBottom: '1px solid #ddd' }}>{rolesLabel(user)}</td>
                                     <td style={{ padding: '8px', borderBottom: '1px solid #ddd' }}>{new Date(user.created_at).toLocaleDateString()}</td>
@@ -606,31 +651,37 @@ function UsersManagement({ userData }) {
                                         />
                                     </td>
                                     <td style={{ padding: '8px', borderBottom: '1px solid #ddd' }}>
+                                        {canMergeUsers && canBeMerged(user) && (
+                                            <button onClick={() => openMerge(user)} style={mergeButton}
+                                                title="Approve this registration by merging it into an existing no-login record">
+                                                Approve &amp; merge…
+                                            </button>
+                                        )}
                                         {canEditUsers && (
                                             <>
-                                                <button
+                                                {!(isMatched(user) && user.merge_target_id) && <button
                                                     onClick={() => handleApproveUser(user.id)}
                                                     style={{ marginRight: '5px', padding: '5px 10px', backgroundColor: 'green', color: 'white', border: 'none' }}
                                                 >
                                                     Approve
-                                                </button>
+                                                </button>}
                                                 <button
                                                     onClick={() => handleRejectUser(user.id)}
                                                     style={{ marginRight: '5px', padding: '5px 10px', backgroundColor: '#999', color: 'white', border: 'none' }}
                                                 >
                                                     Reject
                                                 </button>
-                                                <button
+                                                {!isMatched(user) && <button
                                                     onClick={() => handleEdit(user)}
                                                     style={{ marginRight: '5px', padding: '5px 10px' }}
                                                 >
                                                     Edit
-                                                </button>
+                                                </button>}
                                             </>
                                         )}
                                         {canDeleteUsers && (
                                             <button
-                                                onClick={() => handleDeleteUser(user.id, user.username)}
+                                                onClick={() => handleDeleteUser(user.id, shownUsername(user))}
                                                 style={{ padding: '5px 10px', backgroundColor: '#cc0000', color: 'white', border: 'none' }}
                                             >
                                                 Delete
@@ -756,6 +807,12 @@ function UsersManagement({ userData }) {
                                         />
                                     </td>
                                     <td style={{ padding: '8px', borderBottom: '1px solid #ddd' }}>
+                                        {canMergeUsers && canBeMerged(user) && (
+                                            <button onClick={() => openMerge(user)} style={mergeButton}
+                                                title="This account never logged in: merge it into an existing no-login record">
+                                                Merge into record…
+                                            </button>
+                                        )}
                                         {canEditUsers && (
                                             <>
                                                 <button
@@ -787,6 +844,8 @@ function UsersManagement({ userData }) {
                     </tbody>
                 </table>
             </div>
+
+            {canMergeUsers && <MergeLog open={mergeLogOpen === true} onToggle={setMergeLogOpen} version={logVersion} />}
         </div>
     );
 }

@@ -9,7 +9,10 @@ const { loginUrl, escapeHtml, linkHtml } = require('../../utils/emailLinks');
 const { listJobPositions } = require('../../services/jobPositionsService');
 const { ACCOUNT_TYPES, STATUSES, NO_LOGIN_HASH, PASSWORD_RULE, normalizeNoLoginInput, NO_LOGIN_OPTIONAL_FIELDS } = require('../../services/accountsService');
 const bcrypt = require('bcrypt');
+const fs = require('fs');
+const path = require('path');
 const appConfig = require('../../config/app');
+const accountMerge = require('../../services/accountMergeService');
 
 // GET /users - Get all users (admin/developer) with optional pagination, sorting, filtering
 router.get('/', authenticateToken, checkRole(['developer', 'administrator']), async (req, res) => {
@@ -61,10 +64,13 @@ router.get('/', authenticateToken, checkRole(['developer', 'administrator']), as
                    u.photo_link, u.linkedin_link, u.group_website,
                    u.status, u.account_type, u.registration_pending, u.created_at, u.last_login, u.notes, u.group_id,
                    u.workspace_storage_enabled, u.job_position_id,
-                   g.group_name, jp.name AS job_position
+                   g.group_name, jp.name AS job_position,
+                   c.requested_username, c.requested_email, c.target_user_id AS merge_target_id, t.username AS merge_target_username
             FROM setup_users u
             LEFT JOIN setup_groups g ON u.group_id = g.id
             LEFT JOIN setup_job_positions jp ON u.job_position_id = jp.id
+            LEFT JOIN setup_registration_claims c ON c.user_id = u.id
+            LEFT JOIN setup_users t ON t.id = c.target_user_id
             ${whereSql}
             ORDER BY ${orderColumn === 'name'
                 ? `u.first_name ${sortDir}, u.last_name ${sortDir}, u.username ${sortDir}`
@@ -121,6 +127,76 @@ router.get('/job-positions', authenticateToken, async (req, res) => {
         res.status(500).json({ success: false, message: 'Failed to fetch job positions' });
     }
 });
+
+// ── approve & merge ────────────────────────────────────────────────────────
+// A registration is merged INTO an existing no-login record: preview first (everything that will change, plus a
+// fingerprint), then apply with that fingerprint. See services/accountMergeService.js.
+const mergeAdmins = [authenticateToken, checkRole(['developer', 'administrator'])];
+
+async function workspaceHasFiles(userId) {
+    if (!process.env.WORKSPACE_BASE_DIR) return false;
+    try {
+        return (await fs.promises.readdir(path.join(process.env.WORKSPACE_BASE_DIR, String(userId)))).length > 0;
+    } catch (_) {
+        return false;
+    }
+}
+
+const mergeRoute = (what, fn) => async (req, res) => {
+    try {
+        await fn(req, res);
+    } catch (err) {
+        if (err instanceof accountMerge.MergeError) {
+            return res.status(err.status).json({ success: false, message: err.message, blockers: err.blockers, stale: err.stale });
+        }
+        console.error(`Error: ${what}:`, err);
+        res.status(500).json({ success: false, message: `Failed to ${what}. Nothing was changed.` });
+    }
+};
+
+const mergeOptions = (req) => ({
+    sourceId: Number(req.params.id),
+    targetId: Number(req.body && req.body.target_id),
+    choices: (req.body && req.body.choices) || {},
+    fingerprint: req.body && req.body.fingerprint,
+    admin: { id: req.user.id, username: req.user.username, roles: req.user.roles || [] },
+    workspaceHasFiles
+});
+
+router.get('/merge-log', ...mergeAdmins, mergeRoute('read the merge log', async (req, res) => {
+    res.json({ success: true, entries: await accountMerge.listMergeLog(pool) });
+}));
+
+router.get('/:id/merge-candidates', ...mergeAdmins, mergeRoute('look for matching records', async (req, res) => {
+    res.json({ success: true, ...(await accountMerge.mergeCandidates(pool, Number(req.params.id))) });
+}));
+
+router.post('/:id/merge-preview', ...mergeAdmins, mergeRoute('preview the merge', async (req, res) => {
+    res.json({ success: true, plan: await accountMerge.previewMerge(pool, mergeOptions(req)) });
+}));
+
+router.post('/:id/merge', ...mergeAdmins, mergeRoute('merge the accounts', async (req, res) => {
+    const done = await accountMerge.applyMerge(pool, mergeOptions(req));
+    try { cache.del('users:all:default'); cache.del('groups:all'); } catch (_) {}
+    // Sent only to the address the record now has (the one the administrator chose to keep).
+    let emailed = true;
+    try {
+        await sendEmail({
+            to: done.email,
+            subject: 'Account Activated - User Management System',
+            html: `
+                <p>Hello ${escapeHtml(done.first_name)} ${escapeHtml(done.last_name)},</p>
+                <p>Your registration has been approved. Log in with the username <strong>${escapeHtml(done.username)}</strong>
+                   and the password you chose when you registered.</p>
+                ${linkHtml('Log in', loginUrl())}
+            `
+        });
+    } catch (emailErr) {
+        emailed = false;
+        console.error('Merged, but the approval e-mail failed:', emailErr.message);
+    }
+    res.json({ success: true, id: done.targetId, username: done.username, emailed, message: `Approved: ${done.username} can now log in.` });
+}));
 
 // GET /users/:id - Get user by ID (admin or self)
 router.get('/:id', authenticateToken, async (req, res) => {
@@ -251,6 +327,9 @@ router.put('/:id', authenticateToken, checkRole(['developer', 'administrator']),
     try {
         conn = await pool.getConnection();
 
+        // A registration matched to a record cannot become an account of its own (see POST /:id/merge).
+        if (status === 'active' || account_type === 'no_login') await accountMerge.releaseClaim(conn, userId);
+
         // Account type: standard (can log in) or no_login (a contact that never logs in). Status is independent.
         // no_login -> standard needs a password set right now (the account has none); standard -> no_login makes
         // the password unusable and signs the account out everywhere.
@@ -312,7 +391,8 @@ router.put('/:id', authenticateToken, checkRole(['developer', 'administrator']),
 
         if (first_name !== undefined) { updates.push('first_name = ?'); params.push(first_name); }
         if (last_name !== undefined) { updates.push('last_name = ?'); params.push(last_name); }
-        if (email !== undefined) { updates.push('email = ?'); params.push(email); }
+        // (a form loaded before releaseClaim gave the address back still holds the placeholder)
+        if (email !== undefined && !String(email).startsWith('~reg-')) { updates.push('email = ?'); params.push(email); }
         if (university !== undefined) { updates.push('university = ?'); params.push(university); }
         if (company !== undefined) { updates.push('company = ?'); params.push(company); }
         if (faculty !== undefined) { updates.push('faculty = ?'); params.push(faculty); }
@@ -353,6 +433,9 @@ router.put('/:id', authenticateToken, checkRole(['developer', 'administrator']),
         cache.del('users:all:default');
         res.json({ success: true, message: 'User updated successfully' });
     } catch (err) {
+        if (err instanceof accountMerge.MergeError) {
+            return res.status(err.status).json({ success: false, message: err.message, mergeRequired: err.mergeRequired });
+        }
         console.error('Error updating user:', err);
         res.status(500).json({ success: false, message: 'Failed to update user' });
     } finally {
@@ -391,11 +474,34 @@ async function updateUserStatus(userId, status, res, opts = {}) {
             });
         }
 
-        const user = users[0];
+        let user = users[0];
 
         // Approving a registration is for a login account; a no-login account is simply active/inactive.
         if (opts.requireRegistration && !user.registration_pending) {
             return res.status(400).json({ success: false, message: 'This account is not a registration awaiting approval' });
+        }
+
+        if (status === 'active') {
+            if (await accountMerge.releaseClaim(conn, userId)) {
+                user = (await conn.query('SELECT email, first_name, last_name, account_type, registration_pending FROM setup_users WHERE id = ?', [userId]))[0];
+            }
+        } else if (user.registration_pending) {
+            // Rejecting a registration that was waiting for a record removes only the request (logged).
+            const rejected = await accountMerge.rejectClaimedRegistration(pool, userId, opts.admin);
+            if (rejected) {
+                try {
+                    await sendEmail({
+                        to: rejected.email,
+                        subject: 'Registration Not Approved - User Management System',
+                        html: `<p>Hello ${escapeHtml(rejected.first_name)} ${escapeHtml(rejected.last_name)},</p>
+                            <p>Your registration was not approved. If you have any questions, please contact support.</p>`
+                    });
+                } catch (emailErr) {
+                    console.error('Failed to send the rejection email:', emailErr.message);
+                }
+                try { cache.del('users:all:default'); } catch (_) {}
+                return res.json({ success: true, removed: true, message: 'Registration rejected. The existing record is unchanged.' });
+            }
         }
 
         // Update user status. Any admin decision (approve, activate, deactivate, reject) settles a pending registration.
@@ -434,6 +540,9 @@ async function updateUserStatus(userId, status, res, opts = {}) {
             message: `User status updated to ${status}`
         });
     } catch (err) {
+        if (err instanceof accountMerge.MergeError) {
+            return res.status(err.status).json({ success: false, message: err.message, mergeRequired: err.mergeRequired, targetId: err.targetId });
+        }
         console.error(`Error updating user ${userId} status:`, err);
         res.status(500).json({
             success: false,
@@ -448,20 +557,20 @@ async function updateUserStatus(userId, status, res, opts = {}) {
 // PUT /users/:id/status - the original, explicit form: pass {status: 'active'|'inactive'}.
 router.put('/:id/status', authenticateToken, checkRole(['developer', 'administrator']), async (req, res) => {
     const userId = parseInt(req.params.id);
-    await updateUserStatus(userId, req.body.status, res);
+    await updateUserStatus(userId, req.body.status, res, { admin: req.user });
 });
 
 // POST /users/:id/approve - what UsersManagement.js's "Approve" button on a pending
 // registration actually calls. Same action as PUT /:id/status {status:'active'}.
 router.post('/:id/approve', authenticateToken, checkRole(['developer', 'administrator']), async (req, res) => {
     const userId = parseInt(req.params.id);
-    await updateUserStatus(userId, 'active', res, { requireRegistration: true });
+    await updateUserStatus(userId, 'active', res, { requireRegistration: true, admin: req.user });
 });
 
 // POST /users/:id/reject - decline a pending registration: the account stays, inactive, and leaves the approval list.
 router.post('/:id/reject', authenticateToken, checkRole(['developer', 'administrator']), async (req, res) => {
     const userId = parseInt(req.params.id);
-    await updateUserStatus(userId, 'inactive', res, { requireRegistration: true });
+    await updateUserStatus(userId, 'inactive', res, { requireRegistration: true, admin: req.user });
 });
 
 // POST /users/:id/activate - what UsersManagement.js's "Activate" button calls
@@ -470,7 +579,7 @@ router.post('/:id/reject', authenticateToken, checkRole(['developer', 'administr
 // a separate URL for it, not because the backend treats them differently.
 router.post('/:id/activate', authenticateToken, checkRole(['developer', 'administrator']), async (req, res) => {
     const userId = parseInt(req.params.id);
-    await updateUserStatus(userId, 'active', res);
+    await updateUserStatus(userId, 'active', res, { admin: req.user });
 });
 
 // PUT /users/:id/workspace-storage - Toggle a user's own coreApi.getUserWorkspacePath

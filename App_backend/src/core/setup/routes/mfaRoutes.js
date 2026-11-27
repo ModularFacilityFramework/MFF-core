@@ -414,7 +414,9 @@ router.post('/mfa/setup/register-init',
       conn = await pool.getConnection();
       const users = await conn.query('SELECT id, username FROM setup_users WHERE id = ?', [payload.sub]);
       if (!users.length) { conn.release(); return res.status(400).json({ success: false, message: 'User not found' }); }
-      const user = users[0];
+      // A registration waiting to be merged into a record holds a placeholder: the authenticator shows the real name.
+      const claim = await conn.query('SELECT requested_username FROM setup_registration_claims WHERE user_id = ?', [payload.sub]).catch(() => []);
+      const user = { id: users[0].id, username: claim.length ? claim[0].requested_username : users[0].username };
       const secret = speakeasy.generateSecret({ length: 20, otpauth_url: false });
       secret.otpauth_url = buildOtpauthUrl(secret.base32, user.username);
       const secretEnc = encrypt(secret.base32);

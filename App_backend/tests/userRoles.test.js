@@ -38,6 +38,9 @@ function makeDb() {
             }
             if (/^SELECT email, first_name, last_name, account_type, registration_pending FROM setup_users WHERE id = \?/.test(q)) return db.users.filter((u) => u.id === p[0]);
             if (/^UPDATE setup_users SET status = \?, registration_pending = 0 WHERE id = \?/.test(q)) { const u = db.users.find((x) => x.id === p[1]); u.status = p[0]; u.registration_pending = 0; return { affectedRows: 1 }; }
+            // no registration here is waiting for a no-login record (that path is tested with real SQL in accountMerge.test.js)
+            if (/^SELECT \* FROM setup_registration_claims WHERE user_id = \?/.test(q)) return [];
+            if (/^SELECT user_id FROM setup_registration_claims WHERE requested_username = \? OR requested_email = \?/.test(q)) return [];
             throw new Error(`unexpected query in test: ${q}`);
         },
         async beginTransaction() { db.inTx = true; db.snapshot = JSON.stringify(db.userRoles); },
@@ -179,7 +182,7 @@ describe('registration stores the default role', () => {
             const base = db.conn.query;
             db.conn.query = async (sql, p = []) => {
                 const q = sql.replace(/\s+/g, ' ').trim();
-                if (/^SELECT id FROM setup_users WHERE username = \?/.test(q)) return [];
+                if (/^SELECT id, username, account_type FROM setup_users WHERE (username|email) = \? FOR UPDATE/.test(q)) return [];
                 if (/^INSERT INTO setup_users/.test(q)) { db.addUser(77, 'inactive'); return { insertId: 77 }; }
                 if (/user_management_user_ids/.test(q)) return [];
                 return base(sql, p);

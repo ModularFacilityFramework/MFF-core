@@ -8,8 +8,8 @@ const config = require('../config/app');
 const { signAccessToken, signRefreshToken, verifyRefreshToken } = require('../services/jwtService');
 const { authenticateToken, VIEW_AS_REAL_ROLE } = require('../middleware/auth');
 const { signMfaSetupToken } = require('../setup/routes/mfaRoutes');
-const { ensureDefaultRole } = require('../services/rolesService');
 const { canLogin } = require('../services/accountsService');
+const { createRegistration, MergeError } = require('../services/accountMergeService');
 const { loginUrl, usersAdminUrl, escapeHtml: esc, linkHtml, linkText } = require('../utils/emailLinks');
 
 // Self-registration doesn't exist in predetermined-mode deployments - accounts
@@ -22,6 +22,9 @@ function blockRegistrationIfPredetermined(req, res, next) {
     }
     next();
 }
+
+const matchNote = (record) => `This registration matches the existing no-login record #${record.id} (${record.username}). `
+    + 'Use "Approve & merge" so that record becomes the login account.';
 
 /**
  * @route POST /register-smtp
@@ -52,53 +55,23 @@ router.post('/register-smtp',
     }
 
     try {
-        const conn = await pool.getConnection();
-
-        // Check if username already exists
-        const existingUser = await conn.query(
-            'SELECT id FROM setup_users WHERE username = ?',
-            [username]
-        );
-
-        if (existingUser.length > 0) {
-            conn.release();
-            return res.status(400).json({
-                success: false,
-                message: 'Username already exists'
-            });
-        }
-
-        // Hash the password
-        const saltRounds = config.saltRounds;
-        const hashedPassword = await bcrypt.hash(password, saltRounds);
-
-        // Insert the registration: inactive until approved, and flagged registration_pending (its own state)
-        const result = await conn.query(
-            `INSERT INTO setup_users (
-                username, password_hash, first_name, last_name, email,
-                university, company, faculty, institute, building, room,
-                phone_number, profile_link, photo_link, linkedin_link,
-                group_website, status, registration_pending
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1)`,
-            [
-                username, hashedPassword, first_name, last_name, email,
-                university || null, company || null, faculty || null,
-                institute || null, building || null, room || null,
-                phone_number || null, profile_link || null, photo_link || null,
-                linkedin_link || null, group_website || null, 'inactive'
-            ]
-        );
-
-        const userId = result.insertId;
-        // The default role is a real stored row from the start (see rolesService.js), not something the UI implies.
-        try { await ensureDefaultRole(conn, userId); } catch (roleErr) { console.error('Could not store the default role for a new registration:', roleErr.message); }
+        const hashedPassword = await bcrypt.hash(password, config.saltRounds);
+        // Refuses a username / email of a login account. One held by a no-login record is accepted: the registration
+        // waits, linked to that record, for an administrator to approve and merge it (accountMergeService.js).
+        const { userId, matched } = await createRegistration(pool, req.body, hashedPassword);
         const mfaSetupToken = signMfaSetupToken(userId);
 
-        // Send confirmation email to the user via SMTP
-        await sendEmail({
-            to: email,
-            subject: 'Registration Received - User Management System',
-            html: `
+        // The registration is saved from here on, so a mail problem must not report a failure (a second try would be
+        // refused as already waiting).
+        let conn;
+        try {
+            conn = await pool.getConnection();
+
+            // Send confirmation email to the user via SMTP
+            await sendEmail({
+                to: email,
+                subject: 'Registration Received - User Management System',
+                html: `
                 <p>Hello ${esc(first_name)} ${esc(last_name)},</p>
                 <p>Thank you for registering with the User Management System. Your registration has been received and is pending approval by an administrator.</p>
                 <p>Registration details:</p>
@@ -109,27 +82,27 @@ router.post('/register-smtp',
                 <p>If you have any questions, please contact support.</p>
                 ${linkHtml('Go to the login page', loginUrl())}
             `
-        });
+            });
 
-        // Get user management recipients from preferences
-        const prefs = await conn.query(`
+            // Get user management recipients from preferences
+            const prefs = await conn.query(`
             SELECT user_management_user_ids FROM setup_user_preferences LIMIT 1
         `);
 
-        if (prefs.length > 0 && prefs[0].user_management_user_ids) {
-            const userIds = prefs[0].user_management_user_ids.split(',').filter(id => id);
-            if (userIds.length > 0) {
-                // Get emails of user management recipients
-                const recipients = await conn.query(`
+            if (prefs.length > 0 && prefs[0].user_management_user_ids) {
+                const userIds = prefs[0].user_management_user_ids.split(',').filter(id => id);
+                if (userIds.length > 0) {
+                    // Get emails of user management recipients
+                    const recipients = await conn.query(`
                     SELECT email, first_name, last_name FROM setup_users WHERE id IN (${userIds.map(() => '?').join(',')})
                 `, userIds);
 
-                // Send notification to each recipient
-                for (const recipient of recipients) {
-                    await sendEmail({
-                        to: recipient.email,
-                        subject: 'New User Registration - Action Required',
-                        html: `
+                    // Send notification to each recipient
+                    for (const recipient of recipients) {
+                        await sendEmail({
+                            to: recipient.email,
+                            subject: 'New User Registration - Action Required',
+                            html: `
                             <p>Hello ${esc(recipient.first_name)} ${esc(recipient.last_name)},</p>
                             <p>A new user has registered and is awaiting approval:</p>
                             <ul>
@@ -140,21 +113,26 @@ router.post('/register-smtp',
                                 <li><strong>Company:</strong> ${esc(company || 'N/A')}</li>
                                 <li><strong>Faculty:</strong> ${esc(faculty || 'N/A')}</li>
                             </ul>
+                            ${matched ? `<p><strong>${esc(matchNote(matched))}</strong></p>` : ''}
                             <p>Please log in to the system to review, assign a role, and approve/reject this registration.</p>
                             ${linkHtml('Review pending registrations', usersAdminUrl())}
                         `
-                    });
+                        });
+                    }
                 }
             }
+        } catch (mailErr) {
+            console.error('Registration saved, but a notification e-mail failed:', mailErr.message);
+        } finally {
+            if (conn) conn.release();
         }
-
-        conn.release();
         res.json({
             success: true,
             message: 'Registration successful. Your account will be reviewed by an administrator.',
             mfaSetupToken
         });
     } catch (err) {
+        if (err instanceof MergeError) return res.status(err.status).json({ success: false, message: err.message });
         console.error('Registration error:', err);
         res.status(500).json({
             success: false,
@@ -192,50 +170,20 @@ router.post('/register-mail',
     }
 
     try {
-        const conn = await pool.getConnection();
-
-        // Check if username already exists
-        const existingUser = await conn.query(
-            'SELECT id FROM setup_users WHERE username = ?',
-            [username]
-        );
-
-        if (existingUser.length > 0) {
-            conn.release();
-            return res.status(400).json({
-                success: false,
-                message: 'Username already exists'
-            });
-        }
-
-        // Hash the password
-        const saltRounds = config.saltRounds;
-        const hashedPassword = await bcrypt.hash(password, saltRounds);
-
-        // Insert the registration: inactive until approved, and flagged registration_pending (its own state)
-        const result = await conn.query(
-            `INSERT INTO setup_users (
-                username, password_hash, first_name, last_name, email,
-                university, company, faculty, institute, building, room,
-                phone_number, profile_link, photo_link, linkedin_link,
-                group_website, status, registration_pending
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1)`,
-            [
-                username, hashedPassword, first_name, last_name, email,
-                university || null, company || null, faculty || null,
-                institute || null, building || null, room || null,
-                phone_number || null, profile_link || null, photo_link || null,
-                linkedin_link || null, group_website || null, 'inactive'
-            ]
-        );
-
-        const userId = result.insertId;
-        // The default role is a real stored row from the start (see rolesService.js), not something the UI implies.
-        try { await ensureDefaultRole(conn, userId); } catch (roleErr) { console.error('Could not store the default role for a new registration:', roleErr.message); }
+        const hashedPassword = await bcrypt.hash(password, config.saltRounds);
+        // Refuses a username / email of a login account. One held by a no-login record is accepted: the registration
+        // waits, linked to that record, for an administrator to approve and merge it (accountMergeService.js).
+        const { userId, matched } = await createRegistration(pool, req.body, hashedPassword);
         const mfaSetupToken = signMfaSetupToken(userId);
 
-        // Send confirmation email to the user
-        const userEmailBody = `Hello ${first_name} ${last_name},
+        // The registration is saved from here on, so a mail problem must not report a failure (a second try would be
+        // refused as already waiting).
+        let conn;
+        try {
+            conn = await pool.getConnection();
+
+            // Send confirmation email to the user
+            const userEmailBody = `Hello ${first_name} ${last_name},
 
 Thank you for registering with the User Management System. Your registration has been received and is pending approval by an administrator.
 
@@ -247,49 +195,53 @@ You will receive another email once your registration has been approved and a ro
 If you have any questions, please contact support.
 ${linkText('Login page', loginUrl())}`;
 
-        await sendLocalMail(email, 'Registration Received - User Management System', userEmailBody);
+            await sendLocalMail(email, 'Registration Received - User Management System', userEmailBody);
 
-        // Get user management recipients from preferences
-        const prefs = await conn.query(`
+            // Get user management recipients from preferences
+            const prefs = await conn.query(`
             SELECT user_management_user_ids FROM setup_user_preferences LIMIT 1
         `);
 
-        let adminEmails = [config.mailAdminEmail]; // Default fallback
+            let adminEmails = [config.mailAdminEmail]; // Default fallback
 
-        if (prefs.length > 0 && prefs[0].user_management_user_ids) {
-            const userIds = prefs[0].user_management_user_ids.split(',').filter(id => id);
-            if (userIds.length > 0) {
-                // Get emails of user management recipients
-                const recipients = await conn.query(`
+            if (prefs.length > 0 && prefs[0].user_management_user_ids) {
+                const userIds = prefs[0].user_management_user_ids.split(',').filter(id => id);
+                if (userIds.length > 0) {
+                    // Get emails of user management recipients
+                    const recipients = await conn.query(`
                     SELECT email FROM setup_users WHERE id IN (${userIds.map(() => '?').join(',')})
                 `, userIds);
-                adminEmails = recipients.map(r => r.email);
+                    adminEmails = recipients.map(r => r.email);
+                }
             }
-        }
 
-        // Send notification via local mail to all user management recipients
-        const emailBody = `New user registration received:
+            // Send notification via local mail to all user management recipients
+            const emailBody = `New user registration received:
 
 Username: ${username}
 Name: ${first_name} ${last_name}
 Email: ${email}
 University: ${university || 'Not provided'}
 User ID: ${userId}
-
+${matched ? `\n${matchNote(matched)}\n` : ''}
 Please log in to the system to review, assign a role, and approve/reject this registration.
 ${linkText('Review pending registrations', usersAdminUrl())}`;
 
-        for (const adminEmail of adminEmails) {
-            await sendLocalMail(adminEmail, 'New User Registration - Action Required', emailBody);
+            for (const adminEmail of adminEmails) {
+                await sendLocalMail(adminEmail, 'New User Registration - Action Required', emailBody);
+            }
+        } catch (mailErr) {
+            console.error('Registration saved, but a notification e-mail failed:', mailErr.message);
+        } finally {
+            if (conn) conn.release();
         }
-
-        conn.release();
         res.json({
             success: true,
             message: 'Registration successful. Your account will be reviewed by an administrator.',
             mfaSetupToken
         });
     } catch (err) {
+        if (err instanceof MergeError) return res.status(err.status).json({ success: false, message: err.message });
         console.error('Registration error:', err);
         res.status(500).json({
             success: false,
@@ -328,8 +280,14 @@ router.post('/login', async (req, res) => {
         const user = users[0];
 
         if (user.account_type !== 'standard') {
+            // Someone who registered with this record's username and is waiting for approval gets the usual "not
+            // active" answer, like any other registration that is waiting.
+            const waiting = await conn.query('SELECT 1 FROM setup_registration_claims WHERE requested_username = ?', [username])
+                .catch(() => []);
             conn.release();
-            return res.status(401).json({ success: false, message: 'This account cannot be used to log in. Please contact an administrator.' });
+            return res.status(401).json({ success: false, message: waiting.length
+                ? 'Account is not active. Please contact an administrator.'
+                : 'This account cannot be used to log in. Please contact an administrator.' });
         }
         if (user.status !== 'active') {
             conn.release();

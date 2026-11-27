@@ -446,6 +446,14 @@ if (require.main === module) {
             logger.warn({ err: err.message }, 'Could not ensure the account type schema');
         }
 
+        // Registrations matched to a no-login record, and the merge log: create the two tables on a deployment that
+        // predates them. Never blocks startup.
+        try {
+            await require('./services/accountMergeService').ensureRegistrationSchema(pool);
+        } catch (err) {
+            logger.warn({ err: err.message }, 'Could not ensure the registration / merge-log tables');
+        }
+
         // Group PIs (setup_group_pis): create on a deployment that predates it, link groups whose free-text PI email matches
         // a user, keep exactly one primary per group. Idempotent, never blocks startup.
         try {

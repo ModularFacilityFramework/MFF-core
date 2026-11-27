@@ -119,6 +119,51 @@ describe('ProjectPicker', () => {
         await waitFor(() => expect(provider.create).toHaveBeenCalledWith({ title: 'Brand new', description: '' }));
         await waitFor(() => expect(onChange).toHaveBeenCalledWith(9, expect.objectContaining({ title: 'Brand new' })));
     });
+    // "shared" never contains a project the user has just created (it is their own)
+    const ownIsNeverShared = () => provider.list.mockImplementation(async ({ scope }) => all.filter((p) => scope !== 'shared' || (p.id !== 1 && p.id !== 9)));
+    const selectedTab = () => screen.getByRole('tab', { selected: true }).textContent;
+    const startCreate = () => {
+        fireEvent.click(screen.getByText('+ New project'));
+        fireEvent.change(screen.getByLabelText('New project title'), { target: { value: 'Brand new' } });
+        fireEvent.click(screen.getByText('Create'));
+    };
+
+    test('+ New project on "Shared with me" shows the new project under My projects, not under Shared', async () => {
+        ownIsNeverShared();
+        render(<ProjectPicker />);
+        fireEvent.click(await screen.findByRole('tab', { name: 'Shared with me' }));
+        await waitFor(() => expect(screen.queryByText('Project 1')).toBeNull());
+        startCreate();
+        await waitFor(() => expect(selectedTab()).toBe('My projects'));
+        expect(await screen.findByText('Project 1')).toBeInTheDocument();
+        expect(within(screen.getByRole('list')).getByText('Brand new')).toBeInTheDocument();
+        fireEvent.click(screen.getByRole('tab', { name: 'Shared with me' }));
+        await waitFor(() => expect(screen.queryByText('Project 1')).toBeNull());
+        expect(within(screen.getByRole('list')).queryByText('Brand new')).toBeNull();
+    });
+    test('+ New project: switching to "Shared with me" before the answer arrives does not list it there', async () => {
+        ownIsNeverShared();
+        let finish;
+        provider.create.mockImplementation(() => new Promise((resolve) => { finish = () => { const p = P(9, { title: 'Brand new' }); all.push(p); resolve(p); }; }));
+        const onChange = jest.fn();
+        render(<ProjectPicker onChange={onChange} />);
+        await screen.findByText('Project 1');
+        startCreate();
+        fireEvent.click(screen.getByRole('tab', { name: 'Shared with me' }));
+        await waitFor(() => expect(screen.queryByText('Project 1')).toBeNull());
+        finish();
+        await waitFor(() => expect(onChange).toHaveBeenCalledWith(9, expect.anything()));
+        await waitFor(() => expect(selectedTab()).toBe('My projects'));
+    });
+    test('+ New project on All stays on All', async () => {
+        mockUserData = { user: { id: 7 }, roles: [{ role: 'administrator' }] };
+        render(<ProjectPicker />);
+        fireEvent.click(await screen.findByRole('tab', { name: 'All' }));
+        await screen.findByText('Project 1');
+        startCreate();
+        expect(await within(screen.getByRole('list')).findByText('Brand new')).toBeInTheDocument();
+        expect(selectedTab()).toBe('All');
+    });
     test('+ New project is hidden when the provider cannot create', async () => {
         __resetProjectsProviderForTests();
         registerProjectsProvider({ list: provider.list, get: provider.get });

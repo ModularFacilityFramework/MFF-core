@@ -89,6 +89,8 @@ export default function ProjectPicker({ mode = 'single', rememberAs, value, onCh
     const [busyCreate, setBusyCreate] = useState(false);
     const onChangeRef = useRef(onChange);
     onChangeRef.current = onChange;
+    const tabRef = useRef(tab);       // the tab open NOW, for an answer that arrives after the user switched
+    tabRef.current = tab;
 
     // the list, for the current tab and search (debounced; a slow answer never overwrites a newer one)
     const seq = useRef(0);
@@ -180,7 +182,12 @@ export default function ProjectPicker({ mode = 'single', rememberAs, value, onCh
             const p = await provider.create({ title: draft.title.trim(), description: draft.description.trim() });
             resetDraft();
             setCreating(false);
-            if (p && p.id !== undefined) { setProjects((list) => [p, ...list.filter((x) => String(x.id) !== String(p.id))]); pick({ can_write: true, ...p }); }
+            if (p && p.id !== undefined) {
+                // A new project is the creator's own: it is never "shared with me", so show it under My projects.
+                if (tabRef.current === 'shared') { setTab('mine'); setProjects([p]); }
+                else setProjects((list) => [p, ...list.filter((x) => String(x.id) !== String(p.id))]);
+                pick({ can_write: true, ...p });
+            }
         } catch (err) {
             setCreateError((err && err.response && err.response.data && (err.response.data.message || err.response.data.error)) || 'Could not create the project.');
         } finally {

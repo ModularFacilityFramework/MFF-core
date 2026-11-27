@@ -141,7 +141,7 @@ function loadModules(app, coreApi) {
       const register = require(path.join(moduleDir, manifest.backendEntry));
       // `_background` is core's internal service (takes the caller as a parameter): never handed to a module, which
       // only gets the versions bound to its own id below.
-      const { _background, _upgrade, _projects, ...publicApi } = coreApi;
+      const { _background, _upgrade, _projects, _notify, _pages, ...publicApi } = coreApi;
       const { router, moduleId, label } = register({
         ...publicApi,
         getModuleConfig: () => getModuleConfig(manifest.id),
@@ -151,6 +151,13 @@ function loadModules(app, coreApi) {
         ...(_projects ? {
           projects: _projects.publicApi,
           registerProjectsProvider: (provider) => _projects.register(manifest.id, provider)
+        } : {}),
+        // Tell people something happened (e-mail + core_notifications), recorded as coming from this module.
+        ...(_notify ? { notify: (userIdOrIds, message) => _notify.notify(manifest.id, userIdOrIds, message || {}) } : {}),
+        // May this user use one of THIS module's declared pages? The non-middleware form of requirePage.
+        ...(_pages ? {
+          hasPage: (userOrId, pageKey) => _pages.hasPage(manifest.id, userOrId, pageKey),
+          listPageUsers: (pageKey) => _pages.listPageUsers(manifest.id, pageKey)
         } : {}),
         // Bound to this module's own id: core, not the module, says who is calling, so only a module that lists the
         // target in its manifest "requires" can act on behalf of its user there (see moduleDelegation.js).

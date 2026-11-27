@@ -15,6 +15,10 @@ import api, { apiGet, apiPost, apiPut, apiDelete, buildFileUrl, buildPublicAsset
 import { loadModules } from './moduleLoader';
 import { registerProjectsProvider } from './projectsProvider';
 import ProjectPicker from './components/ProjectPicker';
+import ProjectTabs from './components/ProjectTabs';
+import ProjectLockedBanner from './components/ProjectLockedBanner';
+import ProjectTask from './components/ProjectTask';
+import { notifyProjectsChanged, useProjectStatus } from './projectsClient';
 import ShareDialog from './components/ShareDialog';
 import UserPicker from './components/UserPicker';
 import GroupPicker from './components/GroupPicker';
@@ -49,10 +53,12 @@ loadModules({
     // Per-user page state: usePageState(key, default, { validate }) -> [value, setValue, reset]; clearPageState(key)
     usePageState, clearPageState: resetPageState,
     registerDashboardTab, registerMenuPage,
-    // Projects: the owner module (Science) registers its provider; every module picks projects through the one shared
-    // ProjectPicker (see projectsProvider.js, components/ProjectPicker.js). ShareDialog is the reusable share-with-people/groups dialog.
-    registerProjectsProvider,
-    ui: { ProjectPicker, ShareDialog, UserPicker, GroupPicker, JobPositionPicker, SortHeader },
+    // Projects: the owner module (Science) registers its provider; every project module shows them through the shared
+    // ProjectTabs (the layer at the top of its page) with ProjectTask around what needs a project; ProjectPicker is
+    // for dialogs. useProjectStatus() says whether the person has a project. See components/ProjectTabs.js and
+    // projectsClient.js. ShareDialog is the reusable share-with-people/groups dialog.
+    registerProjectsProvider, useProjectStatus, notifyProjectsChanged,
+    ui: { ProjectTabs, ProjectTask, ProjectLockedBanner, ProjectPicker, ShareDialog, UserPicker, GroupPicker, JobPositionPicker, SortHeader },
     // Every table sorts the same way: const table = useSortedRows(rows, columns, { rememberAs }); one
     // <ui.SortHeader table={table} column="x"> per column; render table.rows. naturalCompare/sortRows for other lists.
     useSortedRows, sortRows, naturalCompare,
@@ -91,11 +97,14 @@ function App() {
     // every core page; `fullscreen: true` opts out and renders bare, same as
     // the public routes below.
     const [activeModules, setActiveModules] = useState([]);
+    // Until the list has arrived, an address with no route may be a module's own page: it is not redirected away
+    // (a reload of that page would otherwise always end on the dashboard).
+    const [modulesLoaded, setModulesLoaded] = useState(false);
     // Per-user list (see config/modules.js) - re-fetched when who is logged in changes,
     // so a module the new user has no access to has no <Route> either.
     useEffect(() => {
         // A failed fetch keeps the current list (config/modules.js retries and announces recovery).
-        const load = () => getModules().then(setActiveModules).catch(() => {});
+        const load = () => getModules().then((mods) => { setActiveModules(mods); setModulesLoaded(true); }).catch(() => {});
         load();
         return onModulesChanged(load);
     }, []);
@@ -151,7 +160,7 @@ function App() {
                                 {/* Default redirect */}
                                 <Route path="/" element={<Navigate to="/dashboard" replace />} />
                                 {/* Fallback */}
-                                <Route path="*" element={<Navigate to="/dashboard" replace />} />
+                                <Route path="*" element={<UnknownPath modulesLoaded={modulesLoaded} />} />
                             </Routes>
                         </main>
                     </Suspense>
@@ -159,6 +168,15 @@ function App() {
             </BrowserRouter>
         </AuthProvider>
     );
+}
+
+// An address no route matches. A signed-out visitor goes to the login page by way of the dashboard, as before.
+function UnknownPath({ modulesLoaded }) {
+    const { isAuthenticated } = useAuth();
+    if (isAuthenticated && !modulesLoaded) {
+        return <div role="status" aria-live="polite" style={{ marginTop: '100px', textAlign: 'center' }}>Loading...</div>;
+    }
+    return <Navigate to="/dashboard" replace />;
 }
 
 // Wrapper to pass userData and logout to Layout using AuthContext - Layout

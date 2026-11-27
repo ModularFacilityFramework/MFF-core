@@ -300,6 +300,14 @@ CREATE TABLE IF NOT EXISTS core_deployment_mode (
   set_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 
+-- Facility-wide settings set in the UI, one row per key (see services/projectSettingsService.js).
+CREATE TABLE IF NOT EXISTS core_settings (
+  setting_key VARCHAR(64) NOT NULL PRIMARY KEY,
+  setting_value VARCHAR(255) NOT NULL,
+  updated_by BIGINT NULL,
+  updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
 -- ── core domain: files, announcements, tickets, notifications, comments, shares ──
 
 CREATE TABLE IF NOT EXISTS core_refresh_tokens (

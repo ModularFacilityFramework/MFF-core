@@ -10,6 +10,8 @@ const { initializeUploadsDirectory, initializePublicUploadsDirectory, getPublicU
 const { getModules } = require('./services/moduleRegistry');
 const { loadModules, getDeclaredPagesLive } = require('./services/moduleLoader');
 const { createProjectsService } = require('./services/projectsService');
+const { createProjectSettingsService } = require('./services/projectSettingsService');
+const { createModuleNotifyService, createModulePagesService } = require('./services/moduleNotifyService');
 const { createProjectsRouter } = require('./routes/projectsRoutes');
 const { createDocsService } = require('./services/docsService');
 const { createModuleUpgradeService } = require('./services/moduleUpgrade');
@@ -198,14 +200,32 @@ const upgradeService = createModuleUpgradeService({
 app.upgradeService = upgradeService;
 // Projects: the owner module registers a provider while loading; core serves it to every signed-in user (not behind
 // that module's access gate - project membership, decided by the provider, is the control). See services/projectsService.js.
-const projectsService = createProjectsService({ loadUserById, logger: require('./services/logger').getLogger('projects') });
+const runSql = async (sql, params) => { let c; try { c = await pool.getConnection(); return await c.query(sql, params); } finally { if (c) c.release(); } };
+const projectSettings = createProjectSettingsService({ run: runSql });
+const projectsService = createProjectsService({
+    loadUserById, canAccessModule: moduleAccess.canAccess, settings: projectSettings, logger: require('./services/logger').getLogger('projects')
+});
 app.projectsService = projectsService;
 app.use(`${config.apiBasePath}/projects`, createProjectsRouter({
-    service: projectsService, authenticateToken, logger: require('./services/logger').getLogger('projects')
+    service: projectsService, settings: projectSettings, authenticateToken, logger: require('./services/logger').getLogger('projects')
 }));
+// coreApi.notify / hasPage / listPageUsers (services/moduleNotifyService.js), bound to the calling module by moduleLoader.js.
+const notifyService = createModuleNotifyService({ run: runSql, sendEmail: require('./services/emailService').sendEmail, logger: require('./services/logger').getLogger('notify') });
+const pagesService = createModulePagesService({
+    run: runSql,
+    loadUserById,
+    canAccessPage: moduleAccess.canAccessPage,
+    getDeclaredPageKeys: (id) => {
+        const m = getModules().find((x) => x.id === id);
+        return m ? getDeclaredPagesLive(id, m.declaredPages).map((p) => p.key) : [];
+    },
+    logger: require('./services/logger').getLogger('notify')
+});
 loadModules(app, {
     _upgrade: upgradeService,
     _projects: projectsService,
+    _notify: notifyService,
+    _pages: pagesService,
     authenticateToken,
     authenticateTokenFromHeaderOrQuery,
     checkRole,
@@ -234,7 +254,7 @@ loadModules(app, {
     // Internal (stripped by moduleLoader.js, never reaches a module): the background identity service. A module only
     // gets callModuleAsUser / getUserWorkspacePathForUserId bound to its own id. See services/moduleBackground.js.
     _background: createModuleBackgroundService({
-        run: async (sql, params) => { let c; try { c = await pool.getConnection(); return await c.query(sql, params); } finally { if (c) c.release(); } },
+        run: runSql,
         getModuleList: () => getModules(),
         canActFor,
         callModule,

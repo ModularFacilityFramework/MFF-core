@@ -23,8 +23,7 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { useAuth } from '../context/AuthContext';
 import { useRoles } from '../hooks/useRoles';
 import { usePageState } from '../hooks/usePageState';
-import { getProjectsProvider, subscribeProjectsProvider } from '../projectsProvider';
-import { fetchServerProvider } from '../serverProjectsProvider';
+import { notifyProjectsChanged, useProjectsProvider } from '../projectsClient';
 
 const RECENT_KEY = 'core.projectPicker.recent';
 const MAX_RECENT = 12;
@@ -46,24 +45,8 @@ export function sortByRecent(projects, recent) {
     });
 }
 
-// undefined = still asking core; null = there is none. Core's own provider (/api/projects) comes first: it works for
-// every signed-in user, whereas the owner module's browser provider calls that module's routes and so fails for a user
-// without access to that module. The latter is used when the server has none (an older owner module).
-function useProvider() {
-    const [, bump] = useState(0);
-    const [server, setServer] = useState(undefined);
-    useEffect(() => subscribeProjectsProvider(() => bump((n) => n + 1)), []);
-    useEffect(() => {
-        let cancelled = false;
-        fetchServerProvider().then((p) => { if (!cancelled) setServer(p); });
-        return () => { cancelled = true; };
-    }, []);
-    if (server === undefined) return undefined;
-    return server || getProjectsProvider();
-}
-
 export default function ProjectPicker({ mode = 'single', rememberAs, value, onChange, requireWrite = false, includeArchived = false }) {
-    const provider = useProvider();
+    const provider = useProjectsProvider();
     const multi = mode === 'multi';
     const { userData } = useAuth();
     const { hasAnyRole } = useRoles(userData);
@@ -188,6 +171,7 @@ export default function ProjectPicker({ mode = 'single', rememberAs, value, onCh
                 else setProjects((list) => [p, ...list.filter((x) => String(x.id) !== String(p.id))]);
                 pick({ can_write: true, ...p });
             }
+            notifyProjectsChanged();
         } catch (err) {
             setCreateError((err && err.response && err.response.data && (err.response.data.message || err.response.data.error)) || 'Could not create the project.');
         } finally {

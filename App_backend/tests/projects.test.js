@@ -87,7 +87,7 @@ describe('GET /api/projects', () => {
     test('only the documented Project fields leave core', async () => {
         const { as } = setup();
         const [row] = (await as('owner').get('/api/projects')).body;
-        expect(Object.keys(row).sort()).toEqual(['access', 'archived', 'can_manage', 'can_write', 'id', 'number', 'owner_label', 'title']);
+        expect(Object.keys(row).sort()).toEqual(['access', 'archived', 'can_manage', 'can_write', 'id', 'is_template', 'number', 'owner_label', 'title']);
     });
 
     test('scope all is refused to anyone who is not administrator or developer, before the provider is asked', async () => {
@@ -128,7 +128,8 @@ describe('GET /api/projects', () => {
 describe('POST /api/projects', () => {
     test('creates for the signed-in user and returns the flat project', async () => {
         const { as } = setup();
-        const made = await as('outsider').post('/api/projects', { title: '  Mine  ', owner_user_id: 1 });
+        // creating needs a project already (or being an administrator): the owner has one
+        const made = await as('owner').post('/api/projects', { title: '  Mine  ', owner_user_id: 2 });
         expect(made.status).toBe(201);
         expect(made.body).toMatchObject({ title: 'Mine', access: 'owner', can_write: true });
         expect((await as('member').get(`/api/projects/${made.body.id}`)).status).toBe(404);

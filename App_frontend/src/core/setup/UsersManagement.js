@@ -6,6 +6,7 @@ import SortHeader from '../tables/SortHeader';
 import { useSortedRows } from '../tables/useSortedRows';
 import { sortUsersByName } from '../userOptions';
 import { usePageState } from '../hooks/usePageState';
+import { ApprovalPanel, ProjectCreationSetting } from './ApprovalProject';
 
 // Three lists, from two independent facts: a registration awaiting a decision (registration_pending) is its own
 // state; every other account is Active or Inactive by status - whether or not it can log in (account_type).
@@ -84,6 +85,9 @@ function UsersManagement({ userData }) {
     const [merging, setMerging, resetMerging] = usePageState('core.users.merge', null);
     const [mergeLogOpen, setMergeLogOpen] = usePageState('core.users.mergeLogOpen', false);
     const [mergedMessage, setMergedMessage] = useState('');
+    // The open approval with its project step ({ userId, project, approved, failure }), see ApprovalProject.js.
+    const [approval, setApproval, resetApproval] = usePageState('core.users.approval', null);
+    const [checkingApproval, setCheckingApproval] = useState(null);
     const [logVersion, setLogVersion] = useState(0);
     // Each table has its own remembered sort; with none chosen the rows stay in name order (classifyUsers).
     const pendingTable = useSortedRows(pendingUsers, USER_COLUMNS, { rememberAs: 'core.users.pendingTable' });
@@ -109,6 +113,15 @@ function UsersManagement({ userData }) {
         if (loading || !merging) return;
         const all = [...pendingUsers, ...activeUsers, ...archivedUsers];
         if (all.length > 0 && !all.some((u) => u.id === merging.sourceId && canBeMerged(u))) resetMerging();
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [loading, pendingUsers, activeUsers, archivedUsers]);
+
+    // ... and a remembered approval of a registration that someone else has settled since (not one that only has its
+    // project step left).
+    useEffect(() => {
+        if (loading || !approval || approval.approved) return;
+        const all = [...pendingUsers, ...activeUsers, ...archivedUsers];
+        if (all.length > 0 && !pendingUsers.some((u) => u.id === approval.userId)) resetApproval();
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [loading, pendingUsers, activeUsers, archivedUsers]);
 
@@ -212,7 +225,7 @@ function UsersManagement({ userData }) {
         }
     };
 
-    const handleApproveUser = async (userId) => {
+    const approveNow = async (userId) => {
         try {
             await api.post(`/users/${userId}/approve`, {});
             fetchUsers(true);
@@ -220,6 +233,25 @@ function UsersManagement({ userData }) {
             setError(err.response?.data?.message || 'Failed to approve user. Please try again.');
             console.error('Error approving user:', err);
         }
+    };
+
+    // An administrator or developer is offered a project for the new person first, whenever there are projects.
+    const handleApproveUser = async (userId) => {
+        setError('');
+        setMergedMessage('');
+        if (!canMergeUsers) { await approveNow(userId); return; }
+        setCheckingApproval(userId);
+        let offer;
+        try {
+            const res = await api.get(`/users/${userId}/project-options`, { cache: false });
+            offer = !!(res && res.data && res.data.available === true);
+        } catch (err) {
+            // 404: no such endpoint. Anything else: still offer it - the panel shows the problem and can approve without.
+            offer = !(err && err.response && err.response.status === 404);
+        }
+        setCheckingApproval(null);
+        if (offer) setApproval({ userId, project: null, approved: false });
+        else await approveNow(userId);
     };
 
     const handleArchiveUser = async (userId) => {
@@ -312,6 +344,19 @@ function UsersManagement({ userData }) {
         return <div style={{ textAlign: 'center', padding: '20px' }}>Loading user data...</div>;
     }
 
+    if (approval && canMergeUsers) {
+        return (
+            <ApprovalPanel
+                key={approval.userId}
+                user={[...pendingUsers, ...activeUsers, ...archivedUsers].find((u) => u.id === approval.userId)}
+                state={approval}
+                onChange={setApproval}
+                onClose={() => { resetApproval(); fetchUsers(true); }}
+                onDone={(message) => { resetApproval(); setMergedMessage(message); fetchUsers(true); }}
+            />
+        );
+    }
+
     if (merging && canMergeUsers) {
         return (
             <MergeAccounts
@@ -319,7 +364,14 @@ function UsersManagement({ userData }) {
                 state={merging}
                 onChange={setMerging}
                 onClose={() => { resetMerging(); fetchUsers(true); }}
-                onMerged={(message) => { resetMerging(); setMergedMessage(message); setLogVersion((v) => v + 1); fetchUsers(true); }}
+                onMerged={(message, projectLeft) => {
+                    resetMerging();
+                    setMergedMessage(message);
+                    setLogVersion((v) => v + 1);
+                    // the merge is done but its project step failed: keep the choice and offer it again
+                    if (projectLeft) setApproval({ ...projectLeft, approved: true });
+                    fetchUsers(true);
+                }}
             />
         );
     }
@@ -622,6 +674,7 @@ function UsersManagement({ userData }) {
             </div>
             {error && <div style={{ color: 'red', marginBottom: '15px' }}>{error}</div>}
             {mergedMessage && <div role="status" style={{ color: 'green', marginBottom: '15px' }}>{mergedMessage}</div>}
+            {canMergeUsers && <ProjectCreationSetting />}
 
             <div style={{ marginBottom: '30px' }}>
                 <h3>Pending Approval</h3>
@@ -680,6 +733,7 @@ function UsersManagement({ userData }) {
                                             <>
                                                 {!(isMatched(user) && user.merge_target_id) && <button
                                                     onClick={() => handleApproveUser(user.id)}
+                                                    disabled={checkingApproval === user.id}
                                                     style={{ marginRight: '5px', padding: '5px 10px', backgroundColor: 'green', color: 'white', border: 'none' }}
                                                 >
                                                     Approve

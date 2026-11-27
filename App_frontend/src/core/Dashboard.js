@@ -56,15 +56,11 @@ function Dashboard() {
     ].filter(Boolean);
     const allTabs = sortByLabel([...coreTabs, ...moduleTabs]);
 
-    // A remembered / ?tab= module tab this user has no access to (never granted, or
-    // revoked since last visit) quietly falls back to the first tab they do have -
-    // no "no access" screen. Waits for the module list so a granted module's tab is
-    // not reset just because it had not arrived yet.
-    useEffect(() => {
-        if (!modulesLoaded || allTabs.length === 0) return;
-        if (!allTabs.some(t => t.key === activeTab)) setActiveTab(allTabs[0].key);
-        // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, [modulesLoaded, activeTab, activeModules, accessiblePages]);
+    // A remembered / ?tab= module tab this user has no access to (never granted, revoked, or just not there at the
+    // moment) shows the first tab they do have - no "no access" screen. The saved choice is NOT overwritten: it comes
+    // back with the tab. Waits for the module list so a granted module's tab is not replaced while it is on its way.
+    const shownTab = modulesLoaded && allTabs.length > 0 && !allTabs.some(t => t.key === activeTab)
+        ? allTabs[0].key : activeTab;
 
     useEffect(() => {
         const fetchData = async () => {
@@ -101,8 +97,8 @@ function Dashboard() {
     // Publish the shown tab
     useEffect(() => {
         // The Sidebar highlights only the dashboard-tab shortcut whose tab is the one shown.
-        setActiveDashboardTab(activeTab);
-    }, [activeTab]);
+        setActiveDashboardTab(shownTab);
+    }, [shownTab]);
 
     // Handles navigating here via ?tab=<key> while Dashboard is already mounted (a
     // Sidebar dashboard-tab shortcut clicked from one tab to another never
@@ -132,7 +128,7 @@ function Dashboard() {
     return (
         <div style={{ flex: 1, padding: '0', display: 'flex', flexDirection: 'column' }}>
             {/* Tab Navigation */}
-            <div style={{ display: 'flex', borderBottom: '1px solid #ddd' }}>
+            <div style={{ display: 'flex', flexWrap: 'wrap', borderBottom: '1px solid #ddd' }}>
                 {allTabs.map(tab => (
                     <div
                         key={tab.key}
@@ -140,9 +136,9 @@ function Dashboard() {
                         style={{
                             padding: '15px 25px',
                             cursor: 'pointer',
-                            backgroundColor: activeTab === tab.key ? '#f8f9fa' : 'transparent',
-                            borderBottom: activeTab === tab.key ? '2px solid #007bff' : 'none',
-                            fontWeight: activeTab === tab.key ? 'bold' : 'normal'
+                            backgroundColor: shownTab === tab.key ? '#f8f9fa' : 'transparent',
+                            borderBottom: shownTab === tab.key ? '2px solid #007bff' : 'none',
+                            fontWeight: shownTab === tab.key ? 'bold' : 'normal'
                         }}
                     >
                         {tab.label}
@@ -185,15 +181,15 @@ function Dashboard() {
                 )}
 
 
-                {!loading && !error && activeTab === 'users' && canManageUsers && (
+                {!loading && !error && shownTab === 'users' && canManageUsers && (
                     <UserTab userData={userData} users={users} />
                 )}
 
-                {!loading && !error && moduleTabs.map(tab => activeTab === tab.key && (
+                {!loading && !error && moduleTabs.map(tab => shownTab === tab.key && (
                     <tab.component key={tab.key} userData={userData} />
                 ))}
 
-                {!loading && !error && activeTab === 'setup' && accessiblePages['setup'] !== false && (
+                {!loading && !error && shownTab === 'setup' && accessiblePages['setup'] !== false && (
                     <div>
                         <div style={{ display: 'flex', borderBottom: '1px solid #dee2e6', marginBottom: '20px', backgroundColor: '#f8f9fa' }}>
                             {accessiblePages['setup_preferences'] !== false && (
@@ -238,7 +234,7 @@ function Dashboard() {
                     </div>
                 )}
 
-                {!loading && !error && activeTab === 'support' && accessiblePages['support'] !== false && (
+                {!loading && !error && shownTab === 'support' && accessiblePages['support'] !== false && (
                     <div>
                         <div style={{ display: 'flex', borderBottom: '1px solid #dee2e6', marginBottom: '20px', backgroundColor: '#f8f9fa' }}>
                             {accessiblePages['support_tickets'] !== false && (

@@ -16,7 +16,7 @@ import CollaborationPage from './CollaborationPage';
 import AnnouncementsTab from './AnnouncementsTab';
 import FileUploadTab from './FileUploadTab';
 import Dashboard from './Dashboard';
-import { __resetPageStateForTests, getPageState } from './pageState';
+import { __resetPageStateForTests, getPageState, setPageState } from './pageState';
 import { USER_DATA_KEY } from './config/storageKeys';
 
 jest.mock('./api/client', () => ({
@@ -200,6 +200,12 @@ describe('dashboard', () => {
             <Routes><Route element={<Outlet context={outlet} />}><Route path="/dashboard" element={<Dashboard />} /></Route></Routes>
         </MemoryRouter>
     );
+    test('a saved tab that is not there at the moment shows another one and is not overwritten', async () => {
+        setPageState('core.dashboard.tab', 'some-module');   // e.g. its module is being updated
+        render(ui);
+        expect(await screen.findByText('PREFS')).toBeInTheDocument();
+        expect(getPageState('core.dashboard.tab')).toBe('some-module');
+    });
     test('main tab, Setup sub-tab and Support sub-tab are remembered; an unknown remembered tab falls back quietly', async () => {
         let view = render(ui);
         fireEvent.click(await screen.findByText('Support'));

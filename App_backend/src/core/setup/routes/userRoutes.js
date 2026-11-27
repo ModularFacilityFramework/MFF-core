@@ -582,6 +582,48 @@ router.post('/:id/activate', authenticateToken, checkRole(['developer', 'adminis
     await updateUserStatus(userId, 'active', res, { admin: req.user });
 });
 
+// ── a project at approval ──────────────────────────────────────────────────
+// Whoever approves a registration can, in the same step, create a project for the person or give them read or write
+// access to existing ones. The module that owns projects does the work (services/projectsService.js). The screen asks
+// for the options before approving and applies them right after the approval (two databases cannot share one
+// transaction), so a failed project step can simply be tried again.
+const projectAdmins = [authenticateToken, checkRole(['developer', 'administrator'])];
+const projectStep = (what, fn) => async (req, res) => {
+    const userId = Number(req.params.id);
+    const service = req.app.projectsService;
+    try {
+        if (!Number.isSafeInteger(userId) || userId <= 0) return res.status(400).json({ success: false, message: 'Invalid user id' });
+        let conn;
+        let rows;
+        try {
+            conn = await pool.getConnection();
+            rows = await conn.query('SELECT id, status, registration_pending FROM setup_users WHERE id = ?', [userId]);
+        } finally {
+            if (conn) conn.release();
+        }
+        if (!rows.length) return res.status(404).json({ success: false, message: 'User not found' });
+        if (!service) return res.status(404).json({ success: false, message: 'Projects are not available' });
+        return await fn(req, res, service, rows[0], userId);
+    } catch (err) {
+        if (err && Number.isInteger(err.status) && err.status >= 400 && err.status < 500) {
+            return res.status(err.status).json({ success: false, message: err.message });
+        }
+        console.error(`Error: ${what} for user ${userId}:`, err);
+        return res.status(500).json({ success: false, message: `Failed to ${what}` });
+    }
+};
+
+router.get('/:id/project-options', ...projectAdmins, projectStep('load the projects', async (req, res, service, user, userId) => {
+    res.json({ success: true, ...(await service.assignmentOptions(req.user, userId)) });
+}));
+
+router.post('/:id/project-assignment', ...projectAdmins, projectStep('give the project', async (req, res, service, user, userId) => {
+    if (user.registration_pending || user.status !== 'active') {
+        return res.status(409).json({ success: false, message: 'Approve the account first, then give it a project' });
+    }
+    return res.json({ success: true, ...(await service.applyAssignment(req.user, userId, req.body || {})) });
+}));
+
 // PUT /users/:id/workspace-storage - Toggle a user's own coreApi.getUserWorkspacePath
 // access on/off (admin/developer). Per-individual-user, not role-based - see workspaceService.js.
 router.put('/:id/workspace-storage', authenticateToken, checkRole(['developer', 'administrator']), async (req, res) => {

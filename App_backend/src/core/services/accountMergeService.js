@@ -205,6 +205,7 @@ const REFERENCES = [
     { table: 'core_shares', column: 'owner_id', label: 'Items shared by them', how: 'move' },
     { table: 'core_shares', column: 'target_user_id', label: 'Items shared with them', how: 'move' },
     { table: 'core_app_branding', column: 'updated_by', label: 'Branding changes', how: 'move' },
+    { table: 'core_settings', column: 'updated_by', label: 'Settings changes', how: 'move' },
     { table: 'setup_group_pis', column: 'user_id', label: 'Groups they are PI of', how: 'combine' },
     { table: 'setup_module_access', column: 'subject_id', where: "subject_type = 'user'", label: 'Module access grants', how: 'combine' },
     { table: 'setup_module_page_access', column: 'subject_id', where: "subject_type = 'user'", label: 'Module page grants', how: 'combine' },

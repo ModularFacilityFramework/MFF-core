@@ -6,6 +6,7 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import api from '../api/client';
 import SortHeader from '../tables/SortHeader';
 import { useSortedRows } from '../tables/useSortedRows';
+import { ProjectAssignmentFields, applyProject, assignmentBody, projectDoneText, useProjectOptions } from './ApprovalProject';
 
 const cell = { textAlign: 'left', padding: '6px 8px', borderBottom: '1px solid #ddd', verticalAlign: 'top' };
 const note = (color, background) => ({ border: `1px solid ${color}`, background, borderRadius: '4px', padding: '8px 12px', marginBottom: '8px' });
@@ -102,14 +103,31 @@ export default function MergeAccounts({ state, onChange, onClose, onMerged }) {
         return () => { cancelled = true; };
     }, [sourceId, targetId, choiceKey, ready, reload]);
 
-    const choose = (id) => { setError(''); update({ targetId: id, choices: {} }); };
+    // what a person has now differs per record, so the choice of projects starts again with another record
+    const choose = (id) => { setError(''); update({ targetId: id, choices: {}, project: null }); };
+
+    // A project for the record that is kept (optional), given once the merge has gone through.
+    const options = useProjectOptions(ready ? targetId : null);
+    const offerProject = ready && options.state === 'ready';
 
     const confirm = async () => {
+        const { body, problem } = offerProject ? assignmentBody(state.project, options.projects) : { body: null };
+        if (problem) { setError(problem); return; }
         setBusy(true);
         setError('');
         try {
             const res = await api.post(`/users/${sourceId}/merge`, { target_id: targetId, choices, fingerprint: plan.fingerprint });
-            onMerged(res.data.emailed === false ? `${res.data.message} The approval e-mail could not be sent: tell them yourself.` : res.data.message);
+            let message = res.data.emailed === false ? `${res.data.message} The approval e-mail could not be sent: tell them yourself.` : res.data.message;
+            let left = null;
+            if (body) {
+                try {
+                    message = `${message} ${projectDoneText(await applyProject(targetId, body))}`.trim();
+                } catch (err) {
+                    left = { userId: targetId, project: state.project, failure: `Approved. The project step failed: ${serverMessage(err, 'the server could not do it.')}` };
+                }
+            }
+            if (left) onMerged(message, left);
+            else onMerged(message);
         } catch (err) {
             setError(serverMessage(err, 'Could not merge the accounts. Nothing was changed.'));
             setReload((n) => n + 1);   // show what the accounts look like now
@@ -203,6 +221,17 @@ export default function MergeAccounts({ state, onChange, onClose, onMerged }) {
                                     I have checked that this registration and this record are the same person.
                                 </label>
                             )}
+                        </div>
+                    )}
+                    {offerProject && plan && plan.blockers.length === 0 && (
+                        <div style={{ marginBottom: '12px' }}>
+                            <h3>3. Project (optional)</h3>
+                            <ProjectAssignmentFields projects={options.projects} value={state.project} onChange={(project) => { setError(''); update({ project }); }} />
+                        </div>
+                    )}
+                    {ready && options.state === 'error' && (
+                        <div role="alert" style={note('#ffc107', '#fff8e1')}>
+                            {options.error} You can merge now and give a project later. <button type="button" onClick={options.retry}>Try again</button>
                         </div>
                     )}
                     <button type="button" onClick={confirm} disabled={blocked || !samePerson || busy}

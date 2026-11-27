@@ -1,0 +1,413 @@
+// Core's own rules about projects, the same for every module: "having a project", who may create one, requests,
+// items, giving a project at registration approval, the facility setting, and coreApi.notify / hasPage.
+// The last block uses real SQL (opt-in like accounts.test.js: MFF_TEST_DB_SOCKET, see scripts/isolated-db.sh).
+const { ensureTestEnv } = require('./testEnv');
+ensureTestEnv();
+const fs = require('fs');
+const path = require('path');
+const express = require('express');
+const request = require('supertest');
+const mariadb = require('mariadb');
+const { createProjectsService } = require('../src/core/services/projectsService');
+const { createProjectsRouter } = require('../src/core/routes/projectsRoutes');
+const { createProjectSettingsService } = require('../src/core/services/projectSettingsService');
+const { createModuleNotifyService, createModulePagesService } = require('../src/core/services/moduleNotifyService');
+
+const mockState = { pool: null };
+jest.mock('../src/core/config/database', () => ({
+    getConnection: (...a) => mockState.pool.getConnection(...a),
+    query: (...a) => mockState.pool.query(...a),
+    end: async () => {}
+}));
+jest.mock('../src/core/services/emailService', () => ({
+    sendEmail: jest.fn().mockResolvedValue(true), sendLocalMail: jest.fn().mockResolvedValue(true)
+}));
+
+const USERS = {
+    writer: { id: 1, username: 'writer', roles: ['facility_user'] },
+    reader: { id: 2, username: 'reader', roles: ['facility_user'] },
+    nobody: { id: 3, username: 'nobody', roles: ['facility_user'] },
+    admin: { id: 4, username: 'admin', roles: ['administrator'] },
+    dev: { id: 5, username: 'dev', roles: ['developer'] }
+};
+
+function provider(extra = {}) {
+    const rows = [
+        { id: 1, number: 'P-0001', title: 'Project template', is_template: true, members: { 4: 'owner', '*': 'read' } },
+        { id: 2, number: 'P-0002', title: 'Live', members: { 1: 'write', 2: 'read' } },
+        { id: 3, number: 'P-0003', title: 'Closed', archived: true, members: { 2: 'write' } },
+        // a template the user may write to is still not "their project"
+        { id: 4, number: 'P-0004', title: 'Second template', is_template: true, members: { 3: 'write' } }
+    ];
+    const shape = (user, p) => {
+        const level = p.members[user.id] || p.members['*'];
+        return level ? {
+            id: p.id, number: p.number, title: p.title, access: level, can_write: level !== 'read', archived: !!p.archived,
+            is_template: !!p.is_template, item_counts: { abcfold: 2, 'bad key!': 1, cryoem: -1, xchem: 'many' }, secret: 'x'
+        } : null;
+    };
+    return {
+        rows,
+        list: jest.fn(async (user) => rows.map((p) => shape(user, p)).filter(Boolean)),
+        get: jest.fn(async (user, id) => { const p = rows.find((x) => String(x.id) === String(id)); return p ? shape(user, p) : null; }),
+        create: jest.fn(async (user, { title }) => ({ id: 9, number: 'P-0009', title, access: 'owner', can_write: true })),
+        ...extra
+    };
+}
+
+const quiet = { error: jest.fn() };
+function setup({ owner = provider(), membersMayCreate = true, access = async () => false } = {}) {
+    const settings = {
+        value: membersMayCreate,
+        getMembersMayCreate: jest.fn(async () => settings.value),
+        setMembersMayCreate: jest.fn(async (v) => { settings.value = v; return v; })
+    };
+    const service = createProjectsService({
+        loadUserById: async (id) => Object.values(USERS).find((u) => u.id === Number(id)) || null,
+        canAccessModule: access, settings, logger: quiet
+    });
+    if (owner) service.register('science', owner);
+    const app = express();
+    app.use(express.json());
+    app.use('/api/projects', createProjectsRouter({
+        service, settings, logger: quiet,
+        authenticateToken: (req, res, next) => {
+            req.user = USERS[req.headers['x-user']];
+            return req.user ? next() : res.status(401).json({ error: 'no' });
+        }
+    }));
+    const as = (who) => ({
+        get: (url) => request(app).get(url).set('x-user', who),
+        post: (url, body) => request(app).post(url).set('x-user', who).send(body),
+        put: (url, body) => request(app).put(url).set('x-user', who).send(body)
+    });
+    return { service, owner, settings, as, app };
+}
+
+describe('having a project', () => {
+    test('only write access to a live, non-template project counts', async () => {
+        const { service } = setup();
+        expect(await service.publicApi.hasWritableProject(USERS.writer)).toBe(true);
+        expect(await service.publicApi.hasWritableProject(USERS.reader)).toBe(false);   // read, and write on an archived one
+        expect(await service.publicApi.hasWritableProject(USERS.nobody)).toBe(false);   // write on a template only
+        expect(await service.publicApi.hasWritableProject(999)).toBe(false);
+    });
+
+    test('is_template and item_counts reach the browser; anything else does not', async () => {
+        const { as } = setup();
+        const [template] = (await as('writer').get('/api/projects')).body;
+        expect(template).toMatchObject({ is_template: true, item_counts: { abcfold: 2 } });
+        expect(template.item_counts).toEqual({ abcfold: 2 });
+        expect(template.secret).toBeUndefined();
+    });
+
+    test('the provider\'s own has_project wins when it gives one', async () => {
+        const { service } = setup({ owner: provider({ status: async () => ({ has_project: true }) }) });
+        expect(await service.publicApi.hasWritableProject(USERS.nobody)).toBe(true);
+    });
+
+    test('when it cannot be told, the status says null (nothing is locked) and a server gate refuses', async () => {
+        const owner = provider();
+        owner.list.mockRejectedValue(new Error('db down'));
+        const { service, as } = setup({ owner });
+        expect((await as('writer').get('/api/projects/status')).body.has_writable_project).toBeNull();
+        expect(await service.publicApi.hasWritableProject(USERS.writer)).toBe(false);
+        expect(await service.publicApi.mayCreate(USERS.writer)).toBe(false);
+    });
+});
+
+describe('who may create a project', () => {
+    test('someone with a project may; someone without may not; administrators and developers always may', async () => {
+        const { service, as, owner } = setup();
+        expect(await service.publicApi.mayCreate(1)).toBe(true);
+        expect(await service.publicApi.mayCreate(2)).toBe(false);
+        expect(await service.publicApi.mayCreate(3)).toBe(false);
+        expect(await service.publicApi.mayCreate(4)).toBe(true);
+        expect(await service.publicApi.mayCreate(5)).toBe(true);
+        const refused = await as('nobody').post('/api/projects', { title: 'Mine' });
+        expect(refused.status).toBe(403);
+        expect(refused.body.message).toMatch(/Request one/);
+        expect(owner.create).not.toHaveBeenCalled();
+        expect((await as('writer').post('/api/projects', { title: 'Mine' })).status).toBe(201);
+    });
+
+    test('with the facility setting off only administrators and developers may', async () => {
+        const { service, as } = setup({ membersMayCreate: false });
+        expect(await service.publicApi.mayCreate(USERS.writer)).toBe(false);
+        expect(await service.publicApi.mayCreate(USERS.admin)).toBe(true);
+        expect((await as('writer').get('/api/projects/provider')).body.can_create).toBe(false);
+        expect((await as('writer').get('/api/projects/status')).body.can_create).toBe(false);
+    });
+
+    test('the provider can still refuse, and nobody may when it cannot create', async () => {
+        const refusing = setup({ owner: provider({ canCreate: async () => false }) });
+        expect(await refusing.service.publicApi.mayCreate(USERS.writer)).toBe(false);
+        const noCreate = setup({ owner: provider({ create: undefined }) });
+        expect(await noCreate.service.publicApi.mayCreate(USERS.admin)).toBe(false);
+        expect(await setup({ owner: null }).service.publicApi.mayCreate(USERS.admin)).toBe(false);
+    });
+
+    test('anyone reads the setting; only administrators and developers change it', async () => {
+        const { as, settings } = setup();
+        expect((await as('nobody').get('/api/projects/settings')).body).toEqual({ members_may_create: true });
+        expect((await as('writer').put('/api/projects/settings', { members_may_create: false })).status).toBe(403);
+        expect(settings.setMembersMayCreate).not.toHaveBeenCalled();
+        expect((await as('dev').put('/api/projects/settings', { members_may_create: 'no' })).status).toBe(400);
+        expect((await as('admin').put('/api/projects/settings', { members_may_create: false })).body).toEqual({ members_may_create: false });
+    });
+});
+
+describe('GET /api/projects/status', () => {
+    test('what the tabs and the locked banner need', async () => {
+        const { as } = setup({ access: async (user) => user.id === 3 });
+        expect((await as('nobody').get('/api/projects/status')).body).toEqual({
+            available: true, module_id: 'science', can_create: false, has_writable_project: false, can_request: false,
+            is_approver: false, pending_request: null, request_link: '/dashboard?tab=science', can_open_owner: true
+        });
+        expect((await as('writer').get('/api/projects/status')).body).toMatchObject({ has_writable_project: true, can_open_owner: false, can_create: true });
+    });
+
+    test('the provider\'s request details are passed on; a link off the app is replaced', async () => {
+        const requests = { create: async () => null, mine: async () => [], cancel: async () => {} };
+        for (const bad of ['https://evil.example/x', '//evil.example', '/\\evil', 'javascript:alert(1)']) {
+            const { as } = setup({
+                owner: provider({
+                    requests,
+                    status: async () => ({ has_project: false, is_approver: true, request_link: bad, pending_request: { id: 7, title: 'Mine', secret: 1 } })
+                })
+            });
+            expect((await as('nobody').get('/api/projects/status')).body).toMatchObject({
+                can_request: true, is_approver: true, request_link: '/dashboard?tab=science', pending_request: { id: 7, title: 'Mine' }
+            });
+        }
+        const { as } = setup({ owner: provider({ requests, status: async () => ({ can_request: false, request_link: '/dashboard?tab=science&view=request' }) }) });
+        expect((await as('nobody').get('/api/projects/status')).body).toMatchObject({ can_request: false, request_link: '/dashboard?tab=science&view=request' });
+    });
+
+    test('without a provider, and a failing status(), nothing breaks', async () => {
+        expect((await setup({ owner: null }).as('nobody').get('/api/projects/status')).body).toMatchObject({ available: false, has_writable_project: null });
+        const { as } = setup({ owner: provider({ status: async () => { throw new Error('boom'); } }) });
+        expect((await as('writer').get('/api/projects/status')).body).toMatchObject({ has_writable_project: true, pending_request: null });
+    });
+});
+
+describe('project requests and items', () => {
+    const requestsProvider = () => ({
+        create: jest.fn(async (user, data) => ({ id: 1, ...data, status: 'pending', secret: 1 })),
+        mine: jest.fn(async () => [{ id: 1, title: 'x', status: 'pending' }, { title: 'no id' }]),
+        cancel: jest.fn(async () => {})
+    });
+
+    test('anyone signed in can request, list their own and cancel; input is checked', async () => {
+        const requests = requestsProvider();
+        const { as } = setup({ owner: provider({ requests }) });
+        const made = await as('nobody').post('/api/projects/requests', { title: ' New ', description: ' why ', group_id: '3', status: 'approved' });
+        expect(made.status).toBe(201);
+        expect(requests.create).toHaveBeenCalledWith(USERS.nobody, { title: 'New', description: 'why', group_id: 3, pi_user_id: null });
+        expect(made.body.secret).toBeUndefined();
+        expect((await as('nobody').post('/api/projects/requests', { title: '  ' })).status).toBe(400);
+        expect((await as('nobody').post('/api/projects/requests', { title: 'x', pi_user_id: -1 })).status).toBe(400);
+        expect((await as('nobody').get('/api/projects/requests')).body).toEqual([{ id: 1, title: 'x', status: 'pending' }]);
+        expect((await as('nobody').post('/api/projects/requests/1/cancel')).body).toEqual({ cancelled: true });
+        expect(requests.cancel).toHaveBeenCalledWith(USERS.nobody, '1');
+    });
+
+    test('a provider without requests or items answers 404', async () => {
+        const { as } = setup();
+        expect((await as('writer').get('/api/projects/requests')).status).toBe(404);
+        expect((await as('writer').get('/api/projects/2/items')).status).toBe(404);
+    });
+
+    test('items only for a project the user can read; module filter passed on; links stay inside the app', async () => {
+        const items = jest.fn(async () => [
+            { id: 1, module_id: 'abcfold', title: 'a', link: '/dashboard?tab=abcfold', path: '/secret' },
+            { id: 2, title: 'b', link: 'https://evil.example' }
+        ]);
+        const { as } = setup({ owner: provider({ items }) });
+        const rows = (await as('reader').get('/api/projects/2/items?module_id=abcfold')).body;
+        expect(rows).toEqual([{ id: 1, module_id: 'abcfold', title: 'a', link: '/dashboard?tab=abcfold' }, { id: 2, title: 'b' }]);
+        expect(items).toHaveBeenCalledWith(USERS.reader, '2', { moduleId: 'abcfold' });
+        items.mockClear();
+        expect((await as('nobody').get('/api/projects/2/items')).status).toBe(404);
+        expect(items).not.toHaveBeenCalled();
+    });
+});
+
+describe('giving a project at approval (service)', () => {
+    const assignment = () => ({
+        options: jest.fn(async () => ({ projects: [{ id: 2, number: 'P-0002', title: 'Live', owner_label: 'O', target_access: 'weird', secret: 1 }] })),
+        apply: jest.fn(async (approver, target, { create }) => ({ created: create ? { id: 9, title: create.title, access: 'write', can_write: true } : null, granted: 1 }))
+    });
+
+    test('options are cleaned; without support it says unavailable', async () => {
+        const { service } = setup({ owner: provider({ assignment: assignment() }) });
+        expect(await service.assignmentOptions(USERS.admin, 3)).toEqual({ available: true, projects: [{ id: 2, number: 'P-0002', title: 'Live', owner_label: 'O', target_access: 'none' }] });
+        expect(await setup().service.assignmentOptions(USERS.admin, 3)).toEqual({ available: false, projects: [] });
+        await expect(setup().service.applyAssignment(USERS.admin, 3, { create: { title: 'x' } })).rejects.toMatchObject({ status: 404 });
+    });
+
+    test('only administrators and developers; the body is checked before the provider sees it', async () => {
+        const part = assignment();
+        const { service } = setup({ owner: provider({ assignment: part }) });
+        await expect(service.assignmentOptions(USERS.writer, 3)).rejects.toMatchObject({ status: 403 });
+        await expect(service.applyAssignment(USERS.writer, 3, { create: { title: 'x' } })).rejects.toMatchObject({ status: 403 });
+        for (const bad of [{}, { grants: [] }, { create: { title: ' ' } }, { grants: [{ project_id: 2, access: 'owner' }] },
+            { grants: [{ access: 'read' }] }, { grants: 'all' }, { grants: [{ project_id: 2, access: 'read' }, { project_id: '2', access: 'write' }] }]) {
+            await expect(service.applyAssignment(USERS.admin, 3, bad)).rejects.toMatchObject({ status: 400 });
+        }
+        expect(part.apply).not.toHaveBeenCalled();
+        const done = await service.applyAssignment(USERS.dev, 3, { create: { title: ' Theirs ' }, grants: [{ project_id: 2, access: 'read', extra: 1 }] });
+        expect(part.apply).toHaveBeenCalledWith(USERS.dev, 3, { create: { title: 'Theirs', description: '' }, grants: [{ project_id: 2, access: 'read' }] });
+        expect(done).toMatchObject({ granted: 1, created: { id: 9, title: 'Theirs' } });
+    });
+
+    test('a provider with a half-made part is refused at registration', () => {
+        for (const bad of [{ requests: { create() {} } }, { assignment: {} }, { status: true }, { items: 'x' }]) {
+            expect(() => setup({ owner: provider(bad) })).toThrow(/needs list/);
+        }
+    });
+});
+
+describe('coreApi.notify', () => {
+    const make = (users, sendEmail = jest.fn().mockResolvedValue(true)) => {
+        const inserted = [];
+        const run = jest.fn(async (sql, params) => {
+            if (/^INSERT/.test(sql)) { inserted.push(params); return {}; }
+            return users.filter((u) => params.includes(u.id));
+        });
+        return { service: createModuleNotifyService({ run, sendEmail, logger: quiet }), inserted, sendEmail, run };
+    };
+
+    test('stores and e-mails each person once; text is escaped; only active login accounts are asked for', async () => {
+        const { service, inserted, sendEmail, run } = make([{ id: 1, email: 'a@x.org', first_name: '<b>A</b>' }, { id: 2, email: '' }]);
+        const done = await service.notify('science', [1, '1', 2, -4, 'x'], { title: 'Approved\r\nBcc: x', message: '<script>', link: '/dashboard?tab=science' });
+        expect(done).toEqual({ ok: true, notified: 2, emailed: 1, error: null });
+        expect(run.mock.calls[0][0]).toMatch(/status = 'active' AND account_type = 'standard'/);
+        expect(inserted[0][1]).toBe('module:science');
+        expect(JSON.parse(inserted[0][2])).toEqual({ title: 'Approved Bcc: x', message: '<script>', link: '/dashboard?tab=science', module_id: 'science' });
+        const mail = sendEmail.mock.calls[0][0];
+        expect(mail.subject).not.toMatch(/[\r\n]/);
+        expect(mail.html).not.toMatch(/<script>|<b>A/);
+    });
+
+    test('never throws: bad input, an outside link, a failing mailer or database', async () => {
+        const { service } = make([{ id: 1, email: 'a@x.org' }], jest.fn().mockRejectedValue(new Error('no smtp')));
+        expect(await service.notify('science', [], { title: 'x' })).toMatchObject({ ok: false });
+        expect(await service.notify('science', 1, {})).toMatchObject({ ok: false });
+        expect(await service.notify('science', 1, { title: 'x', link: 'https://evil.example' })).toMatchObject({ ok: false, notified: 0 });
+        expect(await service.notify('science', 1, { title: 'x' })).toEqual({ ok: true, notified: 1, emailed: 0, error: null });
+        const broken = createModuleNotifyService({ run: async () => { throw new Error('down'); }, sendEmail: jest.fn(), logger: quiet });
+        expect(await broken.notify('science', 1, { title: 'x' })).toMatchObject({ ok: false, error: 'Could not send the notification' });
+    });
+});
+
+describe('coreApi.hasPage / listPageUsers', () => {
+    const rows = [{ id: 1, username: 'a', first_name: 'A', last_name: 'A', email: 'a@x.org' }, { id: 2, username: 'b', first_name: 'B', last_name: 'B', email: 'b@x.org' }];
+    const service = createModulePagesService({
+        run: async (sql, params) => (params.length ? rows.filter((r) => r.id === params[0]) : rows),
+        loadUserById: async (id) => ({ id: Number(id), roles: [] }),
+        canAccessPage: async (user, moduleId, key) => moduleId === 'science' && key === 'project_approvals' && user.id === 2,
+        getDeclaredPageKeys: (id) => (id === 'science' ? ['project_approvals'] : []),
+        logger: quiet
+    });
+
+    test('only the module\'s own declared pages, only active people', async () => {
+        expect(await service.hasPage('science', 2, 'project_approvals')).toBe(true);
+        expect(await service.hasPage('science', 1, 'project_approvals')).toBe(false);
+        expect(await service.hasPage('science', 99, 'project_approvals')).toBe(false);
+        expect(await service.hasPage('science', 2, 'undeclared')).toBe(false);
+        expect(await service.hasPage('abcfold', 2, 'project_approvals')).toBe(false);
+        expect((await service.listPageUsers('science', 'project_approvals')).map((u) => u.id)).toEqual([2]);
+        expect(await service.listPageUsers('abcfold', 'project_approvals')).toEqual([]);
+    });
+});
+
+const SOCKET = process.env.MFF_TEST_DB_SOCKET;
+const HOST = process.env.MFF_TEST_DB_HOST;
+const enabled = !!(SOCKET || (HOST && process.env.MFF_TEST_DB_USER));
+const DB = `mff_test_prj_${process.pid}`;
+const conf = (database) => ({
+    ...(SOCKET ? { socketPath: SOCKET } : { host: HOST }),
+    user: process.env.MFF_TEST_DB_USER || 'root', password: process.env.MFF_TEST_DB_PASSWORD || undefined,
+    database, multipleStatements: true, bigIntAsNumber: true, insertIdAsNumber: true
+});
+const d = enabled ? describe : describe.skip;
+if (!enabled) console.warn('projectRules.test.js real-SQL tests skipped: set MFF_TEST_DB_SOCKET (or MFF_TEST_DB_HOST + MFF_TEST_DB_USER)');
+
+d('projects at approval and the setting (real SQL)', () => {
+    let admin, pool, app, signAccessToken, assignment;
+    const ids = {};
+    const API = process.env.API_BASE_PATH || '/api';
+    const as = (name) => ({ Authorization: `Bearer ${signAccessToken({ sub: ids[name], username: name })}` });
+
+    beforeAll(async () => {
+        admin = await mariadb.createConnection(conf(undefined));
+        await admin.query(`DROP DATABASE IF EXISTS ${DB}; CREATE DATABASE ${DB}`);
+        pool = mariadb.createPool(conf(DB));
+        await pool.query(fs.readFileSync(path.join(__dirname, '../install/schema.sql'), 'utf8'));
+        mockState.pool = pool;
+        ({ signAccessToken } = require('../src/core/services/jwtService'));
+        app = require('../src/core/index');
+        assignment = {
+            options: jest.fn(async () => ({ projects: [{ id: 2, number: 'P-0002', title: 'Live', target_access: 'none' }] })),
+            apply: jest.fn(async () => ({ created: null, granted: 1 }))
+        };
+        app.projectsService.register('science', provider({ assignment }));
+        const mk = async (u, role, extra = {}) => {
+            const r = await pool.query(
+                "INSERT INTO setup_users (username, password_hash, first_name, last_name, email, status, registration_pending) VALUES (?, 'x', ?, 'T', ?, ?, ?)",
+                [u, u, `${u}@example.org`, extra.status || 'active', extra.pending ? 1 : 0]);
+            ids[u] = r.insertId;
+            await pool.query('INSERT INTO setup_user_roles (user_id, role_id) SELECT ?, id FROM setup_roles WHERE role = ?', [r.insertId, role]);
+        };
+        await mk('adm', 'administrator');
+        await mk('fm', 'facility_manager');
+        await mk('newbie', 'facility_user', { status: 'inactive', pending: true });
+    });
+    afterAll(async () => {
+        if (admin) { await admin.query(`DROP DATABASE IF EXISTS ${DB}`); await admin.end(); }
+        if (pool) await pool.end();
+    });
+
+    test('options before approval; applying waits for the approval; only administrators and developers', async () => {
+        const options = await request(app).get(`${API}/users/${ids.newbie}/project-options`).set(as('adm'));
+        expect(options.status).toBe(200);
+        expect(options.body).toMatchObject({ success: true, available: true, projects: [{ id: 2 }] });
+        expect(assignment.options).toHaveBeenCalledWith(expect.objectContaining({ id: ids.adm }), ids.newbie);
+        const body = { grants: [{ project_id: 2, access: 'write' }] };
+        const early = await request(app).post(`${API}/users/${ids.newbie}/project-assignment`).set(as('adm')).send(body);
+        expect(early.status).toBe(409);
+        expect(assignment.apply).not.toHaveBeenCalled();
+        expect((await request(app).get(`${API}/users/${ids.newbie}/project-options`).set(as('fm'))).status).toBe(403);
+        expect((await request(app).post(`${API}/users/${ids.newbie}/project-assignment`).set(as('fm')).send(body)).status).toBe(403);
+
+        expect((await request(app).post(`${API}/users/${ids.newbie}/approve`).set(as('adm'))).status).toBe(200);
+        const done = await request(app).post(`${API}/users/${ids.newbie}/project-assignment`).set(as('adm')).send(body);
+        expect(done.status).toBe(200);
+        expect(done.body).toMatchObject({ success: true, granted: 1 });
+    });
+
+    test('a refusal by the owner module keeps its message; a failure hides its details; unknown users are 404', async () => {
+        assignment.apply.mockRejectedValueOnce(Object.assign(new Error('That project is archived'), { status: 400 }));
+        const body = { grants: [{ project_id: 2, access: 'read' }] };
+        const refused = await request(app).post(`${API}/users/${ids.newbie}/project-assignment`).set(as('adm')).send(body);
+        expect([refused.status, refused.body.message]).toEqual([400, 'That project is archived']);
+        assignment.apply.mockRejectedValueOnce(new Error('password=hunter2'));
+        const broken = await request(app).post(`${API}/users/${ids.newbie}/project-assignment`).set(as('adm')).send(body);
+        expect(broken.status).toBe(500);
+        expect(JSON.stringify(broken.body)).not.toMatch(/hunter2/);
+        expect((await request(app).get(`${API}/users/999999/project-options`).set(as('adm'))).status).toBe(404);
+    });
+
+    test('the setting: default yes without its table, which the first change creates', async () => {
+        const run = (sql, params) => pool.query(sql, params);
+        await pool.query('DROP TABLE core_settings');
+        const settings = createProjectSettingsService({ run });
+        expect(await settings.getMembersMayCreate()).toBe(true);
+        await settings.setMembersMayCreate(false, ids.adm);
+        expect(await settings.getMembersMayCreate()).toBe(false);
+        expect((await request(app).get(`${API}/projects/settings`).set(as('adm'))).body).toEqual({ members_may_create: false });
+        await settings.setMembersMayCreate(true, ids.adm);
+        expect(await settings.getMembersMayCreate()).toBe(true);
+    });
+});

@@ -303,18 +303,21 @@ export default function ProjectTabs({ rememberAs, moduleId, value, onChange, chi
     }, [menuOpen]);
 
     const content = typeof children === 'function' ? children(selection) : children;
+    // One box, never loose elements: the app shell is a flex row, so as the root of a module's standalone page the
+    // bar, the banner and the content would otherwise stand side by side.
+    const page = { flex: '1 1 auto', minWidth: 0 };
     if (provider === null) {
         return (
-            <>
+            <div style={page}>
                 <div role="status" style={{ color: '#6c757d', fontSize: '13px', margin: '0 0 10px' }}>Projects are not available here (the module that provides them is not installed).</div>
                 {content}
-            </>
+            </div>
         );
     }
     const form = { width: '100%', padding: '6px', boxSizing: 'border-box', marginBottom: '6px' };
 
     return (
-        <>
+        <div style={page}>
             <div data-testid="project-tabs" style={{ marginBottom: '10px', minWidth: 0 }}>
                 <div style={{ display: 'flex', alignItems: 'center', gap: '6px', borderBottom: '1px solid #dee2e6', paddingBottom: '2px', minWidth: 0 }}>
                     <div ref={bar} role="tablist" aria-label="Projects" style={{ display: 'flex', overflowX: 'auto', flex: '1 1 auto', minWidth: 0 }}>
@@ -364,6 +367,6 @@ export default function ProjectTabs({ rememberAs, moduleId, value, onChange, chi
             </div>
             <ProjectLockedBanner />
             {content}
-        </>
+        </div>
     );
 }

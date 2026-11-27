@@ -318,6 +318,21 @@ describe('ProjectTabs', () => {
         await waitFor(() => expect(last.ready).toBe(true));
         expect(last).toMatchObject({ available: false, projectId: null, canCreate: false, locked: false });
     });
+
+    test.each([[true], [false]])('it is one box, so a standalone page does not set its parts side by side (provider: %s)', async (there) => {
+        serverAvailable = there;
+        if (!there) status = { ...defaults(), available: false, has_writable_project: null };
+        const { container } = render(
+            <MemoryRouter future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
+                <ProjectTabs rememberAs="abcfold.jobs"><p>first part</p><p>second part</p></ProjectTabs>
+            </MemoryRouter>
+        );
+        if (there) await screen.findAllByRole('tab');
+        else await screen.findByText(/module that provides them is not installed/);
+        expect(container.childElementCount).toBe(1);
+        expect(container.firstChild).toHaveStyle({ flex: '1 1 auto', minWidth: '0' });
+        expect(container.firstChild).toHaveTextContent('second part');
+    });
 });
 
 describe('without a project to work in', () => {

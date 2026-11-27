@@ -339,8 +339,12 @@ function Layout({ userData, onLogout }) {
                     allUsers={allUsers}
                 />
 
-                {/* Routed content - swaps here, shell above never unmounts */}
-                <Outlet context={{ userData, isDeveloper, activeModules, modulesLoaded, accessiblePages }} />
+                {/* Routed content - swaps here, shell above never unmounts. The box takes the rest of the row and
+                    may be narrower than what is in it (minWidth 0), so a wide table scrolls here instead of widening the
+                    whole page. A page is stacked in it from the top, whether it returns one element or several. */}
+                <div style={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column', overflowX: 'auto' }}>
+                    <Outlet context={{ userData, isDeveloper, activeModules, modulesLoaded, accessiblePages }} />
+                </div>
             </div>
         </div>
     );

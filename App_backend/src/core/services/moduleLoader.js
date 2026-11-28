@@ -27,6 +27,7 @@ const { moduleAccessGate, requirePage } = require('./moduleAccessService');
 const { setPublicRoutes, setQueryTokenRoutes } = require('./moduleRegistry');
 const { headOf } = require('./moduleHealth');
 const { normalizeIdentifiedRoutes } = require('./moduleIdentify');
+const restrictions = require('./moduleRestrictions');
 
 // module.manifest.json's optional "pages": [{ key, label, openByDefault? }, ...]. "openByDefault": true
 // means a page with no grants yet is usable by everyone with module access (default: false = locked to
@@ -152,6 +153,7 @@ function loadModules(app, coreApi) {
       const { _background, _upgrade, _projects, _notify, _pages, _identify, ...publicApi } = coreApi;
       // Paths this module may sign in itself (moduleIdentify.js). Read before register(), which registers them.
       const identifiedRoutes = normalizeIdentifiedRoutes(manifest.identifiedRoutes, manifest.id);
+      const declaredPages = normalizePages(manifest.pages, manifest.id);
       const { router, moduleId, label } = register({
         ...publicApi,
         getModuleConfig: () => getModuleConfig(manifest.id),
@@ -180,6 +182,9 @@ function loadModules(app, coreApi) {
         // a module calls coreApi.requirePage('run'), never requirePage(moduleId, 'run'),
         // so it structurally cannot gate a page in a module that isn't itself.
         requirePage: (pageKey) => requirePage(manifest.id, pageKey),
+        // Narrow who may use this module, or one of its declared pages ({ page }), to the users its own rule accepts:
+        // no role bypass, fails closed. Bound to this module's id (moduleRestrictions.js).
+        registerAccessRestriction: (allows, options) => restrictions.register(manifest.id, declaredPages.map((p) => p.key), allows, options),
         // WebSocket upgrades on this module's own mount path (services/moduleUpgrade.js). Core authenticates and checks
         // module (and optional page) access before the handler gets the socket. Only for a module whose manifest says
         // "websocket": true; bound to this module's id so it can only register under its own mount path.
@@ -221,7 +226,6 @@ function loadModules(app, coreApi) {
       const dashboardPosition = rawPosition !== '' && !Number.isNaN(Number(rawPosition))
         ? Number(rawPosition)
         : null;
-      const declaredPages = normalizePages(manifest.pages, moduleId);
       registerModule({ id: moduleId, label, version, requires, mountPath: manifest.mountPath, dashboardPosition, declaredPages, actsAsUsers: manifest.actsAsUsers === true });
       setPublicRoutes(moduleId, normalizePublicRoutes(manifest.publicRoutes, moduleId));
       setQueryTokenRoutes(moduleId, normalizeQueryTokenRoutes(manifest.queryTokenRoutes, moduleId));
@@ -241,6 +245,7 @@ function loadModules(app, coreApi) {
     } catch (err) {
       if (coreApi._upgrade && typeof coreApi._upgrade.unregisterModule === 'function') coreApi._upgrade.unregisterModule(entry.name);   // a skipped module keeps no socket handler
       if (coreApi._identify) coreApi._identify.unregisterModule(entry.name);   // ... and no sign-in of its own
+      restrictions.unregisterModule(entry.name);   // (it is not listed or mounted at all)
       if (coreApi._projects) coreApi._projects.unregisterModule(entry.name);   // ... and no projects provider
       loadState.set(entry.name, { head: loadedHead, error: String(err.message || err).split('\n')[0].slice(0, 300) });
       console.error(`Skipped module at App_frontend/src/core/${entry.name}: ${err.message}`);

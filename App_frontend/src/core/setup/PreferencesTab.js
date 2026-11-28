@@ -15,6 +15,14 @@ import { nsKey } from '../config/storageKeys';
 // What a module with no grants means: closed to everyone but developer/administrator until an admin opens it.
 const MODULE_LOCKED_LABEL = '🔒 Developer/administrator only - grant roles or users to open it';
 
+// A module can narrow itself or a page to its own list of users (coreApi.registerAccessRestriction). The grants shown
+// here still apply, but only to those users - an admin must not read them as the whole answer.
+const ModuleLimitNote = ({ what }) => (
+    <div style={{ width: '100%', fontSize: '11px', color: '#856404', marginTop: '2px' }}>
+        ⚠️ The module itself also limits who may use this {what}, whatever is granted here (developers and administrators included).
+    </div>
+);
+
 // For sorting an "Access" column: the names shown as chips; nothing granted is an empty value (sorts last).
 const grantedNames = (granted, lockedRoles = []) => [
     ...(granted?.roles || []).filter((r) => !lockedRoles.includes(r.name)),
@@ -703,6 +711,13 @@ function PreferencesTab({ userData, accessiblePages = {} }) {
         // especially the Sync button - is showing current server state, not
         // whatever was true when the page first loaded.
         getModules(true)
+            // getModules() is what THIS user may use: a module that restricts itself to other accounts is not in it.
+            // Whoever manages modules gets every installed one (the user list stands in if that request fails).
+            .then(list => (canManageModules
+                ? api.get('/modules-management/installed')
+                    .then(res => (Array.isArray(res.data?.modules) ? res.data.modules : list))
+                    .catch(() => list)
+                : list))
             .then(list => { setModulesList(list); setModulesKnown(true); })
             .catch(() => { /* unknown: keep the list we have; core retries and tells us when the server is back */ })
             .finally(() => setModulesLoading(false));
@@ -1293,6 +1308,7 @@ function PreferencesTab({ userData, accessiblePages = {} }) {
                                             <td style={{ padding: '12px', borderBottom: '1px solid #eee' }}>
                                                 <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
                                                     <AccessSummary granted={accessSummary[mod.id]} lockedRoles={lockedRoles} emptyLabel={MODULE_LOCKED_LABEL} />
+                                                    {mod.restrictedByModule && <ModuleLimitNote what="module" />}
                                                     <button
                                                         onClick={() => setAccessEditing(accessEditing === mod.id ? null : mod.id)}
                                                         style={{ padding: '4px 10px', backgroundColor: '#6f42c1', color: 'white', border: 'none', borderRadius: '4px', cursor: 'pointer', fontSize: '12px' }}
@@ -2134,6 +2150,7 @@ function PreferencesTab({ userData, accessiblePages = {} }) {
                 <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap', marginBottom: moduleAccessOpen ? '10px' : 0 }}>
                     <strong>Module access:</strong>
                     <AccessSummary granted={accessSummary[moduleId]} lockedRoles={lockedRoles} emptyLabel={MODULE_LOCKED_LABEL} />
+                    {mod.restrictedByModule && <ModuleLimitNote what="module" />}
                     <button
                         onClick={() => setModuleAccessOpen(v => !v)}
                         style={{ padding: '4px 10px', backgroundColor: '#6f42c1', color: 'white', border: 'none', borderRadius: '4px', cursor: 'pointer', fontSize: '12px' }}
@@ -2184,6 +2201,7 @@ function PreferencesTab({ userData, accessiblePages = {} }) {
                                             </td>
                                             <td style={{ padding: '10px 12px', borderBottom: '1px solid #eee' }}>
                                                 <AccessSummary granted={modulePagesSummary[page.key]} lockedRoles={lockedRoles} emptyLabel={page.openByDefault ? '🌐 Everyone with module access' : '🔒 Developer/administrator only - grant a role to open it'} />
+                                                {mod.restrictedPages?.includes(page.key) && <ModuleLimitNote what="page" />}
                                             </td>
                                             <td style={{ padding: '10px 12px', borderBottom: '1px solid #eee' }}>
                                                 <button

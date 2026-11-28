@@ -15,6 +15,8 @@
 // GET /api/modules filters the list per caller (plus attaches allowed pages) so the
 // frontend never renders an entry, or a page, a user cannot use. See
 // docs/MFF-Core_module-access.md.
+// On top of all of it, a module may narrow itself or one of its pages to the users its own rule accepts
+// (moduleRestrictions.js): every answer below that says "yes" also asks that rule, with no role bypass.
 const pool = require('../config/database');
 const config = require('../config/app');
 const { HEADER: DELEGATION_HEADER, verifyDelegation } = require('./moduleDelegation');
@@ -71,6 +73,8 @@ function createModuleAccessService(deps = {}) {
     // that (transitively) declares it in "requires" - alphapulldown requires abcfold, abcfold requires slurm: a
     // user of alphapulldown alone is served by abcfold and, through abcfold, by slurm.
     async function canActFor(user, caller) {
+        // A caller that refuses this user serves them in no way, not even through a module that requires it.
+        if (!(await restrictions.passes(user, caller))) return false;
         if (await canAccess(user, caller)) return true;
         for (const m of getModuleList()) {
             if (m.id === caller) continue;
@@ -93,6 +97,7 @@ function createModuleAccessService(deps = {}) {
     // Routes the module opted in ("queryTokenRoutes", same shape) to take the login from ?token= as well as the header.
     const getQueryTokenRoutes = deps.getQueryTokenRoutes || ((moduleId) => require('./moduleRegistry').getQueryTokenRoutes(moduleId));
     const superuserRole = () => (deps.superuserRole !== undefined ? deps.superuserRole : config.superuserRole);
+    const restrictions = deps.restrictions || require('./moduleRestrictions');
 
     let cache = null;          // Map<moduleId, { users:Set<number>, groups:Set<number>, roles:Set<string> }>
     let failedUntil = 0;
@@ -183,12 +188,26 @@ function createModuleAccessService(deps = {}) {
     }
 
     async function canAccess(user, moduleId) {
-        return allowedBy((await loadRules()).get(moduleId), user);
+        return allowedBy((await loadRules()).get(moduleId), user) && restrictions.passes(user, moduleId);
     }
 
     async function filterModulesFor(user, modules) {
         const rules = await loadRules();
-        return modules.filter((m) => allowedBy(rules.get(m.id), user));
+        const keep = await Promise.all(modules.map(async (m) => allowedBy(rules.get(m.id), user) && restrictions.passes(user, m.id)));
+        return modules.filter((_, i) => keep[i]);
+    }
+
+    // The module list for someone who is not signed in: nobody can be asked about them, so a module that restricts
+    // itself is left out.
+    const anonymousModules = (modules) => modules.filter((m) => !restrictions.restricts(m.id));
+
+    // The declared pages to NAME to this caller: every one, minus a page whose restriction refuses them (or, for someone
+    // not signed in, any restricted page). Grants do not hide a name here - "pages" says which may be opened.
+    async function visiblePages(user, moduleId, declaredPages) {
+        const keep = await Promise.all(declaredPages.map(async (p) => (
+            !restrictions.restricts(moduleId, p.key) || restrictions.passes(user, moduleId, p.key)
+        )));
+        return declaredPages.filter((_, i) => keep[i]);
     }
 
     // ── Page-level access (one page within a module) ───────────────────────
@@ -233,7 +252,9 @@ function createModuleAccessService(deps = {}) {
     }
 
     async function canAccessPage(user, moduleId, pageKey) {
-        return pageAllowedBy((await loadPageRules()).get(pageCacheKey(moduleId, pageKey)), user, moduleId, pageKey);
+        return pageAllowedBy((await loadPageRules()).get(pageCacheKey(moduleId, pageKey)), user, moduleId, pageKey)
+            && (await restrictions.passes(user, moduleId))
+            && restrictions.passes(user, moduleId, pageKey);
     }
 
     // Out of a module's own declared page keys, which can this user see? Unlike
@@ -246,9 +267,10 @@ function createModuleAccessService(deps = {}) {
         if (!Array.isArray(declaredPageKeys) || declaredPageKeys.length === 0) return null;
         const rules = await loadPageRules();
         const allowed = [];
+        if (!(await restrictions.passes(user, moduleId))) return allowed;
         for (const pageKey of declaredPageKeys) {
             const pageRules = rules.get(pageCacheKey(moduleId, pageKey));
-            if (pageAllowedBy(pageRules, user, moduleId, pageKey)) allowed.push(pageKey);
+            if (pageAllowedBy(pageRules, user, moduleId, pageKey) && await restrictions.passes(user, moduleId, pageKey)) allowed.push(pageKey);
         }
         return allowed;
     }
@@ -274,13 +296,20 @@ function createModuleAccessService(deps = {}) {
         return async (req, res, next) => {
             // A call another module made on this user's behalf (accepted by moduleAccessGate): the user's own page
             // grants decide what the user can open, not what the calling module may use.
-            if (req.delegatedFrom) return next();
+            // A restriction never stands aside.
+            if (req.delegatedFrom) {
+                for (const pageKey of pageKeys) {
+                    if (await restrictions.passes(req.user, moduleId, pageKey)) return next();
+                }
+                return res.status(403).json({ error: 'Forbidden' });
+            }
             try {
                 for (const pageKey of pageKeys) {
                     if (await canAccessPage(req.user, moduleId, pageKey)) return next();
                 }
             } catch (_) {
-                return next();
+                // Failing open is only for grants: where the module restricts itself or one of these pages, refuse.
+                if (!restrictions.restricts(moduleId) && !pageKeys.some((k) => restrictions.restricts(moduleId, k))) return next();
             }
             return res.status(403).json({ error: 'Forbidden' });
         };
@@ -409,7 +438,8 @@ function createModuleAccessService(deps = {}) {
                 // moduleDelegation.js): allowed when the user may use that calling module, whatever the user's
                 // own grant on this one. The user still cannot open this module directly.
                 const delegation = own ? null : verifyDelegation((req.headers || {})[DELEGATION_HEADER], { target: moduleId, authorization: (req.headers || {}).authorization });
-                if (delegation && getRequires(delegation.caller).includes(moduleId) && await canActFor(req.user, delegation.caller)) {
+                if (delegation && getRequires(delegation.caller).includes(moduleId)
+                    && await restrictions.passes(req.user, moduleId) && await canActFor(req.user, delegation.caller)) {
                     req.delegatedFrom = delegation.caller;
                     return next();
                 }
@@ -557,7 +587,7 @@ function createModuleAccessService(deps = {}) {
     }
 
     return {
-        canAccess, canActFor, isRestricted, filterModulesFor, moduleAccessGate, getLockedRoles,
+        canAccess, canActFor, isRestricted, filterModulesFor, anonymousModules, visiblePages, moduleAccessGate, getLockedRoles,
         getGranted, listRoles, getSummary, findMissingSubjects, setRules, deleteRules, invalidate,
         canAccessPage, allowedPagesFor, requirePage, getGrantedPage, getPageSummary, setPageRules, deletePageRules
     };

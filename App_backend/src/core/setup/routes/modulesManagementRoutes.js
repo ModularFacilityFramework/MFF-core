@@ -18,7 +18,8 @@ const path = require('path');
 const { spawnSync } = require('child_process');
 const router = express.Router();
 const { authenticateToken, checkRole } = require('../../middleware/auth');
-const { modulesDir } = require('../../services/moduleLoader');
+const { modulesDir, getDeclaredPagesLive } = require('../../services/moduleLoader');
+const moduleRestrictions = require('../../services/moduleRestrictions');
 const { getModules } = require('../../services/moduleRegistry');
 const { ensureModuleDatabase, backupModuleDatabase, resetModuleDatabase, backupsDir, readModuleDbCredentials } = require('../../services/moduleDatabaseProvisioner');
 const updateAll = require('../../services/moduleUpdateAll');
@@ -146,6 +147,25 @@ router.get('/available', ...staffOnly, async (req, res) => {
 // GET /modules-management/job - state of the most recent build/restart job. Also
 // answers after the backend restarts itself (state is persisted), which is how
 // the admin page learns the outcome.
+// GET /modules-management/installed - EVERY installed module, for the admin screens (Preferences -> Modules and
+// Access). GET /api/modules is what a user may USE and leaves out a module that restricts itself to other accounts;
+// whoever runs the deployment must still see it, update it and remove it.
+router.get('/installed', ...staffOnly, (req, res) => {
+    try {
+        res.json({
+            success: true,
+            modules: getModules().map((m) => ({
+                ...m,
+                declaredPages: getDeclaredPagesLive(m.id, m.declaredPages),
+                restrictedByModule: moduleRestrictions.restricts(m.id),
+                restrictedPages: moduleRestrictions.restrictedPages(m.id)
+            }))
+        });
+    } catch (err) {
+        res.status(500).json({ success: false, message: 'Could not list the installed modules', error: err.message });
+    }
+});
+
 router.get('/job', ...staffOnly, (req, res) => {
     res.json({ success: true, job: getFinalizeJob().get() });
 });

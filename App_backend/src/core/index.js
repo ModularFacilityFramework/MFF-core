@@ -18,7 +18,7 @@ const { createModuleUpgradeService } = require('./services/moduleUpgrade');
 const { createModuleIdentifyService } = require('./services/moduleIdentify');
 const { trustedOrigins, crossSiteRefusal } = require('./services/crossSite');
 const { authenticateToken, authenticateTokenFromHeaderOrQuery, authenticateTokenOptional, checkRole, loadUserFromToken, loadUserById, loadActiveUserById } = require('./middleware/auth');
-const { filterModulesFor, allowedPagesFor, canActFor } = require('./services/moduleAccessService');
+const { filterModulesFor, allowedPagesFor, canActFor, anonymousModules, visiblePages } = require('./services/moduleAccessService');
 const pool = require('./config/database');
 const { getAllRoles, getRolesForUser } = require('./services/rolesService');
 const { getAllUsers } = require('./services/usersService');
@@ -298,9 +298,11 @@ loadModules(app, {
 // against, same as the whole-module list itself being unfiltered.
 app.get(`${config.apiBasePath}/modules`, authenticateTokenOptional, async (req, res) => {
     try {
-        const modules = req.user ? await filterModulesFor(req.user, getModules()) : getModules();
+        // A module (or page) that restricts itself (coreApi.registerAccessRestriction) is not even named to a caller
+        // it refuses, and never to one who is not signed in.
+        const modules = req.user ? await filterModulesFor(req.user, getModules()) : anonymousModules(getModules());
         const withPages = await Promise.all(modules.map(async (m) => {
-            const declaredPages = getDeclaredPagesLive(m.id, m.declaredPages);
+            const declaredPages = await visiblePages(req.user, m.id, getDeclaredPagesLive(m.id, m.declaredPages));
             return {
                 ...m,
                 declaredPages,

@@ -38,9 +38,13 @@ function registerModule({ id, label, version, requires, mountPath, dashboardPosi
 const publicRoutes = new Map();
 function setPublicRoutes(id, routes) { publicRoutes.set(id, Array.isArray(routes) ? routes : []); }
 function getPublicRoutes(id) { return publicRoutes.get(id) || []; }
+// Likewise "queryTokenRoutes": the routes where the access token may come in ?token=.
+const queryTokenRoutes = new Map();
+function setQueryTokenRoutes(id, routes) { queryTokenRoutes.set(id, Array.isArray(routes) ? routes : []); }
+function getQueryTokenRoutes(id) { return queryTokenRoutes.get(id) || []; }
 
 function getModules() {
   return Array.from(modules.values());
 }
 
-module.exports = { registerModule, getModules, setPublicRoutes, getPublicRoutes };
+module.exports = { registerModule, getModules, setPublicRoutes, getPublicRoutes, setQueryTokenRoutes, getQueryTokenRoutes };

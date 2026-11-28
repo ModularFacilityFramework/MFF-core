@@ -13,7 +13,7 @@ const mockEnv = { modules: [], load: {}, root: null, health: null, job: null, np
 
 jest.mock('../src/core/middleware/auth', () => ({ authenticateToken: (req, res, next) => next(), checkRole: () => (req, res, next) => next() }));
 jest.mock('../src/core/config/database', () => ({ query: jest.fn(), getConnection: jest.fn(), end: async () => {} }));
-jest.mock('../src/core/services/moduleRegistry', () => ({ getModules: () => mockEnv.modules, registerModule: () => {}, setPublicRoutes: () => {} }));
+jest.mock('../src/core/services/moduleRegistry', () => ({ getModules: () => mockEnv.modules, registerModule: () => {}, setPublicRoutes: () => {}, setQueryTokenRoutes: () => {} }));
 jest.mock('../src/core/services/moduleLoader', () => ({ modulesDir: () => mockEnv.root, getLoadState: (id) => mockEnv.load[id] || null }));
 jest.mock('../src/core/services/moduleDatabaseProvisioner', () => ({
     ensureModuleDatabase: async () => ({ provisioned: false, backupFile: 'x.sql.gz', schemaSummary: { columnsAdded: [], columnsSkipped: [], errors: [] } }),

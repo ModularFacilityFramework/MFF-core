@@ -24,7 +24,7 @@ const { registerModule } = require('./moduleRegistry');
 const { normalizeRequires } = require('./moduleManifestFetcher');
 const { getModuleConfig } = require('./moduleConfigService');
 const { moduleAccessGate, requirePage } = require('./moduleAccessService');
-const { setPublicRoutes } = require('./moduleRegistry');
+const { setPublicRoutes, setQueryTokenRoutes } = require('./moduleRegistry');
 const { headOf } = require('./moduleHealth');
 
 // module.manifest.json's optional "pages": [{ key, label, openByDefault? }, ...]. "openByDefault": true
@@ -39,21 +39,28 @@ const { headOf } = require('./moduleHealth');
 // untouched and the module must authenticate them itself (a signed link, a one-time ticket, ...). GET only (HEAD
 // follows GET); the path is relative to the module's mountPath, made of literal segments, ":name" segments and an
 // optional trailing "*" (or "*name") that matches one or more segments. Anything else is dropped with a warning.
-const PUBLIC_PATH = /^\/(?:[A-Za-z0-9._~-]+|:[A-Za-z_][A-Za-z0-9_]*)(?:\/(?:[A-Za-z0-9._~-]+|:[A-Za-z_][A-Za-z0-9_]*))*(?:\/\*[A-Za-z_]*)?$|^\/\*[A-Za-z_]*$/;
-function normalizePublicRoutes(list, moduleId) {
+// "queryTokenRoutes" (same shape): routes that still need a login and module access, where the access token may come
+// in ?token= instead of the Authorization header, for URLs a browser loads by itself (<img src>, <a href>).
+const ROUTE_PATH = /^\/(?:[A-Za-z0-9._~-]+|:[A-Za-z_][A-Za-z0-9_]*)(?:\/(?:[A-Za-z0-9._~-]+|:[A-Za-z_][A-Za-z0-9_]*))*(?:\/\*[A-Za-z_]*)?$|^\/\*[A-Za-z_]*$/;
+function normalizeRouteList(list, moduleId, field, allowed = () => true, rule = 'GET only, simple path') {
   if (list === undefined) return [];
   if (!Array.isArray(list)) {
-    console.warn(`Module '${moduleId}': manifest "publicRoutes" is present but not an array - ignoring it`);
+    console.warn(`Module '${moduleId}': manifest "${field}" is present but not an array - ignoring it`);
     return [];
   }
   const out = [];
   for (const r of list) {
-    const ok = r && String(r.method || 'GET').toUpperCase() === 'GET' && typeof r.path === 'string' && PUBLIC_PATH.test(r.path) && !r.path.split('/').includes('..');
-    if (!ok) { console.warn(`Module '${moduleId}': dropped an invalid "publicRoutes" entry (GET only, simple path) - ${JSON.stringify(r)}`); continue; }
+    const ok = r && String(r.method || 'GET').toUpperCase() === 'GET' && typeof r.path === 'string' && ROUTE_PATH.test(r.path) && !r.path.split('/').includes('..') && allowed(r.path);
+    if (!ok) { console.warn(`Module '${moduleId}': dropped an invalid "${field}" entry (${rule}) - ${JSON.stringify(r)}`); continue; }
     out.push({ method: 'GET', path: r.path });
   }
   return out;
 }
+const normalizePublicRoutes = (list, moduleId) => normalizeRouteList(list, moduleId, 'publicRoutes');
+// A token in a URL is easier to leak than one in a header, so each entry must name a route: at least one fixed
+// segment. "/*" or "/:id" would open the whole module to URL tokens and is dropped.
+const namesARoute = (path) => path.split('/').slice(1).some((s) => s && !s.startsWith(':') && !s.startsWith('*'));
+const normalizeQueryTokenRoutes = (list, moduleId) => normalizeRouteList(list, moduleId, 'queryTokenRoutes', namesARoute, 'GET only, simple path with at least one fixed segment');
 
 function normalizePages(pages, moduleId) {
   if (pages === undefined) return [];
@@ -207,12 +214,13 @@ function loadModules(app, coreApi) {
       const declaredPages = normalizePages(manifest.pages, moduleId);
       registerModule({ id: moduleId, label, version, requires, mountPath: manifest.mountPath, dashboardPosition, declaredPages, actsAsUsers: manifest.actsAsUsers === true });
       setPublicRoutes(moduleId, normalizePublicRoutes(manifest.publicRoutes, moduleId));
+      setQueryTokenRoutes(moduleId, normalizeQueryTokenRoutes(manifest.queryTokenRoutes, moduleId));
       // Per-user/group access (setup_module_access, managed on Setup -> Preferences -> Modules):
       // the gate requires a login and answers 404 to anyone not granted the module (a module with
       // no grants is developer/administrator only). A module needs no code for this.
       app.use(
         `${coreApi.apiBasePath}${manifest.mountPath}`,
-        moduleAccessGate(moduleId, coreApi.authenticateToken),
+        moduleAccessGate(moduleId, coreApi.authenticateToken, coreApi.authenticateTokenFromHeaderOrQuery),
         router
       );
       loadedIds.set(moduleId, entry.name);
@@ -248,4 +256,4 @@ function getDeclaredPagesLive(moduleId, fallback) {
   }
 }
 
-module.exports = { loadModules, getLoadState, modulesDir, getDeclaredPagesLive, normalizePages, normalizePublicRoutes };
+module.exports = { loadModules, getLoadState, modulesDir, getDeclaredPagesLive, normalizePages, normalizePublicRoutes, normalizeQueryTokenRoutes };

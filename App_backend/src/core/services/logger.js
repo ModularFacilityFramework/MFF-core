@@ -26,6 +26,9 @@ const logger = pino({
   transport,
 });
 
+// An access token may arrive in a query string (?token=, for <img>/<a> URLs): it must never reach the log.
+const redactUrl = (url) => (typeof url === 'string' ? url.replace(/([?&]token=)[^&#]*/gi, '$1[redacted]') : url);
+
 // HTTP request logger middleware factory (to match usage: requestLogger())
 function requestLogger() {
   return pinoHttp({
@@ -40,7 +43,7 @@ function requestLogger() {
       req(req) {
         return {
           method: req.method,
-          url: req.url,
+          url: redactUrl(req.url),
           remoteAddress: req.socket && req.socket.remoteAddress,
           remotePort: req.socket && req.socket.remotePort,
           id: req.id,
@@ -64,5 +67,6 @@ function getLogger(name) {
 module.exports = {
   logger,
   requestLogger,
+  redactUrl,
   getLogger,
 };

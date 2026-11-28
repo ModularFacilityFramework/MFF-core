@@ -31,13 +31,14 @@ function compilePublicPath(p) {
     });
     return new RegExp(`^/${parts.join('/')}$`);
 }
-const publicCache = new Map();
-function isPublicRoute(routes, req) {
+const pathCache = new Map();
+// Is this GET (or HEAD) request one of the routes in a manifest list ("publicRoutes", "queryTokenRoutes")?
+function routeListed(routes, req) {
     if (!routes || routes.length === 0 || (req.method !== 'GET' && req.method !== 'HEAD')) return false;
     const reqPath = req.path;
     return routes.some((r) => {
-        let re = publicCache.get(r.path);
-        if (!re) { re = compilePublicPath(r.path); publicCache.set(r.path, re); }
+        let re = pathCache.get(r.path);
+        if (!re) { re = compilePublicPath(r.path); pathCache.set(r.path, re); }
         return re.test(reqPath);
     });
 }
@@ -89,6 +90,8 @@ function createModuleAccessService(deps = {}) {
     }
     // Routes the module declared public in its manifest ("publicRoutes"): [{ method:'GET', path:'/jobs/:id/report/:ticket/*' }]
     const getPublicRoutes = deps.getPublicRoutes || ((moduleId) => require('./moduleRegistry').getPublicRoutes(moduleId));
+    // Routes the module opted in ("queryTokenRoutes", same shape) to take the login from ?token= as well as the header.
+    const getQueryTokenRoutes = deps.getQueryTokenRoutes || ((moduleId) => require('./moduleRegistry').getQueryTokenRoutes(moduleId));
     const superuserRole = () => (deps.superuserRole !== undefined ? deps.superuserRole : config.superuserRole);
 
     let cache = null;          // Map<moduleId, { users:Set<number>, groups:Set<number>, roles:Set<string> }>
@@ -390,9 +393,12 @@ function createModuleAccessService(deps = {}) {
 
     // Express middleware mounted in front of a module's router. EVERY module request needs a login: someone
     // without access gets 404 - not 403 - so the module simply does not exist for them. (A module with no
-    // grants is developer/administrator only, so it is gated too.)
-    function moduleAccessGate(moduleId, authenticate) {
-        return (req, res, next) => (isPublicRoute(getPublicRoutes(moduleId), req) ? next() : authenticate(req, res, async () => {
+    // grants is developer/administrator only, so it is gated too.) The login is the Authorization header; only on a
+    // route the module listed in "queryTokenRoutes" may it be the access token in ?token= instead (<img>/<a> URLs).
+    // Who may use the module is checked the same way however the token arrived.
+    function moduleAccessGate(moduleId, authenticate, authenticateHeaderOrQuery) {
+        const loginFor = (req) => (authenticateHeaderOrQuery && routeListed(getQueryTokenRoutes(moduleId), req) ? authenticateHeaderOrQuery : authenticate);
+        return (req, res, next) => (routeListed(getPublicRoutes(moduleId), req) ? next() : loginFor(req)(req, res, async () => {
             try {
                 // On behalf of a user by a module that DECLARES this one in "requires" (signed by core, see
                 // moduleDelegation.js): allowed when the user may use that calling module, whatever the user's

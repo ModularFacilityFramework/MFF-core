@@ -1,6 +1,5 @@
-import React, { useState, useEffect } from 'react';
+import React, { useEffect } from 'react';
 import { useOutletContext, useSearchParams } from 'react-router-dom';
-import api from './api/client';
 import UserTab from './setup/UserTab.js';
 import PreferencesTab from './setup/PreferencesTab.js';
 import FileUploadTab from './FileUploadTab.js';
@@ -31,10 +30,6 @@ function Dashboard() {
     const [activeTab, setActiveTab] = usePageState('core.dashboard.tab', 'setup');
     const [activeSetupTab, setActiveSetupTab] = usePageState('core.dashboard.setupTab', 'preferences', ['preferences', 'file-upload']);
     const [activeSupportTab, setActiveSupportTab] = usePageState('core.dashboard.supportTab', 'tickets', ['tickets', 'feedback', 'announcements']);
-    const [users, setUsers] = useState([]);
-    const [loading, setLoading] = useState(false);
-    const [error, setError] = useState('');
-
     const { canManageUsers } = useRoles(userData);
 
     // Module-provided dashboard tabs, filtered to modules the backend reports as active,
@@ -61,38 +56,6 @@ function Dashboard() {
     // back with the tab. Waits for the module list so a granted module's tab is not replaced while it is on its way.
     const shownTab = modulesLoaded && allTabs.length > 0 && !allTabs.some(t => t.key === activeTab)
         ? allTabs[0].key : activeTab;
-
-    useEffect(() => {
-        const fetchData = async () => {
-            try {
-                setLoading(true);
-                setError('');
-
-                // Check if user can manage users (inline to avoid dependency issues)
-                const rolesArr = Array.isArray(userData?.roles) ? userData.roles : [];
-                const roleName = (r) => (typeof r === 'string' ? r : r?.role);
-                const userCanManageUsers = rolesArr.some(r =>
-                    ['developer', 'administrator', 'facility_manager', 'facility_staff'].includes(roleName(r))
-                );
-
-                if (userCanManageUsers) {
-                    try {
-                        const usersRes = await api.get('/users', { cache: true, ttl: 30000 });
-                        setUsers(usersRes.data?.users || []);
-                    } catch (userError) {
-                        console.error('Failed to fetch users:', userError);
-                        // Don't set a general error for users - they might not have permission
-                    }
-                }
-            } catch (error) {
-                setError('Failed to load data. Please try again.');
-            } finally {
-                setLoading(false);
-            }
-        };
-
-        fetchData();
-    }, []); // Only run once on mount
 
     // Publish the shown tab
     useEffect(() => {
@@ -150,48 +113,15 @@ function Dashboard() {
 
             {/* Tab Content */}
             <div style={{ padding: '20px', flex: 1, overflowY: 'auto' }}>
-                {loading && (
-                    <div style={{ textAlign: 'center', padding: '20px' }}>
-                        <p>Loading data...</p>
-                    </div>
+                {shownTab === 'users' && canManageUsers && (
+                    <UserTab userData={userData} />
                 )}
 
-                {error && (
-                    <div style={{
-                        textAlign: 'center',
-                        padding: '20px',
-                        color: 'red',
-                        backgroundColor: '#ffeeee',
-                        borderRadius: '4px',
-                        margin: '10px 0'
-                    }}>
-                        <p>{error}</p>
-                        <button
-                            onClick={() => window.location.reload()}
-                            style={{
-                                padding: '5px 10px',
-                                marginTop: '10px',
-                                backgroundColor: '#f8f9fa',
-                                border: '1px solid #ddd',
-                                borderRadius: '4px',
-                                cursor: 'pointer'
-                            }}
-                        >
-                            Retry
-                        </button>
-                    </div>
-                )}
-
-
-                {!loading && !error && shownTab === 'users' && canManageUsers && (
-                    <UserTab userData={userData} users={users} />
-                )}
-
-                {!loading && !error && moduleTabs.map(tab => shownTab === tab.key && (
+                {moduleTabs.map(tab => shownTab === tab.key && (
                     <tab.component key={tab.key} userData={userData} />
                 ))}
 
-                {!loading && !error && shownTab === 'setup' && accessiblePages['setup'] !== false && (
+                {shownTab === 'setup' && accessiblePages['setup'] !== false && (
                     <div>
                         <div style={{ display: 'flex', borderBottom: '1px solid #dee2e6', marginBottom: '20px', backgroundColor: '#f8f9fa' }}>
                             {accessiblePages['setup_preferences'] !== false && (
@@ -236,7 +166,7 @@ function Dashboard() {
                     </div>
                 )}
 
-                {!loading && !error && shownTab === 'support' && accessiblePages['support'] !== false && (
+                {shownTab === 'support' && accessiblePages['support'] !== false && (
                     <div>
                         <div style={{ display: 'flex', borderBottom: '1px solid #dee2e6', marginBottom: '20px', backgroundColor: '#f8f9fa' }}>
                             {accessiblePages['support_tickets'] !== false && (

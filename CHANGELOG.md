@@ -6,6 +6,7 @@ The format is based on Keep a Changelog, and this project adheres to Semantic Ve
 
 ## [Unreleased]
 ### Fixed
+- **A non-admin's dashboard asked for the list of users and got 403** (core v0.1.236). Preferences fetched it for everyone, and the Dashboard fetched it for facility managers and staff without ever using it. Now only someone the server lets read the list asks for it: `GET /api/auth/me` returns `user.can_list_users`, by the same rule as `GET /api/users` (developer, administrator, `SUPERUSER_ROLE`). The Dashboard's unused request is gone. Users & Groups → Users shows anyone else "Only developers and administrators can see the list of users." instead of "Failed to load users." No permission changed.
 - **Two sign-ins by one user within the same second got the same refresh token** (core v0.1.235), so ending one (sign out, or renewal) could end the other or hide that it had run out. Every refresh token now has its own ID. Existing sign-ins keep working.
 
 ### Added

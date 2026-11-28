@@ -1,7 +1,7 @@
 const express = require('express');
 const router = express.Router();
 const pool = require('../../config/database');
-const { authenticateToken, checkRole } = require('../../middleware/auth');
+const { authenticateToken, checkRole, USER_LIST_ROLES } = require('../../middleware/auth');
 const { sendEmail } = require('../../services/emailService');
 const cache = require('../../services/cache');
 const { ensureDefaultRole, setUserRole } = require('../../services/rolesService');
@@ -16,7 +16,7 @@ const accountMerge = require('../../services/accountMergeService');
 const signOutEvents = require('../../services/signOutEvents');
 
 // GET /users - Get all users (admin/developer) with optional pagination, sorting, filtering
-router.get('/', authenticateToken, checkRole(['developer', 'administrator']), async (req, res) => {
+router.get('/', authenticateToken, checkRole(USER_LIST_ROLES), async (req, res) => {
     const page = parseInt(req.query.page, 10) || null;
     const limit = parseInt(req.query.limit, 10) || 25;
     const offset = page ? (page - 1) * limit : 0;

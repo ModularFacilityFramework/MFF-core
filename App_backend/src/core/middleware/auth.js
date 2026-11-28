@@ -195,6 +195,16 @@ const authenticateTokenFromHeaderOrQuery = (req, res, next) => {
     return authenticateWithToken(token, req, res, next);
 };
 
+// The one rule behind checkRole, for code that needs the answer without refusing the request: does a user with these
+// roles pass a route open to `allowedRoles`?
+const rolesAllow = (userRoles, allowedRoles) => (userRoles || []).some(role => {
+    if (config.superuserRole && role === config.superuserRole) return true;
+    return allowedRoles.includes(role);
+});
+
+// Who may read the full list of accounts (GET /users). /auth/me tells the frontend, so it only asks when it may.
+const USER_LIST_ROLES = ['developer', 'administrator'];
+
 /**
  * Middleware to check if user has required roles (centralized RBAC).
  * Reads roles from req.user.roles, populated by authenticateToken — must run after it.
@@ -208,12 +218,8 @@ const checkRole = (allowedRoles) => {
         }
 
         const roles = req.user.roles || [];
-        const hasPermission = roles.some(role => {
-            if (config.superuserRole && role === config.superuserRole) return true;
-            return allowedRoles.includes(role);
-        });
 
-        if (!hasPermission) {
+        if (!rolesAllow(roles, allowedRoles)) {
             return res.status(403).json({ error: 'Insufficient permissions' });
         }
 
@@ -230,5 +236,7 @@ module.exports = {
     authenticateToken,
     authenticateTokenFromHeaderOrQuery,
     authenticateTokenOptional,
-    checkRole
+    checkRole,
+    rolesAllow,
+    USER_LIST_ROLES
 };

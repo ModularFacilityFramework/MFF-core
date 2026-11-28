@@ -6,7 +6,7 @@ const pool = require('../config/database');
 const { sendEmail, sendLocalMail } = require('../services/emailService');
 const config = require('../config/app');
 const { signAccessToken, signRefreshToken, verifyRefreshToken } = require('../services/jwtService');
-const { authenticateToken, VIEW_AS_REAL_ROLE } = require('../middleware/auth');
+const { authenticateToken, VIEW_AS_REAL_ROLE, rolesAllow, USER_LIST_ROLES } = require('../middleware/auth');
 const { signMfaSetupToken } = require('../setup/routes/mfaRoutes');
 const { canLogin } = require('../services/accountsService');
 const signOutEvents = require('../services/signOutEvents');
@@ -467,7 +467,9 @@ router.get('/me', authenticateToken, async (req, res) => {
       return res.status(404).json({ success: false, message: 'User not found' });
     }
     conn.release();
-    res.json({ success: true, user: users[0], roles: (req.user.roles || []).map(role => ({ role })) });
+    // can_list_users sits on `user` so it travels wherever the frontend keeps the signed-in (or viewed) user.
+    const user = { ...users[0], can_list_users: rolesAllow(req.user.roles, USER_LIST_ROLES) };
+    res.json({ success: true, user, roles: (req.user.roles || []).map(role => ({ role })) });
   } catch (err) {
     if (conn) try { conn.release(); } catch (_) {}
     // eslint-disable-next-line no-console

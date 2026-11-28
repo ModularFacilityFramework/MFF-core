@@ -151,7 +151,7 @@ describe('Create No-Login User', () => {
     });
 
     test('a non-admin does not see the button', async () => {
-        render(<UsersManagement userData={{ roles: [{ role: 'facility_manager' }] }} />);
+        render(<UsersManagement userData={{ user: { can_list_users: true }, roles: [{ role: 'facility_manager' }] }} />);
         await screen.findByText('User Management');
         expect(screen.queryByText('+ Create No-Login User')).toBeNull();
     });

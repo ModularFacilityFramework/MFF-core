@@ -36,6 +36,19 @@ const MANAGE_USERS_ROLES = new Set([
 ]);
 
 /**
+ * May this user read the full list of accounts (GET /users)? The server says so (/auth/me, `user.can_list_users`,
+ * which knows the superuser role); the role names are only the answer until it has been asked. Check this before
+ * asking for the list: anyone else gets 403.
+ * @param {object|null|undefined} userData
+ * @returns {boolean}
+ */
+export function canListUsers(userData) {
+  const told = userData?.user?.can_list_users;
+  if (typeof told === 'boolean') return told;
+  return normalizeRoles(userData).some((r) => ['developer', 'administrator'].includes(r.toLowerCase()));
+}
+
+/**
  * Derive role helpers and capability flags from `userData`.
  * Usage: const { canManageUsers } = useRoles(userData)
  *

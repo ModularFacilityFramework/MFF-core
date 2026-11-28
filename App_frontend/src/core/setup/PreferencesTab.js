@@ -6,7 +6,7 @@ import { getModules, onModulesChanged } from '../config/modules';
 import { useModulesUnreachable } from '../hooks/useModulesStatus';
 import AccessSummary from './access/AccessSummary';
 import AccessEditor from './access/AccessEditor';
-import { useRoles } from '../hooks/useRoles';
+import { useRoles, canListUsers } from '../hooks/useRoles';
 import { usePageState } from '../hooks/usePageState';
 import SortHeader from '../tables/SortHeader';
 import { useSortedRows } from '../tables/useSortedRows';
@@ -371,8 +371,13 @@ function PreferencesTab({ userData, accessiblePages = {} }) {
         // Fetch user preferences, files, and all users on component mount
         fetchUserPreferences();
         fetchUserFiles();
-        fetchAllUsers();
     }, []);
+
+    // The list of accounts (for the notification recipient pickers) is only asked for when the server allows it.
+    const mayListUsers = canListUsers(userData);
+    useEffect(() => {
+        if (mayListUsers) fetchAllUsers(); else setAllUsers([]);
+    }, [mayListUsers]);
 
     useEffect(() => {
         // Fetch pages when Page Access tab is active

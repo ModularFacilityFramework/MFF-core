@@ -6,6 +6,7 @@ import SortHeader from '../tables/SortHeader';
 import { useSortedRows } from '../tables/useSortedRows';
 import { sortUsersByName } from '../userOptions';
 import { usePageState } from '../hooks/usePageState';
+import { canListUsers } from '../hooks/useRoles';
 import { ApprovalPanel, ProjectCreationSetting } from './ApprovalProject';
 
 // Three lists, from two independent facts: a registration awaiting a decision (registration_pending) is its own
@@ -94,8 +95,14 @@ function UsersManagement({ userData }) {
     const activeTable = useSortedRows(activeUsers, USER_COLUMNS, { rememberAs: 'core.users.activeTable' });
     const inactiveTable = useSortedRows(archivedUsers, USER_COLUMNS, { rememberAs: 'core.users.inactiveTable' });
 
+    // The list of accounts is for developers and administrators; others see a note instead (and nothing is asked).
+    const mayList = canListUsers(userData);
+
     useEffect(() => {
-        fetchUsers();
+        if (mayList) fetchUsers(); else setLoading(false);
+    }, [mayList]);   // eslint-disable-line react-hooks/exhaustive-deps
+
+    useEffect(() => {
         fetchGroups();
         fetchJobPositions();
     }, []);
@@ -339,6 +346,15 @@ function UsersManagement({ userData }) {
     // exactly the roles the merge endpoints accept
     const canMergeUsers = !!userData?.roles?.some(r => r.role === 'developer' || r.role === 'administrator');
     const openMerge = (user) => { setError(''); setMergedMessage(''); setMerging({ sourceId: user.id, targetId: null, choices: {}, search: '' }); };
+
+    if (!mayList) {
+        return (
+            <div style={{ padding: '20px' }}>
+                <h2>User Management</h2>
+                <p>Only developers and administrators can see the list of users.</p>
+            </div>
+        );
+    }
 
     if (loading) {
         return <div style={{ textAlign: 'center', padding: '20px' }}>Loading user data...</div>;

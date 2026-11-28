@@ -100,7 +100,7 @@ test('only accounts that never logged in can be merged, and only by an administr
     expect(within(rowOf('never')).getByRole('button', { name: /Merge into record/ })).toBeInTheDocument();
     expect(within(rowOf('old')).queryByRole('button', { name: /Merge into record/ })).toBeNull();
     view.unmount();
-    render(<UsersManagement userData={{ user: { id: 7 }, roles: [{ role: 'facility_manager' }] }} />);
+    render(<UsersManagement userData={{ user: { id: 7, can_list_users: true }, roles: [{ role: 'facility_manager' }] }} />);
     await screen.findByText('User Management');
     expect(screen.queryByRole('button', { name: /merge/i })).toBeNull();
     expect(screen.getByText(/an administrator has to merge it/)).toBeInTheDocument();

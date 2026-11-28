@@ -132,7 +132,7 @@ test('without projects, or for a facility manager, Approve approves at once as b
     __resetPageStateForTests();
     projects = true;
     users = [newbie, record];
-    render(<UsersManagement userData={{ user: { id: 7 }, roles: [{ role: 'facility_manager' }] }} />);
+    render(<UsersManagement userData={{ user: { id: 7, can_list_users: true }, roles: [{ role: 'facility_manager' }] }} />);
     await screen.findByText('User Management');
     fireEvent.click(screen.getByRole('button', { name: 'Approve' }));
     await waitFor(() => expect(callsTo('/users/30/approve')).toHaveLength(1));

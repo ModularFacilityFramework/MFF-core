@@ -28,6 +28,7 @@ const { setPublicRoutes, setQueryTokenRoutes } = require('./moduleRegistry');
 const { headOf } = require('./moduleHealth');
 const { normalizeIdentifiedRoutes } = require('./moduleIdentify');
 const restrictions = require('./moduleRestrictions');
+const signOutEvents = require('./signOutEvents');
 
 // module.manifest.json's optional "pages": [{ key, label, openByDefault? }, ...]. "openByDefault": true
 // means a page with no grants yet is usable by everyone with module access (default: false = locked to
@@ -185,6 +186,9 @@ function loadModules(app, coreApi) {
         // Narrow who may use this module, or one of its declared pages ({ page }), to the users its own rule accepts:
         // no role bypass, fails closed. Bound to this module's id (moduleRestrictions.js).
         registerAccessRestriction: (allows, options) => restrictions.register(manifest.id, declaredPages.map((p) => p.key), allows, options),
+        // Be told when a user's sign-in ends ({ userId, reason }), to end what this module keeps for them
+        // (signOutEvents.js). Core never waits for the handler.
+        onUserSignOut: (handler) => signOutEvents.register(manifest.id, handler),
         // WebSocket upgrades on this module's own mount path (services/moduleUpgrade.js). Core authenticates and checks
         // module (and optional page) access before the handler gets the socket. Only for a module whose manifest says
         // "websocket": true; bound to this module's id so it can only register under its own mount path.
@@ -246,6 +250,7 @@ function loadModules(app, coreApi) {
       if (coreApi._upgrade && typeof coreApi._upgrade.unregisterModule === 'function') coreApi._upgrade.unregisterModule(entry.name);   // a skipped module keeps no socket handler
       if (coreApi._identify) coreApi._identify.unregisterModule(entry.name);   // ... and no sign-in of its own
       restrictions.unregisterModule(entry.name);   // (it is not listed or mounted at all)
+      signOutEvents.unregisterModule(entry.name);
       if (coreApi._projects) coreApi._projects.unregisterModule(entry.name);   // ... and no projects provider
       loadState.set(entry.name, { head: loadedHead, error: String(err.message || err).split('\n')[0].slice(0, 300) });
       console.error(`Skipped module at App_frontend/src/core/${entry.name}: ${err.message}`);

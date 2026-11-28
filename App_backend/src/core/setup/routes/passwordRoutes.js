@@ -6,6 +6,7 @@ const pool = require('../../config/database');
 const { sendEmail, sendLocalMail } = require('../../services/emailService');
 const config = require('../../config/app');
 const { resetUrl, escapeHtml, linkHtml } = require('../../utils/emailLinks');
+const signOutEvents = require('../../services/signOutEvents');
 
 function hashToken(token) {
   return crypto.createHash('sha256').update(token).digest('hex');
@@ -132,6 +133,7 @@ router.post(
 
       // Revoke all refresh tokens for user
       await conn.query('UPDATE core_refresh_tokens SET revoked = 1 WHERE user_id = ?', [rec.user_id]);
+      signOutEvents.emit(rec.user_id, 'password_changed');
 
       return res.json({ success: true, message: 'Password has been reset' });
     } catch (err) {

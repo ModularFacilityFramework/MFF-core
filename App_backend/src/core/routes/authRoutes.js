@@ -9,6 +9,7 @@ const { signAccessToken, signRefreshToken, verifyRefreshToken } = require('../se
 const { authenticateToken, VIEW_AS_REAL_ROLE } = require('../middleware/auth');
 const { signMfaSetupToken } = require('../setup/routes/mfaRoutes');
 const { canLogin } = require('../services/accountsService');
+const signOutEvents = require('../services/signOutEvents');
 const { createRegistration, MergeError } = require('../services/accountMergeService');
 const { loginUrl, usersAdminUrl, escapeHtml: esc, linkHtml, linkText } = require('../utils/emailLinks');
 
@@ -340,6 +341,22 @@ router.post('/login', async (req, res) => {
     }
 });
 
+// A refresh token that has expired: if core issued it and nothing had ended it yet, it is ended now (once).
+async function endExpiredSignIn(refreshToken) {
+    let conn;
+    try {
+        conn = await pool.getConnection();
+        const rows = await conn.query('SELECT id, user_id, revoked FROM core_refresh_tokens WHERE token = ? LIMIT 1', [refreshToken]);
+        if (!rows.length || rows[0].revoked) return;
+        await conn.query('UPDATE core_refresh_tokens SET revoked = 1 WHERE id = ?', [rows[0].id]);
+        signOutEvents.emit(rows[0].user_id, 'expired');
+    } catch (err) {
+        console.error('Could not end an expired sign-in:', err.message);
+    } finally {
+        if (conn) conn.release();
+    }
+}
+
 /**
  * @route POST /refresh
  * @desc Refresh access token using refresh token (rotation supported)
@@ -366,6 +383,11 @@ router.post('/refresh', async (req, res) => {
         }
         const record = rows[0];
         if (record.revoked || new Date(record.expires_at) < new Date()) {
+            // A sign-in that ran out. (A revoked one was reported when it was revoked, or was simply replaced by a renewal.)
+            if (!record.revoked) {
+                await conn.query('UPDATE core_refresh_tokens SET revoked = 1 WHERE id = ?', [record.id]);
+                signOutEvents.emit(record.user_id, 'expired');
+            }
             conn.release();
             return res.status(401).json({ success: false, message: 'Refresh token expired or revoked' });
         }
@@ -375,6 +397,7 @@ router.post('/refresh', async (req, res) => {
         if (!accounts.length || !canLogin(accounts[0])) {
             await conn.query('UPDATE core_refresh_tokens SET revoked = 1 WHERE id = ?', [record.id]);
             conn.release();
+            signOutEvents.emit(record.user_id, 'deactivated');
             return res.status(401).json({ success: false, message: 'Account is not allowed to log in' });
         }
 
@@ -394,6 +417,8 @@ router.post('/refresh', async (req, res) => {
         conn.release();
         res.json({ success: true, accessToken, refreshToken: newRefreshToken });
     } catch (err) {
+        // An expired token never gets past verifyRefreshToken: it is still a sign-in that has ended.
+        if (err && err.name === 'TokenExpiredError') await endExpiredSignIn(refreshToken);
         console.error('Refresh error:', err);
         return res.status(401).json({ success: false, message: 'Invalid or expired refresh token' });
     }
@@ -411,8 +436,11 @@ router.post('/logout', async (req, res) => {
     }
     try {
         const conn = await pool.getConnection();
+        // Who is signing out comes from the stored refresh token itself, so it works after the access token has expired.
+        const owner = await conn.query('SELECT user_id FROM core_refresh_tokens WHERE token = ? LIMIT 1', [refreshToken]);
         await conn.query('UPDATE core_refresh_tokens SET revoked = 1 WHERE token = ?', [refreshToken]);
         conn.release();
+        if (owner && owner.length) signOutEvents.emit(owner[0].user_id, 'logout');
         res.json({ success: true, message: 'Logged out' });
     } catch (err) {
         console.error('Logout error:', err);

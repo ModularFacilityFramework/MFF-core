@@ -1,5 +1,6 @@
 const crypto = require('crypto');
 const bcrypt = require('bcrypt');
+const signOutEvents = require('./signOutEvents');
 
 // Same value install/create-admin-user.js and install/generate-predetermined-users.js
 // already hardcode - deliberately not pulling in config/app.js here, since that module
@@ -177,6 +178,7 @@ async function resetPredeterminedTesterPasswords(pool) {
             try {
                 const hash = await bcrypt.hash(password, SALT_ROUNDS);
                 await conn.query('UPDATE setup_users SET password_hash = ? WHERE id = ?', [hash, tester.id]);
+                signOutEvents.emit(tester.id, 'password_changed');
                 reset.push({ username: tester.username, password, role: tester.role });
             } catch (err) {
                 failed.push({ username: tester.username, error: err.message });
@@ -226,6 +228,10 @@ async function setTesterLoginStatus(pool, enabled) {
             "UPDATE setup_users SET status = ? WHERE username REGEXP '^tester[0-9]+$'",
             [status]
         );
+        if (!enabled) {
+            const closed = await conn.query("SELECT id FROM setup_users WHERE username REGEXP '^tester[0-9]+$'");
+            for (const tester of closed || []) signOutEvents.emit(tester.id, 'deactivated');
+        }
         return { enabled, affected: Number(result.affectedRows || 0) };
     } finally {
         conn.release();

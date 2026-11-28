@@ -5,7 +5,16 @@ All notable changes to this project will be documented in this file.
 The format is based on Keep a Changelog, and this project adheres to Semantic Versioning.
 
 ## [Unreleased]
+### Fixed
+- **Two sign-ins by one user within the same second got the same refresh token** (core v0.1.235), so ending one (sign out, or renewal) could end the other or hide that it had run out. Every refresh token now has its own ID. Existing sign-ins keep working.
+
 ### Added
+- **coreApi change (additive): `coreApi.onUserSignOut(async ({ userId, reason }) => {})`, a module is told when a user's sign-in ends** (core v0.1.235), so it can end what it keeps for that user, such as its own session cookie or an open tunnel. Backend only; call it inside `register(coreApi)`.
+  - `reason` is one of: `logout` (also when the access token has already expired: the user comes from the stored refresh token), `expired` (the browser asked to renew a sign-in that had run out), `deactivated` (deactivated, made no-login, tester logins closed, or a renewal refused because the account may no longer sign in), `password_changed` (password reset, or tester passwords regenerated), `deleted`.
+  - `userId` is a number, the account whose sign-in ended. Ending a "view as" fires nothing: it ends no sign-in.
+  - Core never waits for a handler. One that throws is logged; one still running after 10 s is logged. Neither delays or fails the request.
+  - The same user may still be signed in elsewhere (another device or browser), and the same event may arrive more than once, so a handler must be safe to repeat.
+  - **Not reported**: a sign-in that runs out while the browser never comes back, changes made straight in the database, and anything that happens while the backend is down. A module's own session still needs its own time limit. Core has no "sign out everywhere" button and no change-password screen for a signed-in user, so there is nothing to report for those.
 - **coreApi change (additive): `coreApi.registerAccessRestriction(allows, { page }?)`, a module can limit itself or one of its pages to the users its own rule accepts, such as named accounts** (core v0.1.234). Module and page grants always let developers, administrators and `SUPERUSER_ROLE` in; a restriction lets in **only** users for whom `allows(user)` returns `true`, whatever their role. It only narrows: a user still needs the normal grant.
   - Call it inside `register(coreApi)`: `coreApi.registerAccessRestriction((user) => allowed.includes(user.username))` for the whole module, or with `{ page: 'key' }` for one page declared in the manifest. It is bound to the calling module. Several calls must all pass. `allows` may be async; it gets a copy of `{ id, username, email, group_id, roles }`, plus `viewAs` / `backgroundBy` when set. It runs on every check, so keep it quick, and it must not call core access checks for its own module.
   - **Fails closed**: anything but `true`, a throw, no answer within 5 s, or no user means refused. A call core cannot understand (not a function, unknown option, undeclared page) closes the whole module and throws.

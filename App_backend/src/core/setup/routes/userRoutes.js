@@ -13,6 +13,7 @@ const fs = require('fs');
 const path = require('path');
 const appConfig = require('../../config/app');
 const accountMerge = require('../../services/accountMergeService');
+const signOutEvents = require('../../services/signOutEvents');
 
 // GET /users - Get all users (admin/developer) with optional pagination, sorting, filtering
 router.get('/', authenticateToken, checkRole(['developer', 'administrator']), async (req, res) => {
@@ -429,6 +430,9 @@ router.put('/:id', authenticateToken, checkRole(['developer', 'administrator']),
         if (accountUpdate && accountUpdate.type === 'no_login') {
             await conn.query('UPDATE core_refresh_tokens SET revoked = 1 WHERE user_id = ?', [userId]);
         }
+        if ((status !== undefined && status !== 'active') || (accountUpdate && accountUpdate.type === 'no_login')) {
+            signOutEvents.emit(userId, 'deactivated');
+        }
 
         cache.del('users:all:default');
         res.json({ success: true, message: 'User updated successfully' });
@@ -509,6 +513,7 @@ async function updateUserStatus(userId, status, res, opts = {}) {
             'UPDATE setup_users SET status = ?, registration_pending = 0 WHERE id = ?',
             [status, userId]
         );
+        if (status !== 'active') signOutEvents.emit(userId, 'deactivated');
         // An approved/activated user holds a real stored role (the default one unless an admin set another).
         if (status === 'active') await ensureDefaultRole(conn, userId);
 
@@ -690,6 +695,7 @@ router.delete('/:id', authenticateToken, checkRole(['developer', 'administrator'
 
         // Delete user (cascade will delete roles and other related data)
         await conn.query('DELETE FROM setup_users WHERE id = ?', [userId]);
+        signOutEvents.emit(userId, 'deleted');
         // Deleting a group's primary PI promotes another PI of that group (and refreshes the derived copy)
         try { await require('../../services/groupPisService').normalizePrimaries(conn); } catch (e) { console.error('PI primary repair failed:', e.message); }
         try { cache.del('groups:all'); } catch (_) {}

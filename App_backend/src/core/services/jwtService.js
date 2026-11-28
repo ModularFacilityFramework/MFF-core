@@ -1,3 +1,4 @@
+const crypto = require('crypto');
 const jwt = require('jsonwebtoken');
 const config = require('../config/app');
 
@@ -35,6 +36,9 @@ function signRefreshToken(payload) {
     {
       algorithm: 'HS256',
       expiresIn: config.jwtRefreshExpiresIn,
+      // Every sign-in gets its own token. Without this, two made for one user within the same second were the same
+      // string, and ending one sign-in ended (or hid) the other.
+      jwtid: crypto.randomUUID(),
     }
   );
 }

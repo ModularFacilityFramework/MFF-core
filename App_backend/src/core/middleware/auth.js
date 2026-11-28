@@ -2,6 +2,7 @@ const pool = require('../config/database');
 const { verifyAccessToken } = require('../services/jwtService');
 const config = require('../config/app');
 const { getModules } = require('../services/moduleRegistry');
+const { canLogin } = require('../services/accountsService');
 
 // "View as" (developer tool): a developer can ask POST /auth/view-as for an access token that
 // carries a `viewAs` claim ({userId} or {role}). Verifying such a token yields the identity of
@@ -98,6 +99,31 @@ async function loadUserById(userId) {
         conn = await pool.getConnection();
         const rows = await queryIdentity(conn, id);
         return rows.length ? identityFrom(id, rows[0].username, rows) : null;
+    } finally {
+        if (conn) conn.release();
+    }
+}
+
+// For a MODULE's own sign-in (a cookie or ticket it checks itself, which can outlive the user's account): the same
+// identity, but only while the account could still sign in - null for a deactivated, no-login or pending one.
+async function loadActiveUserById(userId) {
+    // Only a number or a string of digits: a module that answered `true` or ['1'] must not turn into user 1.
+    if (!['number', 'bigint'].includes(typeof userId) && !(typeof userId === 'string' && /^[0-9]+$/.test(userId))) return null;
+    const id = Number(userId);
+    if (!Number.isSafeInteger(id) || id <= 0) return null;
+    let conn;
+    try {
+        conn = await pool.getConnection();
+        const rows = await conn.query(
+            `SELECT u.username, u.email, u.group_id, u.status, u.account_type, u.registration_pending, r.role
+             FROM setup_users u
+             LEFT JOIN setup_user_roles ur ON ur.user_id = u.id
+             LEFT JOIN setup_roles r ON r.id = ur.role_id
+             WHERE u.id = ?`,
+            [id]
+        );
+        if (!rows.length || !canLogin(rows[0]) || Number(rows[0].registration_pending) === 1) return null;
+        return identityFrom(id, rows[0].username, rows);
     } finally {
         if (conn) conn.release();
     }
@@ -200,6 +226,7 @@ module.exports = {
     VIEW_AS_REAL_ROLE,
     loadUserFromToken,
     loadUserById,
+    loadActiveUserById,
     authenticateToken,
     authenticateTokenFromHeaderOrQuery,
     authenticateTokenOptional,

@@ -15,7 +15,9 @@ const { createModuleNotifyService, createModulePagesService } = require('./servi
 const { createProjectsRouter } = require('./routes/projectsRoutes');
 const { createDocsService } = require('./services/docsService');
 const { createModuleUpgradeService } = require('./services/moduleUpgrade');
-const { authenticateToken, authenticateTokenFromHeaderOrQuery, authenticateTokenOptional, checkRole, loadUserFromToken, loadUserById } = require('./middleware/auth');
+const { createModuleIdentifyService } = require('./services/moduleIdentify');
+const { trustedOrigins, crossSiteRefusal } = require('./services/crossSite');
+const { authenticateToken, authenticateTokenFromHeaderOrQuery, authenticateTokenOptional, checkRole, loadUserFromToken, loadUserById, loadActiveUserById } = require('./middleware/auth');
 const { filterModulesFor, allowedPagesFor, canActFor } = require('./services/moduleAccessService');
 const pool = require('./config/database');
 const { getAllRoles, getRolesForUser } = require('./services/rolesService');
@@ -188,11 +190,20 @@ app.use(`${config.apiBasePath}/predetermined-testers`, predeterminedTestersRoute
 // One 'upgrade' listener for the whole server (attached where app.listen() is called below): core authenticates and
 // checks module access before a module's WebSocket handler gets the socket. See services/moduleUpgrade.js.
 const moduleAccess = require('./services/moduleAccessService');
+// A module's own sign-in (a cookie or ticket it checks itself), over HTTP and WebSocket: only for this app's own pages.
+const ownOrigins = trustedOrigins({ frontendUrl: config.frontendUrl, corsOrigins: process.env.CORS_ORIGINS });
+const identifyService = createModuleIdentifyService({
+    loadActiveUser: loadActiveUserById,
+    trusted: ownOrigins,
+    logger: require('./services/logger').getLogger('module-sign-in')
+});
 const upgradeService = createModuleUpgradeService({
     apiBasePath: config.apiBasePath,
     getModules,
     loadUser: loadUserFromToken,
-    loadUserById,
+    loadUserById: loadActiveUserById,
+    // a browser always sends Origin on a WebSocket; a client that is not a browser sends none and has no victim's cookie
+    refuseCrossSite: (req) => crossSiteRefusal(req, ownOrigins, { safe: true }),
     canAccess: moduleAccess.canAccess,
     canAccessPage: moduleAccess.canAccessPage,
     logger: require('./services/logger').logger
@@ -223,6 +234,7 @@ const pagesService = createModulePagesService({
 });
 loadModules(app, {
     _upgrade: upgradeService,
+    _identify: identifyService,
     _projects: projectsService,
     _notify: notifyService,
     _pages: pagesService,

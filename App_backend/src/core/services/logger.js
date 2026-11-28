@@ -26,8 +26,9 @@ const logger = pino({
   transport,
 });
 
-// An access token may arrive in a query string (?token=, for <img>/<a> URLs): it must never reach the log.
-const redactUrl = (url) => (typeof url === 'string' ? url.replace(/([?&]token=)[^&#]*/gi, '$1[redacted]') : url);
+// A credential may arrive in a query string - core's access token (?token=, for <img>/<a> URLs) or a module's own
+// one-time ?ticket= / ?token= on its proxy: none of them may reach the log.
+const redactUrl = (url) => (typeof url === 'string' ? url.replace(/([?&](?:token|ticket)=)[^&#]*/gi, '$1[redacted]') : url);
 
 // HTTP request logger middleware factory (to match usage: requestLogger())
 function requestLogger() {

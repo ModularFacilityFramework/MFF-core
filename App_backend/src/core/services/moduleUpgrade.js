@@ -13,7 +13,9 @@
 //   4. a "view as" identity is refused (a WebSocket can change things; viewing is read-only).
 // Only then is handler(req, socket, head) called with req.user, req.query and req.upgradePath set.
 // Option { identify: async (req) => userId | null } replaces step 2 for a handler whose client cannot send the app
-// token: the module proves who it is with its own credential, core loads that user and still runs 3 and 4.
+// token: the module proves who it is with its own credential, core loads that user and still runs 3 and 4. Because that
+// credential is usually a cookie, an upgrade from another site's page is refused before identify() is asked
+// (crossSite.js), and the account must still be one that can sign in.
 const { parse } = require('url');
 
 const MODULE_ID = /^[a-z][a-z0-9_-]*$/;
@@ -43,7 +45,7 @@ function splitToken(rawUrl) {
   return { pathname: parsed.pathname || '/', url: (parsed.pathname || '/') + search, query, token: Array.isArray(token) ? token[0] : token };
 }
 
-function createModuleUpgradeService({ apiBasePath, getModules, loadUser, loadUserById, canAccess, canAccessPage, logger = console }) {
+function createModuleUpgradeService({ apiBasePath, getModules, loadUser, loadUserById, canAccess, canAccessPage, refuseCrossSite = null, logger = console }) {
   const handlers = new Map(); // moduleId -> [{ path, handler, page }]
 
   // Called through moduleLoader.js, bound to the calling module's id. `allowed` is the manifest flag.
@@ -99,6 +101,11 @@ function createModuleUpgradeService({ apiBasePath, getModules, loadUser, loadUse
         // callers that cannot send the app access token - e.g. a third-party client that owns the `token` parameter.
         // The URL is left exactly as received. Core still loads the real identity itself and runs the module/page
         // access checks below, so a revoked user is refused at every (re)connect whatever the module's credential says.
+        const crossSite = refuseCrossSite ? refuseCrossSite(req) : null;
+        if (crossSite) {
+          if (logger.warn) logger.warn({ module: target.moduleId, reason: crossSite, origin: req.headers.origin }, 'cross-site WebSocket refused (this app\'s own address belongs in FRONTEND_URL or CORS_ORIGINS)');
+          return refuse(socket, 403, 'Forbidden');
+        }
         let who = null;
         try { who = await target.entry.identify(req); } catch (_) { who = null; }
         if (who && typeof who === 'object') who = who.userId;

@@ -395,23 +395,32 @@ function createModuleAccessService(deps = {}) {
     // without access gets 404 - not 403 - so the module simply does not exist for them. (A module with no
     // grants is developer/administrator only, so it is gated too.) The login is the Authorization header; only on a
     // route the module listed in "queryTokenRoutes" may it be the access token in ?token= instead (<img>/<a> URLs).
-    // Who may use the module is checked the same way however the token arrived.
-    function moduleAccessGate(moduleId, authenticate, authenticateHeaderOrQuery) {
+    // Who may use the module is checked the same way however the token arrived. `ownSignIn` (moduleIdentify.js) answers
+    // for the paths a module signs in itself ("identifiedRoutes"): there its sign-in replaces core's token, and the
+    // access check below is, again, the same.
+    function moduleAccessGate(moduleId, authenticate, authenticateHeaderOrQuery, ownSignIn) {
         const loginFor = (req) => (authenticateHeaderOrQuery && routeListed(getQueryTokenRoutes(moduleId), req) ? authenticateHeaderOrQuery : authenticate);
-        return (req, res, next) => (routeListed(getPublicRoutes(moduleId), req) ? next() : loginFor(req)(req, res, async () => {
+        return (req, res, next) => {
+            if (routeListed(getPublicRoutes(moduleId), req)) return next();
+            const own = ownSignIn ? ownSignIn(moduleId, req) : null;
+            return (own ? own.authenticate : loginFor(req))(req, res, async () => {
             try {
                 // On behalf of a user by a module that DECLARES this one in "requires" (signed by core, see
                 // moduleDelegation.js): allowed when the user may use that calling module, whatever the user's
                 // own grant on this one. The user still cannot open this module directly.
-                const delegation = verifyDelegation((req.headers || {})[DELEGATION_HEADER], { target: moduleId, authorization: (req.headers || {}).authorization });
+                const delegation = own ? null : verifyDelegation((req.headers || {})[DELEGATION_HEADER], { target: moduleId, authorization: (req.headers || {}).authorization });
                 if (delegation && getRequires(delegation.caller).includes(moduleId) && await canActFor(req.user, delegation.caller)) {
                     req.delegatedFrom = delegation.caller;
                     return next();
                 }
-                if (await canAccess(req.user, moduleId)) return next();
+                if (await canAccess(req.user, moduleId)) {
+                    if (own && own.page && !(await canAccessPage(req.user, moduleId, own.page))) return res.status(403).json({ error: 'Forbidden' });
+                    return next();
+                }
             } catch (_) { /* fall through to 404 */ }
             return res.status(404).json({ error: 'Not found' });
-        }));
+            });
+        };
     }
 
     async function getGranted(moduleId) {

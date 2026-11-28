@@ -26,6 +26,7 @@ const { getModuleConfig } = require('./moduleConfigService');
 const { moduleAccessGate, requirePage } = require('./moduleAccessService');
 const { setPublicRoutes, setQueryTokenRoutes } = require('./moduleRegistry');
 const { headOf } = require('./moduleHealth');
+const { normalizeIdentifiedRoutes } = require('./moduleIdentify');
 
 // module.manifest.json's optional "pages": [{ key, label, openByDefault? }, ...]. "openByDefault": true
 // means a page with no grants yet is usable by everyone with module access (default: false = locked to
@@ -148,7 +149,9 @@ function loadModules(app, coreApi) {
       const register = require(path.join(moduleDir, manifest.backendEntry));
       // `_background` is core's internal service (takes the caller as a parameter): never handed to a module, which
       // only gets the versions bound to its own id below.
-      const { _background, _upgrade, _projects, _notify, _pages, ...publicApi } = coreApi;
+      const { _background, _upgrade, _projects, _notify, _pages, _identify, ...publicApi } = coreApi;
+      // Paths this module may sign in itself (moduleIdentify.js). Read before register(), which registers them.
+      const identifiedRoutes = normalizeIdentifiedRoutes(manifest.identifiedRoutes, manifest.id);
       const { router, moduleId, label } = register({
         ...publicApi,
         getModuleConfig: () => getModuleConfig(manifest.id),
@@ -183,6 +186,13 @@ function loadModules(app, coreApi) {
         registerUpgradeHandler: (handlerPath, handler, options) => {
           if (!_upgrade) throw new Error('WebSocket upgrades are not available');
           _upgrade.register(manifest.id, manifest.websocket === true, handlerPath, handler, options);
+        },
+        // The module's own sign-in for a path whose client cannot send core's access token (a proxied application's own
+        // pages and API calls). Core refuses cross-site requests, loads the user identify() names and checks module
+        // access on every request. Only for a path listed in the manifest's "identifiedRoutes"; bound to this module.
+        registerIdentifiedRoute: (routePath, options) => {
+          if (!_identify) throw new Error('Module-signed routes are not available');
+          _identify.register(manifest.id, identifiedRoutes, routePath, options);
         }
       });
 
@@ -220,14 +230,17 @@ function loadModules(app, coreApi) {
       // no grants is developer/administrator only). A module needs no code for this.
       app.use(
         `${coreApi.apiBasePath}${manifest.mountPath}`,
-        moduleAccessGate(moduleId, coreApi.authenticateToken, coreApi.authenticateTokenFromHeaderOrQuery),
+        moduleAccessGate(moduleId, coreApi.authenticateToken, coreApi.authenticateTokenFromHeaderOrQuery, coreApi._identify ? coreApi._identify.signInFor : null),
         router
       );
+      const unregistered = identifiedRoutes.filter((p) => !(coreApi._identify && coreApi._identify.registeredPaths(moduleId).includes(p)));
+      if (unregistered.length) console.warn(`Module '${moduleId}': "identifiedRoutes" ${unregistered.join(', ')} listed but never registered with registerIdentifiedRoute() - they need core's own sign-in`);
       loadedIds.set(moduleId, entry.name);
       loadState.set(entry.name, { head: loadedHead, error: null });
       console.log(`Loaded module '${moduleId}' v${version} -> ${coreApi.apiBasePath}${manifest.mountPath}`);
     } catch (err) {
       if (coreApi._upgrade && typeof coreApi._upgrade.unregisterModule === 'function') coreApi._upgrade.unregisterModule(entry.name);   // a skipped module keeps no socket handler
+      if (coreApi._identify) coreApi._identify.unregisterModule(entry.name);   // ... and no sign-in of its own
       if (coreApi._projects) coreApi._projects.unregisterModule(entry.name);   // ... and no projects provider
       loadState.set(entry.name, { head: loadedHead, error: String(err.message || err).split('\n')[0].slice(0, 300) });
       console.error(`Skipped module at App_frontend/src/core/${entry.name}: ${err.message}`);

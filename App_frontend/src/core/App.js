@@ -53,6 +53,8 @@ loadModules({
     // Per-user page state: usePageState(key, default, { validate }) -> [value, setValue, reset]; clearPageState(key)
     usePageState, clearPageState: resetPageState,
     registerDashboardTab, registerMenuPage,
+    // true: registerMenuPage calls a page's onSelect on a menu click (an older core ignores onSelect without saying so)
+    menuPageOnSelect: true,
     // Projects: the owner module (Science) registers its provider; every project module shows them through the shared
     // ProjectTabs (the layer at the top of its page) with ProjectTask around what needs a project; ProjectPicker is
     // for dialogs. useProjectStatus() says whether the person has a project. See components/ProjectTabs.js and

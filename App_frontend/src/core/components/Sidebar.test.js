@@ -1,6 +1,6 @@
 import React from 'react';
-import { render, screen, act } from '@testing-library/react';
-import { MemoryRouter, useNavigate } from 'react-router-dom';
+import { render, screen, act, fireEvent } from '@testing-library/react';
+import { MemoryRouter, useNavigate, useLocation } from 'react-router-dom';
 import '@testing-library/jest-dom';
 
 jest.mock('../api/client', () => ({
@@ -65,4 +65,68 @@ test('the developer "view as user" drop-down lists "First Last (username)" sorte
     const select = screen.getAllByRole('combobox').filter((s) => Array.from(s.options).some((o) => o.textContent === '-- Current --'))[1]; // [0] is View as Role
     const labels = Array.from(select.options).map((o) => o.textContent).filter((t) => t !== '-- Current --');
     expect(labels).toEqual(['Amy Adams (amya)', 'amy Brown (amy)', 'Zoe Young (zoe)']);
+});
+
+describe('registerMenuPage onSelect', () => {
+    const calls = [];
+    let behaviour = () => {};
+    let where;
+    function Where() { const l = useLocation(); where = l.pathname; return null; }
+    registerMenuPage('desktop', {
+        key: 'desktop', label: 'Desktop', path: '/desktop', component: C,
+        // the address at the moment of the call: it must still be the page the click was made on
+        onSelect: (...args) => { calls.push({ args, from: where }); return behaviour(); }
+    });
+    beforeEach(() => { calls.length = 0; behaviour = () => {}; });
+
+    const open = async (url) => {
+        await act(async () => {
+            render(
+                <MemoryRouter initialEntries={[url]}>
+                    <Grab /><Where />
+                    <Sidebar userData={{ user: {}, roles: [] }} isDeveloper={false} activeModules={[{ id: 'desktop' }, { id: 'bookings' }]} availableRoles={[]} allUsers={[]} />
+                </MemoryRouter>
+            );
+        });
+    };
+    const click = (name) => act(async () => { fireEvent.click(screen.getByRole('button', { name })); });
+
+    test('is called inside the click, before navigating, on every click - also on the open page', async () => {
+        await open('/bookings');
+        // synchronous: already called when the click event returns, which window.open() needs
+        act(() => { screen.getByRole('button', { name: 'Desktop' }).click(); expect(calls).toHaveLength(1); });
+        expect(calls[0]).toEqual({ args: [], from: '/bookings' });
+        expect(where).toBe('/desktop');
+        await click('Desktop');
+        expect(calls).toHaveLength(2);
+        expect(calls[1].from).toBe('/desktop');
+    });
+
+    test('is not called by showing the page, another menu entry, a navigation in code or back/forward', async () => {
+        await open('/desktop');
+        await click('Bookings');
+        await act(async () => { nav('/desktop'); });
+        await act(async () => { nav(-1); });
+        await act(async () => { nav(1); });
+        expect(where).toBe('/desktop');
+        expect(calls).toHaveLength(0);
+    });
+
+    test('a throw or a rejected promise is logged and the page still opens', async () => {
+        const log = jest.spyOn(console, 'error').mockImplementation(() => {});
+        await open('/bookings');
+        behaviour = () => { throw new Error('boom'); };
+        await click('Desktop');
+        expect(where).toBe('/desktop');
+        await click('Bookings');
+        behaviour = () => Promise.reject(new Error('later boom'));
+        await click('Desktop');
+        expect(where).toBe('/desktop');
+        expect(log.mock.calls.filter((c) => String(c[0]).includes("Module 'desktop'")).map((c) => c[1].message)).toEqual(['boom', 'later boom']);
+        log.mockRestore();
+    });
+
+    test('anything but a function is refused at registration', () => {
+        expect(() => registerMenuPage('x', { key: 'x', label: 'X', path: '/x', component: C, onSelect: 'open' })).toThrow(/onSelect must be a function/);
+    });
 });

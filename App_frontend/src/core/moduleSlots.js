@@ -75,11 +75,17 @@ const menuPages = [];
 // Every other page (the default) renders nested inside the shell, which
 // never unmounts between routes - see App.js/Layout.js.
 // `pageKey` - see registerDashboardTab's comment above; same meaning here.
-export function registerMenuPage(moduleId, { key, label, path, component, fullscreen, pageKey }) {
+// `onSelect` is optional: Sidebar.js calls it (no arguments) inside the click on this page's menu button, before
+// navigating - so window.open() in it still counts as the user's own action - on every click, also when the page is
+// already open. Only a click calls it: not a reload, a typed address or back/forward. If it fails, the page still opens.
+export function registerMenuPage(moduleId, { key, label, path, component, fullscreen, pageKey, onSelect }) {
   if (!moduleId || !key || !label || !path || !component) {
     throw new Error('registerMenuPage requires moduleId, key, label, path, and component');
   }
-  menuPages.push({ moduleId, key, label, path, component, fullscreen: !!fullscreen, pageKey });
+  if (onSelect !== undefined && typeof onSelect !== 'function') {
+    throw new Error('registerMenuPage onSelect must be a function if provided');
+  }
+  menuPages.push({ moduleId, key, label, path, component, fullscreen: !!fullscreen, pageKey, onSelect });
 }
 
 export function getMenuPages() {

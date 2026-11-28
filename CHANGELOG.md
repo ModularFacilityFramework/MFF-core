@@ -10,6 +10,12 @@ The format is based on Keep a Changelog, and this project adheres to Semantic Ve
 - **Two sign-ins by one user within the same second got the same refresh token** (core v0.1.235), so ending one (sign out, or renewal) could end the other or hide that it had run out. Every refresh token now has its own ID. Existing sign-ins keep working.
 
 ### Added
+- **coreApi change (additive, frontend): `registerMenuPage(id, { ..., onSelect })`, a module acts on a click on its menu entry** (core v0.1.237).
+  - `onSelect()` gets no arguments. The sidebar calls it inside the click, before navigating, so `window.open()` in it still counts as the user's own action and is not treated as an unasked-for popup. Open the window before any `await`; for an address that must be fetched first, open a blank window at once and set its address later.
+  - Called on **every** click on that menu button, also when the page is already open (the page is not remounted). **Not** called by a reload, a typed address, a bookmark, back/forward or a navigation made in code. Not offered for Dashboard tabs.
+  - Core does not wait for it and ignores what it returns. A throw or a rejected promise is logged in the browser console and the page opens all the same. Anything but a function makes `registerMenuPage` throw.
+  - It is also called while a developer is using "view as"; requests that change something are still refused then.
+  - Detect it with `coreApi.menuPageOnSelect === true`. An older core accepts `onSelect` and never calls it.
 - **coreApi change (additive): `coreApi.onUserSignOut(async ({ userId, reason }) => {})`, a module is told when a user's sign-in ends** (core v0.1.235), so it can end what it keeps for that user, such as its own session cookie or an open tunnel. Backend only; call it inside `register(coreApi)`.
   - `reason` is one of: `logout` (also when the access token has already expired: the user comes from the stored refresh token), `expired` (the browser asked to renew a sign-in that had run out), `deactivated` (deactivated, made no-login, tester logins closed, or a renewal refused because the account may no longer sign in), `password_changed` (password reset, or tester passwords regenerated), `deleted`.
   - `userId` is a number, the account whose sign-in ended. Ending a "view as" fires nothing: it ends no sign-in.

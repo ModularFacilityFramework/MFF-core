@@ -7,6 +7,19 @@ import { userOptionLabel, sortUsersByName } from '../userOptions';
 import { useActiveDashboardTab, effectiveDashboardTab, isNavEntryActive } from '../dashboardTabState';
 import styles from '../styles/Sidebar.module.css';
 
+// A menu page's onSelect (moduleSlots.js). Called synchronously from the click, never awaited, and whatever it
+// does wrong is logged: the module's mistake must not stop the page from opening.
+const runOnSelect = ({ moduleId, onSelect }) => {
+    if (!onSelect) return;
+    const failed = (err) => console.error(`Module '${moduleId}': the onSelect of its menu page failed`, err);
+    try {
+        const result = onSelect();
+        if (result && typeof result.then === 'function') result.then(undefined, failed);
+    } catch (err) {
+        failed(err);
+    }
+};
+
 // Guard against 'undefined'/'null' string values stored in localStorage
 const normalizePath = (val) => {
     if (!val) return '';
@@ -79,7 +92,7 @@ function Sidebar({ userData, isDeveloper, activeModules, viewAsRole, setViewAsRo
             ...dashboardTabShortcuts.map(tab => ({
                 key: `dashboard-tab-${tab.key}`, tabKey: tab.key, label: tab.label, path: '/dashboard', to: `/dashboard?tab=${encodeURIComponent(tab.key)}`
             })),
-            ...menuPages.map(page => ({ key: page.key, label: page.label, path: page.path, to: page.path })),
+            ...menuPages.map(page => ({ key: page.key, label: page.label, path: page.path, to: page.path, moduleId: page.moduleId, onSelect: page.onSelect })),
         ]),
     ];
 
@@ -142,7 +155,7 @@ function Sidebar({ userData, isDeveloper, activeModules, viewAsRole, setViewAsRo
                         <li key={entry.key}>
                             <button
                                 type="button"
-                                onClick={() => navigate(entry.to)}
+                                onClick={() => { runOnSelect(entry); navigate(entry.to); }}
                                 className={`${styles.navButton} ${active ? styles.navButtonActive : ''}`}
                             >
                                 {entry.label}

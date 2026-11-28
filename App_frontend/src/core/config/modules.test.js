@@ -105,7 +105,7 @@ test('a slow stale response from before a login cannot overwrite the new user\'s
     api.get.mockReturnValueOnce(ok([{ id: 'x' }]));
     expect(await mod.getModules()).toEqual([{ id: 'x' }]);
     rejectStale(new Error('late'));
-    await expect(stale).rejects.toThrow('late');
+    expect(await stale).toEqual([{ id: 'x' }]);                                          // whoever asked gets the current list
     expect(mod.getModulesStatus().unreachable).toBe(false);
     expect(mod.getModulesSync()).toEqual([{ id: 'x' }]);
 });

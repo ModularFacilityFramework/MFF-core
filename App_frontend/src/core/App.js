@@ -9,7 +9,7 @@ import { usePageState } from './hooks/usePageState';
 import { resetPageState } from './pageState';
 import ErrorBoundary from './components/ErrorBoundary';
 import { getConfig } from './config/appConfig';
-import { getModules, onModulesChanged } from './config/modules';
+import { getModules, onModulesChanged, onModulesReset } from './config/modules';
 import { getMenuPages, registerDashboardTab, registerMenuPage, isPageAllowed } from './moduleSlots';
 import api, { apiGet, apiPost, apiPut, apiDelete, buildFileUrl, buildPublicAssetUrl } from './api/client';
 import { loadModules } from './moduleLoader';
@@ -106,7 +106,10 @@ function App() {
         // A failed fetch keeps the current list (config/modules.js retries and announces recovery).
         const load = () => getModules().then((mods) => { setActiveModules(mods); setModulesLoaded(true); }).catch(() => {});
         load();
-        return onModulesChanged(load);
+        // Who is signed in changed: the list held here is someone else's (signed out, it names every module).
+        const offReset = onModulesReset(() => { setActiveModules([]); setModulesLoaded(false); });
+        const offChanged = onModulesChanged(load);
+        return () => { offReset(); offChanged(); };
     }, []);
     const menuPageRoutes = getMenuPages().filter(page => {
         const mod = activeModules.find(m => m.id === page.moduleId);

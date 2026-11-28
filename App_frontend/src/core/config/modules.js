@@ -15,9 +15,18 @@
 // client), and the backend then drops every module that user has not been granted
 // (Setup -> Preferences -> Modules -> Access). Because of that, the cache must be thrown away
 // whenever who is logged in changes - resetModules() does that and tells every
-// holder of the list (App.js routes, Layout sidebar) to re-fetch.
+// holder of the list (App.js routes, Layout sidebar) to drop it at once (onModulesReset)
+// and to re-fetch (onModulesChanged).
+//
+// NOBODY MAY BE SHOWN A MODULE THEY MAY NOT USE. The signed-out answer names every module, so:
+//   - a signed-in request whose token has expired is answered 401 by the backend (never with the signed-out list);
+//     the shared axios client renews the token and asks again;
+//   - a holder of the list drops its copy on onModulesReset, so the previous (or signed-out) list is never on
+//     screen while the new one is on its way, or if it cannot be fetched;
+//   - a late answer to a question asked before a reset is never handed to its caller (it gets the current list).
 import api from '../api/client';
 
+const MODULES_RESET_EVENT = 'app:modules:reset';
 const MODULES_CHANGED_EVENT = 'app:modules:changed';
 const MODULES_STATUS_EVENT = 'app:modules:status';
 export const RETRY_MIN_MS = 2000;
@@ -78,19 +87,22 @@ export async function getModules(forceRefresh = false) {
   // which starts a second, authenticated fetch. If the FIRST (unauthenticated) request
   // is slower - a QR scan over flaky mobile data, say - and resolves after the second,
   // its result would otherwise overwrite the cache, clobbering the correct per-user
-  // result with the stale logged-out one. Capturing this call's epoch and only writing
-  // the cache if nothing has reset since closes that race.
+  // result with the stale logged-out one. Capturing this call's epoch closes that race
+  // twice over: a stale answer is not written to the cache, and the caller that asked is
+  // given the current user's list instead of the stale one.
   const epoch = modulesEpoch;
   modulesPromise = fetchModules(epoch)
-    .catch(err => {
-      console.error('Could not fetch modules from the backend (keeping the last list, retrying):', err.message);
-      if (epoch === modulesEpoch) {
+    .then(
+      (list) => (epoch === modulesEpoch ? list : getModules()),
+      (err) => {
+        if (epoch !== modulesEpoch) return getModules();
+        console.error('Could not fetch modules from the backend (keeping the last list, retrying):', err.message);
         setUnreachable(true);
         scheduleRetry(epoch);
         if (modulesCache) return modulesCache;
+        throw err;
       }
-      throw err;
-    })
+    )
     .finally(() => {
       if (epoch === modulesEpoch) modulesPromise = null;
     });
@@ -102,8 +114,8 @@ export function getModulesSync() {
   return modulesCache || [];
 }
 
-// Call on login and logout: the next getModules() fetches the new user's list, and
-// subscribers (see onModulesChanged) are told to do so now.
+// Call on login and logout, AFTER the stored token has changed: subscribers drop the
+// list they hold (onModulesReset), then are told to fetch the new user's (onModulesChanged).
 export function resetModules() {
   modulesEpoch++;
   modulesCache = null;
@@ -112,6 +124,7 @@ export function resetModules() {
   retryTimer = null;
   retryDelay = RETRY_MIN_MS;
   setUnreachable(false);
+  emit(MODULES_RESET_EVENT);
   emit(MODULES_CHANGED_EVENT);
 }
 
@@ -125,11 +138,20 @@ export function onModulesStatusChanged(callback) {
   return () => window.removeEventListener(MODULES_STATUS_EVENT, callback);
 }
 
-// Subscribe to resetModules(). Returns the unsubscribe function.
+// "Who is asking has changed": whatever list you hold belongs to someone else - drop it
+// now, do not wait for the new one. Not fired when the same user's list is re-read after
+// the server was unreachable. Returns the unsubscribe function.
+export function onModulesReset(callback) {
+  window.addEventListener(MODULES_RESET_EVENT, callback);
+  return () => window.removeEventListener(MODULES_RESET_EVENT, callback);
+}
+
+// Re-read the list: after resetModules(), and when the server is reachable again.
+// Returns the unsubscribe function.
 export function onModulesChanged(callback) {
   window.addEventListener(MODULES_CHANGED_EVENT, callback);
   return () => window.removeEventListener(MODULES_CHANGED_EVENT, callback);
 }
 
-const modulesApi = { getModules, getModulesSync, getModulesStatus, resetModules, onModulesChanged, onModulesStatusChanged };
+const modulesApi = { getModules, getModulesSync, getModulesStatus, resetModules, onModulesReset, onModulesChanged, onModulesStatusChanged };
 export default modulesApi;

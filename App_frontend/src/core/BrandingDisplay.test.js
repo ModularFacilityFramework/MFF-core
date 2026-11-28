@@ -17,7 +17,7 @@ jest.mock('./api/client', () => ({
     buildPublicAssetUrl: (p) => (p ? `/api/public-files/${String(p).split('/').pop()}` : '')
 }));
 jest.mock('./config/appConfig', () => ({ getConfig: async () => ({ appName: 'App', bannerTitle: 'App' }), getConfigSync: () => ({}) }));
-jest.mock('./config/modules', () => ({ getModules: async () => [], onModulesChanged: () => () => {} }));
+jest.mock('./config/modules', () => ({ getModules: async () => [], onModulesChanged: () => () => {}, onModulesReset: () => () => {} }));
 jest.mock('./context/AuthContext', () => ({
     useAuth: () => ({ realUserData: null, viewAs: null, viewAsReady: true, startViewAs: () => {}, stopViewAs: () => {}, login: jest.fn() })
 }));

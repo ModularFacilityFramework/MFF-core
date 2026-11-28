@@ -242,8 +242,9 @@ describe('view-as safety', () => {
         const res = await request(app).get(`${API}/modules`).set(bearer(forged));
         // the token is invalid for authenticated routes
         expect((await request(app).get(`${API}/auth/me`).set(bearer(forged))).statusCode).toBe(401);
-        // and the optional-auth modules list treats it as logged out, never as the developer
-        expect(res.body.every((m) => m.pages === null)).toBe(true);
+        // and the modules list refuses it too: no developer's list, and no signed-out list either
+        expect(res.statusCode).toBe(401);
+        expect(Array.isArray(res.body)).toBe(false);
     });
 
     test('unknown user or role, and a bad body, are refused', async () => {

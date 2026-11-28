@@ -4,7 +4,7 @@ import api, { buildPublicAssetUrl } from '../api/client';
 import Sidebar from './Sidebar.js';
 import { getConfig } from '../config/appConfig';
 import { useAuth } from '../context/AuthContext';
-import { getModules, onModulesChanged } from '../config/modules';
+import { getModules, onModulesChanged, onModulesReset } from '../config/modules';
 import { nsKey } from '../config/storageKeys';
 import AnnouncementBanner from './AnnouncementBanner';
 import ViewAsBar, { viewAsDescription } from './ViewAsBar';
@@ -153,7 +153,10 @@ function Layout({ userData, onLogout }) {
             .then(list => { setActiveModules(list); setModulesLoaded(true); })
             .catch(err => console.error('Failed to load modules:', err));
         load();
-        return onModulesChanged(load);
+        // Who is signed in (or viewed) changed: the old user's modules must not stay in the sidebar or tab bar.
+        const offReset = onModulesReset(() => { setActiveModules([]); setModulesLoaded(false); });
+        const offChanged = onModulesChanged(load);
+        return () => { offReset(); offChanged(); };
     }, []);
 
     // Fetch announcements: on load and login, when the window regains focus (at most once a minute), and

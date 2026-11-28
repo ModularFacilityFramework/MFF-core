@@ -15,7 +15,7 @@ jest.mock('../api/client', () => ({
 }));
 jest.mock('../config/appConfig', () => ({ getConfigSync: () => ({ apiBasePath: '/api' }), getConfig: async () => ({}) }));
 const MODS = [{ id: 'slurm', label: 'SLURM', version: '1.0.0', requires: [] }, { id: 'desk', label: 'Desk', version: '0.2.0', requires: [] }];
-jest.mock('../config/modules', () => ({ getModules: async () => MODS, onModulesChanged: () => () => {}, getModulesSync: () => MODS, getModulesStatus: () => ({ unreachable: false }), onModulesStatusChanged: () => () => {} }));
+jest.mock('../config/modules', () => ({ getModules: async () => MODS, onModulesChanged: () => () => {}, onModulesReset: () => () => {}, getModulesSync: () => MODS, getModulesStatus: () => ({ unreachable: false }), onModulesStatusChanged: () => () => {} }));
 
 const dev = { user: { id: 1 }, roles: [{ role: 'developer' }] };
 let job;

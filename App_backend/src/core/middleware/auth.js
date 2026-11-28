@@ -13,6 +13,12 @@ const { getModules } = require('../services/moduleRegistry');
 const VIEW_AS_REAL_ROLE = 'developer';
 const SAFE_METHODS = new Set(['GET', 'HEAD', 'OPTIONS']);
 
+// "The token itself is no good", as opposed to "it could not be checked" (the database is down): the errors
+// jsonwebtoken throws, plus the token rules below.
+const JWT_ERRORS = ['TokenExpiredError', 'JsonWebTokenError', 'NotBeforeError'];
+const tokenRefused = (message) => Object.assign(new Error(message), { tokenRefused: true });
+const isTokenRefused = (err) => !!err && (err.tokenRefused === true || JWT_ERRORS.includes(err.name));
+
 async function queryIdentity(conn, userId) {
     const rows = await conn.query(
         `SELECT u.username, u.email, u.group_id, r.role
@@ -50,7 +56,7 @@ async function loadUserFromToken(token, req) {
         const target = getModules().find((m) => m.id === payload.bg.target);
         const prefix = target && target.mountPath ? `${config.apiBasePath}${target.mountPath}` : null;
         const url = req ? String(req.originalUrl || req.url || '').split('?')[0] : '';
-        if (!prefix || !(url === prefix || url.startsWith(`${prefix}/`)) || payload.viewAs) throw new Error('background token used outside its module');
+        if (!prefix || !(url === prefix || url.startsWith(`${prefix}/`)) || payload.viewAs) throw tokenRefused('background token used outside its module');
     }
     let conn;
     try {
@@ -62,11 +68,11 @@ async function loadUserFromToken(token, req) {
         if (!claim) return real;
 
         // View-as token: only ever honoured for someone who is a developer right now.
-        if (!real.roles.includes(VIEW_AS_REAL_ROLE)) throw new Error('view-as not permitted');
+        if (!real.roles.includes(VIEW_AS_REAL_ROLE)) throw tokenRefused('view-as not permitted');
         const viewAs = { realUserId: real.id, realUsername: real.username };
         if (claim.userId !== undefined && claim.userId !== null) {
             const viewedRows = await queryIdentity(conn, claim.userId);
-            if (!viewedRows.length) throw new Error('view-as user no longer exists');
+            if (!viewedRows.length) throw tokenRefused('view-as user no longer exists');
             const viewed = identityFrom(Number(claim.userId), viewedRows[0].username, viewedRows);
             return { ...viewed, viewAs: { ...viewAs, mode: 'user' } };
         }
@@ -75,7 +81,7 @@ async function loadUserFromToken(token, req) {
             // but nothing granted to that user or their group may count, only the role itself.
             return { ...real, group_id: null, roles: [claim.role], viewAsRoleOnly: true, viewAs: { ...viewAs, mode: 'role', role: claim.role } };
         }
-        throw new Error('invalid view-as claim');
+        throw tokenRefused('invalid view-as claim');
     } finally {
         if (conn) conn.release();
     }
@@ -118,19 +124,21 @@ async function authenticateWithToken(token, req, res, next) {
 }
 
 /**
- * Like authenticateToken, but never rejects: attaches req.user when a valid token is
- * present and otherwise just carries on without one. For routes that serve both
- * logged-out and logged-in callers (GET /api/modules).
+ * For GET /api/modules, which serves both logged-out and logged-in callers. With no Bearer token the request carries
+ * on without req.user. A Bearer token that is refused (expired, forged, not allowed here) answers 401, never "logged
+ * out": the logged-out answer names every module, and a signed-in caller whose token expired must renew it and ask
+ * again (api/client.js does that on a 401). A token that cannot be checked right now (database down) answers 503.
  */
 const authenticateTokenOptional = async (req, res, next) => {
-    const authHeader = req.headers['authorization'];
-    const token = authHeader && authHeader.split(' ')[1];
-    if (token) {
-        try {
-            req.user = await loadUserFromToken(token, req);
-        } catch (_) {
-            // invalid/expired token: treated as logged out
-        }
+    // Any other scheme (e.g. a web server's own Basic login in front of the app) is not a login to this app.
+    const [scheme, token] = String(req.headers['authorization'] || '').split(' ');
+    if (!/^bearer$/i.test(scheme) || !token) return next();
+    try {
+        req.user = await loadUserFromToken(token, req);
+    } catch (err) {
+        if (isTokenRefused(err)) return res.status(401).json({ error: 'Invalid or expired token' });
+        console.error('Could not check an access token:', err.message);
+        return res.status(503).json({ error: 'Your sign-in could not be checked. Try again shortly.' });
     }
     next();
 };

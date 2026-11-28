@@ -275,7 +275,9 @@ loadModules(app, {
 // to know what to render). Returns [] until a module is installed under src/core/.
 // With a valid token the list is filtered to the modules that user may access (see
 // moduleAccessService.js), so a module they cannot use never reaches their sidebar,
-// tab bar or routes. Without a token it is the full list - never a 401. Each entry's
+// tab bar or routes. With NO token it is the full list. A token that is expired or refused
+// gets 401, never the full list (the frontend renews it and asks again), and any failure to
+// build the list is a 503, never an unfiltered answer. Each entry's
 // own "declaredPages" is re-read from that module's module.manifest.json on every
 // request (getDeclaredPagesLive, falling back to the startup snapshot on any read/parse
 // error) rather than frozen at startup, so adding/editing a declared page takes effect on
@@ -295,7 +297,8 @@ app.get(`${config.apiBasePath}/modules`, authenticateTokenOptional, async (req, 
         }));
         res.json(withPages);
     } catch (err) {
-        res.json(getModules());
+        console.error('Could not build the module list:', err.message);
+        res.status(503).json({ error: 'The module list is unavailable. Try again shortly.' });
     }
 });
 

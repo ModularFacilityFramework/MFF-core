@@ -4,7 +4,7 @@
 // A real hook (unlike useRoles.js) because the answer isn't known synchronously -
 // it comes from GET /api/modules (./config/modules.js), fetched once and cached.
 import { useEffect, useState } from 'react';
-import { getModules, onModulesChanged } from '../config/modules';
+import { getModules, onModulesChanged, onModulesReset } from '../config/modules';
 import { useModulesUnreachable } from './useModulesStatus';
 
 // Not found in a list the backend really answered with (not installed, or this user has no
@@ -39,12 +39,17 @@ export function useModuleAccess(moduleId) {
       }).catch(() => { /* unknown, not "none": keep what we have; the retry in modules.js re-triggers refresh */ });
     };
     refresh();
-    // Cache is thrown away on login/logout (resetModules()) - re-fetch then,
-    // same as every other consumer of this module list.
-    const unsubscribe = onModulesChanged(refresh);
+    // Cache is thrown away on login/logout (resetModules()) - forget the old user's answer
+    // and re-fetch then, same as every other consumer of this module list.
+    const offReset = onModulesReset(() => {
+      setResult({ visible: false, pages: [] });
+      setLoading(true);
+    });
+    const offChanged = onModulesChanged(refresh);
     return () => {
       cancelled = true;
-      unsubscribe();
+      offReset();
+      offChanged();
     };
   }, [moduleId]);
 

@@ -16,7 +16,7 @@ jest.mock('../api/client', () => ({
     errorMessage: (e) => String(e)
 }));
 jest.mock('../config/appConfig', () => ({ getConfigSync: () => ({ apiBasePath: '/api' }), getConfig: async () => ({}) }));
-jest.mock('../config/modules', () => ({ getModules: async () => [], onModulesChanged: () => () => {}, getModulesSync: () => [], getModulesStatus: () => ({ unreachable: false }), onModulesStatusChanged: () => () => {} }));
+jest.mock('../config/modules', () => ({ getModules: async () => [], onModulesChanged: () => () => {}, onModulesReset: () => () => {}, getModulesSync: () => [], getModulesStatus: () => ({ unreachable: false }), onModulesStatusChanged: () => () => {} }));
 
 const FILES = [1, 2, 3, 4, 5].map((id) => ({ id, original_name: `img${id}.png`, file_name: `f${id}.png`, file_path: `p/f${id}.png`, file_type: 'image/png', file_category: 'image' }));
 const admin = { user: { id: 1 }, roles: [{ role: 'administrator' }] };

@@ -27,6 +27,7 @@ const { moduleAccessGate, requirePage } = require('./moduleAccessService');
 const { setPublicRoutes, setQueryTokenRoutes } = require('./moduleRegistry');
 const { headOf } = require('./moduleHealth');
 const { normalizeIdentifiedRoutes } = require('./moduleIdentify');
+const { normalizeServiceRoutes } = require('./serviceTokens');
 const restrictions = require('./moduleRestrictions');
 const signOutEvents = require('./signOutEvents');
 
@@ -151,9 +152,11 @@ function loadModules(app, coreApi) {
       const register = require(path.join(moduleDir, manifest.backendEntry));
       // `_background` is core's internal service (takes the caller as a parameter): never handed to a module, which
       // only gets the versions bound to its own id below.
-      const { _background, _upgrade, _projects, _notify, _pages, _identify, ...publicApi } = coreApi;
+      const { _background, _upgrade, _projects, _notify, _pages, _identify, _serviceTokens, ...publicApi } = coreApi;
       // Paths this module may sign in itself (moduleIdentify.js). Read before register(), which registers them.
       const identifiedRoutes = normalizeIdentifiedRoutes(manifest.identifiedRoutes, manifest.id);
+      // Paths another program calls with a service token (serviceTokens.js); nothing else is accepted on them.
+      const serviceRoutes = normalizeServiceRoutes(manifest.serviceRoutes, manifest.id);
       const declaredPages = normalizePages(manifest.pages, manifest.id);
       const { router, moduleId, label } = register({
         ...publicApi,
@@ -202,7 +205,14 @@ function loadModules(app, coreApi) {
         registerIdentifiedRoute: (routePath, options) => {
           if (!_identify) throw new Error('Module-signed routes are not available');
           _identify.register(manifest.id, identifiedRoutes, routePath, options);
-        }
+        },
+        // Service tokens: the manifest's "serviceRoutes" is all a module needs to receive another program's calls
+        // (req.service = { name, tokenId }, no req.user). findServiceUser names an account such a call mentions, only if
+        // it may sign in and use this module. Bound to this module's id and to a request core itself accepted.
+        ...(_serviceTokens ? {
+          serviceTokens: true,
+          findServiceUser: (req, who) => _serviceTokens.findUser(manifest.id, req, who)
+        } : {})
       });
 
       if (moduleId !== manifest.id) {
@@ -236,9 +246,12 @@ function loadModules(app, coreApi) {
       // Per-user/group access (setup_module_access, managed on Setup -> Preferences -> Modules):
       // the gate requires a login and answers 404 to anyone not granted the module (a module with
       // no grants is developer/administrator only). A module needs no code for this.
+      const userGate = moduleAccessGate(moduleId, coreApi.authenticateToken, coreApi.authenticateTokenFromHeaderOrQuery, coreApi._identify ? coreApi._identify.signInFor : null);
+      // A service path comes first: it is answered by the service token alone, never by publicRoutes or a user.
+      if (coreApi._serviceTokens) coreApi._serviceTokens.declare(moduleId, manifest.mountPath, serviceRoutes);
       app.use(
         `${coreApi.apiBasePath}${manifest.mountPath}`,
-        moduleAccessGate(moduleId, coreApi.authenticateToken, coreApi.authenticateTokenFromHeaderOrQuery, coreApi._identify ? coreApi._identify.signInFor : null),
+        coreApi._serviceTokens ? coreApi._serviceTokens.gate(moduleId, userGate) : userGate,
         router
       );
       const unregistered = identifiedRoutes.filter((p) => !(coreApi._identify && coreApi._identify.registeredPaths(moduleId).includes(p)));
@@ -249,6 +262,7 @@ function loadModules(app, coreApi) {
     } catch (err) {
       if (coreApi._upgrade && typeof coreApi._upgrade.unregisterModule === 'function') coreApi._upgrade.unregisterModule(entry.name);   // a skipped module keeps no socket handler
       if (coreApi._identify) coreApi._identify.unregisterModule(entry.name);   // ... and no sign-in of its own
+      if (coreApi._serviceTokens) coreApi._serviceTokens.unregisterModule(entry.name);   // ... and no service routes
       restrictions.unregisterModule(entry.name);   // (it is not listed or mounted at all)
       signOutEvents.unregisterModule(entry.name);
       if (coreApi._projects) coreApi._projects.unregisterModule(entry.name);   // ... and no projects provider

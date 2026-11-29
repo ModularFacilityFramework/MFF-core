@@ -176,6 +176,21 @@ CREATE TABLE IF NOT EXISTS core_page_state (
   CONSTRAINT fk_page_state_user FOREIGN KEY (user_id) REFERENCES setup_users(id) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 
+-- Tokens another program uses to call one module's internal routes (services/serviceTokens.js, install/service-token.js).
+-- Only the token's SHA-256 hash is stored. Times are UTC.
+CREATE TABLE IF NOT EXISTS core_service_tokens (
+  id BIGINT AUTO_INCREMENT PRIMARY KEY,
+  service VARCHAR(64) NOT NULL,
+  module_id VARCHAR(64) NOT NULL,
+  token_hash CHAR(64) NOT NULL,
+  allowed_from VARCHAR(255) NOT NULL DEFAULT 'local',
+  created_at DATETIME NOT NULL,
+  expires_at DATETIME NULL,
+  revoked_at DATETIME NULL,
+  last_used_at DATETIME NULL,
+  UNIQUE KEY uq_service_token_hash (token_hash)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
 CREATE TABLE IF NOT EXISTS setup_page_access (
   id BIGINT AUTO_INCREMENT PRIMARY KEY,
   page_key VARCHAR(100) NOT NULL COMMENT 'Unique identifier for the page (e.g. setup_preferences)',

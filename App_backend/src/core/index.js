@@ -16,6 +16,7 @@ const { createProjectsRouter } = require('./routes/projectsRoutes');
 const { createDocsService } = require('./services/docsService');
 const { createModuleUpgradeService } = require('./services/moduleUpgrade');
 const { createModuleIdentifyService } = require('./services/moduleIdentify');
+const { createServiceTokenService, ensureServiceTokenSchema } = require('./services/serviceTokens');
 const { trustedOrigins, crossSiteRefusal } = require('./services/crossSite');
 const { authenticateToken, authenticateTokenFromHeaderOrQuery, authenticateTokenOptional, checkRole, loadUserFromToken, loadUserById, loadActiveUserById } = require('./middleware/auth');
 const { filterModulesFor, allowedPagesFor, canActFor, anonymousModules, visiblePages } = require('./services/moduleAccessService');
@@ -67,7 +68,17 @@ app.use(cors({ origin: (origin, cb) => {
 app.use(helmet({
     contentSecurityPolicy: false // can be fine-tuned per app pages
 }));
-app.use(express.json({ limit: '1mb' }));
+// Another program's calls to a module's internal routes (services/serviceTokens.js). Their bodies are left unread here:
+// they may be large, and are parsed only after the service token has been checked.
+const serviceTokenService = createServiceTokenService({
+    run: (sql, params) => runSql(sql, params),
+    loadActiveUser: loadActiveUserById,
+    canAccess: (user, moduleId) => require('./services/moduleAccessService').canAccess(user, moduleId),
+    apiBasePath: config.apiBasePath,
+    logger: require('./services/logger').getLogger('service-tokens')
+});
+const jsonBody = express.json({ limit: '1mb' });
+app.use((req, res, next) => (serviceTokenService.isServicePath(req) ? next() : jsonBody(req, res, next)));
 app.use(bigIntSerializer);
 
 // Rate limiting for auth endpoints
@@ -235,6 +246,7 @@ const pagesService = createModulePagesService({
 loadModules(app, {
     _upgrade: upgradeService,
     _identify: identifyService,
+    _serviceTokens: serviceTokenService,
     _projects: projectsService,
     _notify: notifyService,
     _pages: pagesService,
@@ -516,6 +528,13 @@ if (require.main === module) {
             if (r.created) logger.warn(r, 'Created core_app_branding and copied the live branding into it');
         } catch (err) {
             logger.warn({ err: err.message }, 'Could not ensure the branding schema');
+        }
+
+        // Service tokens table (core_service_tokens): create on a deployment that predates it. Never blocks startup.
+        try {
+            await ensureServiceTokenSchema(runSql);
+        } catch (err) {
+            logger.warn({ err: err.message }, 'Could not ensure the service tokens schema');
         }
 
         // Per-user page state table (core_page_state): create on a deployment that predates it. Never blocks startup.

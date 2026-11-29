@@ -130,3 +130,62 @@ describe('registerMenuPage onSelect', () => {
         expect(() => registerMenuPage('x', { key: 'x', label: 'X', path: '/x', component: C, onSelect: 'open' })).toThrow(/onSelect must be a function/);
     });
 });
+
+describe('registerMenuPage underModule', () => {
+    registerMenuPage('zzmx', { key: 'zzmx', label: 'MX', path: '/zzmx', component: C });
+    registerMenuPage('zzeye', { key: 'zzeye', label: 'CrystalEye', path: '/zzeye', component: C, underModule: 'zzmx', pageKey: 'view' });
+    registerMenuPage('zzalpha', { key: 'zzalpha', label: 'Alpha under MX', path: '/zzalpha', component: C, underModule: 'zzmx' });
+    registerMenuPage('zzdeep', { key: 'zzdeep', label: 'Deep', path: '/zzdeep', component: C, underModule: 'zzeye' });
+    registerMenuPage('zzzed', { key: 'zzzed', label: 'Zed', path: '/zzzed', component: C });
+    registerDashboardTab('zzdash', { key: 'zzdash', label: 'Tabbed host', component: C, sidebarEntry: true });
+    registerMenuPage('zzguest', { key: 'zzguest', label: 'Guest', path: '/zzguest', component: C, underModule: 'zzdash' });
+
+    // "label" for a top entry, "> label" for one shown under another
+    const menu = async (ids, url = '/dashboard') => {
+        let view;
+        await act(async () => {
+            view = render(
+                <MemoryRouter initialEntries={[url]}>
+                    <Sidebar userData={{ user: {}, roles: [] }} isDeveloper={false} activeModules={ids.map((m) => (typeof m === 'string' ? { id: m } : m))} availableRoles={[]} allUsers={[]} />
+                </MemoryRouter>
+            );
+        });
+        const out = Array.from(view.container.querySelectorAll('li')).map((li) => `${li.className.includes('navChild') ? '> ' : ''}${li.textContent}`);
+        view.unmount();
+        return out;
+    };
+
+    test('follows the host module\'s entry, indented, alphabetical among its siblings', async () => {
+        expect(await menu(['zzzed', 'zzeye', 'zzmx', 'zzalpha']))
+            .toEqual(['🏠 Dashboard', 'MX', '> Alpha under MX', '> CrystalEye', 'Zed']);
+    });
+    test('without the host entry it is an ordinary entry in alphabetical order', async () => {
+        expect(await menu(['zzzed', 'zzeye', 'zzalpha'])).toEqual(['🏠 Dashboard', 'Alpha under MX', 'CrystalEye', 'Zed']);
+    });
+    test('access is each module\'s own: seeing the host never shows a page the user may not use', async () => {
+        expect(await menu(['zzmx', { id: 'zzeye', pages: [] }])).toEqual(['🏠 Dashboard', 'MX']);
+    });
+    test('a dashboard-tab shortcut can be the host', async () => {
+        expect(await menu(['zzdash', 'zzguest', 'zzzed'])).toEqual(['🏠 Dashboard', 'Tabbed host', '> Guest', 'Zed']);
+    });
+    test('one level only: a page cannot sit under a page that itself sits under another', async () => {
+        expect(await menu(['zzmx', 'zzeye', 'zzdeep'])).toEqual(['🏠 Dashboard', 'Deep', 'MX', '> CrystalEye']);
+    });
+    test('the indented entry opens its own page and only it is highlighted', async () => {
+        await act(async () => {
+            render(
+                <MemoryRouter initialEntries={['/zzmx']}>
+                    <Sidebar userData={{ user: {}, roles: [] }} isDeveloper={false} activeModules={[{ id: 'zzmx' }, { id: 'zzeye' }]} availableRoles={[]} allUsers={[]} />
+                </MemoryRouter>
+            );
+        });
+        expect(blue()).toEqual(['MX']);
+        await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'CrystalEye' })); });
+        expect(blue()).toEqual(['CrystalEye']);
+    });
+    test('anything but a module id is refused at registration', () => {
+        for (const bad of ['', 5, null]) {
+            expect(() => registerMenuPage('x', { key: 'x2', label: 'X', path: '/x2', component: C, underModule: bad })).toThrow(/underModule/);
+        }
+    });
+});

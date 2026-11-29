@@ -7,6 +7,13 @@
   gap: 4px;
 }
 
+/* A page that sits under another module's entry (registerMenuPage underModule). */
+.navChild {
+  margin-left: 8px;
+  padding-left: 5px;
+  border-left: 2px solid #adb5bd;
+}
+
 .navButton {
   display: block;
   width: 100%;

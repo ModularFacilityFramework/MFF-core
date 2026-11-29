@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { useNavigate, useLocation } from 'react-router-dom';
 import api, { buildFileUrl } from '../api/client';
-import { getMenuPages, getDashboardTabs, isPageAllowed, sortByLabel } from '../moduleSlots';
+import { getMenuPages, getDashboardTabs, isPageAllowed, sortByLabel, nestMenuEntries } from '../moduleSlots';
 import { nsKey } from '../config/storageKeys';
 import { userOptionLabel, sortUsersByName } from '../userOptions';
 import { useActiveDashboardTab, effectiveDashboardTab, isNavEntryActive } from '../dashboardTabState';
@@ -87,13 +87,14 @@ function Sidebar({ userData, isDeveloper, activeModules, viewAsRole, setViewAsRo
 
     const navEntries = [
         { key: 'dashboard', label: '🏠 Dashboard', path: '/dashboard', to: '/dashboard' },
-        // Everything after the fixed Dashboard entry is alphabetical by displayed label.
-        ...sortByLabel([
+        // Everything after the fixed Dashboard entry is alphabetical by displayed label; a page registered with
+        // underModule follows that module's entry instead.
+        ...nestMenuEntries(sortByLabel([
             ...dashboardTabShortcuts.map(tab => ({
-                key: `dashboard-tab-${tab.key}`, tabKey: tab.key, label: tab.label, path: '/dashboard', to: `/dashboard?tab=${encodeURIComponent(tab.key)}`
+                key: `dashboard-tab-${tab.key}`, tabKey: tab.key, label: tab.label, path: '/dashboard', to: `/dashboard?tab=${encodeURIComponent(tab.key)}`, moduleId: tab.moduleId
             })),
-            ...menuPages.map(page => ({ key: page.key, label: page.label, path: page.path, to: page.path, moduleId: page.moduleId, onSelect: page.onSelect })),
-        ]),
+            ...menuPages.map(page => ({ key: page.key, label: page.label, path: page.path, to: page.path, moduleId: page.moduleId, onSelect: page.onSelect, underModule: page.underModule })),
+        ])),
     ];
 
     // Only the entry that is really open is blue: a dashboard-tab shortcut is active only while its own tab is
@@ -152,7 +153,7 @@ function Sidebar({ userData, isDeveloper, activeModules, viewAsRole, setViewAsRo
                 {navEntries.map(entry => {
                     const active = isNavEntryActive(entry, location.pathname, shownTabKey, shortcutTabKeys);
                     return (
-                        <li key={entry.key}>
+                        <li key={entry.key} className={entry.child ? styles.navChild : undefined}>
                             <button
                                 type="button"
                                 onClick={() => { runOnSelect(entry); navigate(entry.to); }}

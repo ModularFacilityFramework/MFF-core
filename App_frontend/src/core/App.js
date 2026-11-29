@@ -55,6 +55,8 @@ loadModules({
     registerDashboardTab, registerMenuPage,
     // true: registerMenuPage calls a page's onSelect on a menu click (an older core ignores onSelect without saying so)
     menuPageOnSelect: true,
+    // true: registerMenuPage honours underModule (an older core ignores it and lists the page as an ordinary entry)
+    menuUnderModule: true,
     // Projects: the owner module (Science) registers its provider; every project module shows them through the shared
     // ProjectTabs (the layer at the top of its page) with ProjectTask around what needs a project; ProjectPicker is
     // for dialogs. useProjectStatus() says whether the person has a project. See components/ProjectTabs.js and

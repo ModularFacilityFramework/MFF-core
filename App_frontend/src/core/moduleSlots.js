@@ -78,16 +78,34 @@ const menuPages = [];
 // `onSelect` is optional: Sidebar.js calls it (no arguments) inside the click on this page's menu button, before
 // navigating - so window.open() in it still counts as the user's own action - on every click, also when the page is
 // already open. Only a click calls it: not a reload, a typed address or back/forward. If it fails, the page still opens.
-export function registerMenuPage(moduleId, { key, label, path, component, fullscreen, pageKey, onSelect }) {
+// `underModule` is optional: the id of another module whose menu entry this page's button sits under, indented. Only
+// the menu changes - no dependency, no access rule. See nestMenuEntries().
+export function registerMenuPage(moduleId, { key, label, path, component, fullscreen, pageKey, onSelect, underModule }) {
   if (!moduleId || !key || !label || !path || !component) {
     throw new Error('registerMenuPage requires moduleId, key, label, path, and component');
   }
   if (onSelect !== undefined && typeof onSelect !== 'function') {
     throw new Error('registerMenuPage onSelect must be a function if provided');
   }
-  menuPages.push({ moduleId, key, label, path, component, fullscreen: !!fullscreen, pageKey, onSelect });
+  if (underModule !== undefined && (typeof underModule !== 'string' || !underModule)) {
+    throw new Error('registerMenuPage underModule must be a module id if provided');
+  }
+  menuPages.push({ moduleId, key, label, path, component, fullscreen: !!fullscreen, pageKey, onSelect, underModule });
 }
 
 export function getMenuPages() {
   return menuPages;
+}
+
+// The sidebar's order: `entries` are the buttons this user sees, already sorted. One with `underModule` follows that
+// module's (first) button, marked `child`. When the user sees no such button - module not installed, no access, or no
+// menu entry of its own - it stays where the sort put it, as an ordinary entry. One level only: a button that asks to
+// sit under another module never has others under it.
+export function nestMenuEntries(entries) {
+  const hosts = entries.filter((e) => !e.underModule);
+  const hostOf = (e) => (e.underModule && e.underModule !== e.moduleId ? hosts.find((h) => h.moduleId === e.underModule) : undefined);
+  return entries.filter((e) => !hostOf(e)).flatMap((top) => [
+    top,
+    ...entries.filter((e) => hostOf(e) === top).map((e) => ({ ...e, child: true }))
+  ]);
 }

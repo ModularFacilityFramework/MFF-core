@@ -10,6 +10,12 @@ The format is based on Keep a Changelog, and this project adheres to Semantic Ve
 - **Two sign-ins by one user within the same second got the same refresh token** (core v0.1.235), so ending one (sign out, or renewal) could end the other or hide that it had run out. Every refresh token now has its own ID. Existing sign-ins keep working.
 
 ### Added
+- **coreApi change (additive, frontend): `registerMenuPage(id, { ..., underModule: 'mx' })` puts a module's menu entry under another module's** (core v0.1.239). First use: CrystalEye under MX.
+  - The entry is listed indented, directly below the other module's entry in the left sidebar (below its first one, if it has several). Several entries under the same module are in alphabetical order.
+  - It stays an **ordinary entry** in its usual alphabetical place when the other module is not installed, the user has no access to it, or it has no left-menu entry (neither a menu page nor a `sidebarEntry` dashboard tab). So no `requires` is needed, and nobody loses the page.
+  - It changes **only the menu**: access, address, route and page are the module's own, as before. Access to one module gives nothing on the other.
+  - One level only: an entry cannot go under an entry that is itself placed with `underModule`; it is then an ordinary entry. Naming your own module does nothing. The group does not collapse.
+  - Anything but a non-empty string makes `registerMenuPage` throw. Detect it with `coreApi.menuUnderModule === true`. An older core accepts `underModule` and lists an ordinary entry.
 - **coreApi change (additive): service tokens, so another program can call one module's internal routes** (core v0.1.238). First use: Nucleo calling the `ai` module.
   - A module lists the paths in its manifest: `"serviceRoutes": [{ "path": "/internal", "service": "nucleo", "maxBodyMb": 40 }]`. The path is relative to `mountPath`, fixed segments only, and covers everything under it, all methods. `maxBodyMb` is 1 to 100, default 1. There is nothing to register.
   - On those paths **only** a service token for that service and module is accepted (`Authorization: Bearer`). A user's token is refused there, also an administrator's, and a service path wins over `publicRoutes` and `identifiedRoutes`. The token opens no other route. There is no user, so module grants and `registerAccessRestriction` are not applied to the call.

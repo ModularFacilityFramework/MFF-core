@@ -63,10 +63,17 @@ app.set('trust proxy', 1);
 
 // Apply middleware
 const allowedOrigins = (process.env.CORS_ORIGINS || '').split(',').map(s => s.trim()).filter(Boolean);
-app.use(cors({ origin: (origin, cb) => {
-    if (!origin || allowedOrigins.length === 0 || allowedOrigins.includes(origin)) return cb(null, true);
-    return cb(new Error('Not allowed by CORS'));
-}}));
+app.use(cors((req, done) => {
+    const { origin } = req.headers;
+    if (!origin || allowedOrigins.length === 0 || allowedOrigins.includes(origin)) return done(null, { origin: true });
+    // A sandboxed page (a module's report, say) sends "Origin: null" on its own scripts and fetches. A read of a
+    // module's public route needs no sign-in, so it goes through; core adds no CORS header, so the module decides
+    // who may read the answer. Everything else from an unlisted origin is still refused.
+    if (origin === 'null' && require('./services/moduleAccessService').isPublicModuleRead(req, config.apiBasePath, getModules())) {
+        return done(null, { origin: false });
+    }
+    return done(new Error('Not allowed by CORS'));
+}));
 app.use(helmet({
     contentSecurityPolicy: false // can be fine-tuned per app pages
 }));

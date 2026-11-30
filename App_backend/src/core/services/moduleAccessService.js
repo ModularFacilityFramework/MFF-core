@@ -47,6 +47,17 @@ function routeListed(routes, req) {
     });
 }
 
+// The same for the app as a whole, before any module router: is this a read of some mounted module's public route?
+// (index.js asks this for CORS.) Here req.path is the whole path.
+function isPublicModuleRead(req, apiBasePath, modules) {
+    return modules.some((m) => {
+        if (!m.mountPath) return false;
+        const mount = `${apiBasePath}${m.mountPath}`;
+        return req.path.startsWith(`${mount}/`)
+            && routeListed(require('./moduleRegistry').getPublicRoutes(m.id), { method: req.method, path: req.path.slice(mount.length), url: req.url });
+    });
+}
+
 function createModuleAccessService(deps = {}) {
     const now = deps.now || (() => Date.now());
     const run = deps.query || (async (sql, params) => {
@@ -595,4 +606,4 @@ function createModuleAccessService(deps = {}) {
     };
 }
 
-module.exports = { createModuleAccessService, ...createModuleAccessService() };
+module.exports = { createModuleAccessService, isPublicModuleRead, ...createModuleAccessService() };

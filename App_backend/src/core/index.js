@@ -20,6 +20,7 @@ const { createServiceTokenService, ensureServiceTokenSchema } = require('./servi
 const { createNucleoService, ensureNucleoSchema } = require('./services/nucleoService');
 const { createServerFolders } = require('./services/serverFoldersService');
 const { trustedOrigins, crossSiteRefusal } = require('./services/crossSite');
+const { readAppsSettings, appsCrossSiteRefusal, createAppsListener } = require('./services/appsOrigin');
 const { authenticateToken, authenticateTokenFromHeaderOrQuery, authenticateTokenOptional, checkRole, loadUserFromToken, loadUserById, loadActiveUserById } = require('./middleware/auth');
 const { filterModulesFor, allowedPagesFor, canActFor, anonymousModules, visiblePages } = require('./services/moduleAccessService');
 const pool = require('./config/database');
@@ -207,7 +208,19 @@ app.use(`${config.apiBasePath}/predetermined-testers`, predeterminedTestersRoute
 // back as { active: false, reason }, same convention as callModule). Access is
 // per-individual-user (setup_users.workspace_storage_enabled, toggled in Users
 // & Groups admin management), not role-based.
-// One 'upgrade' listener for the whole server (attached where app.listen() is called below): core authenticates and
+// The apps origin (services/appsOrigin.js): a second port for module paths flagged "origin": "apps", so that a proxied
+// application never runs on MFF's own origin. null unless both settings are in .env; a bad pair stops the start here.
+const appsSettings = readAppsSettings({
+    appsOrigin: process.env.APPS_ORIGIN, appsPort: process.env.APPS_BACKEND_PORT, backendPort: config.port,
+    frontendUrl: config.frontendUrl, corsOrigins: process.env.CORS_ORIGINS
+});
+const appsListener = appsSettings ? createAppsListener(appsSettings, {
+    before: [requestLogger(), bigIntSerializer],
+    onError: (err) => require('./services/logger').logger.error({ err }, 'Unhandled error on the apps origin')
+}) : null;
+app.appsListener = appsListener;
+
+// One 'upgrade' listener per server (attached where listen() is called below): core authenticates and
 // checks module access before a module's WebSocket handler gets the socket. See services/moduleUpgrade.js.
 const moduleAccess = require('./services/moduleAccessService');
 // A module's own sign-in (a cookie or ticket it checks itself), over HTTP and WebSocket: only for this app's own pages.
@@ -215,6 +228,7 @@ const ownOrigins = trustedOrigins({ frontendUrl: config.frontendUrl, corsOrigins
 const identifyService = createModuleIdentifyService({
     loadActiveUser: loadActiveUserById,
     trusted: ownOrigins,
+    appsOrigin: appsSettings && appsSettings.origin,
     logger: require('./services/logger').getLogger('module-sign-in')
 });
 const upgradeService = createModuleUpgradeService({
@@ -224,6 +238,11 @@ const upgradeService = createModuleUpgradeService({
     loadUserById: loadActiveUserById,
     // a browser always sends Origin on a WebSocket; a client that is not a browser sends none and has no victim's cookie
     refuseCrossSite: (req) => crossSiteRefusal(req, ownOrigins, { safe: true }),
+    isAppsOnly: identifyService.isAppsOnly,
+    apps: appsSettings && {
+        allows: identifyService.allowsOnApps,
+        refuseCrossSite: (req) => appsCrossSiteRefusal(req, appsSettings.origin, { safe: true })
+    },
     canAccess: moduleAccess.canAccess,
     canAccessPage: moduleAccess.canAccessPage,
     logger: require('./services/logger').logger
@@ -255,6 +274,10 @@ const pagesService = createModulePagesService({
 loadModules(app, {
     _upgrade: upgradeService,
     _identify: identifyService,
+    _apps: appsListener,
+    // The public address of the apps origin ("http(s)://host[:port]"), or null when this deployment has none. A module
+    // with "origin": "apps" routes builds their URL from it, and keeps that feature off when it is not a string.
+    appsOrigin: appsSettings ? appsSettings.origin : null,
     _serviceTokens: serviceTokenService,
     // Jobs on Nucleo (services/nucleoService.js; NUCLEO_* in App_backend/.env). A module gets coreApi.nucleo, bound to
     // its own id, never the address or the token.
@@ -605,6 +628,19 @@ if (require.main === module) {
             if (recovered) logger.info({ action: recovered.action, moduleId: recovered.moduleId, status: recovered.status }, 'Module job state recovered');
         } catch (err) {
             logger.warn({ err: err.message }, 'Could not recover module job state');
+        }
+
+        // The apps port first, on 127.0.0.1 only: modules have already been told its address, so without it the backend
+        // does not start.
+        if (appsListener) {
+            try {
+                upgradeService.attachApps(await appsListener.listen());
+                logger.info({ port: appsListener.port, host: appsListener.host, origin: appsListener.origin }, 'Apps origin listening');
+            } catch (err) {
+                logger.fatal({ err, port: appsListener.port }, 'Could not listen on APPS_BACKEND_PORT. Refusing to start.');
+                process.exit(1);
+                return;
+            }
         }
 
         const server = app.listen(PORT, () => {

@@ -7,7 +7,10 @@
 //   2. asks identify(req, { params }) which user it is;
 //   3. loads that user and refuses an account that can no longer sign in;
 // and then the module gate (moduleAccessService.js) runs the same module access check as for any other request.
+// A path listed as { "path": ..., "origin": "apps" } exists on the apps origin ONLY (services/appsOrigin.js, which also
+// gives that port its own cross-site rule): on the app's own port it is 404, whether or not an apps origin is set up.
 const { crossSiteRefusal } = require('./crossSite');
+const { appsCrossSiteRefusal } = require('./appsOrigin');
 
 // "/proxy", "/sessions/:id/proxy": fixed segments and ":name" segments. Everything under the path is covered, so no "*".
 const ROUTE = /^(?:\/(?:[A-Za-z0-9._~-]+|:[A-Za-z_][A-Za-z0-9_]*))+$/;
@@ -28,13 +31,21 @@ function normalizeIdentifiedRoutes(list, moduleId) {
     const out = [];
     for (const entry of list) {
         const path = entry && typeof entry.path === 'string' ? trimSlash(entry.path) : null;
-        if (!path || entry.method !== undefined || !isPlainRoute(path)) {
-            console.warn(`Module '${moduleId}': dropped an invalid "identifiedRoutes" entry ({ "path" } only, all methods and sub-paths, at least one fixed segment, no "*") - ${JSON.stringify(entry)}`);
+        // An unknown "origin" drops the whole entry: a misspelt "apps" must never leave the path on the app's own origin.
+        if (!path || entry.method !== undefined || (entry.origin !== undefined && entry.origin !== 'apps') || !isPlainRoute(path)) {
+            console.warn(`Module '${moduleId}': dropped an invalid "identifiedRoutes" entry ({ "path" } and optionally "origin": "apps", all methods and sub-paths, at least one fixed segment, no "*") - ${JSON.stringify(entry)}`);
             continue;
         }
         if (!out.includes(path)) out.push(path);
     }
     return out;
+}
+
+// The accepted paths (`declared`) that any manifest entry flags "origin": "apps". Listed twice, the flag wins.
+function normalizeAppsRoutes(list, declared) {
+    if (!Array.isArray(list)) return [];
+    const flagged = new Set(list.filter((e) => e && e.origin === 'apps' && typeof e.path === 'string').map((e) => trimSlash(e.path)));
+    return declared.filter((p) => flagged.has(p));
 }
 
 function compile(path) {
@@ -45,6 +56,9 @@ function compile(path) {
     }).join('/');
     return { names, pattern: new RegExp(`^/${source}(?=/|$)`) };       // case-sensitive: any other spelling needs core's token
 }
+
+// Each segment decoded where it can be, for the question "could this be read as an apps path?".
+const decodedPath = (path) => String(path).split('/').map((s) => { try { return decodeURIComponent(s); } catch (_) { return s; } }).join('/');
 
 // A browser never sends "." or ".." segments (it resolves them first). Refused here, encoded or not, so that a request
 // let in for one listed path can never be turned into another path further in (a router, or the proxied server).
@@ -67,8 +81,35 @@ function isUnsafePath(url) {
     return path.includes('#') || hasDotSegment(path);
 }
 
-function createModuleIdentifyService({ loadActiveUser, trusted = new Set(), logger = console, timeoutMs = IDENTIFY_TIMEOUT_MS }) {
+function createModuleIdentifyService({ loadActiveUser, trusted = new Set(), appsOrigin = null, logger = console, timeoutMs = IDENTIFY_TIMEOUT_MS }) {
     const routes = new Map();     // moduleId -> [{ path, names, pattern, identify, page }], most specific first
+    const apps = new Map();       // moduleId -> [{ path, broad }], the manifest's "origin": "apps" paths
+
+    // Called by moduleLoader.js before the module's register(): the manifest alone decides, registered or not.
+    function declareApps(moduleId, paths) {
+        apps.set(moduleId, (paths || []).map((path) => ({ path, broad: new RegExp(compile(path).pattern.source, 'i') })));
+    }
+
+    // Must the app's own port answer 404 for this path (relative to the module's mount)? Read more widely than the
+    // sign-in itself matches - any letter case, encoded or not - because a module's router or proxy may read it so.
+    function isAppsOnly(moduleId, path) {
+        const list = apps.get(moduleId) || [];
+        if (!list.length) return false;
+        const decoded = decodedPath(path);
+        return list.some((a) => a.broad.test(path) || a.broad.test(decoded));
+    }
+
+    const entryFor = (moduleId, path) => {
+        for (const entry of routes.get(moduleId) || []) {
+            const match = entry.pattern.exec(path);
+            if (match) return { entry, match, apps: (apps.get(moduleId) || []).some((a) => a.path === entry.path) };
+        }
+        return null;
+    };
+
+    // May the apps port serve this path? Only when the most specific registered sign-in for it, matched exactly, is
+    // one the manifest flags "origin": "apps".
+    const allowsOnApps = (moduleId, path) => !!(entryFor(moduleId, path) || {}).apps;
 
     // Called through moduleLoader.js, bound to the calling module's id; `declared` is that module's manifest list.
     function register(moduleId, declared, path, options = {}) {
@@ -85,7 +126,7 @@ function createModuleIdentifyService({ loadActiveUser, trusted = new Set(), logg
         routes.set(moduleId, list);
     }
 
-    function unregisterModule(moduleId) { routes.delete(moduleId); }
+    function unregisterModule(moduleId) { routes.delete(moduleId); apps.delete(moduleId); }
     const registeredPaths = (moduleId) => (routes.get(moduleId) || []).map((r) => r.path);
 
     async function askModule(entry, req, params) {
@@ -105,9 +146,14 @@ function createModuleIdentifyService({ loadActiveUser, trusted = new Set(), logg
             const refuse = (status, error) => res.status(status).json({ error });
             if (isUnsafePath(req.url)) return refuse(400, 'Bad request path');
             // Before identify(): a refused request must not use up a one-time ticket or do anything else.
-            const crossSite = crossSiteRefusal(req, trusted);
+            const onApps = req.mffListener === 'apps';     // set by the apps port's own app, never from a header
+            const crossSite = onApps
+                ? (appsOrigin ? appsCrossSiteRefusal(req, appsOrigin) : 'there is no apps origin')
+                : crossSiteRefusal(req, trusted);
             if (crossSite) {
-                logger.warn({ module: moduleId, route: entry.path, method: req.method, reason: crossSite, origin: req.headers.origin }, 'cross-site request to a module-signed route refused (this app\'s own address belongs in FRONTEND_URL or CORS_ORIGINS)');
+                logger.warn({ module: moduleId, route: entry.path, method: req.method, reason: crossSite, origin: req.headers.origin }, onApps
+                    ? 'cross-site request refused on the apps origin (only its own pages, and the app opening it in a window or frame)'
+                    : 'cross-site request to a module-signed route refused (this app\'s own address belongs in FRONTEND_URL or CORS_ORIGINS)');
                 return refuse(403, 'Cross-site request refused');
             }
             let who;
@@ -138,14 +184,11 @@ function createModuleIdentifyService({ loadActiveUser, trusted = new Set(), logg
 
     // For the module gate: this request's own sign-in, or null when the path is not one the module signs in itself.
     function signInFor(moduleId, req) {
-        for (const entry of routes.get(moduleId) || []) {
-            const match = entry.pattern.exec(req.path);
-            if (match) return { page: entry.page, authenticate: middleware(moduleId, entry, match) };
-        }
-        return null;
+        const found = entryFor(moduleId, req.path);
+        return found ? { page: found.entry.page, authenticate: middleware(moduleId, found.entry, found.match) } : null;
     }
 
-    return { register, unregisterModule, registeredPaths, signInFor };
+    return { register, unregisterModule, registeredPaths, signInFor, declareApps, isAppsOnly, allowsOnApps };
 }
 
-module.exports = { createModuleIdentifyService, normalizeIdentifiedRoutes, hasDotSegment, isUnsafePath };
+module.exports = { createModuleIdentifyService, normalizeIdentifiedRoutes, normalizeAppsRoutes, hasDotSegment, isUnsafePath };

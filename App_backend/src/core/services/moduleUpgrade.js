@@ -17,6 +17,8 @@
 // token: the module proves who it is with its own credential, core loads that user and still runs 3 and 4. Because that
 // credential is usually a cookie, an upgrade from another site's page is refused before identify() is asked
 // (crossSite.js), and the account must still be one that can sign in.
+// The apps origin (appsOrigin.js) has its own port, attached with attachApps(): there only a handler with { identify }
+// on an "origin": "apps" path exists, under that port's cross-site rule. On the app's own port those paths are 404.
 const { parse } = require('url');
 const { isUnsafePath } = require('./moduleIdentify');
 
@@ -47,7 +49,7 @@ function splitToken(rawUrl) {
   return { pathname: parsed.pathname || '/', url: (parsed.pathname || '/') + search, query, token: Array.isArray(token) ? token[0] : token };
 }
 
-function createModuleUpgradeService({ apiBasePath, getModules, loadUser, loadUserById, canAccess, canAccessPage, refuseCrossSite = null, logger = console }) {
+function createModuleUpgradeService({ apiBasePath, getModules, loadUser, loadUserById, canAccess, canAccessPage, refuseCrossSite = null, isAppsOnly = () => false, apps = null, logger = console }) {
   const handlers = new Map(); // moduleId -> [{ path, handler, page }]
 
   // Called through moduleLoader.js, bound to the calling module's id. `allowed` is the manifest flag.
@@ -89,13 +91,17 @@ function createModuleUpgradeService({ apiBasePath, getModules, loadUser, loadUse
     return match ? { moduleId: best.module.id, rest, entry: match } : null;
   }
 
-  async function handleUpgrade(req, socket, head) {
+  async function handleUpgrade(req, socket, head, { onApps = false } = {}) {
     socket.on('error', () => { /* a client that vanishes mid-handshake must never crash the process */ });
     try {
       if (String(req.headers.upgrade || '').toLowerCase() !== 'websocket') return refuse(socket, 400, 'Bad Request');
       const { pathname, url, query, token } = splitToken(req.url);
       const target = resolve(pathname);
       if (!target) return refuse(socket, 404, 'Not Found');   // no module / no handler registered: nothing to talk to
+      const here = onApps
+        ? !!apps && !!target.entry.identify && apps.allows(target.moduleId, target.rest)
+        : !isAppsOnly(target.moduleId, target.rest);
+      if (!here) return refuse(socket, 404, 'Not Found');
       if (isUnsafePath(req.url)) return refuse(socket, 400, 'Bad Request');   // as received: before parse() rewrites it
 
       let user;
@@ -104,9 +110,12 @@ function createModuleUpgradeService({ apiBasePath, getModules, loadUser, loadUse
         // callers that cannot send the app access token - e.g. a third-party client that owns the `token` parameter.
         // The URL is left exactly as received. Core still loads the real identity itself and runs the module/page
         // access checks below, so a revoked user is refused at every (re)connect whatever the module's credential says.
-        const crossSite = refuseCrossSite ? refuseCrossSite(req) : null;
+        const rule = onApps ? apps.refuseCrossSite : refuseCrossSite;
+        const crossSite = rule ? rule(req) : null;
         if (crossSite) {
-          if (logger.warn) logger.warn({ module: target.moduleId, reason: crossSite, origin: req.headers.origin }, 'cross-site WebSocket refused (this app\'s own address belongs in FRONTEND_URL or CORS_ORIGINS)');
+          if (logger.warn) logger.warn({ module: target.moduleId, reason: crossSite, origin: req.headers.origin }, onApps
+            ? 'cross-site WebSocket refused on the apps origin (only its own pages)'
+            : 'cross-site WebSocket refused (this app\'s own address belongs in FRONTEND_URL or CORS_ORIGINS)');
           return refuse(socket, 403, 'Forbidden');
         }
         let who = null;
@@ -145,10 +154,11 @@ function createModuleUpgradeService({ apiBasePath, getModules, loadUser, loadUse
     }
   }
 
-  // Attach to the http.Server returned by app.listen().
-  function attach(server) { server.on('upgrade', handleUpgrade); }
+  // Attach to the http.Server returned by app.listen(), and to the apps port's server.
+  function attach(server) { server.on('upgrade', (req, socket, head) => handleUpgrade(req, socket, head)); }
+  function attachApps(server) { server.on('upgrade', (req, socket, head) => handleUpgrade(req, socket, head, { onApps: true })); }
 
-  return { register, unregisterModule, handleUpgrade, attach, resolve };
+  return { register, unregisterModule, handleUpgrade, attach, attachApps, resolve };
 }
 
 module.exports = { createModuleUpgradeService, normalizeHandlerPath, splitToken };

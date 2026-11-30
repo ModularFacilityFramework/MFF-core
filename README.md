@@ -354,6 +354,46 @@ sudo apache2ctl configtest
 sudo systemctl reload apache2
 ```
 
+### Optional: a second address for proxied applications (apps origin)
+
+Some modules show another program's own web interface through a proxy. Such pages, and anything its jobs write, must not run on MFF's address, where the browser keeps the sign-in. Core serves them on a **second address** with its own backend port. Skip this and nothing else changes; the module features that need it stay off.
+
+1. In `App_backend/.env` set both lines (the example values suit `https://lab.example.org`):
+   - `APPS_ORIGIN=https://lab.example.org:8443`: the public address. Use the same host name with another port (or a sibling host name); a different domain does not work. It must be HTTPS if MFF is HTTPS, and each MFF deployment on a host needs its own.
+   - `APPS_BACKEND_PORT=5001`: a free port, different from `BACKEND_PORT`. The backend listens on it on `127.0.0.1` only.
+
+   `FRONTEND_URL` / `CORS_ORIGINS` must name every address people open MFF at: only those pages may show the second address in a frame.
+2. Add a virtual host for the new port. It forwards the API path **to the second port** and serves nothing else. Do not set `Content-Security-Policy` or `X-Frame-Options` here (nor in a server-wide `Header set`): core sends its own.
+
+```apache
+Listen 8443
+<VirtualHost *:8443>
+    ServerName lab.example.org
+    SSLEngine on
+    SSLCertificateFile    /etc/letsencrypt/live/lab.example.org/fullchain.pem
+    SSLCertificateKeyFile /etc/letsencrypt/live/lab.example.org/privkey.pem
+    # API_BASE_PATH on both sides, APPS_BACKEND_PORT (not BACKEND_PORT)
+    ProxyPass        /api http://127.0.0.1:5001/api upgrade=websocket
+    ProxyPassReverse /api http://127.0.0.1:5001/api
+</VirtualHost>
+```
+
+3. In **MFF's own** virtual host, add this line inside the `<Directory .../App_frontend/build>` block, so that no other page, a proxied application included, can show MFF inside a frame (`sudo a2enmod headers` first):
+
+```apache
+    Header always set Content-Security-Policy "frame-ancestors 'self'"
+```
+
+4. Open the new port in the firewall, then restart the backend and reload Apache. The backend log says `Apps origin listening`.
+
+```bash
+curl -sI https://lab.example.org:8443/api/health   # 404, with Content-Security-Policy: frame-ancestors ...; no X-Frame-Options
+```
+
+A `200` there means the new virtual host points at `BACKEND_PORT` instead of `APPS_BACKEND_PORT`. The installer (`scripts/install.sh`) does not write these rules; it keeps the two `.env` lines when run again.
+
+Limits: cookies are shared between ports, so a proxied page can read the host name's script-readable cookies and set cookies for the whole host name. Any page on the same site (for example another host under the same university domain) can make a signed-in user's browser send a plain page request to the second address, so a proxied application must not change anything on such a request. Over plain HTTP browsers send no `Sec-Fetch` headers, and this protection is weaker.
+
 **SSL**: this assumes a certificate is already configured for your domain (e.g. via `certbot`/Let's Encrypt). Testing locally without a real domain? Skip SSL for the initial functional test — use a plain `<VirtualHost *:80>` block with the same `ProxyPass`/`Alias` rules, confirm everything works over HTTP first, then add SSL before exposing it beyond localhost.
 
 ### Verifying it works

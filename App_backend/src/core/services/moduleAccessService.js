@@ -439,12 +439,14 @@ function createModuleAccessService(deps = {}) {
     // route the module listed in "queryTokenRoutes" may it be the access token in ?token= instead (<img>/<a> URLs).
     // Who may use the module is checked the same way however the token arrived. `ownSignIn` (moduleIdentify.js) answers
     // for the paths a module signs in itself ("identifiedRoutes"): there its sign-in replaces core's token, and the
-    // access check below is, again, the same.
-    function moduleAccessGate(moduleId, authenticate, authenticateHeaderOrQuery, ownSignIn) {
+    // access check below is, again, the same. { ownSignInOnly: true } is the apps origin (appsOrigin.js): there the
+    // module's own sign-in is the only way in - no public route, no token in a URL, no core token.
+    function moduleAccessGate(moduleId, authenticate, authenticateHeaderOrQuery, ownSignIn, { ownSignInOnly = false } = {}) {
         const loginFor = (req) => (authenticateHeaderOrQuery && routeListed(getQueryTokenRoutes(moduleId), req) ? authenticateHeaderOrQuery : authenticate);
         return (req, res, next) => {
-            if (routeListed(getPublicRoutes(moduleId), req)) return next();
+            if (!ownSignInOnly && routeListed(getPublicRoutes(moduleId), req)) return next();
             const own = ownSignIn ? ownSignIn(moduleId, req) : null;
+            if (ownSignInOnly && !own) return res.status(404).json({ error: 'Not found' });
             return (own ? own.authenticate : loginFor(req))(req, res, async () => {
             try {
                 // On behalf of a user by a module that DECLARES this one in "requires" (signed by core, see

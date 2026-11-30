@@ -26,7 +26,7 @@ const { getModuleConfig } = require('./moduleConfigService');
 const { moduleAccessGate, requirePage } = require('./moduleAccessService');
 const { setPublicRoutes, setQueryTokenRoutes } = require('./moduleRegistry');
 const { headOf } = require('./moduleHealth');
-const { normalizeIdentifiedRoutes } = require('./moduleIdentify');
+const { normalizeIdentifiedRoutes, normalizeAppsRoutes } = require('./moduleIdentify');
 const { normalizeServiceRoutes } = require('./serviceTokens');
 const { normalizeNucleoTasks, normalizeNucleoQuick } = require('./nucleoService');
 const restrictions = require('./moduleRestrictions');
@@ -100,8 +100,9 @@ function modulesDir() {
 const loadState = new Map();
 const getLoadState = (id) => loadState.get(id) || null;
 
-function loadModules(app, coreApi) {
-  const coreDir = modulesDir();
+// `dir` is for tests only: a folder of fixture modules in place of App_frontend/src/core.
+function loadModules(app, coreApi, { dir } = {}) {
+  const coreDir = dir || modulesDir();
   if (!fs.existsSync(coreDir)) return; // App_frontend not present - nothing to load
 
   const entries = fs.readdirSync(coreDir, { withFileTypes: true });
@@ -153,9 +154,14 @@ function loadModules(app, coreApi) {
       const register = require(path.join(moduleDir, manifest.backendEntry));
       // `_background` is core's internal service (takes the caller as a parameter): never handed to a module, which
       // only gets the versions bound to its own id below.
-      const { _background, _upgrade, _projects, _notify, _pages, _identify, _serviceTokens, _nucleo, _serverFolders, ...publicApi } = coreApi;
+      const { _background, _upgrade, _projects, _notify, _pages, _identify, _serviceTokens, _nucleo, _serverFolders, _apps, ...publicApi } = coreApi;
       // Paths this module may sign in itself (moduleIdentify.js). Read before register(), which registers them.
       const identifiedRoutes = normalizeIdentifiedRoutes(manifest.identifiedRoutes, manifest.id);
+      // Those of them flagged "origin": "apps" are served on the apps origin only (appsOrigin.js).
+      const appsRoutes = normalizeAppsRoutes(manifest.identifiedRoutes, identifiedRoutes);
+      // Without the service that knows them, they could not be kept off the app's own port: the module is not loaded.
+      if (appsRoutes.length && !_identify) throw new Error('"origin": "apps" routes need module-signed routes, which are not available');
+      if (_identify) _identify.declareApps(manifest.id, appsRoutes);
       // Paths another program calls with a service token (serviceTokens.js); nothing else is accepted on them.
       const serviceRoutes = normalizeServiceRoutes(manifest.serviceRoutes, manifest.id);
       const declaredPages = normalizePages(manifest.pages, manifest.id);
@@ -260,11 +266,30 @@ function loadModules(app, coreApi) {
       const userGate = moduleAccessGate(moduleId, coreApi.authenticateToken, coreApi.authenticateTokenFromHeaderOrQuery, coreApi._identify ? coreApi._identify.signInFor : null);
       // A service path comes first: it is answered by the service token alone, never by publicRoutes or a user.
       if (coreApi._serviceTokens) coreApi._serviceTokens.declare(moduleId, manifest.mountPath, serviceRoutes);
+      const prefix = `${coreApi.apiBasePath}${manifest.mountPath}`;
+      // First of all on the app's own port: an apps path does not exist here, whatever else lists it (a public route, a
+      // service route, core's own token).
+      const notHere = (req, res, next) => (coreApi._identify && coreApi._identify.isAppsOnly(moduleId, req.path)
+        ? res.status(404).json({ error: 'Not found' })
+        : next());
       app.use(
-        `${coreApi.apiBasePath}${manifest.mountPath}`,
+        prefix,
+        notHere,
         coreApi._serviceTokens ? coreApi._serviceTokens.gate(moduleId, userGate) : userGate,
         router
       );
+      if (appsRoutes.length) {
+        if (_apps) {
+          _apps.mount(
+            prefix,
+            (req) => coreApi._identify.allowsOnApps(moduleId, req.path),
+            moduleAccessGate(moduleId, coreApi.authenticateToken, null, coreApi._identify.signInFor, { ownSignInOnly: true }),
+            router
+          );
+        } else {
+          console.warn(`Module '${moduleId}': ${appsRoutes.join(', ')} listed with "origin": "apps", but APPS_ORIGIN / APPS_BACKEND_PORT are not set in App_backend/.env - these paths answer 404`);
+        }
+      }
       const unregistered = identifiedRoutes.filter((p) => !(coreApi._identify && coreApi._identify.registeredPaths(moduleId).includes(p)));
       if (unregistered.length) console.warn(`Module '${moduleId}': "identifiedRoutes" ${unregistered.join(', ')} listed but never registered with registerIdentifiedRoute() - they need core's own sign-in`);
       loadedIds.set(moduleId, entry.name);

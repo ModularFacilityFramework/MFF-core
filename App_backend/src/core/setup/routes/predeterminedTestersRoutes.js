@@ -21,6 +21,7 @@ const {
     buildAutoLoginUrl,
     DEFAULT_ROLE
 } = require('../../services/predeterminedUsers');
+const { isDeveloper } = require('../../services/developerAccounts');
 
 const staffOnly = [authenticateToken, checkRole(['developer', 'administrator'])];
 
@@ -88,6 +89,9 @@ router.post('/generate', ...staffOnly, async (req, res) => {
             return res.status(400).json({ success: false, message: 'count must be a positive integer' });
         }
         const role = (req.body.role || DEFAULT_ROLE).trim();
+        if (role === 'developer' && !isDeveloper(req.user)) {   // any other spelling is no role at all (rolesService.findRole)
+            return res.status(403).json({ success: false, message: 'Only a developer can create accounts with the developer role.' });
+        }
 
         const { created, failed, loginUrl } = await generatePredeterminedUsers(pool, { count, role });
         if (failed.length) {
@@ -115,7 +119,7 @@ router.post('/reset-passwords', ...staffOnly, async (req, res) => {
             });
         }
 
-        const { reset, failed, loginUrl } = await resetPredeterminedTesterPasswords(pool);
+        const { reset, failed, loginUrl } = await resetPredeterminedTesterPasswords(pool, { includeDevelopers: isDeveloper(req.user) });
         if (failed.length) {
             console.error('Some predetermined tester passwords failed to reset:', failed);
         }
@@ -161,7 +165,7 @@ router.post('/logins', ...staffOnly, async (req, res) => {
         if (typeof req.body.enabled !== 'boolean') {
             return res.status(400).json({ success: false, message: 'enabled must be true or false' });
         }
-        const result = await setTesterLoginStatus(pool, req.body.enabled);
+        const result = await setTesterLoginStatus(pool, req.body.enabled, { includeDevelopers: isDeveloper(req.user) });
         res.json({ success: true, ...result });
     } catch (err) {
         console.error('Error setting tester login status:', err);

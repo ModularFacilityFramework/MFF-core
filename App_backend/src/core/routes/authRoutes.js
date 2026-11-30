@@ -8,7 +8,8 @@ const config = require('../config/app');
 const { signAccessToken, signRefreshToken, verifyRefreshToken } = require('../services/jwtService');
 const { authenticateToken, VIEW_AS_REAL_ROLE, rolesAllow, USER_LIST_ROLES } = require('../middleware/auth');
 const { signMfaSetupToken } = require('../setup/routes/mfaRoutes');
-const { canLogin } = require('../services/accountsService');
+const { canLogin, PASSWORD_RULE } = require('../services/accountsService');
+const enforceValidation = require('../middleware/enforceValidation');
 const signOutEvents = require('../services/signOutEvents');
 const { createRegistration, MergeError } = require('../services/accountMergeService');
 const { loginUrl, usersAdminUrl, escapeHtml: esc, linkHtml, linkText } = require('../utils/emailLinks');
@@ -24,6 +25,22 @@ function blockRegistrationIfPredetermined(req, res, next) {
     next();
 }
 
+// What both registration routes require. The rules only record what is wrong: enforceValidation, last, refuses.
+const registrationRules = [
+    body('username').isString().trim().isLength({ min: 3, max: 50 }),
+    body('password').isString().matches(PASSWORD_RULE),
+    body('first_name').isString().trim().notEmpty(),
+    body('last_name').isString().trim().notEmpty(),
+    body('email').isString().trim().isEmail(),
+    enforceValidation({
+        username: 'The username must be 3 to 50 characters.',
+        password: 'The password needs at least 8 characters with an uppercase letter, a lowercase letter and a digit.',
+        first_name: 'Enter your first name.',
+        last_name: 'Enter your last name.',
+        email: 'Enter a valid email address.'
+    })
+];
+
 const matchNote = (record) => `This registration matches the existing no-login record #${record.id} (${record.username}). `
     + 'Use "Approve & merge" so that record becomes the login account.';
 
@@ -34,11 +51,7 @@ const matchNote = (record) => `This registration matches the existing no-login r
  */
 router.post('/register-smtp',
     blockRegistrationIfPredetermined,
-    body('username').isString().trim().isLength({ min: 3 }),
-    body('password').isString().isLength({ min: 8 }).matches(/[A-Z]/).matches(/[a-z]/).matches(/[0-9]/),
-    body('first_name').isString().trim().notEmpty(),
-    body('last_name').isString().trim().notEmpty(),
-    body('email').isEmail(),
+    registrationRules,
     async (req, res) => {
     const {
         username, password, first_name, last_name, email,
@@ -149,11 +162,7 @@ router.post('/register-smtp',
  */
 router.post('/register-mail',
     blockRegistrationIfPredetermined,
-    body('username').isString().trim().isLength({ min: 3 }),
-    body('password').isString().isLength({ min: 8 }).matches(/[A-Z]/).matches(/[a-z]/).matches(/[0-9]/),
-    body('first_name').isString().trim().notEmpty(),
-    body('last_name').isString().trim().notEmpty(),
-    body('email').isEmail(),
+    registrationRules,
     async (req, res) => {
     const {
         username, password, first_name, last_name, email,

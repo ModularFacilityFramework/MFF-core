@@ -267,7 +267,7 @@ function UsersManagement({ userData }) {
             await api.put(`/users/${userId}/status`, { status: 'inactive' });
             fetchUsers(true);
         } catch (err) {
-            setError('Failed to make the user inactive. Please try again.');
+            setError(err.response?.data?.message || 'Failed to make the user inactive. Please try again.');
             console.error('Error deactivating user:', err);
         }
     };
@@ -277,7 +277,7 @@ function UsersManagement({ userData }) {
             await api.post(`/users/${userId}/reject`, {});
             fetchUsers(true);
         } catch (err) {
-            setError('Failed to reject the registration. Please try again.');
+            setError(err.response?.data?.message || 'Failed to reject the registration. Please try again.');
             console.error('Error rejecting user:', err);
         }
     };
@@ -297,7 +297,7 @@ function UsersManagement({ userData }) {
             await api.put(`/users/${userId}/workspace-storage`, { enabled: !currentValue });
             fetchUsers(true);
         } catch (err) {
-            setError('Failed to update workspace storage access. Please try again.');
+            setError(err.response?.data?.message || 'Failed to update workspace storage access. Please try again.');
             console.error('Error updating workspace storage access:', err);
         }
     };
@@ -321,7 +321,7 @@ function UsersManagement({ userData }) {
             setArchivedUsers(archived);
             setLoading(false);
         } catch (err) {
-            setError('Failed to delete user. Please try again.');
+            setError(err.response?.data?.message || 'Failed to delete user. Please try again.');
             console.error('Error deleting user:', err);
             setLoading(false);
         }

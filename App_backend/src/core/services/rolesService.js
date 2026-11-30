@@ -52,12 +52,19 @@ async function ensureDefaultRole(conn, userId) {
     return Number(res && res.affectedRows) > 0;
 }
 
+// The stored role of exactly this name, or null. The database compares names without case, accents or trailing spaces,
+// while core's own checks compare them exactly: "Developer" must never be found as "developer".
+async function findRole(conn, name) {
+    const rows = await conn.query('SELECT id, role FROM setup_roles WHERE role = ?', [name]);
+    return rows.find((r) => r.role === name) || null;
+}
+
 // Makes `role` the user's one role (what the Users edit form shows and saves). Does nothing when that is
 // already exactly their stored role set. Throws an Error with code 'UNKNOWN_ROLE' for a role that does
 // not exist in setup_roles. Returns true when something was changed.
 async function setUserRole(conn, userId, role) {
-    const found = await conn.query('SELECT id FROM setup_roles WHERE role = ?', [role]);
-    if (!found.length) {
+    const found = await findRole(conn, role);
+    if (!found) {
         const err = new Error(`Role '${role}' does not exist`);
         err.code = 'UNKNOWN_ROLE';
         throw err;
@@ -70,7 +77,7 @@ async function setUserRole(conn, userId, role) {
     await conn.beginTransaction();
     try {
         await conn.query('DELETE FROM setup_user_roles WHERE user_id = ?', [userId]);
-        await conn.query('INSERT INTO setup_user_roles (user_id, role_id, assigned_at) VALUES (?, ?, NOW())', [userId, found[0].id]);
+        await conn.query('INSERT INTO setup_user_roles (user_id, role_id, assigned_at) VALUES (?, ?, NOW())', [userId, found.id]);
         await conn.commit();
     } catch (err) {
         try { await conn.rollback(); } catch (_) { /* keep the original error */ }
@@ -97,4 +104,4 @@ async function backfillDefaultRoles(pool) {
     }
 }
 
-module.exports = { getAllRoles, getRolesForUser, DEFAULT_ROLE, ensureDefaultRole, setUserRole, backfillDefaultRoles };
+module.exports = { getAllRoles, getRolesForUser, DEFAULT_ROLE, ensureDefaultRole, findRole, setUserRole, backfillDefaultRoles };

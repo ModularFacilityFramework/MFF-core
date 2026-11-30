@@ -21,7 +21,7 @@ function makeDb() {
                 const id = roleId(p[1]); if (!id) return { affectedRows: 0 };
                 db.userRoles.push({ user_id: p[0], role_id: id }); return { affectedRows: 1 };
             }
-            if (/^SELECT id FROM setup_roles WHERE role = \?/.test(q)) return db.roles.filter((r) => r.role === p[0]).map((r) => ({ id: r.id }));
+            if (/^SELECT id, role FROM setup_roles WHERE role = \?/.test(q)) return db.roles.filter((r) => r.role === p[0]).map((r) => ({ id: r.id, role: r.role }));
             if (/SELECT r\.role FROM setup_user_roles ur JOIN setup_roles r ON r\.id = ur\.role_id WHERE ur\.user_id = \?/.test(q)) {
                 return db.userRoles.filter((r) => r.user_id === p[0]).map((r) => ({ role: db.roles.find((x) => x.id === r.role_id).role }));
             }

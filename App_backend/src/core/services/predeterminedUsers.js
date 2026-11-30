@@ -1,6 +1,7 @@
 const crypto = require('crypto');
 const bcrypt = require('bcrypt');
 const signOutEvents = require('./signOutEvents');
+const { findRole } = require('./rolesService');
 
 // Same value install/create-admin-user.js and install/generate-predetermined-users.js
 // already hardcode - deliberately not pulling in config/app.js here, since that module
@@ -94,8 +95,8 @@ async function generatePredeterminedUsers(pool, { count, role = DEFAULT_ROLE } =
     try {
         await assertPredeterminedMode(conn, 'bulk-creates test accounts');
 
-        const roleRows = await conn.query('SELECT id FROM setup_roles WHERE role = ?', [role]);
-        if (!roleRows.length) {
+        const storedRole = await findRole(conn, role);
+        if (!storedRole) {
             throw new Error(`Role '${role}' does not exist in the setup_roles table — was schema.sql imported?`);
         }
 
@@ -123,7 +124,7 @@ async function generatePredeterminedUsers(pool, { count, role = DEFAULT_ROLE } =
                 const userId = Number(result.insertId);
                 await conn.query(
                     'INSERT INTO setup_user_roles (user_id, role_id, assigned_at) VALUES (?, ?, NOW())',
-                    [userId, roleRows[0].id]
+                    [userId, storedRole.id]
                 );
                 created.push({ username, password, role });
             } catch (err) {
@@ -137,6 +138,11 @@ async function generatePredeterminedUsers(pool, { count, role = DEFAULT_ROLE } =
     }
 }
 
+// A tester account that holds the developer role is a developer's account (developerAccounts.js): its password and
+// status are changed only when the caller says it may (includeDevelopers).
+const NOT_A_DEVELOPER = `NOT IN (SELECT dur.user_id FROM setup_user_roles dur
+    JOIN setup_roles dr ON dr.id = dur.role_id WHERE dr.role = 'developer')`;
+
 /**
  * Resets the password of every existing tester### account to a fresh random one and
  * returns the new plaintext passwords - the only way to recover usable credentials for
@@ -147,7 +153,7 @@ async function generatePredeterminedUsers(pool, { count, role = DEFAULT_ROLE } =
  * database, FRONTEND_URL set) since this is just as capable of being pointed at the wrong
  * database by mistake.
  */
-async function resetPredeterminedTesterPasswords(pool) {
+async function resetPredeterminedTesterPasswords(pool, { includeDevelopers = false } = {}) {
     const loginUrl = getLoginUrl();
     if (!loginUrl) {
         throw new Error(
@@ -167,7 +173,7 @@ async function resetPredeterminedTesterPasswords(pool) {
              FROM setup_users u
              JOIN setup_user_roles ur ON ur.user_id = u.id
              JOIN setup_roles r ON r.id = ur.role_id
-             WHERE u.username REGEXP '^tester[0-9]+$'
+             WHERE u.username REGEXP '^tester[0-9]+$'${includeDevelopers ? '' : ` AND u.id ${NOT_A_DEVELOPER}`}
              ORDER BY u.username`
         );
 
@@ -219,17 +225,15 @@ async function getTesterLoginStatus(pool) {
  * against the tester### pattern, so no other account - including the administrator
  * running this - is ever touched by it.
  */
-async function setTesterLoginStatus(pool, enabled) {
+async function setTesterLoginStatus(pool, enabled, { includeDevelopers = false } = {}) {
     const conn = await pool.getConnection();
     try {
         await assertPredeterminedMode(conn, 'controls tester-account login status');
         const status = enabled ? 'active' : 'inactive';
-        const result = await conn.query(
-            "UPDATE setup_users SET status = ? WHERE username REGEXP '^tester[0-9]+$'",
-            [status]
-        );
+        const which = `username REGEXP '^tester[0-9]+$'${includeDevelopers ? '' : ` AND id ${NOT_A_DEVELOPER}`}`;
+        const result = await conn.query(`UPDATE setup_users SET status = ? WHERE ${which}`, [status]);
         if (!enabled) {
-            const closed = await conn.query("SELECT id FROM setup_users WHERE username REGEXP '^tester[0-9]+$'");
+            const closed = await conn.query(`SELECT id FROM setup_users WHERE ${which}`);
             for (const tester of closed || []) signOutEvents.emit(tester.id, 'deactivated');
         }
         return { enabled, affected: Number(result.affectedRows || 0) };

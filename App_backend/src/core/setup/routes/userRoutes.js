@@ -14,6 +14,11 @@ const path = require('path');
 const appConfig = require('../../config/app');
 const accountMerge = require('../../services/accountMergeService');
 const signOutEvents = require('../../services/signOutEvents');
+const { guardDeveloperAccount } = require('../../services/developerAccounts');
+
+// Every route here that changes the account named by ":id". Only a developer passes for a developer's account.
+// (Approve & merge makes the same refusal in accountMergeService, where it knows both accounts.)
+const changesAccount = [authenticateToken, checkRole(['developer', 'administrator']), guardDeveloperAccount(pool)];
 
 // GET /users - Get all users (admin/developer) with optional pagination, sorting, filtering
 router.get('/', authenticateToken, checkRole(USER_LIST_ROLES), async (req, res) => {
@@ -311,7 +316,7 @@ router.post('/no-login', authenticateToken, checkRole(['developer', 'administrat
     }
 });
 
-router.put('/:id', authenticateToken, checkRole(['developer', 'administrator']), async (req, res) => {
+router.put('/:id', changesAccount, async (req, res) => {
     const userId = parseInt(req.params.id);
     const { first_name, last_name, email, university, company, faculty, institute,
             building, room, phone_number, profile_link, photo_link, linkedin_link,
@@ -560,20 +565,20 @@ async function updateUserStatus(userId, status, res, opts = {}) {
 }
 
 // PUT /users/:id/status - the original, explicit form: pass {status: 'active'|'inactive'}.
-router.put('/:id/status', authenticateToken, checkRole(['developer', 'administrator']), async (req, res) => {
+router.put('/:id/status', changesAccount, async (req, res) => {
     const userId = parseInt(req.params.id);
     await updateUserStatus(userId, req.body.status, res, { admin: req.user });
 });
 
 // POST /users/:id/approve - what UsersManagement.js's "Approve" button on a pending
 // registration actually calls. Same action as PUT /:id/status {status:'active'}.
-router.post('/:id/approve', authenticateToken, checkRole(['developer', 'administrator']), async (req, res) => {
+router.post('/:id/approve', changesAccount, async (req, res) => {
     const userId = parseInt(req.params.id);
     await updateUserStatus(userId, 'active', res, { requireRegistration: true, admin: req.user });
 });
 
 // POST /users/:id/reject - decline a pending registration: the account stays, inactive, and leaves the approval list.
-router.post('/:id/reject', authenticateToken, checkRole(['developer', 'administrator']), async (req, res) => {
+router.post('/:id/reject', changesAccount, async (req, res) => {
     const userId = parseInt(req.params.id);
     await updateUserStatus(userId, 'inactive', res, { requireRegistration: true, admin: req.user });
 });
@@ -582,7 +587,7 @@ router.post('/:id/reject', authenticateToken, checkRole(['developer', 'administr
 // (e.g. re-enabling a deactivated user). Same action as /approve - both just set
 // status to 'active' - kept as a separate route only because the frontend calls
 // a separate URL for it, not because the backend treats them differently.
-router.post('/:id/activate', authenticateToken, checkRole(['developer', 'administrator']), async (req, res) => {
+router.post('/:id/activate', changesAccount, async (req, res) => {
     const userId = parseInt(req.params.id);
     await updateUserStatus(userId, 'active', res, { admin: req.user });
 });
@@ -631,7 +636,7 @@ router.post('/:id/project-assignment', ...projectAdmins, projectStep('give the p
 
 // PUT /users/:id/workspace-storage - Toggle a user's own coreApi.getUserWorkspacePath
 // access on/off (admin/developer). Per-individual-user, not role-based - see workspaceService.js.
-router.put('/:id/workspace-storage', authenticateToken, checkRole(['developer', 'administrator']), async (req, res) => {
+router.put('/:id/workspace-storage', changesAccount, async (req, res) => {
     const userId = parseInt(req.params.id);
     const { enabled } = req.body;
 
@@ -677,7 +682,7 @@ router.put('/:id/workspace-storage', authenticateToken, checkRole(['developer', 
 });
 
 // DELETE /users/:id - Delete user (admin, developer, administrator only)
-router.delete('/:id', authenticateToken, checkRole(['developer', 'administrator']), async (req, res) => {
+router.delete('/:id', changesAccount, async (req, res) => {
     const userId = parseInt(req.params.id);
 
     let conn;

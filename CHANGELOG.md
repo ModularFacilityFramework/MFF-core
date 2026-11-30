@@ -5,6 +5,18 @@ All notable changes to this project will be documented in this file.
 The format is based on Keep a Changelog, and this project adheres to Semantic Versioning.
 
 ## [Unreleased]
+### Added
+- **coreApi addition (backend): `coreApi.nucleo.quick` asks Nucleo a quick request and gives its answer at once** (core v0.1.246). For reading something live. Needs **Nucleo 0.15.0 or later**.
+  - Manifest: `"nucleoQuick": [{ "app": "crystaleye", "request": "formats.list" }]`. Only the listed pairs can be asked (`"nucleoTasks"` does not cover them).
+  - `await coreApi.nucleo.quick({ app, request, args, requestedBy })` gives `{ ok: true, result }`, where `result` is the JSON object the request printed, or `{ ok: false, reason, error }`. It never throws. Reasons: `not_configured`, `unreachable`, `refused`, `invalid_params`, `not_found`, `error` (for example the tools program failed; its text is in `error`).
+  - `args`: an object, up to 64 KiB (default `{}`). `result`: up to 4 MiB.
+  - `requestedBy` is required (`req.user` or a user id), with the same account rules as `submit`. **The module's route must check the page permission itself (`requirePage`) before asking.**
+  - Time limit: Nucleo stops a quick request after 30 s; core gives up after 35 s. Core keeps nothing: no cache, no second try. No project or job folder.
+  - Use it only for requests that read. Core cannot tell whether a request writes.
+  - **Server setup:** Nucleo's clients file must also name each request in the client's `"quick": { "<app>": ["<request>", ...] }`. Nucleo 0.15.0 runs it as the Unix account named like the MFF user, who must be in `"users"`, as for jobs. **A user without such an account gets `refused`.** Whether these lookups may instead run as one fixed account is not decided.
+  - Two error texts changed for `submit` as well: "A job can only be started for an active MFF account..." is now "Nucleo can only be asked for an active MFF account that can sign in", and the one about a username that cannot be a Unix account name now ends "so Nucleo cannot run anything under it".
+  - Tested with a stand-in Nucleo, and with a real Nucleo 0.15.0 in its local mode (one account: itself) and its example app, through a throwaway module on an isolated core. Not tried against the facility service, CrystalEye's requests or a real module.
+
 ### Changed
 - **coreApi change (backend): `coreApi.nucleo` follows Nucleo 0.10.0, where a job runs as the Unix account named like the MFF user** (core v0.1.245). Needs **Nucleo 0.10.0 or later**. This replaces what the v0.1.242 entry below says about the version, `requestedBy`, cancelling and the Nucleo account.
   - **`requestedBy` is now required for `submit`** (`req.user` or a user id). Without it: `invalid_params`. There is no job in a module's own name any more, so work started in the background needs a real user to run it as.

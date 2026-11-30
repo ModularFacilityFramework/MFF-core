@@ -1,16 +1,21 @@
-// Nucleo jobs: a module asks Nucleo (the facility's job service, 0.10.0 or later) to run a task, reads its state and
-// cancels it (coreApi.nucleo). Core alone knows where Nucleo is and signs in to it; a module never sees the address or
-// the token.
+// Nucleo (the facility's job service, 0.10.0 or later): a module asks it to run a task, reads its state and cancels
+// it, or (0.15.0 or later) asks it a "quick request" and gets the answer at once (coreApi.nucleo). Core alone knows
+// where Nucleo is and signs in to it; a module never sees the address or the token.
 //
 // Configuration, in App_backend/.env only:
 //   NUCLEO_URL      e.g. http://127.0.0.1:8740
 //   NUCLEO_TOKEN    the service token for this deployment. Nucleo's clients file holds it too, and says there which
-//                   Unix accounts it may act for ("users"), which tasks it may submit and how the projects are named.
+//                   Unix accounts it may act for ("users"), which tasks it may submit, which quick requests it may ask
+//                   ("quick") and how the projects are named.
 // Every request also carries X-Nucleo-On-Behalf-Of: an MFF username. The job runs as the Unix account of that name, so
 // every job is a real user's. Projects and submit keys are each user's own in Nucleo: a job is always asked about,
 // and cancelled, in the name that submitted it.
 //
+// A quick request is for reading something live. Core keeps nothing of it: no row, no cache, no second try. Which
+// account Nucleo runs it as is Nucleo's rule (0.15.0: the user named in the header, like a job).
+//
 // Rules:
+//  - a module may only ask the app/request pairs its manifest "nucleoQuick" lists;
 //  - a module may only start the app/task pairs its manifest "nucleoTasks" lists, and only ever sees its own jobs;
 //  - a module is given core's job number, kept in core_nucleo_jobs with what Nucleo calls the job;
 //  - with a "key", there is at most one unfinished job per module and key, held twice over: by a unique index here and
@@ -33,6 +38,8 @@ const STATES = {
     succeeded: 'done', failed: 'failed', cancelled: 'cancelled'
 };
 const MAX_PARAMS_BYTES = 256 * 1024;
+const MAX_ARGS_BYTES = 64 * 1024;                 // of a quick request
+const MAX_QUICK_ANSWER_BYTES = 4 * 1024 * 1024;
 const MAX_KEY = 128;
 const MAX_NUCLEO_KEY = 200;     // what Nucleo takes
 const MAX_TITLE = 200;
@@ -41,6 +48,7 @@ const MAX_IDS = 500;
 // A username that can be sent as it is. It names the account a job runs as, so it is never cut, trimmed or re-written.
 const ACCOUNT_NAME = /^[\x21-\x7e]{1,128}$/;
 const TIMEOUT_MS = 20000;
+const QUICK_TIMEOUT_MS = 35000;   // Nucleo itself stops a quick request after 30 s
 const IN_FLIGHT_MS = 120000;    // after this a submit without an answer cannot still arrive
 const CLOCK_SLACK_MS = 300000;
 
@@ -76,23 +84,27 @@ async function ensureNucleoSchema(run) {
     await run(TABLE_SQL);
 }
 
-// module.manifest.json "nucleoTasks": [{ "app": "guidamx", "task": "rawscan" }]. A bad entry is dropped (logged).
-function normalizeNucleoTasks(list, moduleId) {
+// A manifest list of { app, <field> } pairs. A bad entry is dropped (logged).
+function normalizePairs(list, moduleId, manifestKey, field) {
     if (list === undefined) return [];
     if (!Array.isArray(list)) {
-        console.warn(`Module '${moduleId}': manifest "nucleoTasks" is present but not an array - ignoring it`);
+        console.warn(`Module '${moduleId}': manifest "${manifestKey}" is present but not an array - ignoring it`);
         return [];
     }
     const out = [];
     for (const entry of list) {
-        if (!entry || typeof entry.app !== 'string' || typeof entry.task !== 'string' || !NAME.test(entry.app) || !NAME.test(entry.task)) {
-            console.warn(`Module '${moduleId}': dropped an invalid "nucleoTasks" entry ({ "app", "task" }: letters, digits, "_", "-", ".") - ${JSON.stringify(entry)}`);
+        if (!entry || typeof entry.app !== 'string' || typeof entry[field] !== 'string' || !NAME.test(entry.app) || !NAME.test(entry[field])) {
+            console.warn(`Module '${moduleId}': dropped an invalid "${manifestKey}" entry ({ "app", "${field}" }: letters, digits, "_", "-", ".") - ${JSON.stringify(entry)}`);
             continue;
         }
-        if (!out.some((t) => t.app === entry.app && t.task === entry.task)) out.push({ app: entry.app, task: entry.task });
+        if (!out.some((t) => t.app === entry.app && t[field] === entry[field])) out.push({ app: entry.app, [field]: entry[field] });
     }
     return out;
 }
+// module.manifest.json "nucleoTasks": [{ "app": "guidamx", "task": "rawscan" }]
+const normalizeNucleoTasks = (list, moduleId) => normalizePairs(list, moduleId, 'nucleoTasks', 'task');
+// module.manifest.json "nucleoQuick": [{ "app": "crystaleye", "request": "formats.list" }]
+const normalizeNucleoQuick = (list, moduleId) => normalizePairs(list, moduleId, 'nucleoQuick', 'request');
 
 class NucleoError extends Error {
     // reason: not_configured | unreachable | refused | not_found | invalid_params | error. sent: false only when the
@@ -182,8 +194,36 @@ const userIdOf = (who) => {
     return id;
 };
 
-function createNucleoService({ run, env = process.env, fetchImpl = (...a) => fetch(...a), logger = console, timeoutMs = TIMEOUT_MS }) {
+// An object to be sent to Nucleo, as JSON text.
+const jsonObjectText = (value, name, maxBytes) => {
+    if (!value || typeof value !== 'object' || Array.isArray(value)) throw invalid(`${name} must be an object`);
+    let text;
+    // (a number a module read from its own database may be a BigInt)
+    try { text = JSON.stringify(value, (k, v) => (typeof v === 'bigint' ? Number(v) : v)); } catch (_) { throw invalid(`${name} cannot be written as JSON`); }
+    if (!text || !text.startsWith('{')) throw invalid(`${name} must be an object`);
+    if (Buffer.byteLength(text) > maxBytes) throw invalid(`${name} are too large`);
+    return text;
+};
+
+// An answer's text, read no further than maxBytes when one is given.
+async function bodyText(response, maxBytes) {
+    if (!maxBytes) return response.text();
+    const chunks = [];
+    let size = 0;
+    for await (const chunk of response.body || []) {
+        size += chunk.length;
+        if (size > maxBytes) throw new NucleoError('error', 'The answer from Nucleo is too large', { sent: true });
+        chunks.push(chunk);
+    }
+    return Buffer.concat(chunks).toString('utf8');
+}
+
+function createNucleoService({
+    run, env = process.env, fetchImpl = (...a) => fetch(...a), logger = console, timeoutMs = TIMEOUT_MS,
+    quickTimeoutMs = QUICK_TIMEOUT_MS
+}) {
     const declared = new Map();   // moduleId -> [{ app, task }]
+    const declaredQuick = new Map();   // moduleId -> [{ app, request }]
     const sending = new Set();    // job ids whose submit request is out right now
 
     const config = () => {
@@ -194,14 +234,14 @@ function createNucleoService({ run, env = process.env, fetchImpl = (...a) => fet
 
     // One request to Nucleo. The token is only ever put in the header: never in a message or a log line, and a
     // redirect is refused so that it cannot be sent anywhere else.
-    async function call(cfg, onBehalfOf, method, path, body) {
+    async function call(cfg, onBehalfOf, method, path, body, { timeout = timeoutMs, maxBytes = 0 } = {}) {
         let response;
         let text;
         try {
             response = await fetchImpl(`${cfg.url}/api/v1${path}`, {
                 method,
                 redirect: 'error',
-                signal: AbortSignal.timeout(timeoutMs),
+                signal: AbortSignal.timeout(timeout),
                 headers: {
                     Authorization: `Bearer ${cfg.token}`,
                     'X-Nucleo-On-Behalf-Of': onBehalfOf,
@@ -210,8 +250,9 @@ function createNucleoService({ run, env = process.env, fetchImpl = (...a) => fet
                 },
                 ...(body === undefined ? {} : { body: JSON.stringify(body) })
             });
-            text = await response.text();
+            text = await bodyText(response, maxBytes);
         } catch (err) {
+            if (err instanceof NucleoError) throw err;
             const code = (err && err.cause && err.cause.code) || '';
             const neverSent = ['ECONNREFUSED', 'ENOTFOUND', 'EHOSTUNREACH', 'ENETUNREACH', 'EAI_AGAIN', 'UND_ERR_CONNECT_TIMEOUT'].includes(code);
             const what = err && err.name === 'TimeoutError' ? 'no answer in time' : (code || 'connection failed');
@@ -241,16 +282,16 @@ function createNucleoService({ run, env = process.env, fetchImpl = (...a) => fet
     const projectPath = (app, project) => `${appPath(app)}/projects/${encodeURIComponent(project)}`;
     const jobPath = (row) => `${projectPath(row.app, row.project)}/jobs/${encodeURIComponent(row.job)}`;
 
-    // The name a new job is submitted under: Nucleo runs it as the Unix account of that name, if its clients file
-    // lists it.
+    // The name Nucleo is asked in for a new job or a quick request: it runs it as the Unix account of that name, if its
+    // clients file lists it.
     async function submitterName(userId) {
         const user = (await run('SELECT username, status, account_type FROM setup_users WHERE id = ?', [userId]))[0];
         if (!user) throw invalid('requestedBy is not a user');
         if (user.status !== 'active' || user.account_type !== 'standard') {
-            throw new NucleoError('refused', 'A job can only be started for an active MFF account that can sign in');
+            throw new NucleoError('refused', 'Nucleo can only be asked for an active MFF account that can sign in');
         }
         if (!ACCOUNT_NAME.test(user.username)) {
-            throw new NucleoError('refused', 'This MFF username cannot be a Unix account name, so no job can run under it');
+            throw new NucleoError('refused', 'This MFF username cannot be a Unix account name, so Nucleo cannot run anything under it');
         }
         return user.username;
     }
@@ -384,11 +425,7 @@ function createNucleoService({ run, env = process.env, fetchImpl = (...a) => fet
         if (!(declared.get(moduleId) || []).some((t) => t.app === app && t.task === task)) {
             throw new NucleoError('refused', `Module '${moduleId}' does not list ${app}/${task} in its manifest "nucleoTasks"`);
         }
-        if (!params || typeof params !== 'object' || Array.isArray(params)) throw invalid('params must be an object');
-        let paramsText;
-        // (a number a module read from its own database may be a BigInt)
-        try { paramsText = JSON.stringify(params, (k, v) => (typeof v === 'bigint' ? Number(v) : v)); } catch (_) { throw invalid('params cannot be written as JSON'); }
-        if (Buffer.byteLength(paramsText) > MAX_PARAMS_BYTES) throw invalid('params are too large');
+        const paramsText = jsonObjectText(params, 'params', MAX_PARAMS_BYTES);
         if (key !== null && (typeof key !== 'string' || !key || key.length > MAX_KEY || key !== key.trim())) {
             throw invalid(`key must be 1 to ${MAX_KEY} characters, with no space at either end`);
         }
@@ -568,21 +605,50 @@ function createNucleoService({ run, env = process.env, fetchImpl = (...a) => fet
         }
     }
 
+    // Asks Nucleo a quick request and gives its answer. Whether the user may ask is the module's own rule.
+    async function quick(moduleId, options) {
+        const { app, request, args = {}, requestedBy = null } = options || {};
+        if (typeof app !== 'string' || typeof request !== 'string') throw invalid('app and request are required');
+        if (!(declaredQuick.get(moduleId) || []).some((q) => q.app === app && q.request === request)) {
+            throw new NucleoError('refused', `Module '${moduleId}' does not list ${app}/${request} in its manifest "nucleoQuick"`);
+        }
+        const body = JSON.parse(jsonObjectText(args, 'args', MAX_ARGS_BYTES));
+        const userId = userIdOf(requestedBy);
+        if (userId === null) throw invalid('requestedBy is required: Nucleo is always asked in a user\'s name');
+        const cfg = config();
+        const behalf = await submitterName(userId);
+        let result;
+        try {
+            result = await call(cfg, behalf, 'POST', `${appPath(app)}/quick/${encodeURIComponent(request)}`, body,
+                { timeout: quickTimeoutMs, maxBytes: MAX_QUICK_ANSWER_BYTES });
+        } catch (err) {
+            if (err instanceof NucleoError && err.status === 403) {
+                err.message = `Nucleo refused ${app}/${request}: check that the "quick" list of core's entry in Nucleo's clients file names it (${err.message})`.slice(0, MAX_ERROR);
+            }
+            throw err;
+        }
+        if (Array.isArray(result)) throw new NucleoError('error', 'Nucleo gave an answer that cannot be read');
+        return { ok: true, result };
+    }
+
     // Every call resolves: a module never has to catch.
     const guard = (fn) => async (...args) => {
         try {
             return await fn(...args);
         } catch (err) {
             if (err instanceof NucleoError) return failure(err);
-            logger.warn({ error: String((err && err.message) || err) }, 'Nucleo: a job call failed inside core');
+            logger.warn({ error: String((err && err.message) || err) }, 'Nucleo: a call failed inside core');
             return { ok: false, reason: 'error', error: 'Core could not do this just now' };
         }
     };
-    const calls = { submit: guard(submit), status: guard(status), latest: guard(latest), list: guard(list), cancel: guard(cancel) };
+    const calls = { submit: guard(submit), status: guard(status), latest: guard(latest), list: guard(list), cancel: guard(cancel), quick: guard(quick) };
 
     return {
-        declare: (moduleId, tasks) => { declared.set(moduleId, tasks); },
-        unregisterModule: (moduleId) => { declared.delete(moduleId); },
+        declare: (moduleId, tasks, quickRequests = []) => {
+            declared.set(moduleId, tasks);
+            declaredQuick.set(moduleId, quickRequests);
+        },
+        unregisterModule: (moduleId) => { declared.delete(moduleId); declaredQuick.delete(moduleId); },
         // coreApi.nucleo of one module: every call is bound to its id.
         forModule: (moduleId) => Object.freeze({
             configured: () => !readConfig(env).problem,
@@ -590,9 +656,10 @@ function createNucleoService({ run, env = process.env, fetchImpl = (...a) => fet
             status: (ids) => calls.status(moduleId, ids),
             latest: (keys) => calls.latest(moduleId, keys),
             list: (filter) => calls.list(moduleId, filter),
-            cancel: (jobId, options) => calls.cancel(moduleId, jobId, options)
+            cancel: (jobId, options) => calls.cancel(moduleId, jobId, options),
+            quick: (options) => calls.quick(moduleId, options)
         })
     };
 }
 
-module.exports = { createNucleoService, normalizeNucleoTasks, ensureNucleoSchema, readConfig, IN_FLIGHT_MS };
+module.exports = { createNucleoService, normalizeNucleoTasks, normalizeNucleoQuick, ensureNucleoSchema, readConfig, IN_FLIGHT_MS };

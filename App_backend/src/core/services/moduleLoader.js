@@ -28,7 +28,7 @@ const { setPublicRoutes, setQueryTokenRoutes } = require('./moduleRegistry');
 const { headOf } = require('./moduleHealth');
 const { normalizeIdentifiedRoutes } = require('./moduleIdentify');
 const { normalizeServiceRoutes } = require('./serviceTokens');
-const { normalizeNucleoTasks } = require('./nucleoService');
+const { normalizeNucleoTasks, normalizeNucleoQuick } = require('./nucleoService');
 const restrictions = require('./moduleRestrictions');
 const signOutEvents = require('./signOutEvents');
 
@@ -159,12 +159,16 @@ function loadModules(app, coreApi) {
       // Paths another program calls with a service token (serviceTokens.js); nothing else is accepted on them.
       const serviceRoutes = normalizeServiceRoutes(manifest.serviceRoutes, manifest.id);
       const declaredPages = normalizePages(manifest.pages, manifest.id);
-      // The Nucleo tasks this module may start (nucleoService.js). Declared before register(), which may ask about its jobs.
-      if (_nucleo) _nucleo.declare(manifest.id, normalizeNucleoTasks(manifest.nucleoTasks, manifest.id));
+      // The Nucleo tasks this module may start and quick requests it may ask (nucleoService.js). Declared before
+      // register(), which may ask about its jobs.
+      if (_nucleo) {
+        _nucleo.declare(manifest.id, normalizeNucleoTasks(manifest.nucleoTasks, manifest.id),
+          normalizeNucleoQuick(manifest.nucleoQuick, manifest.id));
+      }
       const { router, moduleId, label } = register({
         ...publicApi,
         getModuleConfig: () => getModuleConfig(manifest.id),
-        // Jobs on Nucleo, the facility's job service: submit / status / list / cancel, bound to this module's id.
+        // Nucleo, the facility's job service: submit / status / latest / list / cancel / quick, bound to this module's id.
         ...(_nucleo ? { nucleo: _nucleo.forModule(manifest.id) } : {}),
         // The server's folders under /home, to pick one: list / check / route(pageKey) - only this module's own pages.
         ...(_serverFolders ? { serverFolders: _serverFolders.forModule(manifest.id, declaredPages.map((p) => p.key)) } : {}),

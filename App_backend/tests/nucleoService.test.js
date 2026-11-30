@@ -1,13 +1,13 @@
 // Nucleo jobs (services/nucleoService.js, coreApi.nucleo). The stand-in Nucleo below answers like Nucleo 0.10.0: a
 // token with a list of accounts it may act for, X-Nucleo-On-Behalf-Of naming one (any other: 401), projects and submit
-// keys of each account's own, and its reply shapes, states and error codes.
+// keys of each account's own, and its reply shapes, states and error codes; quick requests like Nucleo 0.15.0.
 // Everything that touches the table runs real SQL:
 //   scripts/isolated-db.sh bash -c 'cd App_backend && npx jest tests/nucleoService'
 const http = require('http');
 const fs = require('fs');
 const path = require('path');
 const mariadb = require('mariadb');
-const { createNucleoService, normalizeNucleoTasks, ensureNucleoSchema, readConfig, IN_FLIGHT_MS } = require('../src/core/services/nucleoService');
+const { createNucleoService, normalizeNucleoTasks, normalizeNucleoQuick, ensureNucleoSchema, readConfig, IN_FLIGHT_MS } = require('../src/core/services/nucleoService');
 
 const TOKEN = 'test-token-not-real-0123456789';
 
@@ -24,7 +24,8 @@ const nucleoQuery = (search, name) => {
 const ACTIVE = ['waiting', 'queued', 'running', 'paused', 'finishing'];
 function fakeNucleo() {
     // jobs: "<account>:<project>/<job>" -> job. Two accounts may well have the same project and job names.
-    const n = { jobs: new Map(), requests: [], behaviour: {}, users: new Set(['alice', 'bob']) };
+    // quick: "app/name" listed in the client's "quick" -> what answers it (args, account) => [status, body as text or object]
+    const n = { jobs: new Map(), requests: [], behaviour: {}, users: new Set(['alice', 'bob']), quick: new Map() };
     const now = () => new Date().toISOString();
     const reply = (res, status, body) => { res.writeHead(status, { 'Content-Type': 'application/json' }); res.end(JSON.stringify(body)); };
     const error = (res, status, code, message, details = {}) => reply(res, status, { error: { code, message, details } });
@@ -49,6 +50,16 @@ function fakeNucleo() {
             if (n.behaviour.broken) return error(res, 500, 'internal', 'something broke');
             const parts = url.pathname.split('/').slice(3).map(decodeURIComponent);   // after /api/v1
             const app = parts[1];
+            if (parts[2] === 'quick' && req.method === 'POST') {
+                const answer = !url.search && n.quick.get(`${app}/${parts[3]}`);
+                if (!answer) return error(res, 403, 'forbidden', `service client mff may only read, submit and cancel jobs of ${app}`);
+                const [status, out] = answer(body, behalf);
+                return setTimeout(() => {
+                    if (typeof out !== 'string') return reply(res, status, out);
+                    res.writeHead(status, { 'Content-Type': 'application/json' });
+                    return res.end(out);
+                }, n.behaviour.delay || 0);
+            }
             if (!['guidamx', 'cremp'].includes(app)) return error(res, 404, 'not_found', `no app ${app}`);
             const own = () => [...n.jobs.values()].filter((j) => j.app === app && j.submitted_by.on_behalf_of === behalf);
             const ofKey = (key) => own().filter((j) => j.submitted_by.key === key).reverse();
@@ -94,6 +105,17 @@ describe('the manifest and the configuration', () => {
         expect(normalizeNucleoTasks('guidamx/rawscan', 'mx')).toEqual([]);
         expect(normalizeNucleoTasks([{ app: 'guidamx', task: 'rawscan', extra: 1 }, { app: 'guidamx', task: 'rawscan' }, { app: '../x', task: 't' }, { app: '*', task: '*' }, { app: 'a' }, null], 'mx'))
             .toEqual([{ app: 'guidamx', task: 'rawscan' }]);
+        expect(warn).toHaveBeenCalled();
+        warn.mockRestore();
+    });
+
+    test('"nucleoQuick": app/request pairs; anything else is dropped', () => {
+        const warn = jest.spyOn(console, 'warn').mockImplementation(() => {});
+        expect(normalizeNucleoQuick(undefined, 'mx')).toEqual([]);
+        expect(normalizeNucleoQuick({}, 'mx')).toEqual([]);
+        expect(normalizeNucleoQuick([{ app: 'crystaleye', request: 'formats.list', extra: 1 }, { app: 'crystaleye', request: 'formats.list' },
+            { app: 'crystaleye', request: '..' }, { app: 'crystaleye', request: 'a/b' }, { app: 'crystaleye', request: 'a?project=x' }, { app: 'crystaleye', request: '*' }, { app: 'crystaleye', task: 't' }, 7], 'mx'))
+            .toEqual([{ app: 'crystaleye', request: 'formats.list' }]);
         expect(warn).toHaveBeenCalled();
         warn.mockRestore();
     });
@@ -150,6 +172,28 @@ describe('calls refused before anything is sent (no database, no Nucleo)', () =>
         expect(await api.list({ limit: 0 })).toMatchObject({ ok: false, reason: 'invalid_params' });
         expect(await api.cancel([1, 2])).toMatchObject({ ok: false, reason: 'invalid_params' });
         expect(await api.cancel(1, { requestedBy: 'x' })).toMatchObject({ ok: false, reason: 'invalid_params' });
+    });
+
+    test('a quick request: only what "nucleoQuick" lists, with a user and an object; nothing is sent otherwise', async () => {
+        const service = createNucleoService({ run: untouched, env: envFor('http://127.0.0.1:1'), fetchImpl: untouched, logger: quiet() });
+        service.declare('mx', [{ app: 'crystaleye', task: 'barcode.check' }], [{ app: 'crystaleye', request: 'formats.list' }]);
+        const api = service.forModule('mx');
+        const ask = { app: 'crystaleye', request: 'formats.list', requestedBy: 1 };
+        // a task listed in "nucleoTasks" is not a quick request
+        for (const request of ['barcode.check', 'screens.list']) {
+            expect(await api.quick({ ...ask, request })).toMatchObject({ ok: false, reason: 'refused', error: expect.stringMatching(/"nucleoQuick"/) });
+        }
+        expect(await service.forModule('cryoem').quick(ask)).toMatchObject({ ok: false, reason: 'refused' });
+        const circular = {}; circular.self = circular;
+        for (const bad of [undefined, {}, { ...ask, app: 5 }, { ...ask, args: null }, { ...ask, args: [1] }, { ...ask, args: 'x' }, { ...ask, args: new Date() },
+            { ...ask, args: circular }, { ...ask, args: { x: 'a'.repeat(70000) } }, { ...ask, requestedBy: null }, { ...ask, requestedBy: undefined }, { ...ask, requestedBy: 'alice' }]) {
+            expect(await api.quick(bad)).toMatchObject({ ok: false, reason: 'invalid_params' });
+        }
+        service.unregisterModule('mx');
+        expect(await api.quick(ask)).toMatchObject({ ok: false, reason: 'refused' });
+        const unset = createNucleoService({ run: untouched, env: {}, fetchImpl: untouched, logger: quiet() });
+        unset.declare('mx', [], [{ app: 'crystaleye', request: 'formats.list' }]);
+        expect(await unset.forModule('mx').quick(ask)).toMatchObject({ ok: false, reason: 'not_configured' });
     });
 
     test('a failure inside core is answered without its detail', async () => {
@@ -603,5 +647,81 @@ d('jobs (real SQL, stand-in Nucleo)', () => {
         release();
         expect((await old).jobs[0].state).toBe('done');
         expect((await mx.status(a.job.jobId)).jobs[0].state).toBe('done');
+    });
+
+    describe('quick requests', () => {
+        const quickApi = (extra = {}) => {
+            const s = createNucleoService({ run, env: envFor(nucleo.url), logger: log, timeoutMs: 200, quickTimeoutMs: 1500, ...extra });
+            s.declare('mx', [], ['formats.list', 'screens.list', 'barcode.check'].map((request) => ({ app: 'crystaleye', request })));
+            return s.forModule('mx');
+        };
+        const formats = (extra = {}) => ({ app: 'crystaleye', request: 'formats.list', requestedBy: ALICE, ...extra });
+
+        test('asked in the user\'s name, the answer given as it is; nothing is kept, so each call asks again', async () => {
+            let count = 0;
+            nucleo.quick.set('crystaleye/formats.list', (args, account) => { count += 1; return [200, { formats: ['MRC 2-drop'], count, args, account }]; });
+            const api = quickApi();
+            expect(await api.quick(formats({ args: { plate: 5n }, requestedBy: { id: ALICE, username: 'not-taken-from-the-module' } })))
+                .toEqual({ ok: true, result: { formats: ['MRC 2-drop'], count: 1, args: { plate: 5 }, account: 'alice' } });
+            expect(nucleo.requests[0]).toMatchObject({ method: 'POST', path: '/api/v1/apps/crystaleye/quick/formats.list', query: '', body: { plate: 5 }, headers: { authorization: `Bearer ${TOKEN}`, 'x-nucleo-on-behalf-of': 'alice', 'x-nucleo-client': 'web' } });
+            expect((await api.quick(formats())).result).toMatchObject({ count: 2, args: {} });
+            expect(await rows()).toHaveLength(0);
+        });
+
+        test('a user who may not use Nucleo: refused before anything is sent', async () => {
+            const api = quickApi();
+            for (const requestedBy of [44, 46, 47, 48, 49, 50]) {
+                expect(await api.quick(formats({ requestedBy }))).toMatchObject({ ok: false, reason: 'refused' });
+            }
+            expect(await api.quick(formats({ requestedBy: 999 }))).toMatchObject({ ok: false, reason: 'invalid_params' });
+            expect(nucleo.requests).toHaveLength(0);
+        });
+
+        test('what Nucleo refuses or cannot do is answered, without the token', async () => {
+            const api = quickApi();
+            const fail = (status, code, message) => () => [status, { error: { code, message, details: {} } }];
+            nucleo.quick.set('crystaleye/formats.list', fail(502, 'tools_failed', 'RockMaker cannot be reached'));
+            expect(await api.quick(formats())).toEqual({ ok: false, reason: 'error', error: 'Nucleo: RockMaker cannot be reached' });
+            nucleo.quick.set('crystaleye/formats.list', fail(404, 'not_found', 'no quick request formats.list'));
+            expect(await api.quick(formats())).toMatchObject({ ok: false, reason: 'not_found' });
+            nucleo.quick.set('crystaleye/formats.list', fail(400, 'invalid_params', 'bad arguments'));
+            expect(await api.quick(formats())).toMatchObject({ ok: false, reason: 'invalid_params' });
+            // not in the client's "quick" list
+            expect(await api.quick(formats({ request: 'screens.list' }))).toMatchObject({ ok: false, reason: 'refused', error: expect.stringMatching(/"quick" list.*may only read/) });
+            // a user the clients file does not list
+            expect(await api.quick(formats({ requestedBy: 45 }))).toMatchObject({ ok: false, reason: 'refused', error: expect.stringMatching(/"users" list/) });
+            const wrong = createNucleoService({ run, env: { ...envFor(nucleo.url), NUCLEO_TOKEN: 'another-token-9876' }, logger: log });
+            wrong.declare('mx', [], [{ app: 'crystaleye', request: 'formats.list' }]);
+            const refused = await wrong.forModule('mx').quick(formats());
+            expect(refused).toMatchObject({ ok: false, reason: 'refused' });
+            expect(JSON.stringify([refused, log.lines])).not.toContain('another-token-9876');
+        });
+
+        test('an answer must be one JSON object, up to 4 MiB', async () => {
+            const api = quickApi();
+            for (const text of ['[1]', 'not json', '', '7']) {
+                nucleo.quick.set('crystaleye/formats.list', () => [200, text]);
+                expect(await api.quick(formats())).toMatchObject({ ok: false, reason: 'error', error: expect.stringMatching(/cannot be read/) });
+            }
+            const sized = (bytes) => JSON.stringify({ x: 'a'.repeat(bytes - 8) });
+            nucleo.quick.set('crystaleye/formats.list', () => [200, sized(4 * 1024 * 1024)]);
+            expect((await api.quick(formats())).ok).toBe(true);
+            nucleo.quick.set('crystaleye/formats.list', () => [200, sized(4 * 1024 * 1024 + 1)]);
+            expect(await api.quick(formats())).toEqual({ ok: false, reason: 'error', error: 'The answer from Nucleo is too large' });
+        });
+
+        test('it has its own, longer time limit; no answer, no Nucleo and a redirect are "unreachable", tried once', async () => {
+            nucleo.quick.set('crystaleye/formats.list', () => [200, { formats: [] }]);
+            nucleo.behaviour.delay = 500;   // longer than the job calls' limit here
+            expect(await quickApi().quick(formats())).toEqual({ ok: true, result: { formats: [] } });
+            nucleo.requests.length = 0;
+            expect(await quickApi({ quickTimeoutMs: 100 }).quick(formats())).toEqual({ ok: false, reason: 'unreachable', error: 'Nucleo cannot be reached (no answer in time)' });
+            expect(nucleo.requests).toHaveLength(1);
+            nucleo.behaviour = { redirect: true };
+            expect(await quickApi().quick(formats())).toMatchObject({ ok: false, reason: 'unreachable' });
+            const down = createNucleoService({ run, env: envFor('http://127.0.0.1:1'), logger: log });
+            down.declare('mx', [], [{ app: 'crystaleye', request: 'formats.list' }]);
+            expect(await down.forModule('mx').quick(formats())).toMatchObject({ ok: false, reason: 'unreachable' });
+        });
     });
 });

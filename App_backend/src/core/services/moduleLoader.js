@@ -153,7 +153,7 @@ function loadModules(app, coreApi) {
       const register = require(path.join(moduleDir, manifest.backendEntry));
       // `_background` is core's internal service (takes the caller as a parameter): never handed to a module, which
       // only gets the versions bound to its own id below.
-      const { _background, _upgrade, _projects, _notify, _pages, _identify, _serviceTokens, _nucleo, ...publicApi } = coreApi;
+      const { _background, _upgrade, _projects, _notify, _pages, _identify, _serviceTokens, _nucleo, _serverFolders, ...publicApi } = coreApi;
       // Paths this module may sign in itself (moduleIdentify.js). Read before register(), which registers them.
       const identifiedRoutes = normalizeIdentifiedRoutes(manifest.identifiedRoutes, manifest.id);
       // Paths another program calls with a service token (serviceTokens.js); nothing else is accepted on them.
@@ -166,6 +166,8 @@ function loadModules(app, coreApi) {
         getModuleConfig: () => getModuleConfig(manifest.id),
         // Jobs on Nucleo, the facility's job service: submit / status / list / cancel, bound to this module's id.
         ...(_nucleo ? { nucleo: _nucleo.forModule(manifest.id) } : {}),
+        // The server's folders under /home, to pick one: list / check / route(pageKey) - only this module's own pages.
+        ...(_serverFolders ? { serverFolders: _serverFolders.forModule(manifest.id, declaredPages.map((p) => p.key)) } : {}),
         // Projects (services/projectsService.js): the module that owns them registers the server provider (bound to its
         // own id; core serves it at /api/projects to every signed-in user), and any module asks "may this user read or
         // write this project?" with coreApi.projects.access(req.user or a user id, projectId).

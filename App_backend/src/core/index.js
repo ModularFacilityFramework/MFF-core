@@ -18,6 +18,7 @@ const { createModuleUpgradeService } = require('./services/moduleUpgrade');
 const { createModuleIdentifyService } = require('./services/moduleIdentify');
 const { createServiceTokenService, ensureServiceTokenSchema } = require('./services/serviceTokens');
 const { createNucleoService, ensureNucleoSchema } = require('./services/nucleoService');
+const { createServerFolders } = require('./services/serverFoldersService');
 const { trustedOrigins, crossSiteRefusal } = require('./services/crossSite');
 const { authenticateToken, authenticateTokenFromHeaderOrQuery, authenticateTokenOptional, checkRole, loadUserFromToken, loadUserById, loadActiveUserById } = require('./middleware/auth');
 const { filterModulesFor, allowedPagesFor, canActFor, anonymousModules, visiblePages } = require('./services/moduleAccessService');
@@ -251,6 +252,11 @@ loadModules(app, {
     // Jobs on Nucleo (services/nucleoService.js; NUCLEO_* in App_backend/.env). A module gets coreApi.nucleo, bound to
     // its own id, never the address or the token.
     _nucleo: createNucleoService({ run: runSql, logger: require('./services/logger').getLogger('nucleo') }),
+    // The server's folders under /home (services/serverFoldersService.js). A module gets coreApi.serverFolders.
+    _serverFolders: createServerFolders({
+        canAccessPage: moduleAccess.canAccessPage, authenticate: authenticateToken,
+        logger: require('./services/logger').getLogger('folders')
+    }),
     _projects: projectsService,
     _notify: notifyService,
     _pages: pagesService,

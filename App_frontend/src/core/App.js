@@ -23,6 +23,7 @@ import ShareDialog from './components/ShareDialog';
 import UserPicker from './components/UserPicker';
 import GroupPicker from './components/GroupPicker';
 import JobPositionPicker from './components/JobPositionPicker';
+import ServerFolderPicker from './components/ServerFolderPicker';
 import SortHeader from './tables/SortHeader';
 import { useSortedRows } from './tables/useSortedRows';
 import { naturalCompare, sortRows } from './tables/naturalSort';
@@ -62,7 +63,9 @@ loadModules({
     // for dialogs. useProjectStatus() says whether the person has a project. See components/ProjectTabs.js and
     // projectsClient.js. ShareDialog is the reusable share-with-people/groups dialog.
     registerProjectsProvider, useProjectStatus, notifyProjectsChanged,
-    ui: { ProjectTabs, ProjectTask, ProjectLockedBanner, ProjectPicker, ShareDialog, UserPicker, GroupPicker, JobPositionPicker, SortHeader },
+    ui: { ProjectTabs, ProjectTask, ProjectLockedBanner, ProjectPicker, ShareDialog, UserPicker, GroupPicker, JobPositionPicker, SortHeader, ServerFolderPicker },
+    // ui.ServerFolderPicker: pick a folder under /home on the server, over a module route made by the backend's
+    // coreApi.serverFolders. See components/ServerFolderPicker.js.
     // Every table sorts the same way: const table = useSortedRows(rows, columns, { rememberAs }); one
     // <ui.SortHeader table={table} column="x"> per column; render table.rows. naturalCompare/sortRows for other lists.
     useSortedRows, sortRows, naturalCompare,

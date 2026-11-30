@@ -8,6 +8,7 @@
 // CREATE TABLE IF NOT EXISTS and ALTER TABLE ADD COLUMN only, never DROP/MODIFY/
 // RENAME - see dbOpsService.js/schemaSyncService.js for the actual mechanism.
 const express = require('express');
+const { formatDateTime } = require('../../utils/dates');
 const fs = require('fs');
 const path = require('path');
 const mariadb = require('mariadb');
@@ -106,7 +107,7 @@ router.post('/core/apply-schema', ...staffOnly, async (req, res) => {
         });
         res.json({
             success: true,
-            message: `Applied schema.sql to core's database. Backed up first to ${path.basename(backupFile)}.`,
+            message: `Applied schema.sql to core's database. Backed up first (${formatDateTime(new Date())}).`,
             backupFile: path.basename(backupFile),
             ...summary
         });
@@ -157,7 +158,7 @@ router.post('/modules/:id/apply-schema', ...staffOnly, async (req, res) => {
     try {
         const result = await ensureModuleDatabase(id, path.join(modulesDir(), id));
         const summary = result.schemaSummary || { columnsAdded: [], columnsSkipped: [], errors: [] };
-        const backupNote = result.backupFile ? ` Backed up first to ${path.basename(result.backupFile)}.` : '';
+        const backupNote = result.backupFile ? ` Backed up first (${formatDateTime(new Date())}).` : '';
         res.json({
             success: true,
             message: `Applied schema.sql to '${id}''s database.${backupNote}`,

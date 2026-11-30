@@ -1,3 +1,4 @@
+const { formatDateTime } = require('../utils/dates');
 // Email template system for app notifications (branding from env)
 const APP_NAME = process.env.APP_NAME || process.env.REACT_APP_NAME || 'App';
 
@@ -40,7 +41,7 @@ const createEmailTemplate = (type, data) => {
                             <p><strong>Category:</strong> ${data.ticketCategory}</p>
                             <p><strong>Priority:</strong> <span class="status-badge priority-${data.ticketPriority}">${data.ticketPriority.toUpperCase()}</span></p>
                             <p><strong>Status:</strong> <span class="status-badge status-${data.ticketStatus}">${data.ticketStatus.replace('_', ' ').toUpperCase()}</span></p>
-                            <p><strong>Created:</strong> ${data.createdDate}</p>
+                            <p><strong>Created:</strong> ${formatDateTime(data.createdDate)}</p>
                             <p><strong>Description:</strong></p>
                             <div style="background: white; padding: 10px; border-radius: 4px; border: 1px solid #ddd;">
                                 ${data.ticketDescription}
@@ -88,7 +89,7 @@ const createEmailTemplate = (type, data) => {
                             <p><strong>Status:</strong> <span class="status-badge status-${data.ticketStatus}">${data.ticketStatus.replace('_', ' ').toUpperCase()}</span></p>
                             <p><strong>Submitted by:</strong> ${data.userName} (${data.userEmail})</p>
                             <p><strong>Facility:</strong> ${data.facilityName}</p>
-                            <p><strong>Created:</strong> ${data.createdDate}</p>
+                            <p><strong>Created:</strong> ${formatDateTime(data.createdDate)}</p>
                             <p><strong>Description:</strong></p>
                             <div style="background: white; padding: 10px; border-radius: 4px; border: 1px solid #ddd;">
                                 ${data.ticketDescription}

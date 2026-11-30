@@ -6,6 +6,28 @@ The format is based on Keep a Changelog, and this project adheres to Semantic Ve
 
 ## [Unreleased]
 ### Added
+- **coreApi addition (frontend and backend): one date formatter, one date box, one date-and-time box. Every date MFF shows is day month year** (core v0.1.247; the user's order of 30/11/2026). Every module should use these and drop its own date helpers and every `<input type="date">` / `<input type="datetime-local">`. A module that must also run on an older core checks `coreApi.dates` and `coreApi.ui.DateInput` exist.
+  - `coreApi.dates` (the same functions in the web app and on the server):
+    - `formatDate(value, empty = '')` -> `30/11/2026`
+    - `formatDateTime(value, empty)` -> `30/11/2026 14:05` (a value with no time stays a date)
+    - `formatDateShort(value, empty)` -> `30 Nov 2026`; `formatDateTimeShort` -> `30 Nov 2026 14:05`
+    - `toIsoDate(value)` / `toIsoDateTime(value)` -> `2026-11-30` / `2026-11-30T14:05` in local time, for storage and APIs only (not `toISOString()`, which gives the day in UTC)
+    - `parseDisplayDate(text)` -> `2026-11-30` or `null`; `parseDisplayDateTime(text)` -> `2026-11-30T14:05` or `null`: for text typed or imported day first (`/ . -` or `30 Nov 2026`, four-digit year)
+    - `MONTHS_SHORT`
+  - Read: a `Date`, milliseconds, ISO text, and day-first text. ISO **with** a zone is a moment, shown in the local time of whoever formats it (the server: the server's time zone). ISO **without** a zone and day-first text are shown as written. Anything else gives `empty`; the raw value is never shown. So a time stored in UTC must reach the formatter with its `Z`.
+  - `coreApi.ui.DateInput` and `coreApi.ui.DateTimeInput` (web app) show and accept `dd/mm/yyyy` (and `hh:mm`, 24 h) on every computer, with a Monday-first calendar. `value` is what the browser's own boxes use (`2026-11-30`, `2026-11-30T14:05`), so stored values and APIs do not change. **`onChange(value, { text, problem })` gets the value itself, not an event**; the value is `""` while the box is empty, wrong or outside `min` / `max`.
+    - Props: `value`, `onChange`, `min`, `max`, `id`, `name`, `title`, `disabled`, `readOnly`, `required`, `autoFocus`, `placeholder`, `className`, `style`, `onBlur`, `aria-label`, `aria-labelledby`, `aria-describedby`, `data-testid`.
+    - A wrong date is said under the box when it loses focus, and an HTML form with it does not submit. With `name`, a form gets the ISO value.
+    - `onChange` gives `""` for a date half typed: a module that saves on every change must not save that `""` over a stored date unless the box's `text` is empty too.
+  - Table sorting (`useSortedRows`, `sortRows`, `naturalCompare`) now also reads `30 Nov 2026` (with or without a time) as a date; `dd/MM/yyyy [HH:mm]` it already did. Still give a column the raw value.
+
+### Changed
+- Core shows every date day month year (core v0.1.247): the Users, Groups, Merge accounts, File upload, Tickets, Feedback and Collaboration pages; the CSV exports; the ticket API's `created_date` (now `dd/MM/yyyy HH:mm`); the ticket e-mail templates; the service-token list; the date at the top of an installer-written `.env`; the development log format.
+  - Preferences shows **when** a database backup was made instead of its file name, and the Apply schema messages give the time instead of the name. Backup file names stay year first (they are sorted by name); a downloaded file keeps its name.
+  - A test (`dateDisplayGuard.test.js`) fails if core gains a locale date call, an `Intl` date format, a browser date box or a year-first SQL date text. It does not read installed modules.
+  - Checked in a browser on an isolated core with throwaway data (tables, sorting, the two boxes through a temporary stand-in module page). Not checked: a real module, a delivered e-mail, the development log format.
+
+### Added
 - **coreApi addition (backend): `coreApi.nucleo.quick` asks Nucleo a quick request and gives its answer at once** (core v0.1.246). For reading something live. Needs **Nucleo 0.15.0 or later**.
   - Manifest: `"nucleoQuick": [{ "app": "crystaleye", "request": "formats.list" }]`. Only the listed pairs can be asked (`"nucleoTasks"` does not cover them).
   - `await coreApi.nucleo.quick({ app, request, args, requestedBy })` gives `{ ok: true, result }`, where `result` is the JSON object the request printed, or `{ ok: false, reason, error }`. It never throws. Reasons: `not_configured`, `unreachable`, `refused`, `invalid_params`, `not_found`, `error` (for example the tools program failed; its text is in `error`).

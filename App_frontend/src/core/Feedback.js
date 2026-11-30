@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import { formatDateTime } from './dates';
 import { usePageState } from './hooks/usePageState';
 
 function Feedback({ userData }) {
@@ -322,7 +323,7 @@ function Feedback({ userData }) {
                                             <div style={{ fontSize: '14px', color: '#666', marginBottom: '10px' }}>
                                                 <span>#{item.id}</span>
                                                 <span style={{ margin: '0 10px' }}>•</span>
-                                                <span>{new Date(item.created_at).toLocaleString()}</span>
+                                                <span>{formatDateTime(item.created_at)}</span>
                                                 <span style={{ margin: '0 10px' }}>•</span>
                                                 <span>By: {item.username}</span>
                                                 <span style={{ margin: '0 10px' }}>•</span>

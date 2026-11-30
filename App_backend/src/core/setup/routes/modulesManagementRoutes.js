@@ -562,7 +562,7 @@ router.post('/:id/update', ...staffOnly, async (req, res) => {
             const columnsAdded = dbResult.schemaSummary ? dbResult.schemaSummary.columnsAdded.length : 0;
             const failed = dbResult.schemaSummary ? dbResult.schemaSummary.errors : [];
             const skippedCols = dbResult.schemaSummary ? dbResult.schemaSummary.columnsSkipped : [];
-            dbMessage = `Database backed up to ${dbResult.backupFile} before re-applying schema` +
+            dbMessage = 'Database backed up before re-applying schema' +
                 (columnsAdded > 0 ? `, and added ${columnsAdded} new column(s).` : '.') +
                 (failed.length ? ` WARNING: ${failed.length} column(s) could not be added: ${failed.map((e) => `${e.table}.${e.column} (${e.error})`).join('; ')}.` : '') +
                 (skippedCols.length ? ` ${skippedCols.length} column(s) need a manual change: ${skippedCols.map((e) => `${e.table}.${e.column}`).join(', ')}.` : '');

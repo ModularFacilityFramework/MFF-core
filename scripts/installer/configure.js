@@ -30,6 +30,7 @@ const { collectTakenPorts } = require('./ports');
 const { collectServerNames } = require('./dbnames');
 const { detectMail } = require('./mailfound');
 const { collectSystem } = require('./sysnames');
+const { formatDateTime } = require('../../App_backend/src/core/utils/dates');
 
 function parseArgs(argv) {
     const opts = { _: [] };
@@ -219,7 +220,7 @@ async function cmdInterview(opts) {
             for (const [label, value] of summary) console.log(`  ${label}: ${value}`);
         }
 
-        const envText = buildEnvText(values, existing.lines, { stamp: new Date().toISOString() });
+        const envText = buildEnvText(values, existing.lines, { stamp: formatDateTime(new Date()) });
         if (dryRun) {
             console.log(`\n[dry-run] would write ${envFile} (secrets hidden):\n`);
             console.log(maskEnvText(envText).split('\n').map((l) => `    ${l}`).join('\n'));

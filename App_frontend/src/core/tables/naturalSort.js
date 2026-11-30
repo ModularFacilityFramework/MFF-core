@@ -1,7 +1,7 @@
 // Natural sorting for every table, in core and in modules (coreApi.naturalCompare / coreApi.sortRows).
 //   numbers by value ("1", "3", "20", "-2.5", "1,200", "£40", "75%")
 //   text without regard to case or accents, with numbers inside it by value ("item2" before "item10")
-//   dates by date (Date objects, "2026-11-27", "2026-11-27T09:30:00Z", and day-first "27/11/2026")
+//   dates by date (Date objects, "2026-11-27", "2026-11-27T09:30:00Z", and as shown: "27/11/2026 09:30", "27 Nov 2026")
 //   empty values (null, undefined, "", only spaces, NaN, an invalid Date, an empty list) LAST in both directions
 //   ties keep the order the rows came in
 // In a column that mixes kinds, ascending is: numbers, then dates, then text.
@@ -28,33 +28,84 @@ export function parseNumber(text, { exponent = false } = {}) {
     return null;
 }
 
-// A local time built from its parts; null when they do not make a real date (31/02, month 13).
-function fromParts(year, month, day, hour = 0, minute = 0, second = 0) {
-    const d = new Date(year, month - 1, day, hour, minute, second);
-    d.setFullYear(year);
-    const real = d.getFullYear() === year && d.getMonth() === month - 1 && d.getDate() === day && hour < 24 && minute < 60 && second < 61;
-    return real ? d.getTime() : null;
+// "30 Nov 2026", "30-November-2026"
+const NAMED_DATE = /^(\d{1,2})[ -](Jan(?:uary)?|Feb(?:ruary)?|Mar(?:ch)?|Apr(?:il)?|May|June?|July?|Aug(?:ust)?|Sep(?:t(?:ember)?)?|Oct(?:ober)?|Nov(?:ember)?|Dec(?:ember)?)\.?[ -](\d{4})(?:,?\s+(\d{1,2}):(\d{2})(?::(\d{2}))?)?$/i;
+export const MONTHS_SHORT = Object.freeze(['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']);
+const monthNumber = (name) => MONTHS_SHORT.findIndex((m) => m.toLowerCase() === name.slice(0, 3).toLowerCase()) + 1;
+
+const daysIn = (year, month) => (month === 2
+    ? ((year % 4 === 0 && year % 100 !== 0) || year % 400 === 0 ? 29 : 28)
+    : ([4, 6, 9, 11].includes(month) ? 30 : 31));
+
+// The parts as written, or null when they do not make a real date and time (31/02, month 13, 24:00).
+function written(year, month, day, hour, minute, second, fraction) {
+    const p = {
+        year: Number(year), month: Number(month), day: Number(day),
+        hour: Number(hour || 0), minute: Number(minute || 0), second: Number(second || 0),
+        millisecond: fraction ? Math.floor(Number(fraction) * 1000) : 0,
+        hasTime: hour !== undefined
+    };
+    const real = p.month >= 1 && p.month <= 12 && p.day >= 1 && p.day <= daysIn(p.year, p.month)
+        && p.hour < 24 && p.minute < 60 && p.second < 61;
+    return real ? p : null;
+}
+
+const partsOfMoment = (d) => (Number.isNaN(d.getTime()) ? null : {
+    year: d.getFullYear(), month: d.getMonth() + 1, day: d.getDate(),
+    hour: d.getHours(), minute: d.getMinutes(), second: d.getSeconds(), millisecond: d.getMilliseconds(), hasTime: true
+});
+
+// A local time built from parts. (In the hour a spring clock change skips, this is the hour after.)
+function momentOf(p) {
+    const d = new Date(2000, p.month - 1, p.day, p.hour, p.minute, p.second, p.millisecond);
+    d.setFullYear(p.year, p.month - 1, p.day);
+    return d.getTime();
+}
+
+// A date text read: { parts } as written, or { moment } for one that names a time zone; null when it is neither.
+function readDate(text) {
+    const s = String(text).trim();
+    let m = ISO_DATE.exec(s);
+    if (m) {
+        const [, y, mo, d, h, mi, sec, fraction, zone] = m;
+        const parts = written(y, mo, d, h, mi, sec, fraction);
+        if (!parts) return null;
+        if (!zone) return { parts };
+        const offset = zone === 'Z' ? 'Z' : `${zone.slice(0, 3)}:${zone.slice(3).replace(':', '') || '00'}`;
+        const moment = Date.parse(`${y}-${mo}-${d}T${h || '00'}:${mi || '00'}:${sec || '00'}${fraction || ''}${offset}`);
+        return Number.isNaN(moment) ? null : { moment };
+    }
+    m = DAY_FIRST_DATE.exec(s);
+    if (m) {
+        const [, d, mo, y, h, mi, sec] = m;
+        const parts = written(y, mo, d, h, mi, sec);
+        return parts && { parts };
+    }
+    m = NAMED_DATE.exec(s);
+    if (m) {
+        const [, d, name, y, h, mi, sec] = m;
+        const parts = written(y, monthNumber(name), d, h, mi, sec);
+        return parts && { parts };
+    }
+    return null;
 }
 
 // Milliseconds for an ISO or day-first date text; null when it is neither.
 export function parseDate(text) {
-    const s = String(text).trim();
-    let m = ISO_DATE.exec(s);
-    if (m) {
-        const [, y, mo, d, h = 0, mi = 0, sec = 0, fraction, zone] = m;
-        const local = fromParts(Number(y), Number(mo), Number(d), Number(h), Number(mi), Number(sec));
-        if (local === null) return null;
-        if (!zone) return local + (fraction ? Math.round(Number(fraction) * 1000) : 0);
-        const offset = zone === 'Z' ? 'Z' : `${zone.slice(0, 3)}:${zone.slice(3).replace(':', '') || '00'}`;
-        const t = Date.parse(`${y}-${mo}-${d}T${h || '00'}:${mi || '00'}:${sec || '00'}${fraction || ''}${offset}`);
-        return Number.isNaN(t) ? null : t;
-    }
-    m = DAY_FIRST_DATE.exec(s);
-    if (m) {
-        const [, d, mo, y, h = 0, mi = 0, sec = 0] = m;
-        return fromParts(Number(y), Number(mo), Number(d), Number(h), Number(mi), Number(sec));
-    }
-    return null;
+    const read = readDate(text);
+    if (!read) return null;
+    return read.parts ? momentOf(read.parts) : read.moment;
+}
+
+// The year, month, day and time a value shows here (dates.js writes them): of a Date, of milliseconds, or of a text
+// parseDate reads. A text without a time zone gives what is written in it, never shifted. null when it is no date.
+export function dateParts(value) {
+    if (value instanceof Date) return partsOfMoment(value);
+    if (typeof value === 'number' || typeof value === 'bigint') return partsOfMoment(new Date(Number(value)));
+    if (typeof value !== 'string') return null;
+    const read = readDate(value);
+    if (!read) return null;
+    return read.parts ? read.parts : partsOfMoment(new Date(read.moment));
 }
 
 // What a value is for sorting: null when empty, else { kind, value }. type: 'auto' (default) | 'text' | 'number' | 'date'.

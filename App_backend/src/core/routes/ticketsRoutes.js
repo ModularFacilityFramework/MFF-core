@@ -28,7 +28,7 @@ router.get('/', authenticateToken, async (req, res) => {
                 u.username as user_name,
                 u.email as user_email,
                 COALESCE(assigned_user.username, 'Unassigned') as assigned_to,
-                DATE_FORMAT(t.created_at, '%Y-%m-%d %H:%i') as created_date
+                DATE_FORMAT(t.created_at, '%d/%m/%Y %H:%i') as created_date
             FROM core_tickets t
             LEFT JOIN setup_users u ON t.user_id = u.id
             LEFT JOIN setup_users assigned_user ON t.assigned_to_id = assigned_user.id

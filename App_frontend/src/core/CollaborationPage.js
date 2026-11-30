@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from 'react';
+import { formatDateTime } from './dates';
 import api from './api/client';
 import { usePageState } from './hooks/usePageState';
 
@@ -102,7 +103,7 @@ function CollaborationPage() {
             <ul>
               {comments.map(c => (
                 <li key={c.id}>
-                  <div><strong>{c.username}</strong> <small>{new Date(c.created_at).toLocaleString()}</small></div>
+                  <div><strong>{c.username}</strong> <small>{formatDateTime(c.created_at)}</small></div>
                   <div>{c.body}</div>
                 </li>
               ))}

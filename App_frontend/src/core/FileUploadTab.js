@@ -1,4 +1,5 @@
 import React, { useState, useRef, useEffect } from 'react';
+import { formatDate, formatDateTime } from './dates';
 import api, { buildFileUrl } from './api/client';
 import { useAuth } from './context/AuthContext';
 import { usePageState } from './hooks/usePageState';
@@ -506,7 +507,7 @@ function FileUploadTab() {
                                         </div>
                                         <div style={{ fontSize: '12px', color: result.status === 'success' ? '#155724' : '#721c24' }}>
                                             {result.message} • {formatFileSize(result.size)}
-                                            {result.uploadedAt && ` • ${new Date(result.uploadedAt).toLocaleString()}`}
+                                            {result.uploadedAt && ` • ${formatDateTime(result.uploadedAt)}`}
                                         </div>
                                     </div>
                                     <div style={{
@@ -613,7 +614,7 @@ function FileUploadTab() {
                                                 {upload.first_name} {upload.last_name}
                                             </td>
                                             <td style={{ padding: '12px', borderBottom: '1px solid #eee' }}>
-                                                {new Date(upload.upload_timestamp).toLocaleDateString()}
+                                                {formatDate(upload.upload_timestamp)}
                                             </td>
                                             <td style={{ padding: '12px', borderBottom: '1px solid #eee' }}>
                                                 <div style={{ display: 'flex', gap: '8px' }}>

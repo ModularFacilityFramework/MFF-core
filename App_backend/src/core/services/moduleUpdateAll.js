@@ -94,7 +94,7 @@ async function runUpdateAll({ modules, requiresOf, deps, report, log }) {
         report(id, { status: 'running', step: 'backup' });
         try {
             const r = await deps.backup(id);
-            log(`${id}: database backed up${r && r.backupFile ? ` (${r.backupFile})` : ''}`);
+            log(`${id}: database backed up`);
         } catch (err) { fail(id, 'backup', err); }   // a module whose database cannot be backed up is not touched
     }
 

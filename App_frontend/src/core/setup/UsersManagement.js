@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from 'react';
+import { formatDate } from '../dates';
 import api from '../api/client';
 import CreateNoLoginUser from './CreateNoLoginUser';
 import MergeAccounts, { MergeLog } from './MergeAccounts';
@@ -729,7 +730,7 @@ function UsersManagement({ userData }) {
                                     <td style={{ padding: '8px', borderBottom: '1px solid #ddd' }}>{shownEmail(user)}</td>
                                     <td style={{ padding: '8px', borderBottom: '1px solid #ddd' }}>{user.group_name || 'N/A'}</td>
                                     <td style={{ padding: '8px', borderBottom: '1px solid #ddd' }}>{rolesLabel(user)}</td>
-                                    <td style={{ padding: '8px', borderBottom: '1px solid #ddd' }}>{new Date(user.created_at).toLocaleDateString()}</td>
+                                    <td style={{ padding: '8px', borderBottom: '1px solid #ddd' }}>{formatDate(user.created_at)}</td>
                                     <td style={{ padding: '8px', borderBottom: '1px solid #ddd', textAlign: 'center' }}>
                                         <input
                                             type="checkbox"
@@ -814,7 +815,7 @@ function UsersManagement({ userData }) {
                                     <td style={{ padding: '8px', borderBottom: '1px solid #ddd' }}>{user.email}</td>
                                     <td style={{ padding: '8px', borderBottom: '1px solid #ddd' }}>{user.group_name || 'N/A'}</td>
                                     <td style={{ padding: '8px', borderBottom: '1px solid #ddd' }}>{rolesLabel(user)}</td>
-                                    <td style={{ padding: '8px', borderBottom: '1px solid #ddd' }}>{user.last_login ? new Date(user.last_login).toLocaleDateString() : 'Never'}</td>
+                                    <td style={{ padding: '8px', borderBottom: '1px solid #ddd' }}>{formatDate(user.last_login, 'Never')}</td>
                                     <td style={{ padding: '8px', borderBottom: '1px solid #ddd', textAlign: 'center' }}>
                                         <input
                                             type="checkbox"
@@ -886,7 +887,7 @@ function UsersManagement({ userData }) {
                                     <td style={{ padding: '8px', borderBottom: '1px solid #ddd' }}>{user.email}</td>
                                     <td style={{ padding: '8px', borderBottom: '1px solid #ddd' }}>{user.group_name || 'N/A'}</td>
                                     <td style={{ padding: '8px', borderBottom: '1px solid #ddd' }}>{rolesLabel(user)}</td>
-                                    <td style={{ padding: '8px', borderBottom: '1px solid #ddd' }}>{user.last_login ? new Date(user.last_login).toLocaleDateString() : 'Never'}</td>
+                                    <td style={{ padding: '8px', borderBottom: '1px solid #ddd' }}>{formatDate(user.last_login, 'Never')}</td>
                                     <td style={{ padding: '8px', borderBottom: '1px solid #ddd', textAlign: 'center' }}>
                                         <input
                                             type="checkbox"

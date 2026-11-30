@@ -24,6 +24,8 @@ import UserPicker from './components/UserPicker';
 import GroupPicker from './components/GroupPicker';
 import JobPositionPicker from './components/JobPositionPicker';
 import ServerFolderPicker from './components/ServerFolderPicker';
+import { DateInput, DateTimeInput } from './components/DateInput';
+import { dates } from './dates';
 import SortHeader from './tables/SortHeader';
 import { useSortedRows } from './tables/useSortedRows';
 import { naturalCompare, sortRows } from './tables/naturalSort';
@@ -63,7 +65,10 @@ loadModules({
     // for dialogs. useProjectStatus() says whether the person has a project. See components/ProjectTabs.js and
     // projectsClient.js. ShareDialog is the reusable share-with-people/groups dialog.
     registerProjectsProvider, useProjectStatus, notifyProjectsChanged,
-    ui: { ProjectTabs, ProjectTask, ProjectLockedBanner, ProjectPicker, ShareDialog, UserPicker, GroupPicker, JobPositionPicker, SortHeader, ServerFolderPicker },
+    ui: { ProjectTabs, ProjectTask, ProjectLockedBanner, ProjectPicker, ShareDialog, UserPicker, GroupPicker, JobPositionPicker, SortHeader, ServerFolderPicker, DateInput, DateTimeInput },
+    // Every date MFF shows is day month year (the user's order of 30/11/2026): coreApi.dates.formatDate /
+    // formatDateTime / formatDateShort (dates.js), and ui.DateInput / ui.DateTimeInput instead of <input type="date">.
+    dates,
     // ui.ServerFolderPicker: pick a folder under /home on the server, over a module route made by the backend's
     // coreApi.serverFolders. See components/ServerFolderPicker.js.
     // Every table sorts the same way: const table = useSortedRows(rows, columns, { rememberAs }); one

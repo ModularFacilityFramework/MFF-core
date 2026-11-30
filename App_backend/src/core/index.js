@@ -278,6 +278,9 @@ loadModules(app, {
     // wants to know, on the server, whether another module's item can be opened by this user.
     getModulesForUser: async (user) => (await moduleAccess.filterModulesFor(user, getModules()))
         .map((m) => ({ id: m.id, label: m.label, version: m.version })),
+    // Every date a module's server writes for people (e-mails, exports, messages) is day month year: formatDate /
+    // formatDateTime / formatDateShort ... (utils/dates.js, the same functions as the web app's coreApi.dates).
+    dates: require('./utils/dates'),
     // Chart data helper: rows -> [{key,name,value}] for the shared DrillDownPie (utils/chartData.js)
     toChartSlices: require('./utils/chartData').toChartSlices,
     chartResponse: require('./utils/chartData').chartResponse,

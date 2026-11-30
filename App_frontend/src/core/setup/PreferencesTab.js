@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from 'react';
+import { formatDateTime } from '../dates';
 import { userOptionLabel, sortUsersByName } from '../userOptions';
 import api, { buildFileUrl, buildPublicAssetUrl, errorMessage } from '../api/client';
 import { getConfigSync } from '../config/appConfig';
@@ -31,6 +32,13 @@ const grantedNames = (granted, lockedRoles = []) => [
 ].map((g) => g.name);
 const rolesGranted = (page) => ({ roles: (page.allowed_roles || '').split(',').map(r => r.trim()).filter(Boolean).map(name => ({ name })) });
 const textColumn = (value) => ({ value, type: 'text' });
+// When a database backup was made, read from its file name ("core_2026-11-30T14-05-09-123Z.sql.gz", a UTC time). The
+// name itself is never shown: it holds the date year first.
+export const backupTaken = (filename) => {
+    const m = /_(\d{4}-\d{2}-\d{2})T(\d{2})-(\d{2})-(\d{2})(?:-\d+)?Z\.sql\.gz$/.exec(String(filename));
+    return (m && formatDateTime(`${m[1]}T${m[2]}:${m[3]}:${m[4]}Z`)) || 'date not known';
+};
+
 const updateResultText = (m) => (m.status === 'failed' ? `failed (${m.step}): ${m.message}`
     : m.status === 'done' ? `updated${m.message ? ` - ${m.message}` : ''}`
         : m.status === 'running' ? `${m.step}...` : 'waiting');
@@ -1002,7 +1010,7 @@ function PreferencesTab({ userData, accessiblePages = {} }) {
                 </span>
             </div>
             <div style={{ fontSize: '13px', color: '#666', marginBottom: '10px' }}>
-                Last backup: {status.lastBackup || 'never'}
+                Last backup: {status.lastBackup ? backupTaken(status.lastBackup) : 'never'}
                 {status.lastBackup && (
                     <button
                         onClick={() => handleDownloadDbBackup(target, status.lastBackup)}
@@ -1191,7 +1199,7 @@ function PreferencesTab({ userData, accessiblePages = {} }) {
                             onClick={() => handleDownloadBackup(moduleResetBackup.moduleId, moduleResetBackup.filename)}
                             style={{ padding: '4px 10px', backgroundColor: '#17a2b8', color: 'white', border: 'none', borderRadius: '4px', cursor: 'pointer', fontSize: '12px' }}
                         >
-                            Download backup ({moduleResetBackup.filename})
+                            Download backup ({backupTaken(moduleResetBackup.filename)})
                         </button>
                     )}
                 </div>

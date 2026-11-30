@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from 'react';
+import { formatDateTime } from './dates';
 import { userOptionLabel, sortUsersByName } from './userOptions';
 import api from './api/client';
 import { usePageState } from './hooks/usePageState';
@@ -419,7 +420,7 @@ function Tickets({ userData }) {
                                     <div style={{ fontSize: '14px', color: '#666', marginBottom: '10px' }}>
                                         <span>Ticket #{ticket.id}</span>
                                         <span style={{ margin: '0 10px' }}>•</span>
-                                        <span>Created: {ticket.created_date}</span>
+                                        <span>Created: {formatDateTime(ticket.created_at)}</span>
                                         <span style={{ margin: '0 10px' }}>•</span>
                                         <span>By: {ticket.user_name}</span>
                                     </div>
@@ -486,7 +487,7 @@ function Tickets({ userData }) {
                                     <button 
                                         onClick={() => {
                                             // In a real app, this would open a detailed view modal
-                                            alert(`Ticket Details:\n\nID: #${ticket.id}\nTitle: ${ticket.title}\nCategory: ${ticket.category}\nPriority: ${ticket.priority}\nStatus: ${ticket.status}\nUser: ${ticket.user_name} (${ticket.user_email})\nCreated: ${ticket.created_date}\nDescription: ${ticket.description}`);
+                                            alert(`Ticket Details:\n\nID: #${ticket.id}\nTitle: ${ticket.title}\nCategory: ${ticket.category}\nPriority: ${ticket.priority}\nStatus: ${ticket.status}\nUser: ${ticket.user_name} (${ticket.user_email})\nCreated: ${formatDateTime(ticket.created_at)}\nDescription: ${ticket.description}`);
                                         }}
                                         style={{
                                             padding: '5px 10px',

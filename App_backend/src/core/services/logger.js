@@ -13,7 +13,7 @@ if (!isProd) {
       target: 'pino-pretty',
       options: {
         colorize: true,
-        translateTime: 'SYS:standard',
+        translateTime: 'SYS:dd/mm/yyyy HH:MM:ss.l o',   // day month year ("mm" month, "MM" minutes)
         singleLine: true,
       },
     };

@@ -9,6 +9,7 @@ const mariadb = require('mariadb');
 const {
     ensureServiceTokenSchema, issueToken, listTokens, revokeToken, normalizeServiceRoutes, normalizeAllowedFrom, DEFAULT_DAYS, NAME
 } = require('../src/core/services/serviceTokens');
+const { formatDateTime } = require('../src/core/utils/dates');
 
 const USAGE = `Usage (from the repository root):
   node App_backend/install/service-token.js issue --service NAME --module ID --out FILE [--days ${DEFAULT_DAYS}] [--from local]
@@ -105,7 +106,7 @@ function formatList(rows) {
     if (!rows.length) return 'No service tokens have been issued.';
     const status = (r) => (r.revoked_at ? 'revoked' : r.expired ? 'expired' : 'active');
     const table = [['ID', 'SERVICE', 'MODULE', 'STATUS', 'FROM', 'CREATED (UTC)', 'EXPIRES (UTC)', 'LAST USED (UTC)'],
-        ...rows.map((r) => [String(r.id), r.service, r.module_id, status(r), r.allowed_from, r.created_at, r.expires_at || 'never', r.last_used_at || 'never'])];
+        ...rows.map((r) => [String(r.id), r.service, r.module_id, status(r), r.allowed_from, formatDateTime(r.created_at), formatDateTime(r.expires_at, 'never'), formatDateTime(r.last_used_at, 'never')])];
     const widths = table[0].map((_, i) => Math.max(...table.map((row) => String(row[i]).length)));
     return table.map((row) => row.map((cell, i) => String(cell).padEnd(widths[i])).join('  ').trimEnd()).join('\n');
 }

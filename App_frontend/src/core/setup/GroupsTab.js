@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from 'react';
+import { formatDate } from '../dates';
 import { userOptionLabel, sortUsersByName } from '../userOptions';
 import api from '../api/client';
 import { usePageState } from '../hooks/usePageState';
@@ -368,7 +369,7 @@ function GroupsTab({ userData }) {
                         </tr>
                     ) : (
                         table.rows.map(group => {
-                            const mostRecentLogin = latestLogin(group) ? new Date(latestLogin(group)).toLocaleDateString() : 'Never';
+                            const mostRecentLogin = formatDate(latestLogin(group), 'Never');
 
                             return (
                                 <tr key={group.id}>
@@ -379,10 +380,10 @@ function GroupsTab({ userData }) {
                                     <td style={{ padding: '8px', borderBottom: '1px solid #ddd' }}>{group.pi_email}</td>
                                     <td style={{ padding: '8px', borderBottom: '1px solid #ddd' }}>{group.member_count || 0}</td>
                                     <td style={{ padding: '8px', borderBottom: '1px solid #ddd' }}>{mostRecentLogin}</td>
-                                    <td style={{ padding: '8px', borderBottom: '1px solid #ddd' }}>{new Date(group.created_at).toLocaleDateString()}</td>
+                                    <td style={{ padding: '8px', borderBottom: '1px solid #ddd' }}>{formatDate(group.created_at)}</td>
                                     {showArchived && (
                                         <td style={{ padding: '8px', borderBottom: '1px solid #ddd' }}>
-                                            {group.archived_at ? new Date(group.archived_at).toLocaleDateString() : '-'}
+                                            {formatDate(group.archived_at, '-')}
                                         </td>
                                     )}
                                     <td style={{ padding: '8px', borderBottom: '1px solid #ddd' }}>

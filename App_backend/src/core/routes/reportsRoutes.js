@@ -1,4 +1,5 @@
 const express = require('express');
+const { formatDateTime } = require('../utils/dates');
 const router = express.Router();
 const pool = require('../config/database');
 const { authenticateToken, checkRole } = require('../middleware/auth');
@@ -98,7 +99,8 @@ router.get('/:name.csv', authenticateToken, checkRole(['administrator']), async 
       const line = headers.map(h => {
         const v = r[h];
         if (v == null) return '';
-        const s = String(v).replace(/"/g, '""');
+        // a date goes into the file day month year, never as JavaScript prints a Date
+        const s = String(v instanceof Date ? formatDateTime(v) : v).replace(/"/g, '""');
         return /[",\n]/.test(s) ? `"${s}"` : s;
       }).join(',');
       res.write(line + '\n');

@@ -1,4 +1,5 @@
 // "Approve & merge": a waiting registration is merged INTO an existing no-login record. Pick the record (likely matches
+import { formatDateTime } from '../dates';
 // first), see exactly what will change, then confirm. The server re-checks that nothing changed since this preview.
 // The chosen record, per-field choices and the search text are part of the saved page state (`state`), so leaving the
 // page or reloading brings the same screen back; the "same person" tick is deliberately asked again every time.
@@ -276,7 +277,7 @@ export function MergeLog({ open, onToggle, version }) {
                     <tbody>
                         {table.rows.map((e) => (
                             <tr key={e.id}>
-                                <td style={cell}>{new Date(e.created_at).toLocaleString()}</td>
+                                <td style={cell}>{formatDateTime(e.created_at)}</td>
                                 <td style={cell}>{e.performed_by_username || `#${e.performed_by}`}</td>
                                 <td style={cell}>{actionLabel(e.action)}</td>
                                 <td style={cell}>{logRecord(e.source_user_id, e.source_username)}</td>

@@ -2,7 +2,7 @@ const express = require('express');
 const router = express.Router();
 const fs = require('fs').promises;
 const { authenticateToken, authenticateTokenFromHeaderOrQuery } = require('../middleware/auth');
-const { upload, deleteFile, getFilePath, saveEncryptedUpload, readEncryptedUpload } = require('../services/fileService');
+const { upload, deleteFile, getFilePath, setUploadedFileHeaders, saveEncryptedUpload, readEncryptedUpload } = require('../services/fileService');
 const config = require('../config/app');
 const pool = require('../config/database');
 const cache = require('../services/cache');
@@ -209,12 +209,13 @@ router.get('/available-roles', authenticateToken, async (req, res) => {
 // ownership/role data exists to check against.
 router.get('/:filename', authenticateTokenFromHeaderOrQuery, async (req, res) => {
     const filename = req.params.filename;
+    setUploadedFileHeaders(res);
 
     try {
-        const filePath = getFilePath(filename);
-
-        // Check if file exists on disk
+        // Check if file exists on disk (getFilePath throws for anything but a plain file name)
+        let filePath;
         try {
+            filePath = getFilePath(filename);
             await fs.access(filePath);
         } catch (err) {
             return res.status(404).json({ success: false, message: 'File not found' });
@@ -242,7 +243,9 @@ router.get('/:filename', authenticateTokenFromHeaderOrQuery, async (req, res) =>
                 conn.release();
             }
         } catch (e) {
-            // Ignore DB errors here; we can still serve the file with inferred headers
+            // This answer says who may have the file, so without it nothing is served.
+            console.error(`Could not check who may download ${filename}:`, e.message);
+            return res.status(503).json({ success: false, message: 'Your access to this file could not be checked. Try again shortly.' });
         }
 
         // Backward-compatibility: try legacy table/columns if no meta found (no ownership/role data available)

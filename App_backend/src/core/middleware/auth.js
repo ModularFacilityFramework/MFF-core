@@ -3,6 +3,7 @@ const { verifyAccessToken } = require('../services/jwtService');
 const config = require('../config/app');
 const { getModules } = require('../services/moduleRegistry');
 const { canLogin } = require('../services/accountsService');
+const { trustedOrigins, crossSiteRefusal } = require('../services/crossSite');
 
 // "View as" (developer tool): a developer can ask POST /auth/view-as for an access token that
 // carries a `viewAs` claim ({userId} or {role}). Verifying such a token yields the identity of
@@ -184,6 +185,14 @@ const authenticateToken = (req, res, next) => {
     return authenticateWithToken(token, req, res, next);
 };
 
+// A token in a URL signs in whoever opens the link, so it counts only when this app's own pages ask for it. Where the
+// browser says who is asking (Sec-Fetch-Site: HTTPS and localhost), a link followed from an e-mail, a chat or another
+// site is refused. Where it says nothing (plain HTTP, a program) only a foreign Origin can be refused. Core cannot
+// know who holds the browser, so this does not replace the check that the token's user may have the file.
+const foreignUseOfQueryToken = (req) => crossSiteRefusal(
+    req, trustedOrigins({ frontendUrl: config.frontendUrl, corsOrigins: process.env.CORS_ORIGINS }),
+    { safe: req.headers['sec-fetch-site'] === undefined });
+
 /**
  * Same as authenticateToken, but also accepts the access token as a `?token=` query
  * parameter. Only for routes loaded via plain <img>/<a> tags, which cannot send an
@@ -191,8 +200,12 @@ const authenticateToken = (req, res, next) => {
  */
 const authenticateTokenFromHeaderOrQuery = (req, res, next) => {
     const authHeader = req.headers['authorization'];
-    const token = (authHeader && authHeader.split(' ')[1]) || req.query.token;
-    return authenticateWithToken(token, req, res, next);
+    const bearer = authHeader && authHeader.split(' ')[1];
+    if (!bearer && req.query.token && foreignUseOfQueryToken(req)) {
+        const message = 'This link works only from inside MFF. Open the file from its page in MFF.';
+        return res.status(403).json({ success: false, message, error: message });
+    }
+    return authenticateWithToken(bearer || req.query.token, req, res, next);
 };
 
 // The one rule behind checkRole, for code that needs the answer without refusing the request: does a user with these

@@ -6,7 +6,7 @@ const path = require('path');
 const { execSync } = require('child_process');
 const config = require('./config/app');
 const bigIntSerializer = require('./middleware/bigIntSerializer');
-const { initializeUploadsDirectory, initializePublicUploadsDirectory, getPublicUploadsDir } = require('./services/fileService');
+const { initializeUploadsDirectory, initializePublicUploadsDirectory, getPublicUploadsDir, setUploadedFileHeaders } = require('./services/fileService');
 const { getModules } = require('./services/moduleRegistry');
 const { loadModules, getDeclaredPagesLive } = require('./services/moduleLoader');
 const { createProjectsService } = require('./services/projectsService');
@@ -119,7 +119,7 @@ initializePublicUploadsDirectory()
     .catch((err) => {
         console.error('Error initializing public uploads directory:', err);
     });
-app.use(`${config.apiBasePath}/public-files`, express.static(getPublicUploadsDir()));
+app.use(`${config.apiBasePath}/public-files`, express.static(getPublicUploadsDir(), { setHeaders: setUploadedFileHeaders }));
 
 // Apply routes
 app.use(`${config.apiBasePath}/auth`, authRoutes);

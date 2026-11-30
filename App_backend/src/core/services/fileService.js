@@ -89,7 +89,7 @@ const initializeUploadsDirectory = async () => {
  * @returns {Promise<void>}
  */
 const deleteFile = async (filename) => {
-    const filePath = path.join(__dirname, '../../../', UPLOAD_DIR_NAME, filename);
+    const filePath = getFilePath(filename);
     try {
         await fs.promises.unlink(filePath);
         console.log(`File deleted: ${filename}`);
@@ -99,13 +99,31 @@ const deleteFile = async (filename) => {
     }
 };
 
+// A name that stays inside the folder it is joined to. It may come straight from a URL, where an encoded "/" arrives
+// decoded ("..%2F.." is "../.."), so every path in the upload folders is built through this. No stored upload starts
+// with a dot.
+const isPlainFileName = (name) => typeof name === 'string' && name !== '' && !name.startsWith('.')
+    && !name.includes('/') && !name.includes('\0') && name === path.basename(name);
+
+const insideFolder = (folder, name) => {
+    if (!isPlainFileName(name)) {
+        throw Object.assign(new Error('Not a plain file name'), { code: 'NOT_A_PLAIN_FILE_NAME' });
+    }
+    return path.join(folder, name);
+};
+
 /**
  * Get the full path to a file in the uploads directory
- * @param {string} filename - The name of the file
+ * @param {string} filename - The name of the file: a plain name, never a path (anything else throws)
  * @returns {string} - The full path to the file
  */
-const getFilePath = (filename) => {
-    return path.join(__dirname, '../../../', UPLOAD_DIR_NAME, filename);
+const getFilePath = (filename) => insideFolder(path.join(__dirname, '../../../', UPLOAD_DIR_NAME), filename);
+
+// A file somebody uploaded is data, never a page of MFF. "sandbox" gives it an empty origin of its own and runs no
+// script in it, so an SVG opened as a page cannot read the sign-in. A picture shown by <img> is not affected.
+const setUploadedFileHeaders = (res) => {
+    res.setHeader('Content-Security-Policy', 'sandbox');
+    res.setHeader('X-Content-Type-Options', 'nosniff');
 };
 
 /**
@@ -139,7 +157,7 @@ const initializePublicUploadsDirectory = async () => {
  */
 const copyToPublicUploads = async (filename) => {
     const plaintext = await readEncryptedUpload(filename);
-    const dest = path.join(getPublicUploadsDir(), filename);
+    const dest = insideFolder(getPublicUploadsDir(), filename);
     await fs.promises.writeFile(dest, plaintext);
 };
 
@@ -149,7 +167,7 @@ const copyToPublicUploads = async (filename) => {
  * @returns {Promise<void>}
  */
 const deleteFromPublicUploads = async (filename) => {
-    const dest = path.join(getPublicUploadsDir(), filename);
+    const dest = insideFolder(getPublicUploadsDir(), filename);
     try {
         await fs.promises.unlink(dest);
     } catch (err) {
@@ -162,6 +180,7 @@ module.exports = {
     initializeUploadsDirectory,
     deleteFile,
     getFilePath,
+    setUploadedFileHeaders,
     saveEncryptedUpload,
     readEncryptedUpload,
     PUBLIC_UPLOAD_DIR_NAME,

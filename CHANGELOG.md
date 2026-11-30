@@ -5,6 +5,12 @@ All notable changes to this project will be documented in this file.
 The format is based on Keep a Changelog, and this project adheres to Semantic Versioning.
 
 ## [Unreleased]
+### Fixed
+- **`coreApi.callModule` no longer drops data without a word** (core v0.1.249). Its 5th argument takes only `{ params, body, timeoutMs }`. A `POST`, `PUT` or `PATCH` with any other key and no `body` (the data passed *as* the options, or as `{ data }`) is now **not sent**: it gives `{ ok: false, status: 0, error }`, and `error` names the keys and says to put the data inside `body`. Before, the other module got a request with no body and failed on its own (this is how a Doppio session launch failed in production with a 500 from `slurm`). **This does not repair such a call: the calling module must pass `{ body: { ... } }`.** Other unknown keys are still ignored, now with a warning in the log. `callModuleAsUser` follows, as it uses `callModule`. The log lines now name the calling module.
+- **A request body core cannot read is answered 400, 413 or 415, not 500** (core v0.1.249): not valid JSON (including text that was turned into JSON twice), over the size limit (1 MB), or an unsupported character set or compression. The answer is `{ success: false, message, error, code }`. The log has one warning with the method, route, status, reason, content type and length, and, for a call through `callModule`, the calling module (a header anyone can send, used only for this line).
+  - **Security:** before, such a request ended in the general error handler, which logged the parser's error, and that holds the **whole raw body**: a badly formed sign-in request put its password into the backend log. The body and the parser's own message are now neither logged nor sent back. Logs written by an earlier core may still hold such bodies.
+  - Tested through core's real app (`moduleBridge.test.js`). Not tried with Doppio and slurm themselves.
+
 ### Added
 - **coreApi addition (frontend and backend): one date formatter, one date box, one date-and-time box. Every date MFF shows is day month year** (core v0.1.247; the user's order of 30/11/2026). Every module should use these and drop its own date helpers and every `<input type="date">` / `<input type="datetime-local">`. A module that must also run on an older core checks `coreApi.dates` and `coreApi.ui.DateInput` exist.
   - `coreApi.dates` (the same functions in the web app and on the server):

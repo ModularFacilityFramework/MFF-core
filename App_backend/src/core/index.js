@@ -396,6 +396,12 @@ if (process.env.ENABLE_METRICS === 'true') {
     });
 }
 
+// A request body the JSON parser refused: 400 / 413 with the reason, and the body itself never logged
+// (middleware/bodyErrors.js). Everything else goes on to the handler below.
+app.use(require('./middleware/bodyErrors').createBodyErrorHandler({
+    logger: require('./services/logger').logger, redactUrl: require('./services/logger').redactUrl
+}));
+
 // Error handling middleware
 app.use((err, req, res, next) => {
     const { logger } = require('./services/logger');

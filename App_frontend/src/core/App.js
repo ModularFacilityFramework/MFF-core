@@ -65,7 +65,10 @@ loadModules({
     // for dialogs. useProjectStatus() says whether the person has a project. See components/ProjectTabs.js and
     // projectsClient.js. ShareDialog is the reusable share-with-people/groups dialog.
     registerProjectsProvider, useProjectStatus, notifyProjectsChanged,
-    ui: { ProjectTabs, ProjectTask, ProjectLockedBanner, ProjectPicker, ShareDialog, UserPicker, GroupPicker, JobPositionPicker, SortHeader, ServerFolderPicker, DateInput, DateTimeInput },
+    ui: { ProjectTabs, ProjectTask, ProjectLockedBanner, ProjectPicker, ShareDialog, UserPicker, GroupPicker, JobPositionPicker, SortHeader, ServerFolderPicker, DateInput, DateTimeInput,
+        // true: the two date boxes call onChange on every text change while there is no date (core v0.1.248), so a page
+        // can tell an emptied box from a wrong date. v0.1.247 has the boxes without this.
+        dateInputReportsText: true },
     // Every date MFF shows is day month year (the user's order of 30/11/2026): coreApi.dates.formatDate /
     // formatDateTime / formatDateShort (dates.js), and ui.DateInput / ui.DateTimeInput instead of <input type="date">.
     dates,

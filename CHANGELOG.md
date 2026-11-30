@@ -5,6 +5,9 @@ All notable changes to this project will be documented in this file.
 The format is based on Keep a Changelog, and this project adheres to Semantic Versioning.
 
 ## [Unreleased]
+### Added
+- **coreApi addition (web app): `coreApi.ui.dateInputReportsText === true`** (core v0.1.250; asked for by `finance`). The date boxes call `onChange` on every change of the text while there is no date (the v0.1.248 behaviour below). A module that must never save a wrong date as "no date" uses core's boxes only when this is `true`. v0.1.247 and v0.1.248/249 do not set it, although v0.1.248/249 already behave this way.
+
 ### Fixed
 - **`coreApi.callModule` no longer drops data without a word** (core v0.1.249). Its 5th argument takes only `{ params, body, timeoutMs }`. A `POST`, `PUT` or `PATCH` with any other key and no `body` (the data passed *as* the options, or as `{ data }`) is now **not sent**: it gives `{ ok: false, status: 0, error }`, and `error` names the keys and says to put the data inside `body`. Before, the other module got a request with no body and failed on its own (this is how a Doppio session launch failed in production with a 500 from `slurm`). **This does not repair such a call: the calling module must pass `{ body: { ... } }`.** Other unknown keys are still ignored, now with a warning in the log. `callModuleAsUser` follows, as it uses `callModule`. The log lines now name the calling module.
 - **A request body core cannot read is answered 400, 413 or 415, not 500** (core v0.1.249): not valid JSON (including text that was turned into JSON twice), over the size limit (1 MB), or an unsupported character set or compression. The answer is `{ success: false, message, error, code }`. The log has one warning with the method, route, status, reason, content type and length, and, for a call through `callModule`, the calling module (a header anyone can send, used only for this line).

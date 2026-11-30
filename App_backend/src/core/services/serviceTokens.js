@@ -12,7 +12,7 @@
 const crypto = require('crypto');
 const net = require('net');
 const express = require('express');
-const { hasDotSegment } = require('./moduleIdentify');
+const { isUnsafePath } = require('./moduleIdentify');
 
 const PREFIX = 'mffsvc_';
 const TOKEN_SHAPE = /^mffsvc_[A-Za-z0-9_-]{43}$/;
@@ -170,7 +170,7 @@ function createServiceTokenService({ run, loadActiveUser, canAccess, apiBasePath
         return async (req, res, next) => {
             // An early refusal leaves the body unread: do not reuse the connection.
             const deny = (status, code, message, details) => { res.setHeader('Connection', 'close'); return refuse(res, status, code, message, details); };
-            if (hasDotSegment(req.path)) return deny(400, 'bad_request', 'Bad request path');
+            if (isUnsafePath(req.url)) return deny(400, 'bad_request', 'Bad request path');
             const match = /^Bearer +(\S+) *$/i.exec(String(req.headers.authorization || ''));
             const token = match && TOKEN_SHAPE.test(match[1]) ? match[1] : null;
             const reject = (reason, tokenId) => {

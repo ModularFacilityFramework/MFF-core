@@ -20,6 +20,7 @@
 const pool = require('../config/database');
 const config = require('../config/app');
 const { HEADER: DELEGATION_HEADER, verifyDelegation } = require('./moduleDelegation');
+const { isUnsafePath } = require('./moduleIdentify');
 
 const ALWAYS_ALLOWED_ROLES = ['developer', 'administrator'];
 const FAILURE_RETRY_MS = 60 * 1000;
@@ -37,6 +38,7 @@ const pathCache = new Map();
 // Is this GET (or HEAD) request one of the routes in a manifest list ("publicRoutes", "queryTokenRoutes")?
 function routeListed(routes, req) {
     if (!routes || routes.length === 0 || (req.method !== 'GET' && req.method !== 'HEAD')) return false;
+    if (isUnsafePath(req.url)) return false;   // a "*" must not open a path that leads somewhere else
     const reqPath = req.path;
     return routes.some((r) => {
         let re = pathCache.get(r.path);

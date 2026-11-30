@@ -4,7 +4,8 @@
 // could not authenticate one either. Core owns the single `server.on('upgrade')` listener and does, for every
 // upgrade, exactly what the module gate does for a normal request, BEFORE the socket reaches the module:
 //   1. the URL must be under a module's mount path and that module must have registered a handler for that sub-path
-//      (and declared "websocket": true in module.manifest.json) - anything else is refused with 404 and the socket closed;
+//      (and declared "websocket": true in module.manifest.json) - anything else is refused with 404 and the socket closed
+//      (400 for a path with a "." or ".." segment in any form, see moduleIdentify.js);
 //   2. the caller must be logged in. A browser cannot set an Authorization header on a WebSocket, so the access token
 //      is read from `Authorization: Bearer ...` or from the `?token=` query parameter (same as file downloads). The
 //      token is removed from req.url / req.query before the module sees it, so it is never forwarded or logged;
@@ -17,6 +18,7 @@
 // credential is usually a cookie, an upgrade from another site's page is refused before identify() is asked
 // (crossSite.js), and the account must still be one that can sign in.
 const { parse } = require('url');
+const { isUnsafePath } = require('./moduleIdentify');
 
 const MODULE_ID = /^[a-z][a-z0-9_-]*$/;
 
@@ -94,6 +96,7 @@ function createModuleUpgradeService({ apiBasePath, getModules, loadUser, loadUse
       const { pathname, url, query, token } = splitToken(req.url);
       const target = resolve(pathname);
       if (!target) return refuse(socket, 404, 'Not Found');   // no module / no handler registered: nothing to talk to
+      if (isUnsafePath(req.url)) return refuse(socket, 400, 'Bad Request');   // as received: before parse() rewrites it
 
       let user;
       if (target.entry.identify) {

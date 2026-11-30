@@ -47,13 +47,24 @@ function compile(path) {
 }
 
 // A browser never sends "." or ".." segments (it resolves them first). Refused here, encoded or not, so that a request
-// signed in for one listed path can never be turned into another path further in (a router, or the proxied server).
+// let in for one listed path can never be turned into another path further in (a router, or the proxied server).
+// Some servers (Tomcat) drop ";parameters" before reading a segment, so "..;x" is ".." to them; a NUL can cut it short.
 function hasDotSegment(path) {
     return String(path).split('/').some((segment) => {
         let decoded;
         try { decoded = decodeURIComponent(segment); } catch (_) { return true; }
-        return decoded.split(/[\\/]/).some((part) => part === '.' || part === '..');
+        return decoded.includes('\0') || decoded.split(/[\\/]/).some((part) => {
+            const name = part.split(';')[0];
+            return name === '.' || name === '..';
+        });
     });
+}
+
+// The same question about a request, asked of req.url: that is what a proxy forwards. A raw "#" is never part of a
+// real request, and req.path stops at it while req.url still carries whatever follows.
+function isUnsafePath(url) {
+    const path = String(url).split('?')[0];
+    return path.includes('#') || hasDotSegment(path);
 }
 
 function createModuleIdentifyService({ loadActiveUser, trusted = new Set(), logger = console, timeoutMs = IDENTIFY_TIMEOUT_MS }) {
@@ -92,7 +103,7 @@ function createModuleIdentifyService({ loadActiveUser, trusted = new Set(), logg
     function middleware(moduleId, entry, match) {
         return async (req, res, next) => {
             const refuse = (status, error) => res.status(status).json({ error });
-            if (hasDotSegment(req.path)) return refuse(400, 'Bad request path');
+            if (isUnsafePath(req.url)) return refuse(400, 'Bad request path');
             // Before identify(): a refused request must not use up a one-time ticket or do anything else.
             const crossSite = crossSiteRefusal(req, trusted);
             if (crossSite) {
@@ -137,4 +148,4 @@ function createModuleIdentifyService({ loadActiveUser, trusted = new Set(), logg
     return { register, unregisterModule, registeredPaths, signInFor };
 }
 
-module.exports = { createModuleIdentifyService, normalizeIdentifiedRoutes, hasDotSegment };
+module.exports = { createModuleIdentifyService, normalizeIdentifiedRoutes, hasDotSegment, isUnsafePath };

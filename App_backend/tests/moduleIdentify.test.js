@@ -39,8 +39,8 @@ const { createDelegation, HEADER: DELEGATION_HEADER } = require('../src/core/ser
 const { authenticateToken, authenticateTokenFromHeaderOrQuery, loadActiveUserById } = require('../src/core/middleware/auth');
 const { redactUrl } = require('../src/core/services/logger');
 
-setPublicRoutes('pics', [{ method: 'GET', path: '/proxy/health' }]);
-setQueryTokenRoutes('pics', [{ method: 'GET', path: '/proxy/report' }]);
+setPublicRoutes('pics', [{ method: 'GET', path: '/proxy/health' }, { method: 'GET', path: '/open/*' }]);
+setQueryTokenRoutes('pics', [{ method: 'GET', path: '/proxy/report' }, { method: 'GET', path: '/images/*' }]);
 
 const rules = [{ module_id: 'pics', subject_type: 'user', subject_id: 1 }, { module_id: 'pics', subject_type: 'user', subject_id: 4 }];
 let revoked = false;
@@ -126,6 +126,8 @@ function send(method, path, { cookie, headers = {} } = {}) {
 }
 const statusOf = async (...args) => (await send(...args)).status;
 
+const PARAMETER_FORMS = ['..;', '..;x=1', '.;', '.%2e;', '%2e%2e;a', '..%3b', '..;%2fa', 'a%2f..;', '..%00', 'x#/../..', 'x#'];
+
 describe('a path the module signs in itself', () => {
     test('every method, the path itself and everything under it, as the user the module names', async () => {
         for (const method of ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS']) {
@@ -196,6 +198,36 @@ describe('a path the module signs in itself', () => {
         expect(asked).toEqual([]);
         expect(await statusOf('GET', '/pics/proxy/..hidden/a..b/.well-known', { cookie: 'alice' })).toBe(200);
         expect(hasDotSegment('/a/b.c/')).toBe(false);
+    });
+    test('the forms some servers behind a proxy read as "." or "..": ";" parameters, a NUL, a raw "#"', async () => {
+        for (const segment of PARAMETER_FORMS) {
+            const path = `/pics/proxy/${segment}/data`;
+            expect([path, await statusOf('GET', path, { cookie: 'alice' })]).toEqual([path, 400]);
+        }
+        expect(asked).toEqual([]);
+    });
+    test('";" parameters on an ordinary segment, and dots, ";" or "#" in the query, are the application\'s own', async () => {
+        for (const path of ['/pics/proxy/app;jsessionid=1/a', '/pics/proxy/...;/a', '/pics/proxy/a%23b', '/pics/proxy/x?next=/../a%23b&p=..;']) {
+            expect([path, await statusOf('GET', path, { cookie: 'alice' })]).toEqual([path, 200]);
+        }
+    });
+});
+
+describe('"." and ".." paths on the other ways in', () => {
+    test('a publicRoutes wildcard does not open such a path', async () => {
+        expect(await statusOf('GET', '/pics/open/a/b.txt')).toBe(200);
+        for (const segment of ['..', '.', '%2e%2e', '..%2f..', ...PARAMETER_FORMS]) {
+            const path = `/pics/open/${segment}/data`;
+            expect([path, await statusOf('GET', path)]).toEqual([path, 401]);
+        }
+    });
+    test('a queryTokenRoutes wildcard does not take ?token= for such a path', async () => {
+        const token = signAccessToken({ sub: 1, username: 'alice' });
+        expect(await statusOf('GET', `/pics/images/a.png?token=${token}`)).toBe(200);
+        for (const segment of ['..', '%2e%2e', '..;']) {
+            const path = `/pics/images/${segment}/data`;
+            expect([path, await statusOf('GET', `${path}?token=${token}`)]).toEqual([path, 401]);
+        }
     });
 });
 
@@ -298,6 +330,16 @@ describe('WebSocket upgrades with { identify }', () => {
         for (const cookie of ['gone', 'record', 'pending', 'yes']) {
             expect(await upgrade('/pics/ws', { Cookie: `sess=${cookie}` })).toMatch(/401/);
         }
+        expect(upgraded).toEqual([]);
+    });
+    test('a "." or ".." path is refused before identify(), however the handler signs in', async () => {
+        for (const segment of ['..', '%2e%2e', '..%2f..', ...PARAMETER_FORMS]) {
+            for (const base of ['/pics/ws', '/pics/plain']) {
+                const path = `${base}/${segment}/data?token=whatever`;
+                expect([path, await upgrade(path, { Cookie: 'sess=alice' })]).toEqual([path, 'HTTP/1.1 400 Bad Request']);
+            }
+        }
+        expect(asks).toEqual([]);
         expect(upgraded).toEqual([]);
     });
     test('handlers signed in by core\'s token are not affected by the Origin check', async () => {

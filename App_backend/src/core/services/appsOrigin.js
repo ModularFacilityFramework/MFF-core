@@ -15,6 +15,9 @@
 // change anything: any other page of the same site (a neighbour under the same domain) can cause it too.
 // LIMIT: cookies do not separate ports. A page served here can read the host name's script-readable cookies and can set
 // cookies for the whole host name.
+// LIMIT: the pages served here are NOT kept apart from each other. Every module's flagged paths share this one origin, so
+// a script on any of them can use another's session (its paths with its cookie, HttpOnly and path-scoped or not, its
+// WebSockets, its framed pages, its storage). Only a page sent with CSP "sandbox" without allow-same-origin cannot.
 const http = require('http');
 const express = require('express');
 const helmet = require('helmet');

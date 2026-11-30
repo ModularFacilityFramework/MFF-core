@@ -5,6 +5,18 @@ All notable changes to this project will be documented in this file.
 The format is based on Keep a Changelog, and this project adheres to Semantic Versioning.
 
 ## [Unreleased]
+### Changed
+- **coreApi change (backend): `coreApi.nucleo` follows Nucleo 0.10.0, where a job runs as the Unix account named like the MFF user** (core v0.1.245). Needs **Nucleo 0.10.0 or later**. This replaces what the v0.1.242 entry below says about the version, `requestedBy`, cancelling and the Nucleo account.
+  - **`requestedBy` is now required for `submit`** (`req.user` or a user id). Without it: `invalid_params`. There is no job in a module's own name any more, so work started in the background needs a real user to run it as.
+  - The user must be an **active account that can sign in**, and the MFF username must be listed in `"users"` in Nucleo's clients file. Otherwise the answer is `refused`, with the reason in `error` (show it). Core sends the username exactly as stored, never cut, trimmed or re-written; a name that cannot be sent as it is (a space, a non-ASCII character) is refused.
+  - **A key is still one unfinished job per module, across users**: another user asking gets that job (`alreadyRunning: true`; its `requestedBy` is who started it). In one case it waits longer: if a submit's answer was lost and Nucleo shows no job for it, only the same user's next request replaces it at once; another user's gets the unconfirmed job for up to 2 minutes, because Nucleo keeps keys per user.
+  - If an unfinished job cannot be asked about (its submitter was removed from Nucleo's list), no second job is started for its key: `submit` answers `refused` and says whose job it is.
+  - `status`, `latest` and `list` ask about each job in its submitter's name. A refusal for one user's jobs leaves the others up to date: the reply is `ok: false`, and **only the jobs that could not be asked about have `stale: true`**.
+  - `cancel` is unchanged for modules. Nucleo is asked in the **submitter's** name, whoever cancels; `requestedBy` only goes to core's log. The module still decides who may cancel.
+  - Nucleo keeps projects per user, so each user has their own project there.
+  - **Server setup:** `"users": [...]` replaces `"user"` in Nucleo's clients file. **The MFF username now decides which Unix account runs a job**: whoever an administrator lets in under a listed name (a registration approved, an account created) runs jobs as that account. Users cannot change their username.
+  - Tested with a stand-in Nucleo that behaves like 0.10.0, and with a real Nucleo 0.10.0 in its local mode (which only serves one account: itself). Not checked with two real accounts, against the facility service or with the real MX or cryoEM modules.
+
 ### Fixed
 - **A module listed under another one was still at top level: its Dashboard tab stayed in the tab bar** (core v0.1.240). `underModule` (v0.1.239) moved only the left-menu button. CrystalEye also registers a Dashboard tab, so it was still listed beside MX there. **coreApi behaviour change:** when a module's menu page sits under another module for a user, that module is now listed there and **nowhere at top level**. No module change is needed.
   - Its Dashboard tabs are not listed, and neither are its `sidebarEntry` shortcuts. **So the menu page must offer everything those tabs did.** A menu page of the same module registered without `underModule` stays an ordinary entry.

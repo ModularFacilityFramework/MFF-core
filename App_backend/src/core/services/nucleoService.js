@@ -1,12 +1,14 @@
-// Nucleo jobs: a module asks Nucleo (the facility's job service, 0.9.0 or later) to run a task, reads its state and
+// Nucleo jobs: a module asks Nucleo (the facility's job service, 0.10.0 or later) to run a task, reads its state and
 // cancels it (coreApi.nucleo). Core alone knows where Nucleo is and signs in to it; a module never sees the address or
 // the token.
 //
 // Configuration, in App_backend/.env only:
 //   NUCLEO_URL      e.g. http://127.0.0.1:8740
 //   NUCLEO_TOKEN    the service token for this deployment. Nucleo's clients file holds it too, and says there which
-//                   Unix account the jobs run as, which tasks the token may submit and into which project they go.
-// Every request also carries X-Nucleo-On-Behalf-Of: the MFF user who asked, which Nucleo records.
+//                   Unix accounts it may act for ("users"), which tasks it may submit and how the projects are named.
+// Every request also carries X-Nucleo-On-Behalf-Of: an MFF username. The job runs as the Unix account of that name, so
+// every job is a real user's. Projects and submit keys are each user's own in Nucleo: a job is always asked about,
+// and cancelled, in the name that submitted it.
 //
 // Rules:
 //  - a module may only start the app/task pairs its manifest "nucleoTasks" lists, and only ever sees its own jobs;
@@ -17,8 +19,9 @@
 //
 // A submit whose answer was lost (timeout, restart) may or may not have created the job. Its row stays 'submitting'
 // and the job is looked up in Nucleo by its key: found = taken over; still not there once the request cannot be on its
-// way any more = recorded as failed. Submitting the same key again is safe at any time, because Nucleo answers with the
-// unfinished job of that key instead of starting a second one.
+// way any more = recorded as failed. The same user may submit that key again at any time, because Nucleo answers with
+// that user's unfinished job of the key instead of starting a second one. Nucleo cannot do that across users: another
+// user gets the unconfirmed job until it is certain that it never arrived.
 const crypto = require('crypto');
 
 const NAME = /^[A-Za-z0-9_][A-Za-z0-9_.-]{0,63}$/;
@@ -35,7 +38,8 @@ const MAX_NUCLEO_KEY = 200;     // what Nucleo takes
 const MAX_TITLE = 200;
 const MAX_ERROR = 1000;
 const MAX_IDS = 500;
-const MAX_ON_BEHALF = 128;
+// A username that can be sent as it is. It names the account a job runs as, so it is never cut, trimmed or re-written.
+const ACCOUNT_NAME = /^[\x21-\x7e]{1,128}$/;
 const TIMEOUT_MS = 20000;
 const IN_FLIGHT_MS = 120000;    // after this a submit without an answer cannot still arrive
 const CLOCK_SLACK_MS = 300000;
@@ -130,11 +134,6 @@ function nucleoKey(row) {
     return `${row.module_id}~~~sha256.${crypto.createHash('sha256').update(row.caller_key).digest('hex')}`;
 }
 
-// A header carries printable ASCII only; anything else in a name is written as %XX.
-const headerText = (text) => String(text)
-    .replace(/[^\x20-\x7e]/gu, (c) => { try { return encodeURIComponent(c); } catch (_) { return '?'; } })
-    .slice(0, MAX_ON_BEHALF).trim();
-
 // ── times ──────────────────────────────────────────────────────────────────
 // Stored as UTC DATETIME; given to modules as ISO text.
 const toSqlTime = (iso) => {
@@ -226,7 +225,10 @@ function createNucleoService({ run, env = process.env, fetchImpl = (...a) => fet
         const problem = (data && data.error) || {};
         const details = problem.details && Array.isArray(problem.details.errors)
             ? `: ${problem.details.errors.map((e) => `${e.param}: ${e.message}`).join('; ')}` : '';
-        const message = `Nucleo: ${String(problem.message || `HTTP ${response.status}`).split(cfg.token).join('[token]')}${details}`.slice(0, MAX_ERROR);
+        const said = `${String(problem.message || `HTTP ${response.status}`).split(cfg.token).join('[token]')}${details}`;
+        const message = (response.status === 401
+            ? `Nucleo refused the request made as "${onBehalfOf}": that account is not in the "users" list of Nucleo's clients file, or core's token is not accepted (Nucleo: ${said})`
+            : `Nucleo: ${said}`).slice(0, MAX_ERROR);
         let reason = 'error';
         if (response.status === 401 || response.status === 403) reason = 'refused';
         else if (response.status === 404) reason = 'not_found';
@@ -239,12 +241,18 @@ function createNucleoService({ run, env = process.env, fetchImpl = (...a) => fet
     const projectPath = (app, project) => `${appPath(app)}/projects/${encodeURIComponent(project)}`;
     const jobPath = (row) => `${projectPath(row.app, row.project)}/jobs/${encodeURIComponent(row.job)}`;
 
-    // Who Nucleo is told is asking: the MFF username, or the module when no user is involved.
-    async function onBehalfOf(moduleId, userId) {
-        if (userId === null) return `module:${moduleId}`;
-        const user = (await run('SELECT username FROM setup_users WHERE id = ?', [userId]))[0];
+    // The name a new job is submitted under: Nucleo runs it as the Unix account of that name, if its clients file
+    // lists it.
+    async function submitterName(userId) {
+        const user = (await run('SELECT username, status, account_type FROM setup_users WHERE id = ?', [userId]))[0];
         if (!user) throw invalid('requestedBy is not a user');
-        return headerText(user.username) || `user:${userId}`;
+        if (user.status !== 'active' || user.account_type !== 'standard') {
+            throw new NucleoError('refused', 'A job can only be started for an active MFF account that can sign in');
+        }
+        if (!ACCOUNT_NAME.test(user.username)) {
+            throw new NucleoError('refused', 'This MFF username cannot be a Unix account name, so no job can run under it');
+        }
+        return user.username;
     }
 
     // ── rows ───────────────────────────────────────────────────────────────
@@ -303,9 +311,10 @@ function createNucleoService({ run, env = process.env, fetchImpl = (...a) => fet
             if (err.reason !== 'not_found') throw err;
         }
         if (jobs.length) {
+            // (each user's projects are their own, so only rows of the same user can name one of these jobs)
             const taken = new Set((await run(
-                'SELECT project, job FROM core_nucleo_jobs WHERE module_id = ? AND app = ? AND job IS NOT NULL AND caller_key <=> ?',
-                [row.module_id, row.app, row.caller_key]
+                'SELECT project, job FROM core_nucleo_jobs WHERE module_id = ? AND app = ? AND on_behalf_of = ? AND job IS NOT NULL AND caller_key <=> ?',
+                [row.module_id, row.app, row.on_behalf_of, row.caller_key]
             )).map((r) => `${r.project}/${r.job}`));
             const earliest = Date.parse(fromSqlTime(row.created_at)) - CLOCK_SLACK_MS;
             const mine = jobs.find((j) => j && typeof j.job === 'string' && typeof j.project === 'string'
@@ -316,38 +325,56 @@ function createNucleoService({ run, env = process.env, fetchImpl = (...a) => fet
         return save(row, lost('Nucleo never received the job'));
     }
 
-    // Brings rows up to date. Finished ones are not asked about again. One list request per project answers for the
-    // jobs whose state has not changed; a changed one is read in full (its times and error).
+    // The unfinished jobs of one user's Nucleo project. One list request answers for those whose state has not
+    // changed; a changed one is read in full (its times and error). settled() is told of each row once it is known.
+    async function refreshProject(cfg, group, settled) {
+        let summaries = null;
+        if (group.length > 1) {
+            try {
+                const listed = await call(cfg, group[0].on_behalf_of, 'GET', `${projectPath(group[0].app, group[0].project)}/jobs`);
+                summaries = new Map((Array.isArray(listed.jobs) ? listed.jobs : []).map((j) => [j.job, j]));
+            } catch (err) {
+                if (err.reason !== 'not_found') throw err;
+            }
+        }
+        for (const row of group) {
+            const summary = summaries && summaries.get(row.job);
+            if (summary && summary.state === row.nucleo_state) {
+                settled(await save(row, { progress_json: fromNucleo(row, summary).progress_json }));
+            } else {
+                settled(await readJob(cfg, row));
+            }
+        }
+    }
+
+    // Brings rows up to date: { rows, in the order given; failed: id -> why, for those that could not be asked about }.
+    // Finished ones are not asked about again. Each user's jobs are asked about in that user's name, so a refusal for
+    // one name leaves the others to be asked; once Nucleo cannot be reached, nothing more is tried.
     async function refresh(cfg, rows) {
         const out = new Map(rows.map((r) => [Number(r.id), r]));
+        const failed = new Map();
         const groups = new Map();
         for (const row of rows) {
             if (FINAL.has(row.nucleo_state)) continue;
-            if (!row.job) { out.set(Number(row.id), await reconcile(cfg, row)); continue; }
-            const key = JSON.stringify([row.app, row.project]);
-            if (!groups.has(key)) groups.set(key, []);
-            groups.get(key).push(row);
+            const group = row.job ? JSON.stringify([row.on_behalf_of, row.app, row.project]) : `unconfirmed ${row.id}`;
+            if (!groups.has(group)) groups.set(group, []);
+            groups.get(group).push(row);
         }
+        let unreachable = null;
         for (const group of groups.values()) {
-            let summaries = null;
-            if (group.length > 1) {
-                try {
-                    const listed = await call(cfg, group[0].on_behalf_of, 'GET', `${projectPath(group[0].app, group[0].project)}/jobs`);
-                    summaries = new Map((Array.isArray(listed.jobs) ? listed.jobs : []).map((j) => [j.job, j]));
-                } catch (err) {
-                    if (err.reason !== 'not_found') throw err;
-                }
-            }
-            for (const row of group) {
-                const summary = summaries && summaries.get(row.job);
-                if (summary && summary.state === row.nucleo_state) {
-                    out.set(Number(row.id), await save(row, { progress_json: fromNucleo(row, summary).progress_json }));
-                } else {
-                    out.set(Number(row.id), await readJob(cfg, row));
-                }
+            const waiting = new Set(group.map((r) => Number(r.id)));
+            const settled = (row) => { out.set(Number(row.id), row); waiting.delete(Number(row.id)); };
+            try {
+                if (unreachable) throw unreachable;
+                if (group[0].job) await refreshProject(cfg, group, settled);
+                else settled(await reconcile(cfg, group[0]));
+            } catch (err) {
+                if (!(err instanceof NucleoError)) throw err;
+                if (err.reason === 'unreachable') unreachable = err;
+                waiting.forEach((id) => failed.set(id, err));
             }
         }
-        return rows.map((r) => out.get(Number(r.id)));
+        return { rows: rows.map((r) => out.get(Number(r.id))), failed };
     }
 
     // ── the module's calls ─────────────────────────────────────────────────
@@ -366,12 +393,19 @@ function createNucleoService({ run, env = process.env, fetchImpl = (...a) => fet
             throw invalid(`key must be 1 to ${MAX_KEY} characters, with no space at either end`);
         }
         if (title !== null && typeof title !== 'string') throw invalid('title must be text');
+        const userId = userIdOf(requestedBy);
+        if (userId === null) throw invalid('requestedBy is required: Nucleo runs every job as a user');
         return {
             app, task, paramsText, params: JSON.parse(paramsText), key,
             title: (title || '').replace(/\s+/g, ' ').trim().slice(0, MAX_TITLE) || `${moduleId} ${task}`,
-            requestedBy: userIdOf(requestedBy)
+            requestedBy: userId
         };
     }
+
+    // The job holding a key cannot be asked about. When it is another user's that Nucleo now refuses, say so: the
+    // person asking is not the one refused.
+    const heldBy = (problem, holder, behalf) => (problem.reason !== 'refused' || holder.on_behalf_of === behalf ? problem
+        : new NucleoError('refused', `No second job is started: the unfinished one, submitted as "${holder.on_behalf_of}", cannot be checked. ${problem.message}`.slice(0, MAX_ERROR)));
 
     // The new row, or { existing } when an unfinished job already holds the key.
     async function claim(cfg, moduleId, r, behalf) {
@@ -396,10 +430,14 @@ function createNucleoService({ run, env = process.env, fetchImpl = (...a) => fet
             }
             const holder = await rowByActiveKey(moduleId, r.key);
             if (!holder) continue;
-            let [current] = await refresh(cfg, [holder]);
-            // An earlier submit that ended without an answer, and Nucleo has no job for it: it is given up and the job
-            // asked for again. Should the old request still arrive, Nucleo's key keeps it to one job.
-            if (!current.job && !FINAL.has(current.nucleo_state) && !sending.has(Number(current.id))) {
+            const checked = await refresh(cfg, [holder]);
+            let [current] = checked.rows;
+            const problem = checked.failed.get(Number(holder.id));
+            if (problem) throw heldBy(problem, holder, behalf);
+            // An earlier submit of this user's that ended without an answer, and Nucleo has no job for it: it is given
+            // up and the job asked for again. Should the old request still arrive, Nucleo's key keeps it to one job.
+            // The key is that user's own there, so another user's waits until reconcile() is certain (IN_FLIGHT_MS).
+            if (!current.job && !FINAL.has(current.nucleo_state) && !sending.has(Number(current.id)) && current.on_behalf_of === behalf) {
                 current = await save(current, lost('Nucleo never confirmed the job'));
             }
             if (!FINAL.has(current.nucleo_state)) return { existing: current };
@@ -437,7 +475,7 @@ function createNucleoService({ run, env = process.env, fetchImpl = (...a) => fet
     async function submit(moduleId, request) {
         const r = readRequest(moduleId, request);
         const cfg = config();
-        const behalf = await onBehalfOf(moduleId, r.requestedBy);
+        const behalf = await submitterName(r.requestedBy);
         const claimed = await claim(cfg, moduleId, r, behalf);
         if (claimed.existing) return { ok: true, alreadyRunning: true, job: view(claimed.existing) };
         const sent = await send(cfg, claimed.row, r);
@@ -453,8 +491,10 @@ function createNucleoService({ run, env = process.env, fetchImpl = (...a) => fet
     // Rows brought up to date; when Nucleo cannot be asked, the last known state of each, marked stale.
     async function answer(rows, extra = {}) {
         try {
-            const current = rows.some((r) => !FINAL.has(r.nucleo_state)) ? await refresh(config(), rows) : rows;
-            return { ok: true, jobs: current.map((r) => view(r)), ...extra };
+            const checked = rows.some((r) => !FINAL.has(r.nucleo_state)) ? await refresh(config(), rows) : { rows, failed: new Map() };
+            const jobs = checked.rows.map((r) => view(r, checked.failed.has(Number(r.id)) ? { stale: true } : {}));
+            if (!checked.failed.size) return { ok: true, jobs, ...extra };
+            return failure(checked.failed.values().next().value, { jobs, ...extra });
         } catch (err) {
             if (!(err instanceof NucleoError)) throw err;
             return failure(err, { jobs: rows.map((r) => view(r, FINAL.has(r.nucleo_state) ? {} : { stale: true })), ...extra });
@@ -515,9 +555,10 @@ function createNucleoService({ run, env = process.env, fetchImpl = (...a) => fet
             if (FINAL.has(row.nucleo_state)) return { ok: true, alreadyFinished: true, job: view(row) };
             if (!row.job) throw new NucleoError('error', 'The job is still being sent to Nucleo; try again in a minute');
         }
-        const behalf = who === null ? row.on_behalf_of : await onBehalfOf(moduleId, who);
         try {
-            const job = await call(cfg, behalf, 'POST', `${jobPath(row)}/cancel`, {});
+            // The job is its submitter's in Nucleo, so it is asked in that name whoever cancels; core's log says who.
+            const job = await call(cfg, row.on_behalf_of, 'POST', `${jobPath(row)}/cancel`, {});
+            logger.info({ module: moduleId, jobId: id, cancelledBy: who, submittedAs: row.on_behalf_of }, 'Nucleo: a cancel was asked for');
             return { ok: true, alreadyFinished: false, job: view(await save(row, fromNucleo(row, job))) };
         } catch (err) {
             if (!(err instanceof NucleoError) || (err.code !== 'invalid_transition' && err.reason !== 'not_found')) throw err;

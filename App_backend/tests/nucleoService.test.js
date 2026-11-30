@@ -1,5 +1,6 @@
-// Nucleo jobs (services/nucleoService.js, coreApi.nucleo). The stand-in Nucleo below answers like Nucleo 0.9.0: a
-// token bound to an account, X-Nucleo-On-Behalf-Of, submit by key, and its reply shapes, states and error codes.
+// Nucleo jobs (services/nucleoService.js, coreApi.nucleo). The stand-in Nucleo below answers like Nucleo 0.10.0: a
+// token with a list of accounts it may act for, X-Nucleo-On-Behalf-Of naming one (any other: 401), projects and submit
+// keys of each account's own, and its reply shapes, states and error codes.
 // Everything that touches the table runs real SQL:
 //   scripts/isolated-db.sh bash -c 'cd App_backend && npx jest tests/nucleoService'
 const http = require('http');
@@ -22,7 +23,8 @@ const nucleoQuery = (search, name) => {
 };
 const ACTIVE = ['waiting', 'queued', 'running', 'paused', 'finishing'];
 function fakeNucleo() {
-    const n = { jobs: new Map(), requests: [], behaviour: {} };
+    // jobs: "<account>:<project>/<job>" -> job. Two accounts may well have the same project and job names.
+    const n = { jobs: new Map(), requests: [], behaviour: {}, users: new Set(['alice', 'bob']) };
     const now = () => new Date().toISOString();
     const reply = (res, status, body) => { res.writeHead(status, { 'Content-Type': 'application/json' }); res.end(JSON.stringify(body)); };
     const error = (res, status, code, message, details = {}) => reply(res, status, { error: { code, message, details } });
@@ -42,13 +44,14 @@ function fakeNucleo() {
             if (n.behaviour.redirect) { res.writeHead(302, { Location: 'http://127.0.0.1:1/elsewhere' }); return res.end(); }
             if (req.headers.authorization !== `Bearer ${TOKEN}`) return error(res, 401, 'forbidden', `bad credential ${req.headers.authorization}`);
             const behalf = req.headers['x-nucleo-on-behalf-of'];
-            if (!behalf || behalf.length > 128) return error(res, 400, 'bad_request', 'X-Nucleo-On-Behalf-Of is required');
+            if (!behalf || !n.users.has(behalf)) return error(res, 401, 'forbidden', 'this client may not act for that user');
             if (req.headers['x-nucleo-user'] !== undefined) return error(res, 403, 'forbidden', 'X-Nucleo-User is refused with a token');
             if (n.behaviour.broken) return error(res, 500, 'internal', 'something broke');
             const parts = url.pathname.split('/').slice(3).map(decodeURIComponent);   // after /api/v1
             const app = parts[1];
             if (!['guidamx', 'cremp'].includes(app)) return error(res, 404, 'not_found', `no app ${app}`);
-            const ofKey = (key) => [...n.jobs.values()].filter((j) => j.app === app && j.submitted_by.key === key).reverse();
+            const own = () => [...n.jobs.values()].filter((j) => j.app === app && j.submitted_by.on_behalf_of === behalf);
+            const ofKey = (key) => own().filter((j) => j.submitted_by.key === key).reverse();
             if (parts[2] === 'submit' && req.method === 'GET') return reply(res, 200, { jobs: ofKey(nucleoQuery(url.search, 'key')).slice(0, 20) });
             if (parts[2] === 'submit') {
                 if (body.task !== 'rawscan') return error(res, 404, 'not_found', `app ${app} has no task ${body.task}`);
@@ -57,13 +60,13 @@ function fakeNucleo() {
                 if (n.behaviour.swallow === 'before') return undefined;   // never answers, and never makes the job
                 const running = ofKey(body.key).find((j) => ACTIVE.includes(j.state));
                 const project = projectOf(app);
-                const job = running || { app, job: `J${[...n.jobs.values()].filter((j) => j.project === project).length + 1}`, project, task: body.task, title: body.title, params: body.params, submitted_by: { on_behalf_of: behalf, key: body.key }, state: 'waiting', created: now(), updated: now(), started: null, ended: null, error: null, progress: {} };
-                if (!running) n.jobs.set(`${project}/${job.job}`, job);
+                const job = running || { app, job: `J${own().length + 1}`, project, task: body.task, title: body.title, params: body.params, submitted_by: { on_behalf_of: behalf, key: body.key }, state: 'waiting', created: now(), updated: now(), started: null, ended: null, error: null, progress: {} };
+                if (!running) n.jobs.set(`${behalf}:${project}/${job.job}`, job);
                 if (n.behaviour.swallow === 'after') return undefined;     // takes the request, the answer is lost
                 return setTimeout(() => reply(res, running ? 200 : 201, { job, existing: !!running }), n.behaviour.delay || 0);
             }
             const [, , , folder, , jobName, action] = parts;
-            const inProject = [...n.jobs.values()].filter((j) => j.project === folder && j.app === app);
+            const inProject = own().filter((j) => j.project === folder);
             if (!jobName) return reply(res, 200, { jobs: inProject.map((j) => ({ job: j.job, task: j.task, title: j.title, state: j.state, progress: j.progress || {}, updated: j.updated })), time: now() });
             const job = inProject.find((j) => j.job === jobName);
             if (!job) return error(res, 404, 'not_found', `no job ${jobName} in ${folder}`);
@@ -82,7 +85,7 @@ function fakeNucleo() {
 }
 
 const envFor = (url) => ({ NUCLEO_URL: url, NUCLEO_TOKEN: TOKEN });
-const quiet = () => { const lines = []; return { lines, warn: (o, m) => lines.push(`${m} ${JSON.stringify(o)}`) }; };
+const quiet = () => { const lines = []; const write = (o, m) => lines.push(`${m} ${JSON.stringify(o)}`); return { lines, warn: write, info: write }; };
 
 describe('the manifest and the configuration', () => {
     test('"nucleoTasks": app/task pairs; anything else is dropped', () => {
@@ -115,7 +118,7 @@ describe('calls refused before anything is sent (no database, no Nucleo)', () =>
         service.declare('mx', [{ app: 'guidamx', task: 'rawscan' }]);
         return service;
     };
-    const good = { app: 'guidamx', task: 'rawscan', params: { folder_id: 1 } };
+    const good = { app: 'guidamx', task: 'rawscan', params: { folder_id: 1 }, requestedBy: 1 };
 
     test('not configured', async () => {
         const api = make({}).forModule('mx');
@@ -136,7 +139,8 @@ describe('calls refused before anything is sent (no database, no Nucleo)', () =>
         const api = make(envFor('http://127.0.0.1:1')).forModule('mx');
         const circular = {}; circular.self = circular;
         for (const bad of [undefined, {}, { ...good, params: [1] }, { ...good, params: circular }, { ...good, params: { x: 'a'.repeat(300000) } },
-            { ...good, key: '' }, { ...good, key: ' x' }, { ...good, key: 'k'.repeat(191) }, { ...good, key: 5 }, { ...good, title: 5 }, { ...good, requestedBy: 'alice' }]) {
+            { ...good, key: '' }, { ...good, key: ' x' }, { ...good, key: 'k'.repeat(191) }, { ...good, key: 5 }, { ...good, title: 5 }, { ...good, requestedBy: 'alice' },
+            { ...good, requestedBy: null }, { ...good, requestedBy: undefined }, { ...good, requestedBy: {} }]) {
             expect(await api.submit(bad)).toMatchObject({ ok: false, reason: 'invalid_params' });
         }
         for (const bad of [undefined, 'x', 0, -1, 1.5, [1, 'a'], Array.from({ length: 501 }, (_, i) => i + 1)]) {
@@ -166,8 +170,11 @@ d('jobs (real SQL, stand-in Nucleo)', () => {
     const run = async (sql, params) => { let c; try { c = await pool.getConnection(); return await c.query(sql, params); } finally { if (c) c.release(); } };
     const rows = () => run('SELECT * FROM core_nucleo_jobs ORDER BY id');
     const age = (id) => run('UPDATE core_nucleo_jobs SET created_at = UTC_TIMESTAMP() - INTERVAL ? SECOND WHERE id = ?', [IN_FLIGHT_MS / 1000 + 5, id]);
-    const nucleoJob = (r) => `${r.job.nucleo.project}/${r.job.nucleo.job}`;
-    const scan = (id, extra = {}) => ({ app: 'guidamx', task: 'rawscan', params: { folder_id: id }, key: `mx:folder:${id}`, ...extra });
+    const nucleoJob = (r, account = 'alice') => `${account}:${r.job.nucleo.project}/${r.job.nucleo.job}`;
+    const ALICE = 42; const BOB = 43;
+    const scan = (id, extra = {}) => ({ app: 'guidamx', task: 'rawscan', params: { folder_id: id }, key: `mx:folder:${id}`, requestedBy: ALICE, ...extra });
+    const cryoScan = (id, extra = {}) => ({ app: 'cremp', task: 'rawscan', params: { folder_id: id }, requestedBy: ALICE, ...extra });
+    const behalfOf = (request) => request.headers['x-nucleo-on-behalf-of'];
     const build = (env, timeoutMs = 400) => {
         const s = createNucleoService({ run, env, logger: log, timeoutMs });
         s.declare('mx', [{ app: 'guidamx', task: 'rawscan' }, { app: 'guidamx', task: 'nosuch' }, { app: 'nosuchapp', task: 'rawscan' }]);
@@ -181,8 +188,10 @@ d('jobs (real SQL, stand-in Nucleo)', () => {
         pool = mariadb.createPool({ socketPath: SOCKET, user: 'root', database: DB, connectionLimit: 5, bigIntAsNumber: true, insertIdAsNumber: true });
         await ensureNucleoSchema(run);
         await ensureNucleoSchema(run);
-        await run('CREATE TABLE setup_users (id BIGINT PRIMARY KEY, username VARCHAR(255) NOT NULL) DEFAULT CHARSET=utf8mb4');
-        await run("INSERT INTO setup_users VALUES (42, 'alice'), (43, 'bob'), (44, 'Zoë\\r\\nX-Evil: 1')");
+        await run(`CREATE TABLE setup_users (id BIGINT PRIMARY KEY, username VARCHAR(50) NOT NULL,
+            status ENUM('active','inactive') NOT NULL DEFAULT 'active', account_type ENUM('standard','no_login') NOT NULL DEFAULT 'standard') DEFAULT CHARSET=utf8mb4`);
+        await run("INSERT INTO setup_users (id, username) VALUES (42, 'alice'), (43, 'bob'), (44, 'Zoë\\r\\nX-Evil: 1'), (45, 'carol'), (46, ' alice2'), (47, 'bob '), (48, 'al ice')");
+        await run("INSERT INTO setup_users VALUES (49, 'dave', 'inactive', 'standard'), (50, 'erin', 'active', 'no_login')");
     });
     afterAll(async () => {
         if (pool) await pool.end();
@@ -216,17 +225,113 @@ d('jobs (real SQL, stand-in Nucleo)', () => {
         expect(nucleo.requests[0]).toMatchObject({ method: 'POST', path: '/api/v1/apps/guidamx/submit', headers: { authorization: `Bearer ${TOKEN}`, 'x-nucleo-on-behalf-of': 'alice', 'x-nucleo-client': 'web' } });
         expect(nucleo.requests[0].headers['x-nucleo-user']).toBeUndefined();
         expect(nucleo.requests[0].body).toEqual({ task: 'rawscan', params: { folder_id: 7 }, title: 'Scan of raw', key: 'mx~~mx~3afolder~3a7' });
-        // no user: the module is named; no key: a key of its own
+        // no key: a key of its own
         const second = await mx.submit(scan(8, { params: { folder_id: 8n }, key: null }));
-        expect(second.job).toMatchObject({ requestedBy: null, key: null, nucleo: { job: 'J2' } });
-        expect(nucleo.submits()[1].headers['x-nucleo-on-behalf-of']).toBe('module:mx');
+        expect(second.job).toMatchObject({ requestedBy: 42, key: null, nucleo: { job: 'J2' } });
         expect(nucleo.submits()[1].body.key).toMatch(/^mx~~~mff-[0-9a-f]{12}$/);
-        // a name that does not fit in a header cannot add one
-        expect((await mx.submit(scan(9, { requestedBy: 44 }))).ok).toBe(true);
-        expect(nucleo.submits()[2].headers['x-nucleo-on-behalf-of']).toBe('Zo%C3%AB%0D%0AX-Evil: 1');
-        expect(nucleo.submits()[2].headers['x-evil']).toBeUndefined();
-        expect(await mx.submit(scan(10, { requestedBy: 999 }))).toEqual({ ok: false, reason: 'invalid_params', error: 'requestedBy is not a user' });
         expect(JSON.stringify([first, second, log.lines, await rows()])).not.toContain(TOKEN);
+    });
+
+    test('a job runs as the account named like the user: the name goes as it is, or nothing is sent', async () => {
+        expect(await mx.submit(scan(1, { requestedBy: null }))).toEqual({ ok: false, reason: 'invalid_params', error: 'requestedBy is required: Nucleo runs every job as a user' });
+        expect(await mx.submit(scan(1, { requestedBy: 999 }))).toEqual({ ok: false, reason: 'invalid_params', error: 'requestedBy is not a user' });
+        // a name that would have to be re-written or trimmed could become another account's ("alice2", "bob")
+        for (const id of [44, 46, 47, 48]) {
+            expect(await mx.submit(scan(1, { requestedBy: id }))).toMatchObject({ ok: false, reason: 'refused', error: expect.stringMatching(/cannot be a Unix account name/) });
+        }
+        // deactivated, or a record that never signs in
+        for (const id of [49, 50]) {
+            expect(await mx.submit(scan(1, { requestedBy: id }))).toMatchObject({ ok: false, reason: 'refused', error: expect.stringMatching(/active MFF account/) });
+        }
+        expect(nucleo.requests).toHaveLength(0);
+        expect(await rows()).toHaveLength(0);
+    });
+
+    test('a user Nucleo\'s clients file does not list is refused (401): nothing kept, the key stays free', async () => {
+        const refused = await mx.submit(scan(1, { requestedBy: 45 }));
+        expect(refused).toMatchObject({ ok: false, reason: 'refused', error: expect.stringMatching(/as "carol": that account is not in the "users" list/) });
+        expect(refused.jobId).toBeUndefined();
+        expect(await rows()).toHaveLength(0);
+        expect(await mx.submit(scan(1))).toMatchObject({ ok: true, alreadyRunning: false });
+    });
+
+    test('each user\'s projects are their own: asked about in that name, also when the names are the same', async () => {
+        const a1 = await mx.submit(scan(1));
+        const a2 = await mx.submit(scan(2));
+        const b1 = await mx.submit(scan(3, { requestedBy: BOB }));
+        const b2 = await mx.submit(scan(4, { requestedBy: BOB }));
+        expect(b1.job.nucleo).toEqual(a1.job.nucleo);   // same project and job names, two different jobs
+        nucleo.set(nucleoJob(a1), 'running');
+        nucleo.set(nucleoJob(b2, 'bob'), 'succeeded');
+        const before = nucleo.requests.length;
+        const s = await mx.status([a1, a2, b1, b2].map((r) => r.job.jobId));
+        expect(s.ok).toBe(true);
+        expect(s.jobs.map((j) => j.state)).toEqual(['running', 'queued', 'queued', 'done']);
+        const lists = nucleo.requests.slice(before).filter((r) => /\/jobs$/.test(r.path));
+        expect(lists.map(behalfOf).sort()).toEqual(['alice', 'bob']);
+    });
+
+    test('a lost answer: a job of the same names recorded for another user does not hide this user\'s own', async () => {
+        const a = await mx.submit(scan(1));
+        nucleo.set(nucleoJob(a), 'succeeded');
+        await mx.status(a.job.jobId);
+        nucleo.behaviour.swallow = 'after';
+        const lost = await mx.submit(scan(1, { requestedBy: BOB }));
+        nucleo.behaviour.swallow = null;
+        const found = await mx.status(lost.jobId);
+        expect(found.jobs[0]).toMatchObject({ state: 'queued', requestedBy: BOB, nucleo: a.job.nucleo });
+        expect(behalfOf(nucleo.requests.at(-1))).toBe('bob');
+    });
+
+    test('another user\'s unconfirmed submit is waited for, not given up: Nucleo could not stop a second scan', async () => {
+        // Nucleo made the job: the other user is given it
+        nucleo.behaviour.swallow = 'after';
+        const made = await mx.submit(scan(1));
+        nucleo.behaviour.swallow = null;
+        expect(await mx.submit(scan(1, { requestedBy: BOB }))).toMatchObject({ ok: true, alreadyRunning: true, job: { jobId: made.jobId, requestedBy: ALICE } });
+        expect(nucleo.jobs.size).toBe(1);
+        // not there (yet): still held, until it can no longer be on its way
+        nucleo.behaviour.swallow = 'before';
+        const lost = await mx.submit(scan(2));
+        nucleo.behaviour.swallow = null;
+        const waiting = await mx.submit(scan(2, { requestedBy: BOB }));
+        expect(waiting).toMatchObject({ ok: true, alreadyRunning: true, job: { jobId: lost.jobId, requestedBy: ALICE, state: 'queued', nucleo: { job: null } } });
+        expect(nucleo.submits()).toHaveLength(2);
+        await age(lost.jobId);
+        const next = await mx.submit(scan(2, { requestedBy: BOB }));
+        expect(next).toMatchObject({ ok: true, alreadyRunning: false, job: { requestedBy: BOB } });
+        expect(behalfOf(nucleo.submits().at(-1))).toBe('bob');
+        expect((await mx.status(lost.jobId)).jobs[0]).toMatchObject({ state: 'failed', error: 'Nucleo never received the job' });
+    });
+
+    test('one user no longer listed by Nucleo: only their jobs are stale, and no second scan is started for them', async () => {
+        const a = await mx.submit(scan(1));
+        const b = await mx.submit(scan(2, { requestedBy: BOB }));
+        nucleo.users.delete('bob');
+        nucleo.set(nucleoJob(a), 'succeeded');
+        const s = await mx.status([b.job.jobId, a.job.jobId]);
+        expect(s).toMatchObject({ ok: false, reason: 'refused', notFound: [] });
+        expect(s.jobs.map((j) => [j.jobId, j.state, j.stale])).toEqual([[b.job.jobId, 'queued', true], [a.job.jobId, 'done', undefined]]);
+        const byKey = await mx.latest(['mx:folder:1', 'mx:folder:2']);
+        expect(byKey.jobs['mx:folder:2'].stale).toBe(true);
+        expect(byKey.jobs['mx:folder:1'].stale).toBeUndefined();
+        const submits = nucleo.submits().length;
+        expect(await mx.submit(scan(2))).toMatchObject({ ok: false, reason: 'refused', error: expect.stringMatching(/^No second job is started: .* submitted as "bob"/) });
+        expect(nucleo.submits()).toHaveLength(submits);
+        expect(await mx.cancel(b.job.jobId, { requestedBy: ALICE })).toMatchObject({ ok: false, reason: 'refused' });
+        expect(await mx.submit(scan(3))).toMatchObject({ ok: true, alreadyRunning: false });   // others are unaffected
+    });
+
+    test('Nucleo unreachable: tried once, not once for every user\'s project', async () => {
+        const a = await mx.submit(scan(1));
+        const b = await mx.submit(scan(2, { requestedBy: BOB }));
+        let calls = 0;
+        const down = createNucleoService({ run, env: envFor(nucleo.url), logger: log,
+            fetchImpl: async () => { calls += 1; throw Object.assign(new TypeError('fetch failed'), { cause: { code: 'ECONNREFUSED' } }); } });
+        const s = await down.forModule('mx').status([a.job.jobId, b.job.jobId]);
+        expect(s).toMatchObject({ ok: false, reason: 'unreachable' });
+        expect(s.jobs.map((j) => j.stale)).toEqual([true, true]);
+        expect(calls).toBe(1);
     });
 
     test('Nucleo already runs a job of that key (core has no row for it): it is taken over, not doubled', async () => {
@@ -247,7 +352,7 @@ d('jobs (real SQL, stand-in Nucleo)', () => {
         expect(nucleo.submits()).toHaveLength(1);
         expect(nucleo.jobs.size).toBe(1);
         const started = (await mx.status(many[0].job.jobId)).jobs[0];
-        nucleo.set(`${started.nucleo.project}/${started.nucleo.job}`, 'succeeded');
+        nucleo.set(nucleoJob({ job: started }), 'succeeded');
         // nothing has asked since: the next submit finds out by itself
         const again = await mx.submit(scan(1));
         expect(again).toMatchObject({ ok: true, alreadyRunning: false });
@@ -255,7 +360,7 @@ d('jobs (real SQL, stand-in Nucleo)', () => {
         expect(nucleo.submits()).toHaveLength(2);
         // another module's same key is its own
         const other = service.forModule('cryoem');
-        expect((await other.submit({ app: 'cremp', task: 'rawscan', params: { folder_id: 1 }, key: 'mx:folder:1' })).alreadyRunning).toBe(false);
+        expect((await other.submit(cryoScan(1, { key: 'mx:folder:1' }))).alreadyRunning).toBe(false);
         // and without a key nothing is merged
         const a = await mx.submit(scan(2, { key: null }));
         const b = await mx.submit(scan(2, { key: null }));
@@ -292,7 +397,7 @@ d('jobs (real SQL, stand-in Nucleo)', () => {
     test('list: this module\'s jobs, newest first, by key, task or unfinished only', async () => {
         const a = await mx.submit(scan(1));
         const b = await mx.submit(scan(2));
-        await service.forModule('cryoem').submit({ app: 'cremp', task: 'rawscan', params: { folder_id: 1 } });
+        await service.forModule('cryoem').submit(cryoScan(1));
         nucleo.set(nucleoJob(a), 'succeeded');
         expect((await mx.list()).jobs.map((j) => j.jobId)).toEqual([b.job.jobId, a.job.jobId]);
         expect((await mx.list({ key: 'mx:folder:1' })).jobs.map((j) => j.state)).toEqual(['done']);
@@ -309,7 +414,7 @@ d('jobs (real SQL, stand-in Nucleo)', () => {
         const one = await mx.submit(scan(1));
         const two = await mx.submit(scan(2));
         nucleo.set(nucleoJob(two), 'running');
-        await service.forModule('cryoem').submit({ app: 'cremp', task: 'rawscan', params: { folder_id: 3 }, key: 'mx:folder:3' });
+        await service.forModule('cryoem').submit(cryoScan(3, { key: 'mx:folder:3' }));
         const r = await mx.latest(['mx:folder:1', 'mx:folder:2', 'mx:folder:3', '__proto__']);
         expect(r.ok).toBe(true);
         expect(Object.keys(r.jobs)).toEqual(['mx:folder:1', 'mx:folder:2', 'mx:folder:3', '__proto__']);
@@ -357,13 +462,14 @@ d('jobs (real SQL, stand-in Nucleo)', () => {
         expect(nucleo.requests.some((r) => /cancel/.test(r.path))).toBe(false);
     });
 
-    test('cancel: asked of Nucleo, true once Nucleo says so; again, or after the end, is not an error', async () => {
+    test('cancel: asked in the submitter\'s name, true once Nucleo says so; again, or after the end, is not an error', async () => {
         const a = await mx.submit(scan(1));
         nucleo.set(nucleoJob(a), 'running');
         const asked = await mx.cancel(a.job.jobId, { requestedBy: 43 });
         expect(asked).toMatchObject({ ok: true, alreadyFinished: false, job: { state: 'running', finished: false } });
         expect(nucleo.jobs.get(nucleoJob(a)).cancelAsked).toBe(true);
-        expect(nucleo.requests.filter((r) => /cancel$/.test(r.path))[0].headers['x-nucleo-on-behalf-of']).toBe('bob');
+        expect(behalfOf(nucleo.requests.find((r) => /cancel$/.test(r.path)))).toBe('alice');   // the job is alice's there
+        expect(log.lines.join()).toContain(`"jobId":${a.job.jobId},"cancelledBy":${BOB},"submittedAs":"alice"`);
         expect((await mx.submit(scan(1))).alreadyRunning).toBe(true);   // not over yet: no second scan
         nucleo.set(nucleoJob(a), 'cancelled');
         expect((await mx.status(a.job.jobId)).jobs[0]).toMatchObject({ state: 'cancelled', finished: true });

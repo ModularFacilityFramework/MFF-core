@@ -6,6 +6,12 @@ The format is based on Keep a Changelog, and this project adheres to Semantic Ve
 
 ## [Unreleased]
 ### Fixed
+- **A module listed under another one was still at top level: its Dashboard tab stayed in the tab bar** (core v0.1.240). `underModule` (v0.1.239) moved only the left-menu button. CrystalEye also registers a Dashboard tab, so it was still listed beside MX there. **coreApi behaviour change:** when a module's menu page sits under another module for a user, that module is now listed there and **nowhere at top level**. No module change is needed.
+  - Its Dashboard tabs are not listed, and neither are its `sidebarEntry` shortcuts. **So the menu page must offer everything those tabs did.** A menu page of the same module registered without `underModule` stays an ordinary entry.
+  - A link to such a tab (`/dashboard?tab=<key>`: an old bookmark, a notification) opens the module's menu page (the first listed under the other module), keeping other query parameters and the `#` part. It waits for the module list. A *remembered* tab never leaves the Dashboard: the first tab is shown, and the saved choice is kept.
+  - When the user does not see the other module (not installed, no access, or no menu entry), nothing changes: the module keeps its tab and its ordinary entry, so nobody loses it.
+  - A module that uses `underModule` can no longer have other modules under it, not even under its dashboard-tab shortcut.
+  - Access, the page's path and its saved page state are unchanged. Checked in a browser on an isolated core with the real MX 0.1.6, CrystalEye 0.1.13 and Science 0.1.17 (which CrystalEye requires).
 - **A non-admin's dashboard asked for the list of users and got 403** (core v0.1.236). Preferences fetched it for everyone, and the Dashboard fetched it for facility managers and staff without ever using it. Now only someone the server lets read the list asks for it: `GET /api/auth/me` returns `user.can_list_users`, by the same rule as `GET /api/users` (developer, administrator, `SUPERUSER_ROLE`). The Dashboard's unused request is gone. Users & Groups → Users shows anyone else "Only developers and administrators can see the list of users." instead of "Failed to load users." No permission changed.
 - **Two sign-ins by one user within the same second got the same refresh token** (core v0.1.235), so ending one (sign out, or renewal) could end the other or hide that it had run out. Every refresh token now has its own ID. Existing sign-ins keep working.
 

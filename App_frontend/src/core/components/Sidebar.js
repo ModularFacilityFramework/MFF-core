@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { useNavigate, useLocation } from 'react-router-dom';
 import api, { buildFileUrl } from '../api/client';
-import { getMenuPages, getDashboardTabs, isPageAllowed, sortByLabel, nestMenuEntries } from '../moduleSlots';
+import { menuEntries } from '../moduleSlots';
 import { nsKey } from '../config/storageKeys';
 import { userOptionLabel, sortUsersByName } from '../userOptions';
 import { useActiveDashboardTab, effectiveDashboardTab, isNavEntryActive } from '../dashboardTabState';
@@ -63,38 +63,12 @@ function Sidebar({ userData, isDeveloper, activeModules, viewAsRole, setViewAsRo
         return () => { cancelled = true; };
     }, []);
 
-    const menuPages = getMenuPages().filter(page => {
-        const mod = activeModules.find(m => m.id === page.moduleId);
-        return !!mod && isPageAllowed(mod, page.pageKey);
-    });
-
-    // Dashboard-tab shortcuts (moduleSlots.js's registerDashboardTab sidebarEntry
-    // option) - a direct sidebar button into a specific Dashboard tab, tab bar and
-    // all, rather than a separate standalone page. `to` (what gets navigated to) and
-    // `path` (what marks this button "active") deliberately differ: navigating sets
-    // ?tab=<key>, but Dashboard.js consumes/strips that param immediately on landing
-    // (see Dashboard.js) rather than keeping the URL permanently tied to the active
-    // tab, so there's no reliable "is this specific tab still current" signal to
-    // highlight against - `path: '/dashboard'` means these buttons highlight
-    // together with the plain Dashboard entry while anywhere in Dashboard, same as
-    // that entry already does today, rather than silently claiming per-tab accuracy
-    // this doesn't actually track.
-    const dashboardTabShortcuts = getDashboardTabs().filter(tab => {
-        if (!tab.sidebarEntry) return false;
-        const mod = activeModules.find(m => m.id === tab.moduleId);
-        return !!mod && isPageAllowed(mod, tab.pageKey);
-    });
-
+    // After the fixed Dashboard entry: the modules' own entries (moduleSlots.js menuEntries) - menu pages, and
+    // dashboard-tab shortcuts (registerDashboardTab sidebarEntry), which open '/dashboard?tab=<key>': Dashboard.js
+    // consumes that parameter on landing, so `to` (where the button goes) and `path` differ.
     const navEntries = [
         { key: 'dashboard', label: '🏠 Dashboard', path: '/dashboard', to: '/dashboard' },
-        // Everything after the fixed Dashboard entry is alphabetical by displayed label; a page registered with
-        // underModule follows that module's entry instead.
-        ...nestMenuEntries(sortByLabel([
-            ...dashboardTabShortcuts.map(tab => ({
-                key: `dashboard-tab-${tab.key}`, tabKey: tab.key, label: tab.label, path: '/dashboard', to: `/dashboard?tab=${encodeURIComponent(tab.key)}`, moduleId: tab.moduleId
-            })),
-            ...menuPages.map(page => ({ key: page.key, label: page.label, path: page.path, to: page.path, moduleId: page.moduleId, onSelect: page.onSelect, underModule: page.underModule })),
-        ])),
+        ...menuEntries(activeModules),
     ];
 
     // Only the entry that is really open is blue: a dashboard-tab shortcut is active only while its own tab is

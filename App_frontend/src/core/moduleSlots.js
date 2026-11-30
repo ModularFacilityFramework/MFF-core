@@ -78,8 +78,9 @@ const menuPages = [];
 // `onSelect` is optional: Sidebar.js calls it (no arguments) inside the click on this page's menu button, before
 // navigating - so window.open() in it still counts as the user's own action - on every click, also when the page is
 // already open. Only a click calls it: not a reload, a typed address or back/forward. If it fails, the page still opens.
-// `underModule` is optional: the id of another module whose menu entry this page's button sits under, indented. Only
-// the menu changes - no dependency, no access rule. See nestMenuEntries().
+// `underModule` is optional: the id of another module whose menu entry this page's button sits under, indented. The
+// module is then listed there and nowhere at top level (no Dashboard tab of its own). No dependency, no access rule.
+// See nestMenuEntries() and menuEntries().
 export function registerMenuPage(moduleId, { key, label, path, component, fullscreen, pageKey, onSelect, underModule }) {
   if (!moduleId || !key || !label || !path || !component) {
     throw new Error('registerMenuPage requires moduleId, key, label, path, and component');
@@ -99,13 +100,43 @@ export function getMenuPages() {
 
 // The sidebar's order: `entries` are the buttons this user sees, already sorted. One with `underModule` follows that
 // module's (first) button, marked `child`. When the user sees no such button - module not installed, no access, or no
-// menu entry of its own - it stays where the sort put it, as an ordinary entry. One level only: a button that asks to
-// sit under another module never has others under it.
+// menu entry of its own - it stays where the sort put it, as an ordinary entry. One level only: a module that asks to
+// sit under another never has others under it. A module that does sit under another loses its dashboard-tab shortcuts
+// (entries with `tabKey`): it is listed under that module and nowhere else.
 export function nestMenuEntries(entries) {
-  const hosts = entries.filter((e) => !e.underModule);
-  const hostOf = (e) => (e.underModule && e.underModule !== e.moduleId ? hosts.find((h) => h.moduleId === e.underModule) : undefined);
-  return entries.filter((e) => !hostOf(e)).flatMap((top) => [
+  const asks = (e) => !!e.underModule && e.underModule !== e.moduleId;
+  const asking = new Set(entries.filter(asks).map((e) => e.moduleId));
+  const hosts = entries.filter((e) => !e.underModule && !asking.has(e.moduleId));
+  const hostOf = (e) => (asks(e) ? hosts.find((h) => h.moduleId === e.underModule) : undefined);
+  const under = new Set(entries.filter(hostOf).map((e) => e.moduleId));
+  const kept = entries.filter((e) => !(e.tabKey && under.has(e.moduleId)));
+  return kept.filter((e) => !hostOf(e)).flatMap((top) => [
     top,
-    ...entries.filter((e) => hostOf(e) === top).map((e) => ({ ...e, child: true }))
+    ...kept.filter((e) => hostOf(e) === top).map((e) => ({ ...e, child: true }))
   ]);
+}
+
+// What this user's left menu lists after "Dashboard": the modules' dashboard-tab shortcuts and menu pages they may see,
+// alphabetical, nested. Sidebar.js draws it and Dashboard.js reads from it which modules sit under another one.
+export function menuEntries(activeModules) {
+  const seen = ({ moduleId, pageKey }) => {
+    const mod = activeModules.find((m) => m.id === moduleId);
+    return !!mod && isPageAllowed(mod, pageKey);
+  };
+  return nestMenuEntries(sortByLabel([
+    ...dashboardTabs.filter((t) => t.sidebarEntry && seen(t)).map((t) => ({
+      key: `dashboard-tab-${t.key}`, tabKey: t.key, label: t.label, path: '/dashboard', to: `/dashboard?tab=${encodeURIComponent(t.key)}`, moduleId: t.moduleId
+    })),
+    ...menuPages.filter(seen).map((p) => ({
+      key: p.key, label: p.label, path: p.path, to: p.path, moduleId: p.moduleId, onSelect: p.onSelect, underModule: p.underModule
+    }))
+  ]));
+}
+
+// The modules that sit under another one for this user -> the path of the page listed there. Such a module has no
+// Dashboard tab: this page is how it is reached.
+export function nestedModulePaths(activeModules) {
+  const paths = new Map();
+  menuEntries(activeModules).filter((e) => e.child && !paths.has(e.moduleId)).forEach((e) => paths.set(e.moduleId, e.path));
+  return paths;
 }

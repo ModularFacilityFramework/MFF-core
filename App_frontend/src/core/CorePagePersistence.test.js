@@ -30,7 +30,7 @@ jest.mock('./context/AuthContext', () => {
 });
 jest.mock('./setup/PreferencesTab.js', () => () => <div>PREFS</div>);
 jest.mock('./setup/UsersGroupsStats', () => () => <div>STATS</div>);
-jest.mock('./moduleSlots', () => ({ getDashboardTabs: () => [], isPageAllowed: () => true, sortByLabel: (a) => a }));
+jest.mock('./moduleSlots', () => ({ getDashboardTabs: () => [], isPageAllowed: () => true, sortByLabel: (a) => a, nestedModulePaths: () => new Map() }));
 
 const U = (id, name = 'F') => ({ id, username: `u${id}`, first_name: name, last_name: String(id), email: `u${id}@x`, status: 'active', account_type: 'standard', registration_pending: 0, roles: [{ role: 'facility_user' }] });
 let users;

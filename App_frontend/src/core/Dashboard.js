@@ -1,5 +1,5 @@
 import React, { useEffect } from 'react';
-import { useOutletContext, useSearchParams } from 'react-router-dom';
+import { useOutletContext, useSearchParams, useLocation, useNavigate } from 'react-router-dom';
 import UserTab from './setup/UserTab.js';
 import PreferencesTab from './setup/PreferencesTab.js';
 import FileUploadTab from './FileUploadTab.js';
@@ -7,7 +7,7 @@ import Tickets from './Tickets.js';
 import Feedback from './Feedback.js';
 import AnnouncementsTab from './AnnouncementsTab.js';
 import { useRoles } from './hooks/useRoles';
-import { getDashboardTabs, isPageAllowed, sortByLabel } from './moduleSlots';
+import { getDashboardTabs, isPageAllowed, sortByLabel, nestedModulePaths } from './moduleSlots';
 import { usePageState } from './hooks/usePageState';
 import { setActiveDashboardTab } from './dashboardTabState';
 
@@ -21,6 +21,8 @@ function Dashboard() {
 
     // All hooks must be called before any early returns
     const [searchParams, setSearchParams] = useSearchParams();
+    const navigate = useNavigate();
+    const location = useLocation();
     // ?tab=<key> (e.g. from a Sidebar dashboard-tab shortcut, see moduleSlots.js's
     // registerDashboardTab sidebarEntry option) wins over the remembered tab on
     // first render - the whole point is landing on a SPECIFIC tab on request, not
@@ -36,9 +38,12 @@ function Dashboard() {
     // and further filtered out (not just content-gated) when the tab declares a pageKey
     // this user hasn't been granted - see moduleSlots.js's isPageAllowed(). Empty (no tab
     // bar entries, no crash) when no modules are installed.
+    // A module listed under another one in the left menu (registerMenuPage underModule) has no tab here: it is reached
+    // through that entry only. When this user does not see the other module, it keeps its tab like any module.
+    const nested = nestedModulePaths(activeModules);
     const moduleTabs = getDashboardTabs().filter(tab => {
         const mod = activeModules.find(m => m.id === tab.moduleId);
-        return !!mod && isPageAllowed(mod, tab.pageKey);
+        return !!mod && isPageAllowed(mod, tab.pageKey) && !nested.has(tab.moduleId);
     });
 
     // Core's own built-in tabs plus the module tabs, listed alphabetically by their displayed label
@@ -71,16 +76,25 @@ function Dashboard() {
     // so it behaves as a one-shot "land on this tab" instruction: manual tab clicks
     // keep working exactly as before, persisted per user (pageState.js) only, and the URL
     // doesn't stay permanently tied to whichever tab is active.
+    // A link to the tab of a module that has no tab here (an old bookmark, a notification) opens that module's own page,
+    // keeping any other parameters. Which modules those are is known once the module list has loaded, so a module tab's
+    // link waits for it. Only a link does this: a remembered tab never sends the user away from the Dashboard.
+    const tabParam = searchParams.get('tab');
+    const isModuleTab = !!tabParam && getDashboardTabs().some(t => t.key === tabParam);
+    const movedTo = isModuleTab
+        ? getDashboardTabs().filter(t => t.key === tabParam).map(t => nested.get(t.moduleId)).find(Boolean)
+        : undefined;
     useEffect(() => {
-        const tabParam = searchParams.get('tab');
-        if (!tabParam) return;
+        if (!tabParam || (isModuleTab && !modulesLoaded)) return;
+        const rest = new URLSearchParams(searchParams);
+        rest.delete('tab');
+        if (movedTo) {
+            navigate({ pathname: movedTo, search: rest.toString(), hash: location.hash }, { replace: true, state: location.state });
+            return;
+        }
         setActiveTab(tabParam);
-        setSearchParams((prev) => {
-            const next = new URLSearchParams(prev);
-            next.delete('tab');
-            return next;
-        }, { replace: true });
-    }, [searchParams, setSearchParams]);
+        setSearchParams(rest, { replace: true });
+    }, [searchParams, setSearchParams, tabParam, isModuleTab, modulesLoaded, movedTo, navigate, location.hash, location.state, setActiveTab]);
 
     // Defensive: if userData is not yet available, show a lightweight loader.
     // Kept after all hooks above so hook call order stays constant across renders.

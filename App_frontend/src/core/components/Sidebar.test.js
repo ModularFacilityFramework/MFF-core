@@ -183,6 +183,19 @@ describe('registerMenuPage underModule', () => {
         await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'CrystalEye' })); });
         expect(blue()).toEqual(['CrystalEye']);
     });
+    test('a module listed under another has no dashboard-tab shortcut of its own at top level', async () => {
+        registerDashboardTab('zzboth', { key: 'zzboth', label: 'Both shortcut', component: C, sidebarEntry: true });
+        registerMenuPage('zzboth', { key: 'zzboth', label: 'Both page', path: '/zzboth', component: C, underModule: 'zzmx' });
+        expect(await menu(['zzboth', 'zzmx'])).toEqual(['🏠 Dashboard', 'MX', '> Both page']);
+        // without the host, both are ordinary entries again
+        expect(await menu(['zzboth'])).toEqual(['🏠 Dashboard', 'Both page', 'Both shortcut']);
+    });
+    test('a module that asks to sit under another never hosts, not even by its shortcut', async () => {
+        registerDashboardTab('zzask', { key: 'zzask', label: 'Asking shortcut', component: C, sidebarEntry: true });
+        registerMenuPage('zzask', { key: 'zzask', label: 'Asking page', path: '/zzask', component: C, underModule: 'zzmx' });
+        registerMenuPage('zzleaf', { key: 'zzleaf', label: 'Leaf', path: '/zzleaf', component: C, underModule: 'zzask' });
+        expect(await menu(['zzmx', 'zzask', 'zzleaf'])).toEqual(['🏠 Dashboard', 'Leaf', 'MX', '> Asking page']);
+    });
     test('anything but a module id is refused at registration', () => {
         for (const bad of ['', 5, null]) {
             expect(() => registerMenuPage('x', { key: 'x2', label: 'X', path: '/x2', component: C, underModule: bad })).toThrow(/underModule/);

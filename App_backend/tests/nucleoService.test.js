@@ -1,0 +1,501 @@
+// Nucleo jobs (services/nucleoService.js, coreApi.nucleo). The stand-in Nucleo below answers like Nucleo 0.9.0: a
+// token bound to an account, X-Nucleo-On-Behalf-Of, submit by key, and its reply shapes, states and error codes.
+// Everything that touches the table runs real SQL:
+//   scripts/isolated-db.sh bash -c 'cd App_backend && npx jest tests/nucleoService'
+const http = require('http');
+const fs = require('fs');
+const path = require('path');
+const mariadb = require('mariadb');
+const { createNucleoService, normalizeNucleoTasks, ensureNucleoSchema, readConfig, IN_FLIGHT_MS } = require('../src/core/services/nucleoService');
+
+const TOKEN = 'test-token-not-real-0123456789';
+
+// ── a stand-in Nucleo ──────────────────────────────────────────────────────
+// How Nucleo 0.9.0 reads a query value (seen on a real one): "%7C" or "%20" are decoded, but the escapes of reserved
+// characters (":" "/" "+" "%" ...) stay as they are, so such a key is not found.
+const nucleoQuery = (search, name) => {
+    const pair = search.slice(1).split('&').find((p) => p.startsWith(`${name}=`));
+    return pair === undefined ? null : pair.slice(name.length + 1).replace(/%([0-9A-Fa-f]{2})/g, (escaped, hex) => {
+        const c = String.fromCharCode(parseInt(hex, 16));
+        return ":/?#[]@!$&'()*+,;=%".includes(c) ? escaped : c;
+    });
+};
+const ACTIVE = ['waiting', 'queued', 'running', 'paused', 'finishing'];
+function fakeNucleo() {
+    const n = { jobs: new Map(), requests: [], behaviour: {} };
+    const now = () => new Date().toISOString();
+    const reply = (res, status, body) => { res.writeHead(status, { 'Content-Type': 'application/json' }); res.end(JSON.stringify(body)); };
+    const error = (res, status, code, message, details = {}) => reply(res, status, { error: { code, message, details } });
+    const finals = ['succeeded', 'failed', 'cancelled'];
+    n.set = (id, state, extra = {}) => {
+        const job = n.jobs.get(id);
+        Object.assign(job, { state, updated: now(), ...(state === 'queued' ? {} : { started: job.started || now() }), ...(finals.includes(state) ? { ended: now() } : {}) }, extra);
+    };
+    const projectOf = (app) => `P${['guidamx', 'cremp'].indexOf(app) + 1}_MFF_scans_301126`;
+    n.server = http.createServer((req, res) => {
+        let text = '';
+        req.on('data', (c) => { text += c; });
+        req.on('end', () => {
+            const body = text ? JSON.parse(text) : null;
+            const url = new URL(req.url, 'http://x');
+            n.requests.push({ method: req.method, path: url.pathname, query: url.search, headers: req.headers, body });
+            if (n.behaviour.redirect) { res.writeHead(302, { Location: 'http://127.0.0.1:1/elsewhere' }); return res.end(); }
+            if (req.headers.authorization !== `Bearer ${TOKEN}`) return error(res, 401, 'forbidden', `bad credential ${req.headers.authorization}`);
+            const behalf = req.headers['x-nucleo-on-behalf-of'];
+            if (!behalf || behalf.length > 128) return error(res, 400, 'bad_request', 'X-Nucleo-On-Behalf-Of is required');
+            if (req.headers['x-nucleo-user'] !== undefined) return error(res, 403, 'forbidden', 'X-Nucleo-User is refused with a token');
+            if (n.behaviour.broken) return error(res, 500, 'internal', 'something broke');
+            const parts = url.pathname.split('/').slice(3).map(decodeURIComponent);   // after /api/v1
+            const app = parts[1];
+            if (!['guidamx', 'cremp'].includes(app)) return error(res, 404, 'not_found', `no app ${app}`);
+            const ofKey = (key) => [...n.jobs.values()].filter((j) => j.app === app && j.submitted_by.key === key).reverse();
+            if (parts[2] === 'submit' && req.method === 'GET') return reply(res, 200, { jobs: ofKey(nucleoQuery(url.search, 'key')).slice(0, 20) });
+            if (parts[2] === 'submit') {
+                if (body.task !== 'rawscan') return error(res, 404, 'not_found', `app ${app} has no task ${body.task}`);
+                if (!Number.isInteger(body.params.folder_id)) return error(res, 400, 'invalid_params', 'invalid parameters', { errors: [{ param: 'folder_id', message: 'required' }] });
+                if (!body.key || body.key.length > 200) return error(res, 400, 'bad_request', 'bad key');
+                if (n.behaviour.swallow === 'before') return undefined;   // never answers, and never makes the job
+                const running = ofKey(body.key).find((j) => ACTIVE.includes(j.state));
+                const project = projectOf(app);
+                const job = running || { app, job: `J${[...n.jobs.values()].filter((j) => j.project === project).length + 1}`, project, task: body.task, title: body.title, params: body.params, submitted_by: { on_behalf_of: behalf, key: body.key }, state: 'waiting', created: now(), updated: now(), started: null, ended: null, error: null, progress: {} };
+                if (!running) n.jobs.set(`${project}/${job.job}`, job);
+                if (n.behaviour.swallow === 'after') return undefined;     // takes the request, the answer is lost
+                return setTimeout(() => reply(res, running ? 200 : 201, { job, existing: !!running }), n.behaviour.delay || 0);
+            }
+            const [, , , folder, , jobName, action] = parts;
+            const inProject = [...n.jobs.values()].filter((j) => j.project === folder && j.app === app);
+            if (!jobName) return reply(res, 200, { jobs: inProject.map((j) => ({ job: j.job, task: j.task, title: j.title, state: j.state, progress: j.progress || {}, updated: j.updated })), time: now() });
+            const job = inProject.find((j) => j.job === jobName);
+            if (!job) return error(res, 404, 'not_found', `no job ${jobName} in ${folder}`);
+            if (action === 'cancel') {
+                if (finals.includes(job.state)) return error(res, 409, 'invalid_transition', `cannot cancel ${jobName}: it is ${job.state}`);
+                job.cancelAsked = true;
+                return reply(res, 200, job);   // like Nucleo: a running job is not cancelled yet when it answers
+            }
+            return reply(res, 200, { ...job, progress: job.progress || {} });
+        });
+    });
+    n.listen = () => new Promise((resolve) => n.server.listen(0, '127.0.0.1', () => { n.url = `http://127.0.0.1:${n.server.address().port}`; resolve(); }));
+    n.close = () => new Promise((resolve) => { n.server.closeAllConnections(); n.server.close(resolve); });
+    n.submits = () => n.requests.filter((r) => r.method === 'POST' && /\/submit$/.test(r.path));
+    return n;
+}
+
+const envFor = (url) => ({ NUCLEO_URL: url, NUCLEO_TOKEN: TOKEN });
+const quiet = () => { const lines = []; return { lines, warn: (o, m) => lines.push(`${m} ${JSON.stringify(o)}`) }; };
+
+describe('the manifest and the configuration', () => {
+    test('"nucleoTasks": app/task pairs; anything else is dropped', () => {
+        const warn = jest.spyOn(console, 'warn').mockImplementation(() => {});
+        expect(normalizeNucleoTasks(undefined, 'mx')).toEqual([]);
+        expect(normalizeNucleoTasks('guidamx/rawscan', 'mx')).toEqual([]);
+        expect(normalizeNucleoTasks([{ app: 'guidamx', task: 'rawscan', extra: 1 }, { app: 'guidamx', task: 'rawscan' }, { app: '../x', task: 't' }, { app: '*', task: '*' }, { app: 'a' }, null], 'mx'))
+            .toEqual([{ app: 'guidamx', task: 'rawscan' }]);
+        expect(warn).toHaveBeenCalled();
+        warn.mockRestore();
+    });
+
+    test('NUCLEO_URL and NUCLEO_TOKEN, and a plain address', () => {
+        expect(readConfig({}).problem).toMatch(/NUCLEO_URL, NUCLEO_TOKEN missing/);
+        expect(readConfig({ ...envFor('http://h:1'), NUCLEO_TOKEN: ' ' }).problem).toMatch(/NUCLEO_TOKEN missing/);
+        for (const url of ['h:8740', 'file:///etc/passwd', 'http://u:p@h:1', 'http://h:1/?x=1', 'nonsense']) {
+            expect(readConfig(envFor(url)).problem).toMatch(/plain http/);
+        }
+        expect(readConfig({ ...envFor('http://h:1'), NUCLEO_TOKEN: 'two words' }).problem).toMatch(/not valid/);
+        expect(readConfig(envFor('http://h:8740/'))).toEqual({ url: 'http://h:8740', token: TOKEN });
+        expect(readConfig(envFor('http://h:8740/api/v1/'))).toEqual({ url: 'http://h:8740', token: TOKEN });
+        expect(readConfig(envFor('https://h/nucleo')).url).toBe('https://h/nucleo');
+    });
+});
+
+describe('calls refused before anything is sent (no database, no Nucleo)', () => {
+    const untouched = () => { throw new Error('must not be reached'); };
+    const make = (env) => {
+        const service = createNucleoService({ run: untouched, env, fetchImpl: untouched, logger: quiet() });
+        service.declare('mx', [{ app: 'guidamx', task: 'rawscan' }]);
+        return service;
+    };
+    const good = { app: 'guidamx', task: 'rawscan', params: { folder_id: 1 } };
+
+    test('not configured', async () => {
+        const api = make({}).forModule('mx');
+        expect(api.configured()).toBe(false);
+        expect(await api.submit(good)).toMatchObject({ ok: false, reason: 'not_configured', error: expect.stringMatching(/NUCLEO_URL/) });
+    });
+
+    test('only what the manifest lists, for this module only', async () => {
+        const service = make(envFor('http://127.0.0.1:1'));
+        expect(service.forModule('mx').configured()).toBe(true);
+        expect(await service.forModule('mx').submit({ ...good, task: 'delete' })).toMatchObject({ ok: false, reason: 'refused', error: expect.stringMatching(/"nucleoTasks"/) });
+        expect(await service.forModule('cryoem').submit(good)).toMatchObject({ ok: false, reason: 'refused' });
+        service.unregisterModule('mx');
+        expect(await service.forModule('mx').submit(good)).toMatchObject({ ok: false, reason: 'refused' });
+    });
+
+    test('a bad request is answered, never thrown', async () => {
+        const api = make(envFor('http://127.0.0.1:1')).forModule('mx');
+        const circular = {}; circular.self = circular;
+        for (const bad of [undefined, {}, { ...good, params: [1] }, { ...good, params: circular }, { ...good, params: { x: 'a'.repeat(300000) } },
+            { ...good, key: '' }, { ...good, key: ' x' }, { ...good, key: 'k'.repeat(191) }, { ...good, key: 5 }, { ...good, title: 5 }, { ...good, requestedBy: 'alice' }]) {
+            expect(await api.submit(bad)).toMatchObject({ ok: false, reason: 'invalid_params' });
+        }
+        for (const bad of [undefined, 'x', 0, -1, 1.5, [1, 'a'], Array.from({ length: 501 }, (_, i) => i + 1)]) {
+            expect(await api.status(bad)).toMatchObject({ ok: false, reason: 'invalid_params' });
+            expect(await api.cancel(bad)).toMatchObject({ ok: false, reason: 'invalid_params' });
+        }
+        expect(await api.list({ limit: 0 })).toMatchObject({ ok: false, reason: 'invalid_params' });
+        expect(await api.cancel([1, 2])).toMatchObject({ ok: false, reason: 'invalid_params' });
+        expect(await api.cancel(1, { requestedBy: 'x' })).toMatchObject({ ok: false, reason: 'invalid_params' });
+    });
+
+    test('a failure inside core is answered without its detail', async () => {
+        const log = quiet();
+        const service = createNucleoService({ run: async () => { throw new Error('ER_SECRET_DETAIL'); }, env: envFor('http://127.0.0.1:1'), logger: log });
+        expect(await service.forModule('mx').list()).toEqual({ ok: false, reason: 'error', error: 'Core could not do this just now' });
+        expect(log.lines.join()).toMatch(/ER_SECRET_DETAIL/);
+    });
+});
+
+const SOCKET = process.env.MFF_TEST_DB_SOCKET;
+const d = SOCKET ? describe : describe.skip;
+if (!SOCKET) console.warn('nucleoService.test.js real-SQL tests skipped: run inside scripts/isolated-db.sh');
+
+d('jobs (real SQL, stand-in Nucleo)', () => {
+    const DB = `mff_test_nuc_${process.pid}`;
+    let admin; let pool; let nucleo; let service; let mx; let log;
+    const run = async (sql, params) => { let c; try { c = await pool.getConnection(); return await c.query(sql, params); } finally { if (c) c.release(); } };
+    const rows = () => run('SELECT * FROM core_nucleo_jobs ORDER BY id');
+    const age = (id) => run('UPDATE core_nucleo_jobs SET created_at = UTC_TIMESTAMP() - INTERVAL ? SECOND WHERE id = ?', [IN_FLIGHT_MS / 1000 + 5, id]);
+    const nucleoJob = (r) => `${r.job.nucleo.project}/${r.job.nucleo.job}`;
+    const scan = (id, extra = {}) => ({ app: 'guidamx', task: 'rawscan', params: { folder_id: id }, key: `mx:folder:${id}`, ...extra });
+    const build = (env, timeoutMs = 400) => {
+        const s = createNucleoService({ run, env, logger: log, timeoutMs });
+        s.declare('mx', [{ app: 'guidamx', task: 'rawscan' }, { app: 'guidamx', task: 'nosuch' }, { app: 'nosuchapp', task: 'rawscan' }]);
+        s.declare('cryoem', [{ app: 'cremp', task: 'rawscan' }]);
+        return s;
+    };
+
+    beforeAll(async () => {
+        admin = await mariadb.createConnection({ socketPath: SOCKET, user: 'root', multipleStatements: true });
+        await admin.query(`CREATE DATABASE ${DB} CHARACTER SET utf8mb4`);
+        pool = mariadb.createPool({ socketPath: SOCKET, user: 'root', database: DB, connectionLimit: 5, bigIntAsNumber: true, insertIdAsNumber: true });
+        await ensureNucleoSchema(run);
+        await ensureNucleoSchema(run);
+        await run('CREATE TABLE setup_users (id BIGINT PRIMARY KEY, username VARCHAR(255) NOT NULL) DEFAULT CHARSET=utf8mb4');
+        await run("INSERT INTO setup_users VALUES (42, 'alice'), (43, 'bob'), (44, 'Zoë\\r\\nX-Evil: 1')");
+    });
+    afterAll(async () => {
+        if (pool) await pool.end();
+        if (admin) { await admin.query(`DROP DATABASE IF EXISTS ${DB}`); await admin.end(); }
+    });
+    beforeEach(async () => {
+        await run('DELETE FROM core_nucleo_jobs');
+        nucleo = fakeNucleo();
+        await nucleo.listen();
+        log = quiet();
+        service = build(envFor(nucleo.url));
+        mx = service.forModule('mx');
+    });
+    afterEach(() => nucleo.close());
+
+    test('the table made at startup is the one in schema.sql', async () => {
+        const sql = fs.readFileSync(path.join(__dirname, '..', 'install', 'schema.sql'), 'utf8');
+        const create = sql.match(/CREATE TABLE IF NOT EXISTS core_nucleo_jobs \([\s\S]*?;/)[0];
+        await admin.query(`CREATE DATABASE ${DB}_s; USE ${DB}_s; ${create}`);
+        const show = async (db) => (await admin.query(`SHOW CREATE TABLE ${db}.core_nucleo_jobs`))[0]['Create Table'];
+        expect(await show(`${DB}_s`)).toBe(await show(DB));
+        await admin.query(`DROP DATABASE ${DB}_s`);
+    });
+
+    test('submit: the token, who asked, one call, the key under the module\'s id', async () => {
+        const first = await mx.submit(scan(7, { title: 'Scan\n of  raw', requestedBy: { id: 42, username: 'not-taken-from-the-module' } }));
+        expect(first).toMatchObject({ ok: true, alreadyRunning: false });
+        expect(first.job).toMatchObject({ jobId: expect.any(Number), app: 'guidamx', task: 'rawscan', key: 'mx:folder:7', title: 'Scan of raw', params: { folder_id: 7 }, state: 'queued', finished: false, nucleoState: 'waiting', startedAt: null, finishedAt: null, error: null, progress: null, requestedBy: 42, nucleo: { project: 'P1_MFF_scans_301126', job: 'J1' } });
+        expect(Math.abs(Date.parse(first.job.createdAt) - Date.now())).toBeLessThan(10000);
+        expect(nucleo.requests).toHaveLength(1);
+        expect(nucleo.requests[0]).toMatchObject({ method: 'POST', path: '/api/v1/apps/guidamx/submit', headers: { authorization: `Bearer ${TOKEN}`, 'x-nucleo-on-behalf-of': 'alice', 'x-nucleo-client': 'web' } });
+        expect(nucleo.requests[0].headers['x-nucleo-user']).toBeUndefined();
+        expect(nucleo.requests[0].body).toEqual({ task: 'rawscan', params: { folder_id: 7 }, title: 'Scan of raw', key: 'mx~~mx~3afolder~3a7' });
+        // no user: the module is named; no key: a key of its own
+        const second = await mx.submit(scan(8, { params: { folder_id: 8n }, key: null }));
+        expect(second.job).toMatchObject({ requestedBy: null, key: null, nucleo: { job: 'J2' } });
+        expect(nucleo.submits()[1].headers['x-nucleo-on-behalf-of']).toBe('module:mx');
+        expect(nucleo.submits()[1].body.key).toMatch(/^mx~~~mff-[0-9a-f]{12}$/);
+        // a name that does not fit in a header cannot add one
+        expect((await mx.submit(scan(9, { requestedBy: 44 }))).ok).toBe(true);
+        expect(nucleo.submits()[2].headers['x-nucleo-on-behalf-of']).toBe('Zo%C3%AB%0D%0AX-Evil: 1');
+        expect(nucleo.submits()[2].headers['x-evil']).toBeUndefined();
+        expect(await mx.submit(scan(10, { requestedBy: 999 }))).toEqual({ ok: false, reason: 'invalid_params', error: 'requestedBy is not a user' });
+        expect(JSON.stringify([first, second, log.lines, await rows()])).not.toContain(TOKEN);
+    });
+
+    test('Nucleo already runs a job of that key (core has no row for it): it is taken over, not doubled', async () => {
+        const a = await mx.submit(scan(1));
+        await run('DELETE FROM core_nucleo_jobs');
+        const b = await mx.submit(scan(1));
+        expect(b).toMatchObject({ ok: true, alreadyRunning: true, job: { nucleo: { job: a.job.nucleo.job } } });
+        expect(nucleo.jobs.size).toBe(1);
+    });
+
+    test('one unfinished job per key, also when asked many times at once; finished frees the key', async () => {
+        nucleo.behaviour.delay = 100;
+        const many = await Promise.all(Array.from({ length: 5 }, () => mx.submit(scan(1))));
+        nucleo.behaviour.delay = 0;
+        expect(many.every((r) => r.ok)).toBe(true);
+        expect(many.filter((r) => !r.alreadyRunning)).toHaveLength(1);
+        expect(new Set(many.map((r) => r.job.jobId)).size).toBe(1);
+        expect(nucleo.submits()).toHaveLength(1);
+        expect(nucleo.jobs.size).toBe(1);
+        const started = (await mx.status(many[0].job.jobId)).jobs[0];
+        nucleo.set(`${started.nucleo.project}/${started.nucleo.job}`, 'succeeded');
+        // nothing has asked since: the next submit finds out by itself
+        const again = await mx.submit(scan(1));
+        expect(again).toMatchObject({ ok: true, alreadyRunning: false });
+        expect(again.job.jobId).not.toBe(started.jobId);
+        expect(nucleo.submits()).toHaveLength(2);
+        // another module's same key is its own
+        const other = service.forModule('cryoem');
+        expect((await other.submit({ app: 'cremp', task: 'rawscan', params: { folder_id: 1 }, key: 'mx:folder:1' })).alreadyRunning).toBe(false);
+        // and without a key nothing is merged
+        const a = await mx.submit(scan(2, { key: null }));
+        const b = await mx.submit(scan(2, { key: null }));
+        expect(a.job.jobId).not.toBe(b.job.jobId);
+        expect(a.job.nucleo.job).not.toBe(b.job.nucleo.job);
+    });
+
+    test('status: queued, running with progress, done / failed with times and error; finished ones are not asked again', async () => {
+        const a = await mx.submit(scan(1));
+        const b = await mx.submit(scan(2));
+        nucleo.set(nucleoJob(a), 'running', { progress: { fraction: 0.4, message: 'step 4' } });
+        let s = await mx.status([b.job.jobId, a.job.jobId, 999]);
+        expect(s).toMatchObject({ ok: true, notFound: [999] });
+        expect(s.jobs.map((j) => [j.jobId, j.state])).toEqual([[b.job.jobId, 'queued'], [a.job.jobId, 'running']]);   // as asked
+        expect(s.jobs[1]).toMatchObject({ progress: { fraction: 0.4, message: 'step 4' }, startedAt: expect.stringMatching(/Z$/), finishedAt: null });
+        // unchanged states cost one list request, whatever their number; progress still moves
+        nucleo.set(nucleoJob(a), 'running', { progress: { fraction: 0.9 } });
+        let before = nucleo.requests.length;
+        s = await mx.status([a.job.jobId, b.job.jobId]);
+        expect(s.jobs[0].progress).toEqual({ fraction: 0.9 });
+        expect(s.jobs.map((j) => j.jobId)).toEqual([a.job.jobId, b.job.jobId]);
+        expect(nucleo.requests.length - before).toBe(1);
+        nucleo.set(nucleoJob(a), 'succeeded', { progress: null });
+        nucleo.set(nucleoJob(b), 'failed', { error: 'job ended with exit_code:1; see task.log and stderr.log' });
+        s = await mx.status([String(a.job.jobId), BigInt(b.job.jobId)]);
+        expect(s.jobs[0]).toMatchObject({ state: 'done', finished: true, nucleoState: 'succeeded', finishedAt: expect.stringMatching(/Z$/), error: null, progress: { fraction: 0.9 } });
+        expect(s.jobs[1]).toMatchObject({ state: 'failed', finished: true, error: expect.stringMatching(/exit_code:1/) });
+        before = nucleo.requests.length;
+        await mx.status([a.job.jobId, b.job.jobId]);
+        expect(nucleo.requests.length).toBe(before);
+        expect(await mx.status([])).toEqual({ ok: true, jobs: [], notFound: [] });
+    });
+
+    test('list: this module\'s jobs, newest first, by key, task or unfinished only', async () => {
+        const a = await mx.submit(scan(1));
+        const b = await mx.submit(scan(2));
+        await service.forModule('cryoem').submit({ app: 'cremp', task: 'rawscan', params: { folder_id: 1 } });
+        nucleo.set(nucleoJob(a), 'succeeded');
+        expect((await mx.list()).jobs.map((j) => j.jobId)).toEqual([b.job.jobId, a.job.jobId]);
+        expect((await mx.list({ key: 'mx:folder:1' })).jobs.map((j) => j.state)).toEqual(['done']);
+        expect((await mx.list({ activeOnly: true })).jobs.map((j) => j.jobId)).toEqual([b.job.jobId]);
+        expect((await mx.list({ task: 'other' })).jobs).toEqual([]);
+        expect((await mx.list({ limit: 1 })).jobs).toHaveLength(1);
+        expect((await mx.list({ key: "x' OR 1=1 --" })).jobs).toEqual([]);
+    });
+
+    test('latest: the newest job of each key in one call, null for a key that never had one', async () => {
+        const old = await mx.submit(scan(1));
+        nucleo.set(nucleoJob(old), 'failed', { error: 'x' });
+        await mx.status(old.job.jobId);
+        const one = await mx.submit(scan(1));
+        const two = await mx.submit(scan(2));
+        nucleo.set(nucleoJob(two), 'running');
+        await service.forModule('cryoem').submit({ app: 'cremp', task: 'rawscan', params: { folder_id: 3 }, key: 'mx:folder:3' });
+        const r = await mx.latest(['mx:folder:1', 'mx:folder:2', 'mx:folder:3', '__proto__']);
+        expect(r.ok).toBe(true);
+        expect(Object.keys(r.jobs)).toEqual(['mx:folder:1', 'mx:folder:2', 'mx:folder:3', '__proto__']);
+        expect(r.jobs['mx:folder:1']).toMatchObject({ jobId: one.job.jobId, state: 'queued' });
+        expect(r.jobs['mx:folder:2']).toMatchObject({ jobId: two.job.jobId, state: 'running' });
+        expect(r.jobs['mx:folder:3']).toBeNull();   // another module's
+        expect((await mx.latest('mx:folder:2')).jobs['mx:folder:2'].jobId).toBe(two.job.jobId);
+        expect(await mx.latest([])).toEqual({ ok: true, jobs: {} });
+        for (const bad of [undefined, 5, [''], ['k'.repeat(129)], Array.from({ length: 501 }, (_, i) => `k${i}`)]) {
+            expect(await mx.latest(bad)).toMatchObject({ ok: false, reason: 'invalid_params' });
+        }
+        await nucleo.close();
+        const down = await mx.latest(['mx:folder:2', 'none']);
+        expect(down).toMatchObject({ ok: false, reason: 'unreachable', jobs: { 'mx:folder:2': { stale: true }, none: null } });
+        nucleo = fakeNucleo(); await nucleo.listen();   // (afterEach closes one)
+    });
+
+    test('whatever the key holds, Nucleo is given one it can look up again, and a lost answer is found', async () => {
+        const keys = ['mx:folder:12', 'a/b c+d%41&e=f#g?h', 'données 🧪', 'x'.repeat(128), `${'é'.repeat(100)}1`, `${'é'.repeat(100)}2`, '~~~mff-1', ':x', null];
+        const sent = [];
+        for (const [i, key] of keys.entries()) {
+            const made = await mx.submit(scan(100 + i, { key }));
+            expect(made).toMatchObject({ ok: true, alreadyRunning: false, job: { key } });
+            sent.push(nucleo.submits().at(-1).body.key);
+            // the answer is "lost": core has the row but no job, and must find it by the key alone
+            await run("UPDATE core_nucleo_jobs SET job = NULL, project = NULL, nucleo_state = 'submitting' WHERE id = ?", [made.job.jobId]);
+            const found = await mx.status(made.job.jobId);
+            expect(found.jobs[0].nucleo).toEqual(made.job.nucleo);
+        }
+        for (const key of sent) {
+            expect(key).toMatch(/^mx~~[A-Za-z0-9_.~-]+$/);
+            expect(key.length).toBeLessThanOrEqual(200);
+        }
+        expect(new Set(sent).size).toBe(keys.length);
+        expect(sent[0]).toBe('mx~~mx~3afolder~3a12');
+        expect(sent[4]).toMatch(/^mx~~~sha256\.[0-9a-f]{64}$/);
+    });
+
+    test('a module sees and cancels only its own jobs', async () => {
+        const a = await mx.submit(scan(1));
+        const other = service.forModule('cryoem');
+        expect(await other.status(a.job.jobId)).toEqual({ ok: true, jobs: [], notFound: [a.job.jobId] });
+        expect((await other.list()).jobs).toEqual([]);
+        expect(await other.cancel(a.job.jobId)).toEqual({ ok: false, reason: 'not_found', error: 'No such job' });
+        expect(nucleo.requests.some((r) => /cancel/.test(r.path))).toBe(false);
+    });
+
+    test('cancel: asked of Nucleo, true once Nucleo says so; again, or after the end, is not an error', async () => {
+        const a = await mx.submit(scan(1));
+        nucleo.set(nucleoJob(a), 'running');
+        const asked = await mx.cancel(a.job.jobId, { requestedBy: 43 });
+        expect(asked).toMatchObject({ ok: true, alreadyFinished: false, job: { state: 'running', finished: false } });
+        expect(nucleo.jobs.get(nucleoJob(a)).cancelAsked).toBe(true);
+        expect(nucleo.requests.filter((r) => /cancel$/.test(r.path))[0].headers['x-nucleo-on-behalf-of']).toBe('bob');
+        expect((await mx.submit(scan(1))).alreadyRunning).toBe(true);   // not over yet: no second scan
+        nucleo.set(nucleoJob(a), 'cancelled');
+        expect((await mx.status(a.job.jobId)).jobs[0]).toMatchObject({ state: 'cancelled', finished: true });
+        expect(await mx.cancel(a.job.jobId)).toMatchObject({ ok: true, alreadyFinished: true, job: { state: 'cancelled' } });
+        // ended in Nucleo without core knowing yet: its 409 is turned into the same answer
+        const b = await mx.submit(scan(1));
+        nucleo.set(nucleoJob(b), 'succeeded');
+        expect(await mx.cancel(b.job.jobId)).toMatchObject({ ok: true, alreadyFinished: true, job: { state: 'done' } });
+    });
+
+    test('what Nucleo refuses leaves no job and no held key', async () => {
+        expect(await mx.submit(scan(1, { params: {} }))).toEqual({ ok: false, reason: 'invalid_params', error: 'Nucleo: invalid parameters: folder_id: required' });
+        expect(await mx.submit(scan(1, { task: 'nosuch' }))).toMatchObject({ ok: false, reason: 'not_found', error: 'Nucleo: app guidamx has no task nosuch' });
+        expect(await mx.submit(scan(1, { app: 'nosuchapp' }))).toMatchObject({ ok: false, reason: 'not_found' });
+        // a wrong token: refused, and not repeated back even when Nucleo's own message holds it
+        const wrong = build({ ...envFor(nucleo.url), NUCLEO_TOKEN: 'another-token-not-real' }).forModule('mx');
+        const refused = await wrong.submit(scan(1));
+        expect(refused).toMatchObject({ ok: false, reason: 'refused', error: expect.stringContaining('[token]') });
+        expect(refused.error).not.toContain('another-token-not-real');
+        expect(await rows()).toHaveLength(0);
+        expect((await mx.submit(scan(1))).alreadyRunning).toBe(false);
+    });
+
+    test('Nucleo down: unreachable, nothing kept; a redirect is never followed', async () => {
+        // a port nobody listens on (not a low one: fetch refuses some of those itself)
+        const gone = fakeNucleo(); await gone.listen(); await gone.close();
+        const down = build(envFor(gone.url)).forModule('mx');
+        expect(await down.submit(scan(1))).toEqual({ ok: false, reason: 'unreachable', error: 'Nucleo cannot be reached (ECONNREFUSED)' });
+        expect(await rows()).toHaveLength(0);
+        nucleo.behaviour.redirect = true;
+        expect(await mx.submit(scan(1))).toMatchObject({ ok: false, reason: 'unreachable' });
+        expect(nucleo.requests).toHaveLength(1);
+    });
+
+    test('status while Nucleo is down: the last known states, marked stale', async () => {
+        const a = await mx.submit(scan(1));
+        const b = await mx.submit(scan(2));
+        nucleo.set(nucleoJob(b), 'succeeded');
+        await mx.status(b.job.jobId);
+        await nucleo.close();
+        const s = await mx.status([a.job.jobId, b.job.jobId]);
+        expect(s).toMatchObject({ ok: false, reason: 'unreachable', notFound: [] });
+        expect(s.jobs.map((j) => [j.state, j.stale])).toEqual([['queued', true], ['done', undefined]]);
+        expect((await mx.status(b.job.jobId)).ok).toBe(true);   // finished: Nucleo is not needed
+        expect(await mx.cancel(a.job.jobId)).toMatchObject({ ok: false, reason: 'unreachable' });
+        expect(await mx.submit(scan(1))).toMatchObject({ ok: false, reason: 'unreachable' });   // never a second scan on a guess
+        expect(await rows()).toHaveLength(2);
+        nucleo = fakeNucleo(); await nucleo.listen();   // (afterEach closes one)
+    });
+
+    test('the answer to a submit is lost after Nucleo made the job: found by its key, never made twice', async () => {
+        nucleo.behaviour.swallow = 'after';
+        const lost = await mx.submit(scan(1));
+        expect(lost).toMatchObject({ ok: false, reason: 'unreachable', jobId: expect.any(Number) });
+        nucleo.behaviour.swallow = null;
+        expect((await mx.status(lost.jobId)).jobs[0]).toMatchObject({ state: 'queued', nucleoState: 'waiting', nucleo: { job: 'J1' } });
+        expect(await mx.submit(scan(1))).toMatchObject({ ok: true, alreadyRunning: true, job: { jobId: lost.jobId } });
+        expect(nucleo.submits()).toHaveLength(1);
+        expect(nucleo.jobs.size).toBe(1);
+    });
+
+    test('a lost answer for a key used before: an older job of the key, already recorded, is not taken for it', async () => {
+        const old = await mx.submit(scan(1));
+        nucleo.set(nucleoJob(old), 'succeeded');
+        await mx.status(old.job.jobId);
+        nucleo.behaviour.swallow = 'before';
+        const lost = await mx.submit(scan(1));
+        nucleo.behaviour.swallow = null;
+        expect((await mx.status(lost.jobId)).jobs[0]).toMatchObject({ state: 'queued', nucleoState: 'submitting', nucleo: { job: null } });
+        await age(lost.jobId);
+        expect((await mx.status(lost.jobId)).jobs[0]).toMatchObject({ state: 'failed', error: 'Nucleo never received the job' });
+    });
+
+    test('a submit Nucleo never got: asking again sends it at once, and there is still one job', async () => {
+        nucleo.behaviour.swallow = 'before';
+        const lost = await mx.submit(scan(1));
+        expect(lost).toMatchObject({ ok: false, reason: 'unreachable', jobId: expect.any(Number) });
+        nucleo.behaviour.swallow = null;
+        expect(await mx.cancel(lost.jobId)).toMatchObject({ ok: false, reason: 'error', error: expect.stringMatching(/still being sent/) });
+        const next = await mx.submit(scan(1));
+        expect(next).toMatchObject({ ok: true, alreadyRunning: false, job: { nucleo: { job: 'J1' } } });
+        expect(nucleo.jobs.size).toBe(1);
+        expect((await mx.status(lost.jobId)).jobs[0]).toMatchObject({ state: 'failed', error: 'Nucleo never confirmed the job' });
+    });
+
+    test('while a submit is still out, another request for the key waits for nothing and starts nothing', async () => {
+        nucleo.behaviour.delay = 250;
+        const first = mx.submit(scan(1));
+        await new Promise((resolve) => setTimeout(resolve, 80));
+        const row = (await rows())[0];
+        await age(Number(row.id));   // however old it looks, it is on its way
+        nucleo.behaviour.swallow = null;
+        expect(await mx.submit(scan(1))).toMatchObject({ ok: true, alreadyRunning: true, job: { jobId: Number(row.id) } });
+        expect(await first).toMatchObject({ ok: true, alreadyRunning: false });
+        expect(nucleo.submits()).toHaveLength(1);
+    });
+
+    test('a 5xx on submit is not taken as "not done"', async () => {
+        await mx.submit(scan(1));
+        nucleo.behaviour.broken = true;
+        expect(await mx.submit(scan(2))).toMatchObject({ ok: false, reason: 'error', jobId: expect.any(Number) });
+        expect(await rows()).toHaveLength(2);
+    });
+
+    test('left by a restart: with no job of its key in Nucleo it is failed, and the key is free', async () => {
+        const r = await run(`INSERT INTO core_nucleo_jobs (ref, module_id, caller_key, active_key, app, task, title, params_json, on_behalf_of, nucleo_state, created_at)
+            VALUES ('mff-000000000000', 'mx', 'k', 'k', 'guidamx', 'rawscan', 't', '{}', 'alice', 'submitting', UTC_TIMESTAMP())`);
+        await age(Number(r.insertId));
+        expect((await mx.status(Number(r.insertId))).jobs[0]).toMatchObject({ state: 'failed', error: 'Nucleo never received the job' });
+        expect((await mx.submit(scan(1, { key: 'k' }))).alreadyRunning).toBe(false);
+    });
+
+    test('a job Nucleo no longer has is failed', async () => {
+        const a = await mx.submit(scan(1));
+        nucleo.jobs.clear();
+        expect((await mx.status(a.job.jobId)).jobs[0]).toMatchObject({ state: 'failed', error: 'Nucleo no longer has this job' });
+        expect((await mx.submit(scan(1))).alreadyRunning).toBe(false);
+    });
+
+    test('a finished job is never turned back by a slower, older answer', async () => {
+        const a = await mx.submit(scan(1));
+        nucleo.set(nucleoJob(a), 'running');
+        let release;
+        const gate = new Promise((resolve) => { release = resolve; });
+        const slow = createNucleoService({ run, env: envFor(nucleo.url), logger: log,
+            fetchImpl: async (url, options) => { const answer = await fetch(url, options); const text = await answer.text(); await gate; return { ok: answer.ok, status: answer.status, text: async () => text }; } });
+        const old = slow.forModule('mx').status(a.job.jobId);
+        await new Promise((resolve) => setTimeout(resolve, 150));
+        nucleo.set(nucleoJob(a), 'succeeded');
+        await mx.status(a.job.jobId);
+        release();
+        expect((await old).jobs[0].state).toBe('done');
+        expect((await mx.status(a.job.jobId)).jobs[0].state).toBe('done');
+    });
+});

@@ -17,6 +17,7 @@ const { createDocsService } = require('./services/docsService');
 const { createModuleUpgradeService } = require('./services/moduleUpgrade');
 const { createModuleIdentifyService } = require('./services/moduleIdentify');
 const { createServiceTokenService, ensureServiceTokenSchema } = require('./services/serviceTokens');
+const { createNucleoService, ensureNucleoSchema } = require('./services/nucleoService');
 const { trustedOrigins, crossSiteRefusal } = require('./services/crossSite');
 const { authenticateToken, authenticateTokenFromHeaderOrQuery, authenticateTokenOptional, checkRole, loadUserFromToken, loadUserById, loadActiveUserById } = require('./middleware/auth');
 const { filterModulesFor, allowedPagesFor, canActFor, anonymousModules, visiblePages } = require('./services/moduleAccessService');
@@ -247,6 +248,9 @@ loadModules(app, {
     _upgrade: upgradeService,
     _identify: identifyService,
     _serviceTokens: serviceTokenService,
+    // Jobs on Nucleo (services/nucleoService.js; NUCLEO_* in App_backend/.env). A module gets coreApi.nucleo, bound to
+    // its own id, never the address or the token.
+    _nucleo: createNucleoService({ run: runSql, logger: require('./services/logger').getLogger('nucleo') }),
     _projects: projectsService,
     _notify: notifyService,
     _pages: pagesService,
@@ -535,6 +539,13 @@ if (require.main === module) {
             await ensureServiceTokenSchema(runSql);
         } catch (err) {
             logger.warn({ err: err.message }, 'Could not ensure the service tokens schema');
+        }
+
+        // Nucleo jobs table (core_nucleo_jobs): create on a deployment that predates it. Never blocks startup.
+        try {
+            await ensureNucleoSchema(runSql);
+        } catch (err) {
+            logger.warn({ err: err.message }, 'Could not ensure the Nucleo jobs schema');
         }
 
         // Per-user page state table (core_page_state): create on a deployment that predates it. Never blocks startup.

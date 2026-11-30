@@ -191,6 +191,34 @@ CREATE TABLE IF NOT EXISTS core_service_tokens (
   UNIQUE KEY uq_service_token_hash (token_hash)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 
+-- The jobs modules asked Nucleo to run (services/nucleoService.js): what Nucleo calls each one, its last known state,
+-- and who asked. active_key holds the caller's key while the job is unfinished: one such job per module and key.
+-- Times are UTC.
+CREATE TABLE IF NOT EXISTS core_nucleo_jobs (
+  id BIGINT AUTO_INCREMENT PRIMARY KEY,
+  ref CHAR(16) NOT NULL,
+  module_id VARCHAR(64) NOT NULL,
+  caller_key VARCHAR(128) NULL,
+  active_key VARCHAR(128) NULL,
+  app VARCHAR(64) NOT NULL,
+  task VARCHAR(64) NOT NULL,
+  title VARCHAR(255) NOT NULL,
+  params_json MEDIUMTEXT NOT NULL,
+  requested_by BIGINT NULL,
+  on_behalf_of VARCHAR(128) NOT NULL,
+  project VARCHAR(255) NULL,
+  job VARCHAR(32) NULL,
+  nucleo_state VARCHAR(16) NOT NULL,
+  progress_json TEXT NULL,
+  error VARCHAR(1000) NULL,
+  created_at DATETIME NOT NULL,
+  started_at DATETIME NULL,
+  ended_at DATETIME NULL,
+  UNIQUE KEY uq_nucleo_job_ref (ref),
+  UNIQUE KEY uq_nucleo_active_key (module_id, active_key),
+  KEY idx_nucleo_module_key (module_id, caller_key)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_bin;
+
 CREATE TABLE IF NOT EXISTS setup_page_access (
   id BIGINT AUTO_INCREMENT PRIMARY KEY,
   page_key VARCHAR(100) NOT NULL COMMENT 'Unique identifier for the page (e.g. setup_preferences)',

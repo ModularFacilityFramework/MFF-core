@@ -28,6 +28,7 @@ const { setPublicRoutes, setQueryTokenRoutes } = require('./moduleRegistry');
 const { headOf } = require('./moduleHealth');
 const { normalizeIdentifiedRoutes } = require('./moduleIdentify');
 const { normalizeServiceRoutes } = require('./serviceTokens');
+const { normalizeNucleoTasks } = require('./nucleoService');
 const restrictions = require('./moduleRestrictions');
 const signOutEvents = require('./signOutEvents');
 
@@ -152,15 +153,19 @@ function loadModules(app, coreApi) {
       const register = require(path.join(moduleDir, manifest.backendEntry));
       // `_background` is core's internal service (takes the caller as a parameter): never handed to a module, which
       // only gets the versions bound to its own id below.
-      const { _background, _upgrade, _projects, _notify, _pages, _identify, _serviceTokens, ...publicApi } = coreApi;
+      const { _background, _upgrade, _projects, _notify, _pages, _identify, _serviceTokens, _nucleo, ...publicApi } = coreApi;
       // Paths this module may sign in itself (moduleIdentify.js). Read before register(), which registers them.
       const identifiedRoutes = normalizeIdentifiedRoutes(manifest.identifiedRoutes, manifest.id);
       // Paths another program calls with a service token (serviceTokens.js); nothing else is accepted on them.
       const serviceRoutes = normalizeServiceRoutes(manifest.serviceRoutes, manifest.id);
       const declaredPages = normalizePages(manifest.pages, manifest.id);
+      // The Nucleo tasks this module may start (nucleoService.js). Declared before register(), which may ask about its jobs.
+      if (_nucleo) _nucleo.declare(manifest.id, normalizeNucleoTasks(manifest.nucleoTasks, manifest.id));
       const { router, moduleId, label } = register({
         ...publicApi,
         getModuleConfig: () => getModuleConfig(manifest.id),
+        // Jobs on Nucleo, the facility's job service: submit / status / list / cancel, bound to this module's id.
+        ...(_nucleo ? { nucleo: _nucleo.forModule(manifest.id) } : {}),
         // Projects (services/projectsService.js): the module that owns them registers the server provider (bound to its
         // own id; core serves it at /api/projects to every signed-in user), and any module asks "may this user read or
         // write this project?" with coreApi.projects.access(req.user or a user id, projectId).
@@ -263,6 +268,7 @@ function loadModules(app, coreApi) {
       if (coreApi._upgrade && typeof coreApi._upgrade.unregisterModule === 'function') coreApi._upgrade.unregisterModule(entry.name);   // a skipped module keeps no socket handler
       if (coreApi._identify) coreApi._identify.unregisterModule(entry.name);   // ... and no sign-in of its own
       if (coreApi._serviceTokens) coreApi._serviceTokens.unregisterModule(entry.name);   // ... and no service routes
+      if (coreApi._nucleo) coreApi._nucleo.unregisterModule(entry.name);   // ... and may start nothing on Nucleo
       restrictions.unregisterModule(entry.name);   // (it is not listed or mounted at all)
       signOutEvents.unregisterModule(entry.name);
       if (coreApi._projects) coreApi._projects.unregisterModule(entry.name);   // ... and no projects provider

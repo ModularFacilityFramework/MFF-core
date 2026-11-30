@@ -219,7 +219,8 @@ const REFERENCES = [
     { table: 'core_refresh_tokens', column: 'user_id', label: 'Sign-in sessions', how: 'discard' },
     { table: 'setup_registration_claims', column: 'user_id', label: 'Registration request', how: 'claim' },
     { table: 'setup_registration_claims', column: 'target_user_id', label: 'Registrations matched to it', how: 'claim' },
-    { table: 'core_module_background_audit', column: 'user_id', label: 'Background-call audit entries', how: 'history' }
+    { table: 'core_module_background_audit', column: 'user_id', label: 'Background-call audit entries', how: 'history' },
+    { table: 'core_nucleo_jobs', column: 'requested_by', label: 'Nucleo jobs asked for', how: 'history' }
 ];
 // Comma-separated user ids in setup_user_preferences.
 const ID_LIST_COLUMNS = ['ticket_notification_user_ids', 'project_info_user_ids', 'user_management_user_ids'];

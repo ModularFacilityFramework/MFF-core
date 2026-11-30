@@ -1,0 +1,557 @@
+// Nucleo jobs: a module asks Nucleo (the facility's job service, 0.9.0 or later) to run a task, reads its state and
+// cancels it (coreApi.nucleo). Core alone knows where Nucleo is and signs in to it; a module never sees the address or
+// the token.
+//
+// Configuration, in App_backend/.env only:
+//   NUCLEO_URL      e.g. http://127.0.0.1:8740
+//   NUCLEO_TOKEN    the service token for this deployment. Nucleo's clients file holds it too, and says there which
+//                   Unix account the jobs run as, which tasks the token may submit and into which project they go.
+// Every request also carries X-Nucleo-On-Behalf-Of: the MFF user who asked, which Nucleo records.
+//
+// Rules:
+//  - a module may only start the app/task pairs its manifest "nucleoTasks" lists, and only ever sees its own jobs;
+//  - a module is given core's job number, kept in core_nucleo_jobs with what Nucleo calls the job;
+//  - with a "key", there is at most one unfinished job per module and key, held twice over: by a unique index here and
+//    by Nucleo's own submit key. Two scans of one folder at once must never happen;
+//  - nothing here throws to a module: every result is { ok: true, ... } or { ok: false, reason, error }.
+//
+// A submit whose answer was lost (timeout, restart) may or may not have created the job. Its row stays 'submitting'
+// and the job is looked up in Nucleo by its key: found = taken over; still not there once the request cannot be on its
+// way any more = recorded as failed. Submitting the same key again is safe at any time, because Nucleo answers with the
+// unfinished job of that key instead of starting a second one.
+const crypto = require('crypto');
+
+const NAME = /^[A-Za-z0-9_][A-Za-z0-9_.-]{0,63}$/;
+const FINAL = new Set(['succeeded', 'failed', 'cancelled']);
+// What a module is told. 'submitting' is core's own state until Nucleo has answered.
+const STATES = {
+    submitting: 'queued', draft: 'queued', waiting: 'queued', queued: 'queued',
+    running: 'running', paused: 'running', finishing: 'running',
+    succeeded: 'done', failed: 'failed', cancelled: 'cancelled'
+};
+const MAX_PARAMS_BYTES = 256 * 1024;
+const MAX_KEY = 128;
+const MAX_NUCLEO_KEY = 200;     // what Nucleo takes
+const MAX_TITLE = 200;
+const MAX_ERROR = 1000;
+const MAX_IDS = 500;
+const MAX_ON_BEHALF = 128;
+const TIMEOUT_MS = 20000;
+const IN_FLIGHT_MS = 120000;    // after this a submit without an answer cannot still arrive
+const CLOCK_SLACK_MS = 300000;
+
+const TABLE_SQL = `
+    CREATE TABLE IF NOT EXISTS core_nucleo_jobs (
+        id BIGINT AUTO_INCREMENT PRIMARY KEY,
+        ref CHAR(16) NOT NULL,
+        module_id VARCHAR(64) NOT NULL,
+        caller_key VARCHAR(128) NULL,
+        active_key VARCHAR(128) NULL,
+        app VARCHAR(64) NOT NULL,
+        task VARCHAR(64) NOT NULL,
+        title VARCHAR(255) NOT NULL,
+        params_json MEDIUMTEXT NOT NULL,
+        requested_by BIGINT NULL,
+        on_behalf_of VARCHAR(128) NOT NULL,
+        project VARCHAR(255) NULL,
+        job VARCHAR(32) NULL,
+        nucleo_state VARCHAR(16) NOT NULL,
+        progress_json TEXT NULL,
+        error VARCHAR(1000) NULL,
+        created_at DATETIME NOT NULL,
+        started_at DATETIME NULL,
+        ended_at DATETIME NULL,
+        UNIQUE KEY uq_nucleo_job_ref (ref),
+        UNIQUE KEY uq_nucleo_active_key (module_id, active_key),
+        KEY idx_nucleo_module_key (module_id, caller_key)
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_bin
+`;
+
+// schema.sql is the source of truth for new installs; this gives a deployment that predates the table the same one.
+async function ensureNucleoSchema(run) {
+    await run(TABLE_SQL);
+}
+
+// module.manifest.json "nucleoTasks": [{ "app": "guidamx", "task": "rawscan" }]. A bad entry is dropped (logged).
+function normalizeNucleoTasks(list, moduleId) {
+    if (list === undefined) return [];
+    if (!Array.isArray(list)) {
+        console.warn(`Module '${moduleId}': manifest "nucleoTasks" is present but not an array - ignoring it`);
+        return [];
+    }
+    const out = [];
+    for (const entry of list) {
+        if (!entry || typeof entry.app !== 'string' || typeof entry.task !== 'string' || !NAME.test(entry.app) || !NAME.test(entry.task)) {
+            console.warn(`Module '${moduleId}': dropped an invalid "nucleoTasks" entry ({ "app", "task" }: letters, digits, "_", "-", ".") - ${JSON.stringify(entry)}`);
+            continue;
+        }
+        if (!out.some((t) => t.app === entry.app && t.task === entry.task)) out.push({ app: entry.app, task: entry.task });
+    }
+    return out;
+}
+
+class NucleoError extends Error {
+    // reason: not_configured | unreachable | refused | not_found | invalid_params | error. sent: false only when the
+    // request certainly never reached Nucleo or Nucleo answered that it did not do it.
+    constructor(reason, message, { status = null, code = null, sent = false } = {}) {
+        super(message);
+        Object.assign(this, { reason, status, code, sent });
+    }
+}
+const invalid = (message) => new NucleoError('invalid_params', message);
+const failure = (err, extra = {}) => ({ ok: false, reason: err.reason, error: err.message, ...(err.jobId ? { jobId: err.jobId } : {}), ...extra });
+
+// Read on every call, so a test (or a later change of the environment) is seen.
+function readConfig(env) {
+    const url = String(env.NUCLEO_URL || '').trim().replace(/\/+$/, '').replace(/\/api\/v1$/, '');
+    const token = String(env.NUCLEO_TOKEN || '').trim();
+    const missing = [['NUCLEO_URL', url], ['NUCLEO_TOKEN', token]].filter(([, v]) => !v).map(([k]) => k);
+    if (missing.length) return { problem: `Nucleo is not configured: ${missing.join(', ')} missing in App_backend/.env` };
+    let parsed;
+    try { parsed = new URL(url); } catch (_) { parsed = null; }
+    if (!parsed || !/^https?:$/.test(parsed.protocol) || parsed.username || parsed.password || parsed.search || parsed.hash) {
+        return { problem: 'Nucleo is not configured: NUCLEO_URL must be a plain http:// or https:// address' };
+    }
+    if (!/^[\x21-\x7e]+$/.test(token)) return { problem: 'Nucleo is not configured: NUCLEO_TOKEN is not valid' };
+    return { url, token };
+}
+
+// Nucleo's submit key: the module's own, behind its id. Only letters, digits and "_ . - ~" are sent: Nucleo 0.9.0
+// leaves "%3A", "%2F", "%2B" and the like undecoded in "?key=", so a job whose key held ":" (as in "mx:folder:12")
+// could never be found again. Any other character is written "~xx" (its UTF-8 bytes in hex); a key that grows too
+// long that way is sent as its hash. "~~~" starts what is not a module's own text: a hash, or the key of a job
+// submitted without one.
+const safeKey = (text) => text.replace(/[^A-Za-z0-9_.-]/gu,
+    (c) => [...Buffer.from(c, 'utf8')].map((b) => `~${b.toString(16).padStart(2, '0')}`).join(''));
+function nucleoKey(row) {
+    if (row.caller_key === null) return `${row.module_id}~~~${row.ref}`;
+    const readable = `${row.module_id}~~${safeKey(row.caller_key)}`;
+    if (readable.length <= MAX_NUCLEO_KEY) return readable;
+    return `${row.module_id}~~~sha256.${crypto.createHash('sha256').update(row.caller_key).digest('hex')}`;
+}
+
+// A header carries printable ASCII only; anything else in a name is written as %XX.
+const headerText = (text) => String(text)
+    .replace(/[^\x20-\x7e]/gu, (c) => { try { return encodeURIComponent(c); } catch (_) { return '?'; } })
+    .slice(0, MAX_ON_BEHALF).trim();
+
+// ── times ──────────────────────────────────────────────────────────────────
+// Stored as UTC DATETIME; given to modules as ISO text.
+const toSqlTime = (iso) => {
+    const t = typeof iso === 'string' ? Date.parse(iso) : NaN;
+    return Number.isNaN(t) ? null : new Date(t).toISOString().slice(0, 19).replace('T', ' ');
+};
+const fromSqlTime = (text) => (text ? `${String(text).replace(' ', 'T')}Z` : null);
+const sqlNow = () => toSqlTime(new Date().toISOString());
+
+const COLUMNS = `id, ref, module_id, caller_key, active_key, app, task, title, params_json, requested_by, on_behalf_of,
+    project, job, nucleo_state, progress_json, error,
+    CAST(created_at AS CHAR) AS created_at, CAST(started_at AS CHAR) AS started_at, CAST(ended_at AS CHAR) AS ended_at,
+    TIMESTAMPDIFF(SECOND, created_at, UTC_TIMESTAMP()) AS age_s`;
+const NOT_FINAL = "nucleo_state NOT IN ('succeeded', 'failed', 'cancelled')";
+
+const parseJson = (text, fallback) => { try { return text ? JSON.parse(text) : fallback; } catch (_) { return fallback; } };
+
+// What a module sees of one of its jobs.
+const view = (row, extra = {}) => ({
+    jobId: Number(row.id),
+    app: row.app,
+    task: row.task,
+    key: row.caller_key,
+    title: row.title,
+    params: parseJson(row.params_json, {}),
+    state: STATES[row.nucleo_state] || 'queued',
+    finished: FINAL.has(row.nucleo_state),
+    nucleoState: row.nucleo_state,
+    createdAt: fromSqlTime(row.created_at),
+    startedAt: fromSqlTime(row.started_at),
+    finishedAt: fromSqlTime(row.ended_at),
+    error: row.error || null,
+    progress: parseJson(row.progress_json, null),
+    requestedBy: row.requested_by === null ? null : Number(row.requested_by),
+    nucleo: { project: row.project, job: row.job },
+    ...extra
+});
+
+// A number as a module's own database may give it back: a number, a BigInt or digits.
+const toId = (id) => (typeof id === 'bigint' || (typeof id === 'string' && /^\d+$/.test(id)) ? Number(id) : id);
+const isId = (id) => Number.isSafeInteger(id) && id > 0;
+const userIdOf = (who) => {
+    if (who === null || who === undefined) return null;
+    const id = toId(typeof who === 'object' ? who.id : who);
+    if (!isId(id)) throw invalid('requestedBy must be a user or a user id');
+    return id;
+};
+
+function createNucleoService({ run, env = process.env, fetchImpl = (...a) => fetch(...a), logger = console, timeoutMs = TIMEOUT_MS }) {
+    const declared = new Map();   // moduleId -> [{ app, task }]
+    const sending = new Set();    // job ids whose submit request is out right now
+
+    const config = () => {
+        const c = readConfig(env);
+        if (c.problem) throw new NucleoError('not_configured', c.problem);
+        return c;
+    };
+
+    // One request to Nucleo. The token is only ever put in the header: never in a message or a log line, and a
+    // redirect is refused so that it cannot be sent anywhere else.
+    async function call(cfg, onBehalfOf, method, path, body) {
+        let response;
+        let text;
+        try {
+            response = await fetchImpl(`${cfg.url}/api/v1${path}`, {
+                method,
+                redirect: 'error',
+                signal: AbortSignal.timeout(timeoutMs),
+                headers: {
+                    Authorization: `Bearer ${cfg.token}`,
+                    'X-Nucleo-On-Behalf-Of': onBehalfOf,
+                    'X-Nucleo-Client': 'web',
+                    ...(body === undefined ? {} : { 'Content-Type': 'application/json' })
+                },
+                ...(body === undefined ? {} : { body: JSON.stringify(body) })
+            });
+            text = await response.text();
+        } catch (err) {
+            const code = (err && err.cause && err.cause.code) || '';
+            const neverSent = ['ECONNREFUSED', 'ENOTFOUND', 'EHOSTUNREACH', 'ENETUNREACH', 'EAI_AGAIN', 'UND_ERR_CONNECT_TIMEOUT'].includes(code);
+            const what = err && err.name === 'TimeoutError' ? 'no answer in time' : (code || 'connection failed');
+            throw new NucleoError('unreachable', `Nucleo cannot be reached (${what})`, { sent: !neverSent });
+        }
+        const data = parseJson(text, null);
+        if (response.ok) {
+            if (!data || typeof data !== 'object') throw new NucleoError('error', 'Nucleo gave an answer that cannot be read', { status: response.status, sent: true });
+            return data;
+        }
+        const problem = (data && data.error) || {};
+        const details = problem.details && Array.isArray(problem.details.errors)
+            ? `: ${problem.details.errors.map((e) => `${e.param}: ${e.message}`).join('; ')}` : '';
+        const message = `Nucleo: ${String(problem.message || `HTTP ${response.status}`).split(cfg.token).join('[token]')}${details}`.slice(0, MAX_ERROR);
+        let reason = 'error';
+        if (response.status === 401 || response.status === 403) reason = 'refused';
+        else if (response.status === 404) reason = 'not_found';
+        else if (problem.code === 'invalid_params' || problem.code === 'too_large') reason = 'invalid_params';
+        // A 4xx answer says Nucleo did not do it; after a 5xx nothing is certain.
+        throw new NucleoError(reason, message, { status: response.status, code: problem.code || null, sent: response.status >= 500 });
+    }
+
+    const appPath = (app) => `/apps/${encodeURIComponent(app)}`;
+    const projectPath = (app, project) => `${appPath(app)}/projects/${encodeURIComponent(project)}`;
+    const jobPath = (row) => `${projectPath(row.app, row.project)}/jobs/${encodeURIComponent(row.job)}`;
+
+    // Who Nucleo is told is asking: the MFF username, or the module when no user is involved.
+    async function onBehalfOf(moduleId, userId) {
+        if (userId === null) return `module:${moduleId}`;
+        const user = (await run('SELECT username FROM setup_users WHERE id = ?', [userId]))[0];
+        if (!user) throw invalid('requestedBy is not a user');
+        return headerText(user.username) || `user:${userId}`;
+    }
+
+    // ── rows ───────────────────────────────────────────────────────────────
+    const rowById = async (moduleId, id) => (await run(`SELECT ${COLUMNS} FROM core_nucleo_jobs WHERE id = ? AND module_id = ?`, [id, moduleId]))[0] || null;
+    const rowByActiveKey = async (moduleId, key) => (await run(`SELECT ${COLUMNS} FROM core_nucleo_jobs WHERE module_id = ? AND active_key = ?`, [moduleId, key]))[0] || null;
+    const remove = (row) => run('DELETE FROM core_nucleo_jobs WHERE id = ?', [row.id]);
+
+    // Writes what is now known of a job and returns the stored row. A finished job gives up its key, and is never
+    // changed again: a slower, older answer must not undo a newer one.
+    async function save(row, changes) {
+        const next = { ...row, ...changes };
+        await run(
+            `UPDATE core_nucleo_jobs SET project = ?, job = ?, nucleo_state = ?, progress_json = ?, error = ?,
+                 started_at = ?, ended_at = ?, active_key = IF(?, NULL, active_key)
+             WHERE id = ? AND ${NOT_FINAL}`,
+            [next.project, next.job, next.nucleo_state, next.progress_json, next.error, next.started_at, next.ended_at,
+                FINAL.has(next.nucleo_state) ? 1 : 0, row.id]
+        );
+        return (await rowById(row.module_id, row.id)) || next;
+    }
+
+    // What a Nucleo job object (submit, GET, cancel) changes in a row.
+    function fromNucleo(row, job) {
+        const state = typeof job.state === 'string' && Object.prototype.hasOwnProperty.call(STATES, job.state) ? job.state : row.nucleo_state;
+        const progress = job.progress && typeof job.progress === 'object' && Object.keys(job.progress).length ? JSON.stringify(job.progress) : null;
+        return {
+            nucleo_state: state,
+            progress_json: progress && progress.length <= 60000 ? progress : row.progress_json,
+            error: job.error ? String(job.error).slice(0, MAX_ERROR) : null,
+            started_at: toSqlTime(job.started) || row.started_at,
+            ended_at: FINAL.has(state) ? (toSqlTime(job.ended) || sqlNow()) : null
+        };
+    }
+
+    const lost = (message) => ({ nucleo_state: 'failed', error: message, ended_at: sqlNow() });
+
+    async function readJob(cfg, row) {
+        let job;
+        try {
+            job = await call(cfg, row.on_behalf_of, 'GET', jobPath(row));
+        } catch (err) {
+            if (err.reason === 'not_found') return save(row, lost('Nucleo no longer has this job'));
+            throw err;
+        }
+        return save(row, fromNucleo(row, job));
+    }
+
+    // A row Nucleo never confirmed (see the top of the file): looked up by its key. A job that another row records is
+    // that row's, not this one's.
+    async function reconcile(cfg, row) {
+        let jobs = [];
+        try {
+            const found = await call(cfg, row.on_behalf_of, 'GET', `${appPath(row.app)}/submit?key=${encodeURIComponent(nucleoKey(row))}`);
+            jobs = Array.isArray(found.jobs) ? found.jobs : [];
+        } catch (err) {
+            if (err.reason !== 'not_found') throw err;
+        }
+        if (jobs.length) {
+            const taken = new Set((await run(
+                'SELECT project, job FROM core_nucleo_jobs WHERE module_id = ? AND app = ? AND job IS NOT NULL AND caller_key <=> ?',
+                [row.module_id, row.app, row.caller_key]
+            )).map((r) => `${r.project}/${r.job}`));
+            const earliest = Date.parse(fromSqlTime(row.created_at)) - CLOCK_SLACK_MS;
+            const mine = jobs.find((j) => j && typeof j.job === 'string' && typeof j.project === 'string'
+                && !taken.has(`${j.project}/${j.job}`) && !(Date.parse(j.created) < earliest));
+            if (mine) return readJob(cfg, { ...row, project: mine.project, job: mine.job });
+        }
+        if (sending.has(Number(row.id)) || Number(row.age_s) * 1000 < IN_FLIGHT_MS) return row;
+        return save(row, lost('Nucleo never received the job'));
+    }
+
+    // Brings rows up to date. Finished ones are not asked about again. One list request per project answers for the
+    // jobs whose state has not changed; a changed one is read in full (its times and error).
+    async function refresh(cfg, rows) {
+        const out = new Map(rows.map((r) => [Number(r.id), r]));
+        const groups = new Map();
+        for (const row of rows) {
+            if (FINAL.has(row.nucleo_state)) continue;
+            if (!row.job) { out.set(Number(row.id), await reconcile(cfg, row)); continue; }
+            const key = JSON.stringify([row.app, row.project]);
+            if (!groups.has(key)) groups.set(key, []);
+            groups.get(key).push(row);
+        }
+        for (const group of groups.values()) {
+            let summaries = null;
+            if (group.length > 1) {
+                try {
+                    const listed = await call(cfg, group[0].on_behalf_of, 'GET', `${projectPath(group[0].app, group[0].project)}/jobs`);
+                    summaries = new Map((Array.isArray(listed.jobs) ? listed.jobs : []).map((j) => [j.job, j]));
+                } catch (err) {
+                    if (err.reason !== 'not_found') throw err;
+                }
+            }
+            for (const row of group) {
+                const summary = summaries && summaries.get(row.job);
+                if (summary && summary.state === row.nucleo_state) {
+                    out.set(Number(row.id), await save(row, { progress_json: fromNucleo(row, summary).progress_json }));
+                } else {
+                    out.set(Number(row.id), await readJob(cfg, row));
+                }
+            }
+        }
+        return rows.map((r) => out.get(Number(r.id)));
+    }
+
+    // ── the module's calls ─────────────────────────────────────────────────
+    function readRequest(moduleId, request) {
+        const { app, task, params = {}, key = null, title = null, requestedBy = null } = request || {};
+        if (typeof app !== 'string' || typeof task !== 'string') throw invalid('app and task are required');
+        if (!(declared.get(moduleId) || []).some((t) => t.app === app && t.task === task)) {
+            throw new NucleoError('refused', `Module '${moduleId}' does not list ${app}/${task} in its manifest "nucleoTasks"`);
+        }
+        if (!params || typeof params !== 'object' || Array.isArray(params)) throw invalid('params must be an object');
+        let paramsText;
+        // (a number a module read from its own database may be a BigInt)
+        try { paramsText = JSON.stringify(params, (k, v) => (typeof v === 'bigint' ? Number(v) : v)); } catch (_) { throw invalid('params cannot be written as JSON'); }
+        if (Buffer.byteLength(paramsText) > MAX_PARAMS_BYTES) throw invalid('params are too large');
+        if (key !== null && (typeof key !== 'string' || !key || key.length > MAX_KEY || key !== key.trim())) {
+            throw invalid(`key must be 1 to ${MAX_KEY} characters, with no space at either end`);
+        }
+        if (title !== null && typeof title !== 'string') throw invalid('title must be text');
+        return {
+            app, task, paramsText, params: JSON.parse(paramsText), key,
+            title: (title || '').replace(/\s+/g, ' ').trim().slice(0, MAX_TITLE) || `${moduleId} ${task}`,
+            requestedBy: userIdOf(requestedBy)
+        };
+    }
+
+    // The new row, or { existing } when an unfinished job already holds the key.
+    async function claim(cfg, moduleId, r, behalf) {
+        for (let attempt = 0; attempt < 3; attempt += 1) {
+            const ref = `mff-${crypto.randomBytes(6).toString('hex')}`;
+            try {
+                const result = await run(
+                    `INSERT INTO core_nucleo_jobs (ref, module_id, caller_key, active_key, app, task, title, params_json, requested_by, on_behalf_of, nucleo_state, created_at)
+                     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'submitting', UTC_TIMESTAMP())`,
+                    [ref, moduleId, r.key, r.key, r.app, r.task, r.title, r.paramsText, r.requestedBy, behalf]
+                );
+                const id = Number(result.insertId);
+                sending.add(id);   // before anyone else can look at the row
+                try {
+                    return { row: await rowById(moduleId, id) };
+                } catch (err) {
+                    sending.delete(id);
+                    throw err;
+                }
+            } catch (err) {
+                if (!r.key || !err || (err.errno !== 1062 && err.code !== 'ER_DUP_ENTRY')) throw err;
+            }
+            const holder = await rowByActiveKey(moduleId, r.key);
+            if (!holder) continue;
+            let [current] = await refresh(cfg, [holder]);
+            // An earlier submit that ended without an answer, and Nucleo has no job for it: it is given up and the job
+            // asked for again. Should the old request still arrive, Nucleo's key keeps it to one job.
+            if (!current.job && !FINAL.has(current.nucleo_state) && !sending.has(Number(current.id))) {
+                current = await save(current, lost('Nucleo never confirmed the job'));
+            }
+            if (!FINAL.has(current.nucleo_state)) return { existing: current };
+        }
+        throw new NucleoError('error', 'This job could not be started just now; try again');
+    }
+
+    async function send(cfg, row, r) {
+        const id = Number(row.id);
+        try {
+            const answered = await call(cfg, row.on_behalf_of, 'POST', `${appPath(r.app)}/submit`,
+                { task: r.task, params: r.params, title: r.title, key: nucleoKey(row) });
+            const job = answered.job;
+            if (!job || typeof job.job !== 'string' || !job.job || typeof job.project !== 'string' || !job.project) {
+                throw new NucleoError('error', 'Nucleo did not name the job', { sent: true });
+            }
+            return {
+                row: await save(row, { ...fromNucleo(row, job), project: job.project, job: job.job }),
+                existing: answered.existing === true
+            };
+        } catch (err) {
+            if (!(err instanceof NucleoError)) throw err;
+            if (err.sent) {
+                logger.warn({ module: row.module_id, jobId: id, error: err.message }, 'Nucleo: a submit has no certain answer');
+                err.jobId = id;   // the job may exist: the module can follow it with status()
+            } else {
+                await remove(row);
+            }
+            throw err;
+        } finally {
+            sending.delete(id);
+        }
+    }
+
+    async function submit(moduleId, request) {
+        const r = readRequest(moduleId, request);
+        const cfg = config();
+        const behalf = await onBehalfOf(moduleId, r.requestedBy);
+        const claimed = await claim(cfg, moduleId, r, behalf);
+        if (claimed.existing) return { ok: true, alreadyRunning: true, job: view(claimed.existing) };
+        const sent = await send(cfg, claimed.row, r);
+        return { ok: true, alreadyRunning: sent.existing, job: view(sent.row) };
+    }
+
+    const readIds = (value) => {
+        const list = (Array.isArray(value) ? value : [value]).map(toId);
+        if (list.length > MAX_IDS || !list.every(isId)) throw invalid(`job ids must be positive whole numbers (at most ${MAX_IDS})`);
+        return [...new Set(list)];
+    };
+
+    // Rows brought up to date; when Nucleo cannot be asked, the last known state of each, marked stale.
+    async function answer(rows, extra = {}) {
+        try {
+            const current = rows.some((r) => !FINAL.has(r.nucleo_state)) ? await refresh(config(), rows) : rows;
+            return { ok: true, jobs: current.map((r) => view(r)), ...extra };
+        } catch (err) {
+            if (!(err instanceof NucleoError)) throw err;
+            return failure(err, { jobs: rows.map((r) => view(r, FINAL.has(r.nucleo_state) ? {} : { stale: true })), ...extra });
+        }
+    }
+
+    async function status(moduleId, ids) {
+        const wanted = readIds(ids);
+        if (!wanted.length) return { ok: true, jobs: [], notFound: [] };
+        const found = await run(`SELECT ${COLUMNS} FROM core_nucleo_jobs WHERE module_id = ? AND id IN (${wanted.map(() => '?').join(',')})`, [moduleId, ...wanted]);
+        const byId = new Map(found.map((r) => [Number(r.id), r]));
+        // in the order asked for
+        return answer(wanted.filter((id) => byId.has(id)).map((id) => byId.get(id)), { notFound: wanted.filter((id) => !byId.has(id)) });
+    }
+
+    // This module's jobs, newest first.
+    async function list(moduleId, filter) {
+        const { key = null, task = null, activeOnly = false, limit = 100 } = filter || {};
+        if ((key !== null && typeof key !== 'string') || (task !== null && typeof task !== 'string')) throw invalid('key and task must be text');
+        if (!Number.isInteger(limit) || limit < 1 || limit > MAX_IDS) throw invalid(`limit must be 1 to ${MAX_IDS}`);
+        const where = ['module_id = ?'];
+        const values = [moduleId];
+        if (key !== null) { where.push('caller_key = ?'); values.push(key); }
+        if (task !== null) { where.push('task = ?'); values.push(task); }
+        if (activeOnly) where.push(NOT_FINAL);
+        return answer(await run(`SELECT ${COLUMNS} FROM core_nucleo_jobs WHERE ${where.join(' AND ')} ORDER BY id DESC LIMIT ${limit}`, values));
+    }
+
+    // The latest job of each key, in one call: { jobs: { key: job, or null when the key never had one } }.
+    async function latest(moduleId, keys) {
+        const wanted = Array.isArray(keys) ? [...new Set(keys)] : [keys];
+        if (wanted.length > MAX_IDS || !wanted.every((k) => typeof k === 'string' && k && k.length <= MAX_KEY)) {
+            throw invalid(`keys must be job keys (at most ${MAX_IDS})`);
+        }
+        const rows = wanted.length ? await run(
+            `SELECT ${COLUMNS} FROM core_nucleo_jobs WHERE id IN (
+                 SELECT MAX(id) FROM core_nucleo_jobs WHERE module_id = ? AND caller_key IN (${wanted.map(() => '?').join(',')}) GROUP BY caller_key)`,
+            [moduleId, ...wanted]
+        ) : [];
+        const result = await answer(rows);
+        const byKey = new Map((result.jobs || []).map((j) => [j.key, j]));
+        // built from entries, so a key such as "__proto__" is only a key
+        return { ...result, jobs: Object.fromEntries(wanted.map((k) => [k, byKey.get(k) || null])) };
+    }
+
+    // Asks Nucleo to stop a job. A running one takes a moment: it is cancelled when status() says so. Cancelling a
+    // finished job is not an error (alreadyFinished: true). Whether the user may cancel is the module's own rule.
+    async function cancel(moduleId, jobId, options) {
+        const [id, ...more] = readIds(jobId);
+        if (id === undefined || more.length) throw invalid('cancel takes one job id');
+        const who = userIdOf((options || {}).requestedBy);
+        let row = await rowById(moduleId, id);
+        if (!row) throw new NucleoError('not_found', 'No such job');
+        if (FINAL.has(row.nucleo_state)) return { ok: true, alreadyFinished: true, job: view(row) };
+        const cfg = config();
+        if (!row.job) {
+            row = await reconcile(cfg, row);
+            if (FINAL.has(row.nucleo_state)) return { ok: true, alreadyFinished: true, job: view(row) };
+            if (!row.job) throw new NucleoError('error', 'The job is still being sent to Nucleo; try again in a minute');
+        }
+        const behalf = who === null ? row.on_behalf_of : await onBehalfOf(moduleId, who);
+        try {
+            const job = await call(cfg, behalf, 'POST', `${jobPath(row)}/cancel`, {});
+            return { ok: true, alreadyFinished: false, job: view(await save(row, fromNucleo(row, job))) };
+        } catch (err) {
+            if (!(err instanceof NucleoError) || (err.code !== 'invalid_transition' && err.reason !== 'not_found')) throw err;
+            const current = await readJob(cfg, row);
+            if (!FINAL.has(current.nucleo_state)) throw err;
+            return { ok: true, alreadyFinished: true, job: view(current) };
+        }
+    }
+
+    // Every call resolves: a module never has to catch.
+    const guard = (fn) => async (...args) => {
+        try {
+            return await fn(...args);
+        } catch (err) {
+            if (err instanceof NucleoError) return failure(err);
+            logger.warn({ error: String((err && err.message) || err) }, 'Nucleo: a job call failed inside core');
+            return { ok: false, reason: 'error', error: 'Core could not do this just now' };
+        }
+    };
+    const calls = { submit: guard(submit), status: guard(status), latest: guard(latest), list: guard(list), cancel: guard(cancel) };
+
+    return {
+        declare: (moduleId, tasks) => { declared.set(moduleId, tasks); },
+        unregisterModule: (moduleId) => { declared.delete(moduleId); },
+        // coreApi.nucleo of one module: every call is bound to its id.
+        forModule: (moduleId) => Object.freeze({
+            configured: () => !readConfig(env).problem,
+            submit: (request) => calls.submit(moduleId, request),
+            status: (ids) => calls.status(moduleId, ids),
+            latest: (keys) => calls.latest(moduleId, keys),
+            list: (filter) => calls.list(moduleId, filter),
+            cancel: (jobId, options) => calls.cancel(moduleId, jobId, options)
+        })
+    };
+}
+
+module.exports = { createNucleoService, normalizeNucleoTasks, ensureNucleoSchema, readConfig, IN_FLIGHT_MS };

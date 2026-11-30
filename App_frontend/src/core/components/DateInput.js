@@ -7,10 +7,14 @@
 //
 // The values are the ones the browser's own date and datetime-local inputs use, so one replaces the other.
 // onChange(value, { text, problem }) is given the value itself, not an event: "" while the box is empty or does not
-// hold a date that can be used (not a real date, outside min/max); `problem` then says why. The box also refuses to be
-// submitted in a form while it has a problem (or is empty and `required`). With `name`, a form is sent the value.
-// Also: id, title, disabled, readOnly, required, autoFocus, placeholder, className, style (of the box), onBlur,
-// aria-label, aria-labelledby, aria-describedby, data-testid.
+// hold a date that can be used (not a real date, outside min/max); `problem` then says why. It is called when the value
+// changes and on EVERY change of the text while the value is "": value "" with text "" is an emptied box, value "" with
+// text is a wrong or half typed date. A box typed into keeps its text while the owner's value stays the same; to empty
+// a box whose value is already "", give it a new `key`.
+// The box also refuses to be submitted in a form while it has a problem (or is empty and `required`). With `name`, a
+// form is sent the value.
+// Also: id, title, disabled, readOnly, required, autoFocus, placeholder, className and style (both of the text box, not
+// of the calendar button or what is around them), onBlur, aria-label, aria-labelledby, aria-describedby, data-testid.
 import React, { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import {
     MONTHS_SHORT, formatDate, formatDateShort, formatDateTime, parseDisplayDate, parseDisplayDateTime, toIsoDate, toIsoDateTime
@@ -93,6 +97,20 @@ function DateField({
     };
     const problem = problemOf(text);
 
+    const valueOf = (shown) => (!problemOf(shown) && shown.trim() ? k.read(shown) : '');
+    const report = (next, shown) => {
+        emitted.current = next;
+        if (onChange) onChange(next, { text: shown, problem: problemOf(shown) });
+    };
+    // min or max changed (a "to" box follows its "from" box): typed text that is now allowed gives its value. A date
+    // the owner already holds is never taken away by this; the box says it is outside the limits. This effect stays above
+    // the next one: a value the owner changes in the same render must win over the text still in the box.
+    useEffect(() => {
+        if (current !== emitted.current || emitted.current !== '') return;
+        const next = valueOf(text);
+        if (next) report(next, text);
+    }, [earliest, latest]); // eslint-disable-line react-hooks/exhaustive-deps
+
     // the owner changed the value: show it
     useEffect(() => {
         if (current === emitted.current) return;
@@ -103,14 +121,12 @@ function DateField({
 
     useLayoutEffect(() => { if (input.current) input.current.setCustomValidity(problem); }, [problem]);
 
+    // The owner is told when the value changes, and of every change of the text while there is no value: only then can it
+    // tell an emptied box ("" with no text) from a wrong or half typed date ("" with text), which must not be saved as empty.
     const type = (shown) => {
         setText(shown);
-        const why = problemOf(shown);
-        const next = !why && shown.trim() ? k.read(shown) : '';
-        if (next !== emitted.current) {
-            emitted.current = next;
-            if (onChange) onChange(next, { text: shown, problem: why });
-        }
+        const next = valueOf(shown);
+        if (next !== emitted.current || next === '') report(next, shown);
     };
 
     const today = () => toIsoDate(new Date());

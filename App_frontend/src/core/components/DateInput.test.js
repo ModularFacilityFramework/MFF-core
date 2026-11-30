@@ -35,8 +35,9 @@ describe('DateInput', () => {
     test('typing is read day first; the value is given only for a whole, real date', () => {
         const seen = [];
         render(<Owner onValue={(v, info) => seen.push([v, info.problem])} />);
-        for (const part of ['0', '03', '03/04', '03/04/20']) type(part);
-        expect(seen).toEqual([]);
+        for (const part of ['0', '03/04/20']) type(part);
+        expect(seen).toEqual([['', 'Enter a date as dd/mm/yyyy'], ['', 'Enter a date as dd/mm/yyyy']]);
+        seen.length = 0;
         type('3/4/2026');
         expect(value()).toBe('2026-04-03');
         expect(box().value).toBe('3/4/2026');   // not rewritten while typing
@@ -88,6 +89,56 @@ describe('DateInput', () => {
         expect(day('21 Nov 2026').disabled).toBe(true);
         expect(day('09 Nov 2026').disabled).toBe(true);
         expect(day('10 Nov 2026').disabled).toBe(false);
+    });
+
+    test('while there is no value the owner is told of every change of text, so a wrong date is never taken for an empty box', () => {
+        const seen = [];
+        render(<Owner onValue={(v, info) => seen.push([v, info.text, info.problem])} />);
+        const wrong = 'Enter a date as dd/mm/yyyy';
+        type('31/02/2026');                       // empty box -> a date that does not exist: the value was "" already
+        expect(seen).toEqual([['', '31/02/2026', wrong]]);
+        type('');
+        expect(seen[1]).toEqual(['', '', '']);
+        type('31/02/2026');
+        openCalendar();
+        fireEvent.click(within(dialog()).getByRole('button', { name: 'Clear' }));
+        expect(seen[seen.length - 1]).toEqual(['', '', '']);
+    });
+
+    test('emptying a stored date: the last call has no text', () => {
+        const seen = [];
+        render(<Owner start="2026-11-05" onValue={(v, info) => seen.push([v, info.text])} />);
+        for (const part of ['05/11/202', '05/1', '']) type(part);
+        expect(seen).toEqual([['', '05/11/202'], ['', '05/1'], ['', '']]);
+    });
+
+    test('an owner that keeps its old date when told "" does not overwrite what is being typed', () => {
+        const calls = jest.fn();
+        const { rerender } = render(<DateInput aria-label="When" value="2026-11-05" onChange={calls} />);
+        type('31/02/2026');
+        rerender(<DateInput aria-label="When" value="2026-11-05" onChange={calls} />);
+        expect(box().value).toBe('31/02/2026');
+        expect(calls).toHaveBeenLastCalledWith('', { text: '31/02/2026', problem: 'Enter a date as dd/mm/yyyy' });
+    });
+
+    test('a limit that changes: typed text that is now allowed gives its value; a held date is never taken away', () => {
+        const calls = jest.fn();
+        const Both = ({ min, value }) => <DateInput aria-label="When" min={min} value={value} onChange={calls} />;
+        const { rerender } = render(<Both min="2026-11-10" value="" />);
+        type('05/11/2026');
+        expect(calls).toHaveBeenLastCalledWith('', { text: '05/11/2026', problem: 'Enter 10/11/2026 or later' });
+        calls.mockClear();
+        rerender(<Both min="2026-11-01" value="" />);
+        expect(calls.mock.calls).toEqual([['2026-11-05', { text: '05/11/2026', problem: '' }]]);
+        calls.mockClear();
+        rerender(<Both min="2026-11-01" value="2026-11-05" />);
+        rerender(<Both min="2026-11-20" value="2026-11-05" />);
+        expect(calls).not.toHaveBeenCalled();
+        expect(box().validationMessage).toBe('Enter 20/11/2026 or later');
+        // the owner empties the value and moves the limit at once: the old text must not come back
+        rerender(<Both min="2026-11-01" value="" />);
+        expect(box().value).toBe('');
+        expect(calls).not.toHaveBeenCalled();
     });
 
     test('the owner changing or clearing the value is shown, also over text that was not a date', () => {

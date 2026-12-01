@@ -37,6 +37,7 @@ const crypto = require('crypto');
 const { readTrainingCall, readBody, IMAGE_SHA, IMAGE_SIZES, IMAGE_TYPES } = require('./nucleoTrainingRules');
 
 const NAME = /^[A-Za-z0-9_][A-Za-z0-9_.-]{0,63}$/;
+const PROJECT_NAME = /^[A-Za-z0-9_][A-Za-z0-9_.-]{0,127}$/;
 const FINAL = new Set(['succeeded', 'failed', 'cancelled']);
 // What a module is told. 'submitting' is core's own state until Nucleo has answered.
 const STATES = {
@@ -673,8 +674,12 @@ function createNucleoService({
 
     // Asks Nucleo a quick request and gives its answer. Whether the user may ask is the module's own rule.
     async function quick(moduleId, options) {
-        const { app, request, args = {}, requestedBy = null } = options || {};
+        const { app, request, args = {}, project = null, requestedBy = null } = options || {};
         if (typeof app !== 'string' || typeof request !== 'string') throw invalid('app and request are required');
+        // A Nucleo project (folder) name, as a job's nucleo.project: some quick requests (0.19.0 atlases.list) read one job's project.
+        if (project !== null && project !== undefined && (typeof project !== 'string' || !PROJECT_NAME.test(project))) {
+            throw invalid('project must be a Nucleo project name (letters, digits, "_", "-", ".")');
+        }
         if (!(declaredQuick.get(moduleId) || []).some((q) => q.app === app && q.request === request)) {
             throw new NucleoError('refused', `Module '${moduleId}' does not list ${app}/${request} in its manifest "nucleoQuick"`);
         }
@@ -685,7 +690,7 @@ function createNucleoService({
         const behalf = await submitterName(userId);
         let result;
         try {
-            result = await call(cfg, behalf, 'POST', `${appPath(app)}/quick/${encodeURIComponent(request)}`, body,
+            result = await call(cfg, behalf, 'POST', `${appPath(app)}/quick/${encodeURIComponent(request)}${project ? `?project=${encodeURIComponent(project)}` : ''}`, body,
                 { timeout: quickTimeoutMs, maxBytes: MAX_QUICK_ANSWER_BYTES });
         } catch (err) {
             if (err instanceof NucleoError && err.status === 403) {
@@ -810,6 +815,7 @@ function createNucleoService({
             list: (filter) => calls.list(moduleId, filter),
             cancel: (jobId, options) => calls.cancel(moduleId, jobId, options),
             quick: (options) => calls.quick(moduleId, options),
+            quickProject: true,   // quick() takes `project` (an older core would ignore it)
             result: (jobId) => calls.result(moduleId, jobId),
             training: Object.freeze({
                 request: (options) => training.request(moduleId, options),

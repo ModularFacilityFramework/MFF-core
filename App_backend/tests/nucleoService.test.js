@@ -52,9 +52,9 @@ function fakeNucleo() {
             const parts = url.pathname.split('/').slice(3).map(decodeURIComponent);   // after /api/v1
             const app = parts[1];
             if (parts[2] === 'quick' && req.method === 'POST') {
-                const answer = !url.search && n.quick.get(`${app}/${parts[3]}`);
+                const answer = (!url.search || /^\?project=[A-Za-z0-9_.-]+$/.test(url.search)) && n.quick.get(`${app}/${parts[3]}`);
                 if (!answer) return error(res, 403, 'forbidden', `service client mff may only read, submit and cancel jobs of ${app}`);
-                const [status, out] = answer(body, behalf);
+                const [status, out] = answer(body, behalf, new URLSearchParams(url.search).get('project'));
                 return setTimeout(() => {
                     if (typeof out !== 'string') return reply(res, status, out);
                     res.writeHead(status, { 'Content-Type': 'application/json' });
@@ -734,6 +734,24 @@ d('jobs (real SQL, stand-in Nucleo)', () => {
             expect(nucleo.requests[0]).toMatchObject({ method: 'POST', path: '/api/v1/apps/crystaleye/quick/formats.list', query: '', body: { plate: 5 }, headers: { authorization: `Bearer ${TOKEN}`, 'x-nucleo-on-behalf-of': 'alice', 'x-nucleo-client': 'web' } });
             expect((await api.quick(formats())).result).toMatchObject({ count: 2, args: {} });
             expect(await rows()).toHaveLength(0);
+        });
+
+        test('project: sent as ?project= in the user\'s name; only a plain project name; nothing else changes', async () => {
+            nucleo.quick.set('crystaleye/formats.list', (args, account, project) => [200, { args, account, project }]);
+            const api = quickApi();
+            expect(api.quickProject).toBe(true);
+            expect(await api.quick(formats({ args: { job: 'J3' }, project: 'P1_MFF_scans_301126' })))
+                .toEqual({ ok: true, result: { args: { job: 'J3' }, account: 'alice', project: 'P1_MFF_scans_301126' } });
+            expect(nucleo.requests[0]).toMatchObject({ method: 'POST', path: '/api/v1/apps/crystaleye/quick/formats.list', query: '?project=P1_MFF_scans_301126', body: { job: 'J3' }, headers: { 'x-nucleo-on-behalf-of': 'alice' } });
+            nucleo.requests.length = 0;
+            // none, null and undefined: as before, no query
+            for (const project of [undefined, null]) expect((await api.quick(formats({ project }))).result.project).toBeNull();
+            expect(nucleo.requests.map((r) => r.query)).toEqual(['', '']);
+            nucleo.requests.length = 0;
+            for (const project of ['', ' ', 'P1 x', 'P1&x=1', 'P1/../x', 'a?b', '#', '%2e', '../x', 'é', '.x', 'x'.repeat(129), 5, {}, ['P1'], true]) {
+                expect(await api.quick(formats({ project }))).toMatchObject({ ok: false, reason: 'invalid_params', error: expect.stringMatching(/project must be/) });
+            }
+            expect(nucleo.requests).toHaveLength(0);
         });
 
         test('a user who may not use Nucleo: refused before anything is sent', async () => {

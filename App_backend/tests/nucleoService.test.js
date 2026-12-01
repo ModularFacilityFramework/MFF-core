@@ -25,7 +25,8 @@ const ACTIVE = ['waiting', 'queued', 'running', 'paused', 'finishing'];
 function fakeNucleo() {
     // jobs: "<account>:<project>/<job>" -> job. Two accounts may well have the same project and job names.
     // quick: "app/name" listed in the client's "quick" -> what answers it (args, account) => [status, body as text or object]
-    const n = { jobs: new Map(), requests: [], behaviour: {}, users: new Set(['alice', 'bob']), quick: new Map() };
+    const n = { jobs: new Map(), requests: [], behaviour: {}, users: new Set(['alice', 'bob']), quick: new Map(), files: new Map() };
+    // files: "<account>:<project>/<job>/<path>" -> the file inside the job folder, as text or an object
     const now = () => new Date().toISOString();
     const reply = (res, status, body) => { res.writeHead(status, { 'Content-Type': 'application/json' }); res.end(JSON.stringify(body)); };
     const error = (res, status, code, message, details = {}) => reply(res, status, { error: { code, message, details } });
@@ -81,6 +82,13 @@ function fakeNucleo() {
             if (!jobName) return reply(res, 200, { jobs: inProject.map((j) => ({ job: j.job, task: j.task, title: j.title, state: j.state, progress: j.progress || {}, updated: j.updated })), time: now() });
             const job = inProject.find((j) => j.job === jobName);
             if (!job) return error(res, 404, 'not_found', `no job ${jobName} in ${folder}`);
+            if (action === 'files') {
+                if (n.behaviour.noFiles) return error(res, 403, 'forbidden', 'this client may not read job files');
+                const file = n.files.get(`${behalf}:${folder}/${jobName}/${parts.slice(7).join('/')}`);
+                if (file === undefined) return error(res, 404, 'not_found', 'no such file in the job folder');
+                res.writeHead(200, { 'Content-Type': 'application/json' });
+                return res.end(typeof file === 'string' ? file : JSON.stringify(file));
+            }
             if (action === 'cancel') {
                 if (finals.includes(job.state)) return error(res, 409, 'invalid_transition', `cannot cancel ${jobName}: it is ${job.state}`);
                 job.cancelAsked = true;
@@ -258,6 +266,66 @@ d('jobs (real SQL, stand-in Nucleo)', () => {
         const show = async (db) => (await admin.query(`SHOW CREATE TABLE ${db}.core_nucleo_jobs`))[0]['Create Table'];
         expect(await show(`${DB}_s`)).toBe(await show(DB));
         await admin.query(`DROP DATABASE ${DB}_s`);
+    });
+
+    describe('result: what a finished job reported', () => {
+        const outputs = { files: [{ path: 'a.mrc', kind: 'image' }], results: { copied: 12, bytes: 3405774848, failed: 1 } };
+        const start = async (extra = {}) => { const r = await mx.submit(scan(7, extra)); return { r, id: r.job.jobId, key: nucleoJob(r) }; };
+        const fileOf = (key) => `${key}/outputs.json`;
+
+        test('null while unfinished (Nucleo is asked about the job, not for the file); the "results" once it has finished', async () => {
+            const { id, key } = await start();
+            nucleo.files.set(fileOf(key), outputs);
+            expect(await mx.result(id)).toEqual({ ok: true, jobId: id, state: 'queued', finished: false, results: null });
+            nucleo.set(key, 'running');
+            expect(await mx.result(id)).toMatchObject({ ok: true, state: 'running', finished: false, results: null });
+            expect(nucleo.requests.some((r) => /\/files\//.test(r.path))).toBe(false);
+            nucleo.set(key, 'succeeded');
+            expect(await mx.result(id)).toEqual({ ok: true, jobId: id, state: 'done', finished: true, results: { copied: 12, bytes: 3405774848, failed: 1 } });
+            const asked = nucleo.requests[nucleo.requests.length - 1];
+            expect(asked).toMatchObject({ method: 'GET', path: '/api/v1/apps/guidamx/projects/P1_MFF_scans_301126/jobs/J1/files/outputs.json', headers: { authorization: `Bearer ${TOKEN}`, 'x-nucleo-on-behalf-of': 'alice' } });
+            expect(JSON.stringify([log.lines, await rows()])).not.toContain(TOKEN);
+        });
+
+        test('a failed or cancelled job may have results too; no file, no "results", or no object there: null', async () => {
+            const a = await start();
+            nucleo.set(a.key, 'failed');
+            nucleo.files.set(fileOf(a.key), outputs);
+            expect(await mx.result(a.id)).toMatchObject({ ok: true, state: 'failed', finished: true, results: { copied: 12 } });
+            const b = await mx.submit(scan(8));
+            nucleo.set(nucleoJob(b), 'succeeded');
+            expect(await mx.result(b.job.jobId)).toMatchObject({ ok: true, finished: true, results: null });   // no outputs.json
+            for (const content of [{ files: [] }, { results: [1] }, { results: 'x' }, { results: null }]) {
+                nucleo.files.set(fileOf(nucleoJob(b)), content);
+                expect(await mx.result(b.job.jobId)).toMatchObject({ ok: true, results: null });
+            }
+        });
+
+        test('only this module\'s own job, one id; Nucleo not reachable, refusing, or giving something unreadable is said', async () => {
+            const { id, key } = await start();
+            nucleo.set(key, 'succeeded');
+            nucleo.files.set(fileOf(key), outputs);
+            expect(await mx.result(id + 100)).toMatchObject({ ok: false, reason: 'not_found' });
+            expect(await service.forModule('cryoem').result(id)).toMatchObject({ ok: false, reason: 'not_found' });
+            for (const bad of [undefined, null, 0, 'x', [1, 2], []]) expect(await mx.result(bad)).toMatchObject({ ok: false, reason: 'invalid_params' });
+            nucleo.files.set(fileOf(key), '{ not json');
+            expect(await mx.result(id)).toMatchObject({ ok: false, reason: 'error' });
+            nucleo.files.set(fileOf(key), '[1,2]');
+            expect(await mx.result(id)).toMatchObject({ ok: true, results: null });
+            nucleo.files.set(fileOf(key), '{"results":' + JSON.stringify('x'.repeat(8 * 1024 * 1024)) + '}');
+            expect(await mx.result(id)).toMatchObject({ ok: false, reason: 'error', error: expect.stringMatching(/too large/) });
+            nucleo.files.set(fileOf(key), outputs);
+            nucleo.behaviour.noFiles = true;
+            expect(await mx.result(id)).toMatchObject({ ok: false, reason: 'refused', error: expect.stringMatching(/clients file may read them/) });
+            nucleo.behaviour.noFiles = false;
+            const closed = nucleo.url;
+            await nucleo.close();
+            const away = build(envFor(closed)).forModule('mx');
+            expect(await away.result(id)).toMatchObject({ ok: false, reason: 'unreachable' });
+            expect(await build({}).forModule('mx').result(id)).toMatchObject({ ok: false, reason: 'not_configured' });
+            nucleo = fakeNucleo();
+            await nucleo.listen();
+        });
     });
 
     test('submit: the token, who asked, one call, the key under the module\'s id', async () => {

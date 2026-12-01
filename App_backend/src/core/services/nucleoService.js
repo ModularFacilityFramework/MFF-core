@@ -22,6 +22,7 @@
 //    by Nucleo's own submit key. Two scans of one folder at once must never happen;
 //  - nothing here throws to a module: every result is { ok: true, ... } or { ok: false, reason, error }.
 //
+// A finished job's results (coreApi.nucleo.result(jobId)): the "results" of its outputs.json, read in the submitter's name.
 // The AI training-data store (0.16.0, coreApi.nucleo.training) is read and reviewed only, over the calls listed in
 // nucleoTrainingRules.js, by a module whose manifest "nucleoTraining" says so. Nobody's Unix account is involved, so
 // these calls carry X-Nucleo-Actor (the MFF person acting, which core alone fills in) and no On-Behalf-Of. Nucleo's
@@ -46,6 +47,7 @@ const STATES = {
 const MAX_PARAMS_BYTES = 256 * 1024;
 const MAX_ARGS_BYTES = 64 * 1024;                 // of a quick request
 const MAX_QUICK_ANSWER_BYTES = 4 * 1024 * 1024;
+const MAX_RESULT_FILE_BYTES = 8 * 1024 * 1024;    // a job's outputs.json, read for its "results"
 const MAX_KEY = 128;
 const MAX_NUCLEO_KEY = 200;     // what Nucleo takes
 const MAX_TITLE = 200;
@@ -639,6 +641,36 @@ function createNucleoService({
         }
     }
 
+    // What a finished job of this module reported: the "results" object of its outputs.json (what a task sets with
+    // setResult), read in the name that submitted it. results is null while the job is not finished, and when it has
+    // no outputs.json or no "results" in it. An unfinished job is brought up to date first, like status().
+    async function result(moduleId, jobId) {
+        const [id, ...more] = readIds(jobId);
+        if (id === undefined || more.length) throw invalid('result takes one job id');
+        let row = await rowById(moduleId, id);
+        if (!row) throw new NucleoError('not_found', 'No such job');
+        const cfg = config();
+        if (!FINAL.has(row.nucleo_state)) {
+            const checked = await refresh(cfg, [row]);
+            if (checked.failed.size) throw checked.failed.values().next().value;
+            row = checked.rows[0];
+        }
+        const base = { jobId: Number(row.id), state: STATES[row.nucleo_state] || 'queued', finished: FINAL.has(row.nucleo_state) };
+        if (!base.finished || !row.job) return { ok: true, ...base, results: null };
+        let file;
+        try {
+            file = await call(cfg, row.on_behalf_of, 'GET', `${jobPath(row)}/files/outputs.json`, undefined, { maxBytes: MAX_RESULT_FILE_BYTES });
+        } catch (err) {
+            if (err instanceof NucleoError && err.reason === 'not_found') return { ok: true, ...base, results: null };
+            if (err instanceof NucleoError && err.status === 403) {
+                err.message = `Nucleo refused to give the job's files: check that core's entry in Nucleo's clients file may read them (${err.message})`.slice(0, MAX_ERROR);
+            }
+            throw err;
+        }
+        const results = file.results && typeof file.results === 'object' && !Array.isArray(file.results) ? file.results : null;
+        return { ok: true, ...base, results };
+    }
+
     // Asks Nucleo a quick request and gives its answer. Whether the user may ask is the module's own rule.
     async function quick(moduleId, options) {
         const { app, request, args = {}, requestedBy = null } = options || {};
@@ -760,7 +792,7 @@ function createNucleoService({
         }
     };
     const training = { request: guard(withCode(trainingRequest)), image: guard(withCode(trainingImage)) };
-    const calls = { submit: guard(submit), status: guard(status), latest: guard(latest), list: guard(list), cancel: guard(cancel), quick: guard(quick) };
+    const calls = { submit: guard(submit), status: guard(status), latest: guard(latest), list: guard(list), cancel: guard(cancel), quick: guard(quick), result: guard(result) };
 
     return {
         declare: (moduleId, tasks, quickRequests = [], trainingRights = {}) => {
@@ -778,6 +810,7 @@ function createNucleoService({
             list: (filter) => calls.list(moduleId, filter),
             cancel: (jobId, options) => calls.cancel(moduleId, jobId, options),
             quick: (options) => calls.quick(moduleId, options),
+            result: (jobId) => calls.result(moduleId, jobId),
             training: Object.freeze({
                 request: (options) => training.request(moduleId, options),
                 image: (sha256, options) => training.image(moduleId, sha256, options)

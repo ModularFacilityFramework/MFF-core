@@ -21,6 +21,7 @@
 const fs = require('fs');
 const path = require('path');
 const { spawn, spawnSync } = require('child_process');
+const { logError } = require('./logError');
 
 const repoRoot = path.join(__dirname, '..', '..', '..', '..');
 const STATE_FILE = path.join(repoRoot, 'App_backend', '.module-job.json');
@@ -92,7 +93,9 @@ function createFinalizeJob(deps = {}) {
         gitCheck = () => null,
         // What the frontend build contains (services/moduleHealth.js): starting() -> token, succeeded(token),
         // failed(token, job, message). A failure here never fails the job.
-        buildHooks = null
+        buildHooks = null,
+        // the server log: the job's own log is only seen on the Modules page
+        logFailure = logError
     } = deps;
 
     function hook(name, ...args) {
@@ -134,6 +137,9 @@ function createFinalizeJob(deps = {}) {
     function setStatus(status, extra = {}) {
         Object.assign(current, { status }, extra);
         persist();
+        if (status === 'failed') {
+            logFailure({ job: current.action, module: current.moduleId || undefined, failedModules: current.failedModules, reason: current.error, lastLines: (current.log || []).slice(-15) }, 'Module job failed');
+        }
     }
 
     function isBusy() {
@@ -263,6 +269,9 @@ function createFinalizeJob(deps = {}) {
                 const m = current.modules.find((x) => x.id === id);
                 if (m) Object.assign(m, patch);
                 persist();
+                if (patch.status === 'failed') {
+                    logFailure({ job: current.action, module: id, step: patch.step, reason: patch.message }, 'Update all: a module failed');
+                }
             }
         };
         const result = await work(api);

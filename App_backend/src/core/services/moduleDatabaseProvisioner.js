@@ -184,14 +184,23 @@ async function resetModuleDatabase(moduleId, moduleDir) {
     let backupFile = null;
     const creds = readModuleDbCredentials(moduleId);
     if (creds) {
+        let reachable = true;
         try {
             const conn = await mariadb.createConnection({
                 host: creds.host, user: creds.user, password: creds.password, database: creds.name
             });
             await conn.end();
-            backupFile = dbOps.backupDatabase(creds, backupsDir(moduleId), moduleId);
         } catch (err) {
-            // unreachable/orphaned - nothing to back up, fall through to drop
+            reachable = false;   // unreachable/orphaned - nothing to back up, fall through to drop
+        }
+        // A database that answers but cannot be backed up is NOT dropped: this throws before anything is removed.
+        if (reachable) {
+            try {
+                backupFile = await dbOps.backupDatabase(creds, backupsDir(moduleId), moduleId);
+            } catch (err) {
+                err.message += ' - nothing was removed, because the database could not be backed up first';
+                throw err;
+            }
         }
     }
 
@@ -213,7 +222,7 @@ async function resetModuleDatabase(moduleId, moduleDir) {
 async function backupModuleDatabase(moduleId) {
     const creds = readModuleDbCredentials(moduleId);
     if (!creds) return { backupFile: null };
-    return { backupFile: dbOps.backupDatabase(creds, backupsDir(moduleId), moduleId) };
+    return { backupFile: await dbOps.backupDatabase(creds, backupsDir(moduleId), moduleId) };
 }
 
 // options.skipBackup: the caller already took a dump of this database in the same operation (Update all).
@@ -236,7 +245,7 @@ async function ensureModuleDatabase(moduleId, moduleDir, options = {}) {
         }
 
         if (reachable) {
-            const backupFile = options.skipBackup ? null : dbOps.backupDatabase(creds, backupsDir(moduleId), moduleId);
+            const backupFile = options.skipBackup ? null : await dbOps.backupDatabase(creds, backupsDir(moduleId), moduleId);
             // applySchema() re-runs schema.sql (new tables, unchanged behavior) AND
             // now also diffs+adds any new columns on already-existing tables - see
             // schemaSyncService.js. This is what gives the existing Update button

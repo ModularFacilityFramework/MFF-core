@@ -7,8 +7,39 @@ const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
 const zlib = require('zlib');
-const { spawnSync } = require('child_process');
+const { spawn, spawnSync } = require('child_process');
+const { Transform } = require('stream');
+const { pipeline } = require('stream/promises');
 const mariadb = require('mariadb');
+const { logError } = require('./logError');
+
+const STDERR_KEPT = 4000;
+
+// Why a child process failed, in words: Node's own error (ENOBUFS, ENOENT, ...), the signal or exit code, and what
+// the program printed. Only text is ever taken from an error object: a spawn error also carries the command line,
+// password included, so the object itself must never be re-thrown or logged.
+function describeFailure({ error, code, signal, stderr }) {
+    const parts = [];
+    if (error) parts.push(error.code && !String(error.message).includes(error.code) ? `${error.code}: ${error.message}` : String(error.message));
+    if (signal) parts.push(`stopped by signal ${signal}`);
+    else if (!error && code !== null && code !== undefined) parts.push(`exit code ${code}`);
+    const printed = String(stderr || '').trim();
+    parts.push(printed ? `it printed: ${printed.slice(-STDERR_KEPT)}` : 'it printed nothing');
+    return parts.join('; ');
+}
+
+function failed(what, database, outcome) {
+    const reason = describeFailure(outcome);
+    logError({
+        database,
+        errorCode: (outcome.error && outcome.error.code) || null,
+        exitCode: outcome.code === undefined ? null : outcome.code,
+        signal: outcome.signal || null,
+        stderr: String(outcome.stderr || '').trim().slice(-STDERR_KEPT),
+        reason
+    }, what);
+    return new Error(`${what} '${database}': ${reason}`);
+}
 
 // Same CLI shape as App_backend/install/setup-database.js - real argv array, no
 // shell string, -h forces TCP auth as '<user>'@'<host>' rather than a local-socket
@@ -20,39 +51,63 @@ function importSchema({ host, user, password, name }, schemaPath) {
     const result = spawnSync(
         'mysql',
         ['-h', host, '-u', user, `-p${password}`, name],
-        { input: schemaSql, encoding: 'utf8', stdio: ['pipe', 'inherit', 'pipe'] }
+        { input: schemaSql, encoding: 'utf8', env: process.env, stdio: ['pipe', 'inherit', 'pipe'] }
     );
-    if (result.status !== 0) {
-        throw new Error(`Failed to import schema for database '${name}': ${result.stderr}`);
+    if (result.error || result.status !== 0) {
+        throw failed('Failed to import schema for database', name, { error: result.error, code: result.status, signal: result.signal, stderr: result.stderr });
     }
 }
 
-// mysqldump via spawnSync (argv array, no shell), gzipped with Node's own zlib
-// rather than piping to a `gzip` binary - avoids a shell string entirely (the
-// password is a single argv element, never shell-interpolated) and avoids
-// depending on `gzip` being installed. Sidecar checksum format matches
-// `sha256sum`'s own output, same as scripts/db_backup.sh. dir/filePrefix are the
-// caller's own choice (e.g. backups/modules/<id>/<id>_... or backups/core/core_...)
-// so this function makes no assumption about what's being backed up.
-function backupDatabase({ host, user, password, name }, dir, filePrefix) {
+// mysqldump (argv array, no shell) STREAMED through Node's own zlib into the backup file, so a dump of any size
+// needs only a few buffers of memory and the backend keeps answering meanwhile. (It used to be held whole in memory,
+// where Node stops the program at its buffer limit.) No shell string and no `gzip` binary: the password is a single
+// argv element, never shell-interpolated. The file is written as "*.partial" and gets its real name only after
+// mysqldump has ended with exit code 0, so a half-written dump is never listed or mistaken for a backup. Sidecar
+// checksum format matches `sha256sum`'s own output, same as scripts/db_backup.sh. dir/filePrefix are the caller's
+// own choice (e.g. backups/modules/<id>/<id>_... or backups/core/core_...) so this function makes no assumption
+// about what's being backed up. -> Promise of the file's path.
+async function backupDatabase({ host, user, password, name }, dir, filePrefix) {
+    const what = 'Failed to back up database';
     fs.mkdirSync(dir, { recursive: true });
     const timestamp = new Date().toISOString().replace(/[:.]/g, '-');
     const dumpFile = path.join(dir, `${filePrefix}_${timestamp}.sql.gz`);
+    const partial = `${dumpFile}.${crypto.randomBytes(4).toString('hex')}.partial`;
 
-    const result = spawnSync(
+    const child = spawn(
         'mysqldump',
         ['-h', host, '-u', user, `-p${password}`, '--single-transaction', '--routines', '--triggers', '--events', name],
-        { maxBuffer: 1024 * 1024 * 1024 }
+        { env: process.env, stdio: ['ignore', 'pipe', 'pipe'] }
     );
-    if (result.status !== 0) {
-        throw new Error(`Failed to back up database '${name}': ${result.stderr}`);
+    let spawnError = null;
+    let stderr = '';
+    const ended = new Promise((resolve) => {
+        child.on('error', (error) => { spawnError = error; if (!child.pid) resolve({ code: null, signal: null }); });
+        child.on('close', (code, signal) => resolve({ code, signal }));
+    });
+    if (child.stderr) child.stderr.setEncoding('utf8').on('data', (text) => { stderr = (stderr + text).slice(-STDERR_KEPT); });
+
+    const hash = crypto.createHash('sha256');
+    const checksummed = new Transform({ transform(chunk, _encoding, done) { hash.update(chunk); done(null, chunk); } });
+    let writeError = null;
+    const written = child.stdout
+        ? pipeline(child.stdout, zlib.createGzip(), checksummed, fs.createWriteStream(partial))
+            .catch((error) => { writeError = error; child.kill('SIGTERM'); })
+        : Promise.resolve();
+
+    const [{ code, signal }] = await Promise.all([ended, written]);
+    const discard = () => fs.rmSync(partial, { force: true });
+    if (spawnError) { discard(); throw failed(what, name, { error: spawnError, stderr }); }
+    // a write that fails (full disk, no permission) is the cause; the signal is then only this process stopping mysqldump
+    if (writeError) { discard(); throw failed(what, name, { error: writeError, stderr }); }
+    if (code !== 0) { discard(); throw failed(what, name, { code, signal, stderr }); }
+
+    try {
+        fs.renameSync(partial, dumpFile);
+        fs.writeFileSync(`${dumpFile}.sha256`, `${hash.digest('hex')}  ${path.basename(dumpFile)}\n`);
+    } catch (error) {
+        discard();
+        throw failed(what, name, { error, stderr });
     }
-
-    const gzipped = zlib.gzipSync(result.stdout);
-    fs.writeFileSync(dumpFile, gzipped);
-    const checksum = crypto.createHash('sha256').update(gzipped).digest('hex');
-    fs.writeFileSync(`${dumpFile}.sha256`, `${checksum}  ${path.basename(dumpFile)}\n`);
-
     return dumpFile;
 }
 

@@ -19,6 +19,7 @@ const { getModules } = require('../../services/moduleRegistry');
 const { readModuleDbCredentials, backupsDir, ensureModuleDatabase } = require('../../services/moduleDatabaseProvisioner');
 const dbOps = require('../../services/dbOpsService');
 const schemaSyncService = require('../../services/schemaSyncService');
+const { logError } = require('../../services/logError');
 
 const MODULE_ID_PATTERN = /^[a-z][a-z0-9_]*$/;
 const repoRoot = path.join(__dirname, '..', '..', '..', '..', '..');
@@ -101,7 +102,7 @@ router.get('/status', ...staffOnly, async (req, res) => {
 router.post('/core/apply-schema', ...staffOnly, async (req, res) => {
     try {
         const dbConfig = coreDbConfig();
-        const backupFile = dbOps.backupDatabase(dbConfig, coreBackupsDir(), 'core');
+        const backupFile = await dbOps.backupDatabase(dbConfig, coreBackupsDir(), 'core');
         const summary = await schemaSyncService.applySchema({
             dbConfig, schemaPath: coreSchemaPath, refDbNamePrefix: 'core'
         });
@@ -112,6 +113,7 @@ router.post('/core/apply-schema', ...staffOnly, async (req, res) => {
             ...summary
         });
     } catch (err) {
+        logError({ reason: err.message }, 'Apply Schema failed for core');
         res.status(500).json({ success: false, message: `Failed to apply core's schema: ${err.message}` });
     }
 });
@@ -119,7 +121,7 @@ router.post('/core/apply-schema', ...staffOnly, async (req, res) => {
 // POST /database-management/core/backup
 router.post('/core/backup', ...staffOnly, async (req, res) => {
     try {
-        const backupFile = dbOps.backupDatabase(coreDbConfig(), coreBackupsDir(), 'core');
+        const backupFile = await dbOps.backupDatabase(coreDbConfig(), coreBackupsDir(), 'core');
         res.json({ success: true, message: 'Backed up core\'s database.', backupFile: path.basename(backupFile) });
     } catch (err) {
         res.status(500).json({ success: false, message: `Failed to back up core's database: ${err.message}` });
@@ -166,6 +168,7 @@ router.post('/modules/:id/apply-schema', ...staffOnly, async (req, res) => {
             ...summary
         });
     } catch (err) {
+        logError({ module: id, reason: err.message }, 'Apply Schema failed for a module');
         res.status(500).json({ success: false, message: `Failed to apply '${id}''s schema: ${err.message}` });
     }
 });
@@ -181,7 +184,7 @@ router.post('/modules/:id/backup', ...staffOnly, async (req, res) => {
         return res.status(404).json({ success: false, message: `'${id}' has no configured database` });
     }
     try {
-        const backupFile = dbOps.backupDatabase(dbConfig, backupsDir(id), id);
+        const backupFile = await dbOps.backupDatabase(dbConfig, backupsDir(id), id);
         res.json({ success: true, message: `Backed up '${id}''s database.`, backupFile: path.basename(backupFile) });
     } catch (err) {
         res.status(500).json({ success: false, message: `Failed to back up '${id}''s database: ${err.message}` });

@@ -23,6 +23,7 @@ const moduleRestrictions = require('../../services/moduleRestrictions');
 const { getModules } = require('../../services/moduleRegistry');
 const { ensureModuleDatabase, backupModuleDatabase, resetModuleDatabase, backupsDir, readModuleDbCredentials } = require('../../services/moduleDatabaseProvisioner');
 const updateAll = require('../../services/moduleUpdateAll');
+const { logError } = require('../../services/logError');
 const { getModuleHealth } = require('../../services/moduleHealth');
 const { ensureModuleConfig } = require('../../services/moduleConfigService');
 const { getFinalizeJob, sourceNewerThanBuild } = require('../../services/moduleFinalizeJob');
@@ -282,6 +283,7 @@ router.get('/update-all/preview', ...staffOnly, async (req, res) => {
         const { updates, unchecked } = await checkAllUpdates(mods);
         res.json({ success: true, updates, unchecked });
     } catch (err) {
+        logError({ reason: err.message }, 'Update all: could not check the modules for updates');
         res.status(500).json({ success: false, message: 'Could not check the modules for updates', error: err.message });
     }
 });
@@ -320,6 +322,7 @@ router.post('/update-all', ...staffOnly, async (req, res) => {
             message: `Updating ${chosen.length} module(s): ${chosen.map((u) => u.id).join(', ')}.${finalizeMessage()}`
         });
     } catch (err) {
+        logError({ reason: err.message }, 'Update all: could not start');
         res.status(500).json({ success: false, message: 'Could not start Update all', error: err.message });
     }
 });

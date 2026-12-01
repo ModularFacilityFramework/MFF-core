@@ -323,6 +323,65 @@ describe('coreApi.notify', () => {
         expect(mail.html).not.toMatch(/<script>|<b>A/);
     });
 
+    describe('web addresses in the message', () => {
+        const send = async (message, extra = {}) => {
+            const { service, sendEmail } = make([{ id: 1, email: 'a@x.org', first_name: 'A' }]);
+            await service.notify('cryoem', 1, { title: 't', message, ...extra });
+            return sendEmail.mock.calls[0][0];
+        };
+
+        test('every http(s) address becomes a link, the "*" included, in the HTML; the text part has it as written', async () => {
+            const url = 'http://files.example.org:8000/browse/PRJ1-A*';
+            const mail = await send(`Export done.\nBrowse: ${url}\nOther: https://example.org/a?x=1&y=2#top`);
+            expect(mail.html).toContain(`<a href="${url}">${url}</a>`);
+            expect(mail.html).toContain('<a href="https://example.org/a?x=1&amp;y=2#top">https://example.org/a?x=1&amp;y=2#top</a>');
+            expect(mail.html).toMatch(/Export done\.<br>Browse: <a /);
+            expect(mail.text).toBe(`Hello A,\n\nExport done.\nBrowse: ${url}\nOther: https://example.org/a?x=1&y=2#top\n`);
+        });
+
+        test('the end of a sentence is not part of the address; brackets that belong to it are', async () => {
+            const mail = await send('See http://h.org/p/*. Or (http://h.org/q), or http://h.org/w_(x), or <http://h.org/z>; done: http://h.org/a?b=1!');
+            for (const url of ['http://h.org/p/*', 'http://h.org/q', 'http://h.org/w_(x)', 'http://h.org/z', 'http://h.org/a?b=1']) {
+                expect(mail.html).toContain(`<a href="${url}">${url}</a>`);
+            }
+            expect(mail.html).toContain('</a>.');
+            expect(mail.html).toContain('(<a href="http://h.org/q">http://h.org/q</a>)');
+        });
+
+        test('nothing from the message can become markup or another kind of link', async () => {
+            const mail = await send('<script>x</script> javascript:alert(1) ftp://h.org/f http://h.org/"onmouseover="x <b>http://</b> "><img src=x> http://');
+            expect(mail.html).not.toMatch(/<script|<img|<b>/);
+            expect(mail.html).not.toMatch(/href="(?!https?:\/\/h\.org\/)/);
+            expect(mail.html).not.toMatch(/"onmouseover/);
+            expect(mail.html).toContain('&lt;script&gt;');
+            expect(mail.html).not.toContain('<a href="ftp');
+            expect(mail.html).not.toContain('<a href="javascript');
+        });
+
+        test('the same in an e-mail to several people, and the Open link is in both parts', async () => {
+            const config = require('../src/core/config/app');
+            const before = config.frontendUrl;
+            config.frontendUrl = 'https://mff.example.org/MFF';
+            const { service, sendEmail } = make([{ id: 1, email: 'a@x.org' }, { id: 2, email: 'b@x.org' }]);
+            try {
+                await service.notify('cryoem', 1, { title: 't', message: 'Look at http://h.org/x', link: '/cryoem', cc: [2] });
+            } finally {
+                config.frontendUrl = before;
+            }
+            const mail = sendEmail.mock.calls[0][0];
+            expect(mail.html).toContain('<a href="http://h.org/x">http://h.org/x</a>');
+            expect(mail.text).toMatch(/^Hello,\n\nLook at http:\/\/h\.org\/x\n/);
+            expect(mail.text).toContain('Open: https://mff.example.org/MFF/cryoem');
+            expect(mail.html).toContain('>Open</a>');
+        });
+
+        test('a message without an address is as before', async () => {
+            const mail = await send('Line 1\nLine 2 & <more>');
+            expect(mail.html).toBe('<p>Hello A,</p><p>Line 1<br>Line 2 &amp; &lt;more&gt;</p>');
+            expect(mail.text).toBe('Hello A,\n\nLine 1\nLine 2 & <more>\n');
+        });
+    });
+
     describe('with cc: one e-mail everyone sees', () => {
         const people = [
             { id: 1, email: 'a@x.org', first_name: 'A' }, { id: 2, email: 'B@x.org', first_name: 'B' },

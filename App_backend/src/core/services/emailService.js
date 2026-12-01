@@ -27,11 +27,12 @@ const MAIL_ADMIN_EMAIL = process.env.MAIL_ADMIN_EMAIL;
  * @param {string|string[]} [options.cc] - Copy recipients, shown to everyone
  * @param {string} options.subject - Email subject
  * @param {string} options.html - Email HTML content
+ * @param {string} [options.text] - Plain-text version of the same message (the other part of the e-mail)
  * @param {string} [options.from] - Sender email (defaults to system email)
  * @returns {Promise} - Nodemailer send result
  */
 const sendEmail = async (options) => {
-    const { to, cc, subject, html, from = process.env.FROM_EMAIL } = options;
+    const { to, cc, subject, html, text, from = process.env.FROM_EMAIL } = options;
     const shown = cc && cc.length ? `${to} (cc ${cc})` : `${to}`;
 
     console.log(`Sending email to: ${shown}, subject: ${subject}`);
@@ -42,7 +43,8 @@ const sendEmail = async (options) => {
             to,
             ...(cc && cc.length ? { cc } : {}),
             subject,
-            html
+            html,
+            ...(text ? { text } : {})
         });
         console.log(`Email sent successfully to ${shown}`);
         return result;

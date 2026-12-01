@@ -6,6 +6,11 @@ The format is based on Keep a Changelog, and this project adheres to Semantic Ve
 
 ## [Unreleased]
 ### Added
+- **`coreApi.notify` e-mails: web addresses in the message are clickable, and there is a plain-text part** (core v0.1.268; asked for by `cryoem` through `master`, for cryoSPARC page addresses such as `http://host:61000/browse/PRJ1-A*`). No change to the call or the answer; no module change is needed.
+  - Every `http://` or `https://` address in `message` becomes a link in the HTML part, with the address as the link text. It is escaped, and every character of it stays in the `href`, a `*` included. Sentence punctuation after it (`. , ; : ! ?`) and a closing bracket that has no opening one in the address are not part of it, so `(see http://h/x)` and `http://h/x.` link correctly; `http://h/w_(x)` keeps its bracket. Other kinds of address (`ftp:`, `javascript:`) and text that is not a valid address stay plain, escaped text.
+  - The e-mail now has a plain-text part too (the same text, the addresses as written, and the "Open" address), with the HTML part as before, so it is also readable in a client that shows only text. New `text` option of core's own `sendEmail`.
+  - Applies to both forms of `notify` (one e-mail each, and the shared one with `cc`).
+  - Tested with a stand-in mailer (`projectRules.test.js`: the `*`, query strings with `&`, trailing punctuation and brackets, and that nothing in the message becomes markup or a non-web link); nodemailer gave `multipart/alternative` with both parts. Not checked in a mail client.
 - **coreApi addition (backend): `coreApi.notify` takes `cc`, to send ONE e-mail that everyone sees** (core v0.1.267; asked for by `cryoem`, ordered by the user through `master`).
   - Call: `await coreApi.notify(toUserIdOrIds, { title, message, link, cc: userIdOrIds })`. Feature test: `coreApi.notifyCc === true`. An older core ignores `cc` and sends a separate e-mail to each person in the first list, so a module must test before it relies on it.
   - With `cc` (any value; `[]` too), core sends one message: the first list in To, the `cc` list in Cc, so every recipient sees all the addresses. Someone in both lists is in To only. Without `cc`, nothing changes: one e-mail for each person, "Hello <first name>,".

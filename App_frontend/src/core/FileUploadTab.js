@@ -5,6 +5,7 @@ import { useAuth } from './context/AuthContext';
 import { usePageState } from './hooks/usePageState';
 import SortHeader from './tables/SortHeader';
 import { useSortedRows } from './tables/useSortedRows';
+import { useHoldReload } from './hooks/useHoldReload';
 
 // What each sortable column of the file list sorts by: the raw size and time, not the formatted text.
 const FILE_COLUMNS = {
@@ -19,6 +20,7 @@ const FILE_COLUMNS = {
 
 function FileUploadTab() {
     const [selectedFiles, setSelectedFiles] = useState([]);
+    useHoldReload(selectedFiles.length > 0, 'files are chosen but not uploaded');
     const [uploading, setUploading] = useState(false);
     const [uploadProgress, setUploadProgress] = useState({});
     const [uploadResults, setUploadResults] = useState([]);

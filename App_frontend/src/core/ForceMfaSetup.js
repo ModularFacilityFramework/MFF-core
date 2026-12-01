@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import api from './api/client';
 import { useAuth } from './context/AuthContext';
+import { useHoldReload } from './hooks/useHoldReload';
 
 // Blocks access to every protected route until the current user has MFA enabled.
 // Rendered by ProtectedRoute in place of the requested page whenever
@@ -16,6 +17,7 @@ function ForceMfaSetup({ onLogout }) {
     const [recoveryCodes, setRecoveryCodes] = useState([]);
     const [codesCopied, setCodesCopied] = useState(false);
     const [refreshing, setRefreshing] = useState(false);
+    useHoldReload(step !== 'intro', 'two-step sign-in is being set up');
 
     const startSetup = async () => {
         setError(''); setLoading(true);

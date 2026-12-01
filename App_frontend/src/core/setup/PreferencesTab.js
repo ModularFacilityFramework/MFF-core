@@ -12,6 +12,7 @@ import { usePageState } from '../hooks/usePageState';
 import SortHeader from '../tables/SortHeader';
 import { useSortedRows } from '../tables/useSortedRows';
 import { nsKey } from '../config/storageKeys';
+import { useHoldReload } from '../hooks/useHoldReload';
 
 // What a module with no grants means: closed to everyone but developer/administrator until an admin opens it.
 const MODULE_LOCKED_LABEL = '🔒 Developer/administrator only - grant roles or users to open it';
@@ -468,6 +469,8 @@ function PreferencesTab({ userData, accessiblePages = {} }) {
     // fail for a few seconds, which is expected), then reloads for the new bundle.
     const [moduleJob, setModuleJob] = useState(null);
     const [moduleJobWaiting, setModuleJobWaiting] = useState(false);
+    // This page reloads itself when its own job ends well; results it has to keep on screen are not reloaded away.
+    useHoldReload(moduleJobWaiting || !!(moduleJob && (moduleActionError || moduleActionCommand)), 'the result of a module update is on this page');
 
     // Installed modules whose last update is NOT finished (a failed step, or packages / built site / running code behind
     // the module's checkout) - shown as such, never as "up to date"; Update all and Update retry them.

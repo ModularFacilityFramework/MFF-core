@@ -32,6 +32,9 @@ import { naturalCompare, sortRows } from './tables/naturalSort';
 import DrillDownPie from './components/charts/DrillDownPie';
 import { fetchSlices, normalizeSlices } from './components/charts/chartData';
 import styles from './styles/AppLayout.module.css';
+import UpdateNotice from './components/UpdateNotice';
+import { holdReload, onBeforeReload } from './appUpdate';
+import { useHoldReload } from './hooks/useHoldReload';
 
 // Auto-registers every installed module's frontend entry point (see
 // moduleLoader.js) by handing each one this curated coreApi bundle — a module
@@ -55,6 +58,10 @@ loadModules({
     useAuth, useRoles, useModuleAccess,
     // Per-user page state: usePageState(key, default, { validate }) -> [value, setValue, reset]; clearPageState(key)
     usePageState, clearPageState: resetPageState,
+    // After an update, open pages reload themselves (appUpdate.js). A module puts that off while a reload would lose
+    // work page state does not keep - useHoldReload(active, reason) or holdReload(reason) -> release() - and saves
+    // what it still has to with onBeforeReload(async () => {}) -> unsubscribe.
+    useHoldReload, holdReload, onBeforeReload,
     registerDashboardTab, registerMenuPage,
     // true: registerMenuPage calls a page's onSelect on a menu click (an older core ignores onSelect without saying so)
     menuPageOnSelect: true,
@@ -135,6 +142,7 @@ function App() {
 
     return (
         <AuthProvider>
+            <UpdateNotice />
             <BrowserRouter
                 basename={process.env.REACT_APP_BASENAME}
                 future={{

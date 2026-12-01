@@ -94,6 +94,28 @@ function flushQueue(error, token) {
 /** Axios instance - baseURL is set dynamically in request interceptor */
 const api = axios.create();
 
+// For the self-reload after an update (appUpdate.js). A reload would cut off a change being sent or a download, so
+// those are counted; and a "no such route" answer may mean this page is older than the server, so it is announced.
+// These two are registered first: on the way out they see only what is really sent, on the way back they run first.
+export const ROUTE_GONE_EVENT = 'app:api:route-gone';
+let writes = 0;
+export const writesInFlight = () => writes;
+const matters = (config) => !!config && (!['get', 'head', 'options'].includes(String(config.method || 'get').toLowerCase()) || config.responseType === 'blob');
+const finished = (config) => { if (config && config.__counted) { config.__counted = false; writes -= 1; } };
+api.interceptors.request.use((config) => {
+  if (matters(config) && !config.__counted) { config.__counted = true; writes += 1; }
+  return config;
+});
+api.interceptors.response.use(
+  (response) => { finished(response.config); return response; },
+  (error) => {
+    finished(error && error.config);
+    const status = error && error.response && error.response.status;
+    if ([404, 405, 410].includes(status) && typeof window !== 'undefined') window.dispatchEvent(new Event(ROUTE_GONE_EVENT));
+    return Promise.reject(error);
+  }
+);
+
 // "View as" (developer tool). While a developer is viewing as a user or role, every request carries a
 // token the backend minted for exactly that (POST /auth/view-as), so the server answers as that user
 // would be answered after a real login - module list, page grants, 403/404s, all of it. Held in memory

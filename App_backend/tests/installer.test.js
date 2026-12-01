@@ -292,6 +292,17 @@ describe('rendering', () => {
         expect(c).toContain('FallbackResource /index.html');
     });
 
+    test('index.html is sent with no-cache, so a reload after an update gets the new build', () => {
+        for (const mode of ['apache-rules', 'apache-site']) {
+            const lines = render.renderApache({ mode, ...base }).split('\n').map((l) => l.trim());
+            const at = lines.indexOf('<Files "index.html">');
+            expect(lines.slice(at, at + 5)).toEqual(['<Files "index.html">', '<IfModule mod_headers.c>', 'Header set Cache-Control "no-cache"', '</IfModule>', '</Files>']);
+            // inside the build folder's block
+            expect(at).toBeGreaterThan(lines.findIndex((l) => l.startsWith('<Directory ')));
+            expect(at).toBeLessThan(lines.indexOf('</Directory>'));
+        }
+    });
+
     test('apache site wraps the rules in a virtual host', () => {
         const c = render.renderApache({ mode: 'apache-site', ...base });
         expect(c).toContain('<VirtualHost *:80>');

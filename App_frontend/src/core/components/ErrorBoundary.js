@@ -1,4 +1,5 @@
 import React from 'react';
+import { checkForUpdate } from '../appUpdate';
 
 // Simple, accessible React Error Boundary used by App.js
 class ErrorBoundary extends React.Component {
@@ -15,6 +16,8 @@ class ErrorBoundary extends React.Component {
     // Log for developers (could be sent to a remote logger)
     // eslint-disable-next-line no-console
     console.error('ErrorBoundary caught an error:', error, info);
+    // A part of the app that cannot be loaded is what an old page meets after an update
+    if (/ChunkLoadError|Loading (CSS )?chunk/i.test(`${error && error.name} ${error && error.message}`)) checkForUpdate();
   }
 
   handleReload = () => {

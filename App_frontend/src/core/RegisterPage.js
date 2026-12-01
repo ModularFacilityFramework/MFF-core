@@ -1,9 +1,11 @@
 import React, { useState } from 'react';
 import api from './api/client';
+import { useHoldReload } from './hooks/useHoldReload';
 
 // ─── TOTP Setup Step (shown after successful registration) ────────────────────
 
 function MfaSetupStep({ mfaSetupToken, onComplete }) {
+    useHoldReload(true, 'two-step sign-in is being set up');
     const [step, setStep] = useState('intro'); // 'intro' | 'qr' | 'confirm' | 'recovery'
     const [qr, setQr] = useState('');
     const [secret, setSecret] = useState('');
@@ -197,6 +199,8 @@ function RegisterPage({ onCancel }) {
     const [error, setError] = useState('');
     const [step, setStep] = useState('form'); // 'form' | 'mfa' | 'done'
     const [mfaSetupToken, setMfaSetupToken] = useState('');
+    // nobody is signed in, so nothing typed here is kept: a reload after an update must not empty the form
+    useHoldReload(step === 'form' && Object.values(formData).some(Boolean), 'this registration form is not sent yet');
 
 
     // Handle input changes

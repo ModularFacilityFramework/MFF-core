@@ -19,6 +19,7 @@ const { createModuleIdentifyService } = require('./services/moduleIdentify');
 const { createServiceTokenService, ensureServiceTokenSchema } = require('./services/serviceTokens');
 const { createNucleoService, ensureNucleoSchema } = require('./services/nucleoService');
 const { createServerFolders } = require('./services/serverFoldersService');
+const { createAppVersionService } = require('./services/appVersionService');
 const { trustedOrigins, crossSiteRefusal } = require('./services/crossSite');
 const { readAppsSettings, appsCrossSiteRefusal, createAppsListener } = require('./services/appsOrigin');
 const { authenticateToken, authenticateTokenFromHeaderOrQuery, authenticateTokenOptional, checkRole, loadUserFromToken, loadUserById, loadActiveUserById } = require('./middleware/auth');
@@ -374,6 +375,19 @@ app.get(`${config.apiBasePath}/modules`, authenticateTokenOptional, async (req, 
 // Health check endpoint
 app.get(`${config.apiBasePath}/health`, (req, res) => {
     res.json({ status: 'ok', timestamp: new Date() });
+});
+
+// Which version of the web app is being served, so that pages left open reload themselves after an update
+// (services/appVersionService.js). No sign-in.
+const appVersion = createAppVersionService({
+    buildDir: path.join(__dirname, '../../../App_frontend/build'),
+    revision: gitCommitCount,
+    modules: getModules,
+    job: () => require('./services/moduleFinalizeJob').getFinalizeJob().get()
+});
+app.get(`${config.apiBasePath}/app-version`, (req, res) => {
+    res.set('Cache-Control', 'no-store');
+    res.json(appVersion.get());
 });
 
 // Public configuration endpoint (no auth required)

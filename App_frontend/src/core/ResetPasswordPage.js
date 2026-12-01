@@ -1,5 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import api from './api/client';
+import { useHoldReload } from './hooks/useHoldReload';
 
 function ResetPasswordPage({ token, onComplete }) {
     const [password, setPassword] = useState('');
@@ -9,6 +10,7 @@ function ResetPasswordPage({ token, onComplete }) {
     const [loading, setLoading] = useState(false);
     const [tokenValid, setTokenValid] = useState(false);
     const [tokenChecked, setTokenChecked] = useState(false);
+    useHoldReload(!success && !!(password || confirmPassword), 'the new password is not saved yet');
 
     // Verify token validity on page load
     useEffect(() => {

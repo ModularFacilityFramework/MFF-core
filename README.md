@@ -66,6 +66,11 @@ Alias /MFF-cloud /home/you/MFF-core/App_frontend/build
     AllowOverride None
     Require all granted
     FallbackResource /MFF-cloud/index.html     # same prefix as the Alias, not /index.html
+    <Files "index.html">
+        <IfModule mod_headers.c>
+            Header set Cache-Control "no-cache"
+        </IfModule>
+    </Files>
 </Directory>
 ```
 
@@ -328,6 +333,11 @@ Alias / /path/to/mff-core/App_frontend/build/
     # the same prefix as Alias, or reloading any in-app route (e.g. /dashboard)
     # serves Apache's own root index.html instead of the app's.
     FallbackResource /index.html
+    <Files "index.html">
+        <IfModule mod_headers.c>
+            Header set Cache-Control "no-cache"
+        </IfModule>
+    </Files>
 </Directory>
 ```
 
@@ -344,6 +354,11 @@ Alias /MFF-cloud /path/to/mff-core/App_frontend/build
     AllowOverride None
     Require all granted
     FallbackResource /MFF-cloud/index.html
+    <Files "index.html">
+        <IfModule mod_headers.c>
+            Header set Cache-Control "no-cache"
+        </IfModule>
+    </Files>
 </Directory>
 ```
 
@@ -353,6 +368,10 @@ In `.env`: `PUBLIC_URL_PATH=/MFF-cloud`, `FRONTEND_URL=https://lab.example.org/M
 sudo apache2ctl configtest
 sudo systemctl reload apache2
 ```
+
+**`index.html` is sent with `Cache-Control: no-cache`** (the `<Files "index.html">` lines above; `mod_headers`, which `a2enmod headers` enables), so that a visit or reload after an update always gets the new build. A deployment set up before these lines existed adds them inside its `<Directory .../App_frontend/build>` block, then runs `sudo apache2ctl configtest && sudo systemctl reload apache2`. With nginx, give `index.html` the same header (`add_header Cache-Control "no-cache";` in the location that serves it).
+
+**Open pages reload themselves after an update.** After a core update, a module Install/Update/Remove or Update all, every open page notices the new version within about a minute (at once when it is looked at again) and reloads. It first waits for anything still being sent, for typing to stop, and for forms that cannot be kept, showing a notice with "Reload now". Pages opened before core v0.1.266 do not have this yet: reload them once by hand after that update.
 
 ### Optional: a second address for proxied applications (apps origin)
 

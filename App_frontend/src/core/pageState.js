@@ -68,6 +68,9 @@ export async function flushPageState() {
   await Promise.all(Array.from(pending.keys()).map(flushKey));
 }
 
+/** Is anything still not saved on the server? (asked before the page reloads itself after an update) */
+export const hasPendingPageState = () => pending.size > 0;
+
 // The page is being left or hidden: send what is waiting even though the debounce has not fired.
 function flushOnLeave() {
   if (userId == null || pending.size === 0) return;

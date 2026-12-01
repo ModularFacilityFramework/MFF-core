@@ -3,10 +3,12 @@ import { useNavigate, useLocation } from 'react-router-dom';
 import { useAuth } from './context/AuthContext';
 import api, { buildPublicAssetUrl } from './api/client';
 import { getConfig } from './config/appConfig';
+import { useHoldReload } from './hooks/useHoldReload';
 
 // ─── MFA Challenge Screen ─────────────────────────────────────────────────────
 
 function MfaChallenge({ mfaSessionToken, onSuccess }) {
+    useHoldReload(true, 'you are signing in');
     const [method, setMethod] = useState('totp'); // 'totp' | 'recovery' | 'email'
     const [code, setCode] = useState('');
     const [error, setError] = useState('');

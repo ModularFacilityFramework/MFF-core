@@ -22,12 +22,18 @@
 //    by Nucleo's own submit key. Two scans of one folder at once must never happen;
 //  - nothing here throws to a module: every result is { ok: true, ... } or { ok: false, reason, error }.
 //
+// The AI training-data store (0.16.0, coreApi.nucleo.training) is read and reviewed only, over the calls listed in
+// nucleoTrainingRules.js, by a module whose manifest "nucleoTraining" says so. Nobody's Unix account is involved, so
+// these calls carry X-Nucleo-Actor (the MFF person acting, which core alone fills in) and no On-Behalf-Of. Nucleo's
+// clients file gives core's token its "training" rights. Core keeps nothing of what it reads.
+//
 // A submit whose answer was lost (timeout, restart) may or may not have created the job. Its row stays 'submitting'
 // and the job is looked up in Nucleo by its key: found = taken over; still not there once the request cannot be on its
 // way any more = recorded as failed. The same user may submit that key again at any time, because Nucleo answers with
 // that user's unfinished job of the key instead of starting a second one. Nucleo cannot do that across users: another
 // user gets the unconfirmed job until it is certain that it never arrived.
 const crypto = require('crypto');
+const { readTrainingCall, readBody, IMAGE_SHA, IMAGE_SIZES, IMAGE_TYPES } = require('./nucleoTrainingRules');
 
 const NAME = /^[A-Za-z0-9_][A-Za-z0-9_.-]{0,63}$/;
 const FINAL = new Set(['succeeded', 'failed', 'cancelled']);
@@ -45,6 +51,11 @@ const MAX_NUCLEO_KEY = 200;     // what Nucleo takes
 const MAX_TITLE = 200;
 const MAX_ERROR = 1000;
 const MAX_IDS = 500;
+const MAX_TRAINING_BODY_BYTES = 4 * 1024 * 1024;
+const MAX_TRAINING_ANSWER_BYTES = 32 * 1024 * 1024;
+const MAX_TRAINING_IMAGE_BYTES = 64 * 1024 * 1024;      // Nucleo's own limit for a stored image
+const TRAINING_TIMEOUT_MS = 60000;
+const MAX_ACTOR = 128;
 // A username that can be sent as it is. It names the account a job runs as, so it is never cut, trimmed or re-written.
 const ACCOUNT_NAME = /^[\x21-\x7e]{1,128}$/;
 const TIMEOUT_MS = 20000;
@@ -205,9 +216,8 @@ const jsonObjectText = (value, name, maxBytes) => {
     return text;
 };
 
-// An answer's text, read no further than maxBytes when one is given.
-async function bodyText(response, maxBytes) {
-    if (!maxBytes) return response.text();
+// An answer's bytes, read no further than maxBytes.
+async function bodyBytes(response, maxBytes) {
     const chunks = [];
     let size = 0;
     for await (const chunk of response.body || []) {
@@ -215,8 +225,10 @@ async function bodyText(response, maxBytes) {
         if (size > maxBytes) throw new NucleoError('error', 'The answer from Nucleo is too large', { sent: true });
         chunks.push(chunk);
     }
-    return Buffer.concat(chunks).toString('utf8');
+    return Buffer.concat(chunks);
 }
+// An answer's text, read no further than maxBytes when one is given.
+const bodyText = async (response, maxBytes) => (maxBytes ? (await bodyBytes(response, maxBytes)).toString('utf8') : response.text());
 
 function createNucleoService({
     run, env = process.env, fetchImpl = (...a) => fetch(...a), logger = console, timeoutMs = TIMEOUT_MS,
@@ -224,6 +236,7 @@ function createNucleoService({
 }) {
     const declared = new Map();   // moduleId -> [{ app, task }]
     const declaredQuick = new Map();   // moduleId -> [{ app, request }]
+    const declaredTraining = new Map();   // moduleId -> { read, review }
     const sending = new Set();    // job ids whose submit request is out right now
 
     const config = () => {
@@ -233,10 +246,12 @@ function createNucleoService({
     };
 
     // One request to Nucleo. The token is only ever put in the header: never in a message or a log line, and a
-    // redirect is refused so that it cannot be sent anywhere else.
-    async function call(cfg, onBehalfOf, method, path, body, { timeout = timeoutMs, maxBytes = 0 } = {}) {
+    // redirect is refused so that it cannot be sent anywhere else. onBehalfOf null with an actor: a training-store call.
+    // binary: a good answer is { bytes, type } instead of JSON. withStatus: { status, data }.
+    async function call(cfg, onBehalfOf, method, path, body, { timeout = timeoutMs, maxBytes = 0, actor = null, binary = false, withStatus = false } = {}) {
         let response;
         let text;
+        let bytes = null;
         try {
             response = await fetchImpl(`${cfg.url}/api/v1${path}`, {
                 method,
@@ -244,13 +259,15 @@ function createNucleoService({
                 signal: AbortSignal.timeout(timeout),
                 headers: {
                     Authorization: `Bearer ${cfg.token}`,
-                    'X-Nucleo-On-Behalf-Of': onBehalfOf,
+                    ...(onBehalfOf === null ? {} : { 'X-Nucleo-On-Behalf-Of': onBehalfOf }),
+                    ...(actor === null ? {} : { 'X-Nucleo-Actor': actor }),
                     'X-Nucleo-Client': 'web',
                     ...(body === undefined ? {} : { 'Content-Type': 'application/json' })
                 },
                 ...(body === undefined ? {} : { body: JSON.stringify(body) })
             });
-            text = await bodyText(response, maxBytes);
+            if (binary && response.ok) bytes = await bodyBytes(response, maxBytes);
+            else text = await bodyText(response, maxBytes);
         } catch (err) {
             if (err instanceof NucleoError) throw err;
             const code = (err && err.cause && err.cause.code) || '';
@@ -258,16 +275,17 @@ function createNucleoService({
             const what = err && err.name === 'TimeoutError' ? 'no answer in time' : (code || 'connection failed');
             throw new NucleoError('unreachable', `Nucleo cannot be reached (${what})`, { sent: !neverSent });
         }
+        if (bytes !== null) return { bytes, type: String(response.headers.get('content-type') || '').split(';')[0].trim().toLowerCase() };
         const data = parseJson(text, null);
         if (response.ok) {
             if (!data || typeof data !== 'object') throw new NucleoError('error', 'Nucleo gave an answer that cannot be read', { status: response.status, sent: true });
-            return data;
+            return withStatus ? { status: response.status, data } : data;
         }
         const problem = (data && data.error) || {};
         const details = problem.details && Array.isArray(problem.details.errors)
             ? `: ${problem.details.errors.map((e) => `${e.param}: ${e.message}`).join('; ')}` : '';
         const said = `${String(problem.message || `HTTP ${response.status}`).split(cfg.token).join('[token]')}${details}`;
-        const message = (response.status === 401
+        const message = (response.status === 401 && onBehalfOf !== null
             ? `Nucleo refused the request made as "${onBehalfOf}": that account is not in the "users" list of Nucleo's clients file, or core's token is not accepted (Nucleo: ${said})`
             : `Nucleo: ${said}`).slice(0, MAX_ERROR);
         let reason = 'error';
@@ -294,6 +312,21 @@ function createNucleoService({
             throw new NucleoError('refused', 'This MFF username cannot be a Unix account name, so Nucleo cannot run anything under it');
         }
         return user.username;
+    }
+
+    // The person named in X-Nucleo-Actor: the MFF username as stored. Nucleo records it and gives it no rights, so,
+    // unlike a job's, it need not be a Unix account name; one that is not plain text is sent percent-encoded.
+    async function actorName(userId) {
+        const user = (await run('SELECT username, status, account_type FROM setup_users WHERE id = ?', [userId]))[0];
+        if (!user) throw invalid('requestedBy is not a user');
+        if (user.status !== 'active' || user.account_type !== 'standard') {
+            throw new NucleoError('refused', 'Nucleo can only be asked for an active MFF account that can sign in');
+        }
+        const name = String(user.username);
+        if (!name || [...name].length > MAX_ACTOR || /\p{Cc}/u.test(name)) {
+            throw new NucleoError('refused', 'This MFF username cannot be sent to Nucleo as the person acting');
+        }
+        return /^[\x21-\x24\x26-\x7e]+$/.test(name) ? name : encodeURIComponent(name);
     }
 
     // ── rows ───────────────────────────────────────────────────────────────
@@ -631,6 +664,71 @@ function createNucleoService({
         return { ok: true, result };
     }
 
+    // ── the training-data store ────────────────────────────────────────────
+    const mayTrain = (moduleId, right) => {
+        if (!(declaredTraining.get(moduleId) || {})[right]) {
+            throw new NucleoError('refused', `Module '${moduleId}' does not have "${right}": true in its manifest "nucleoTraining"`);
+        }
+    };
+    const trainingUser = (requestedBy) => {
+        const userId = userIdOf(requestedBy);
+        if (userId === null) throw invalid('requestedBy is required: Nucleo is told who is acting');
+        return userId;
+    };
+    // Core's token without the right says 403; the clients file is where that is put right.
+    const trainingCall = async (cfg, method, path, body, options) => {
+        try {
+            return await call(cfg, null, method, `/training${path}`, body, { timeout: TRAINING_TIMEOUT_MS, ...options });
+        } catch (err) {
+            if (err instanceof NucleoError && err.status === 403) {
+                err.message = `Nucleo refused this: check the "training" entry of core's client in Nucleo's clients file (${err.message})`.slice(0, MAX_ERROR);
+            }
+            throw err;
+        }
+    };
+
+    async function trainingRequest(moduleId, options) {
+        const { method, path, query = null, body = null, requestedBy = null } = options || {};
+        const wanted = readTrainingCall(method, path, query);
+        if (wanted.problem) throw invalid(wanted.problem);
+        const reviews = !!wanted.route.review;
+        mayTrain(moduleId, 'read');
+        if (reviews) mayTrain(moduleId, 'review');
+        let sent;
+        if (wanted.route.body) {
+            sent = JSON.parse(jsonObjectText(body, 'body', MAX_TRAINING_BODY_BYTES));
+            const problem = readBody(wanted.route, sent);
+            if (problem) throw invalid(problem);
+        } else if (body !== null && body !== undefined) {
+            throw invalid(`${method} takes no body here`);
+        }
+        const userId = trainingUser(requestedBy);
+        // (core's sign-in already refuses a change made while viewing as someone else; a review must never carry their name)
+        if (reviews && typeof requestedBy === 'object' && requestedBy.viewAs) {
+            throw new NucleoError('refused', 'Read-only while viewing as another user or role. Reset the view to make changes.');
+        }
+        const cfg = config();
+        const actor = await actorName(userId);
+        const answered = await trainingCall(cfg, method, wanted.pathAndQuery, sent,
+            { actor, maxBytes: MAX_TRAINING_ANSWER_BYTES, withStatus: true });
+        if (reviews) logger.info({ module: moduleId, userId, method, path, status: answered.status }, 'Nucleo training: a review was sent');
+        return { ok: true, status: answered.status, data: answered.data };
+    }
+
+    async function trainingImage(moduleId, sha256, options) {
+        const { max = null, requestedBy = null } = options || {};
+        if (typeof sha256 !== 'string' || !IMAGE_SHA.test(sha256)) throw invalid('an image is named by its SHA-256: 64 lowercase hex characters');
+        if (max !== null && !IMAGE_SIZES.some((s) => String(s) === String(max))) throw invalid(`max must be one of ${IMAGE_SIZES.join(', ')}`);
+        mayTrain(moduleId, 'read');
+        const userId = trainingUser(requestedBy);
+        const cfg = config();
+        const actor = await actorName(userId);
+        const image = await trainingCall(cfg, 'GET', `/images/${sha256}${max === null ? '' : `?max=${max}`}`, undefined,
+            { actor, binary: true, maxBytes: MAX_TRAINING_IMAGE_BYTES });
+        if (!IMAGE_TYPES.includes(image.type) || !image.bytes.length) throw new NucleoError('error', 'Nucleo did not answer with an image');
+        return { ok: true, type: image.type, bytes: image.bytes };
+    }
+
     // Every call resolves: a module never has to catch.
     const guard = (fn) => async (...args) => {
         try {
@@ -641,14 +739,25 @@ function createNucleoService({
             return { ok: false, reason: 'error', error: 'Core could not do this just now' };
         }
     };
+    // The training store's own error code ("revision_conflict", "training_off") and HTTP status are passed on.
+    const withCode = (fn) => async (...args) => {
+        try {
+            return await fn(...args);
+        } catch (err) {
+            if (err instanceof NucleoError) return failure(err, { ...(err.status ? { status: err.status } : {}), ...(err.code ? { code: err.code } : {}) });
+            throw err;
+        }
+    };
+    const training = { request: guard(withCode(trainingRequest)), image: guard(withCode(trainingImage)) };
     const calls = { submit: guard(submit), status: guard(status), latest: guard(latest), list: guard(list), cancel: guard(cancel), quick: guard(quick) };
 
     return {
-        declare: (moduleId, tasks, quickRequests = []) => {
+        declare: (moduleId, tasks, quickRequests = [], trainingRights = {}) => {
             declared.set(moduleId, tasks);
             declaredQuick.set(moduleId, quickRequests);
+            declaredTraining.set(moduleId, trainingRights);
         },
-        unregisterModule: (moduleId) => { declared.delete(moduleId); declaredQuick.delete(moduleId); },
+        unregisterModule: (moduleId) => { declared.delete(moduleId); declaredQuick.delete(moduleId); declaredTraining.delete(moduleId); },
         // coreApi.nucleo of one module: every call is bound to its id.
         forModule: (moduleId) => Object.freeze({
             configured: () => !readConfig(env).problem,
@@ -657,7 +766,11 @@ function createNucleoService({
             latest: (keys) => calls.latest(moduleId, keys),
             list: (filter) => calls.list(moduleId, filter),
             cancel: (jobId, options) => calls.cancel(moduleId, jobId, options),
-            quick: (options) => calls.quick(moduleId, options)
+            quick: (options) => calls.quick(moduleId, options),
+            training: Object.freeze({
+                request: (options) => training.request(moduleId, options),
+                image: (sha256, options) => training.image(moduleId, sha256, options)
+            })
         })
     };
 }

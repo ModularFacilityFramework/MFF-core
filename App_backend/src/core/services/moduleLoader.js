@@ -187,7 +187,8 @@ function loadModules(app, coreApi, { dir } = {}) {
           registerProjectsProvider: (provider) => _projects.register(manifest.id, provider)
         } : {}),
         // Tell people something happened (e-mail + core_notifications), recorded as coming from this module.
-        ...(_notify ? { notify: (userIdOrIds, message) => _notify.notify(manifest.id, userIdOrIds, message || {}) } : {}),
+        // notifyCc: true says notify() takes `cc` (one e-mail for everyone); an older core would ignore it and send separate mails.
+        ...(_notify ? { notify: (userIdOrIds, message) => _notify.notify(manifest.id, userIdOrIds, message || {}), notifyCc: true } : {}),
         // May this user use one of THIS module's declared pages? The non-middleware form of requirePage.
         ...(_pages ? {
           hasPage: (userOrId, pageKey) => _pages.hasPage(manifest.id, userOrId, pageKey),

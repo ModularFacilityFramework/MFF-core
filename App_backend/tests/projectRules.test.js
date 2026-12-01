@@ -323,6 +323,66 @@ describe('coreApi.notify', () => {
         expect(mail.html).not.toMatch(/<script>|<b>A/);
     });
 
+    describe('with cc: one e-mail everyone sees', () => {
+        const people = [
+            { id: 1, email: 'a@x.org', first_name: 'A' }, { id: 2, email: 'B@x.org', first_name: 'B' },
+            { id: 3, email: 'boss@x.org', first_name: 'Boss' }, { id: 4, email: '' }, { id: 5, email: 'not an address' },
+            { id: 6, email: 'b@x.org', first_name: 'Same address as 2' }
+        ];
+
+        test('To for the first list, Cc for the second, one message, a row for each person', async () => {
+            const { service, inserted, sendEmail } = make(people, jest.fn().mockResolvedValue({ accepted: ['a@x.org', 'B@x.org', 'boss@x.org'], rejected: [] }));
+            const done = await service.notify('cryoem', [1, 2], { title: 'Export done', message: 'Line 1\nLine 2', link: '/cryoem', cc: [3, 2, 1] });
+            expect(done).toEqual({ ok: true, notified: 3, emailed: 3, error: null });
+            expect(sendEmail).toHaveBeenCalledTimes(1);
+            const mail = sendEmail.mock.calls[0][0];
+            expect(mail.to).toEqual(['a@x.org', 'B@x.org']);
+            expect(mail.cc).toEqual(['boss@x.org']);          // a person in both lists is in To only
+            expect(mail.subject).toBe('Export done');
+            expect(mail.html).toMatch(/^<p>Hello,<\/p>/);
+            expect(mail.html).not.toMatch(/Hello A|Hello B/);
+            expect(mail.html).toMatch(/Line 1<br>Line 2/);
+            expect(inserted.map((p) => p[0])).toEqual([1, 2, 3]);
+        });
+
+        test('emailed counts what the mail server accepted; an empty cc still means one message', async () => {
+            const { service, sendEmail } = make(people, jest.fn().mockResolvedValue({ accepted: ['a@x.org'], rejected: ['B@x.org'] }));
+            expect(await service.notify('cryoem', [1, 2], { title: 'x', cc: [] })).toEqual({ ok: true, notified: 2, emailed: 1, error: null });
+            expect(sendEmail).toHaveBeenCalledTimes(1);
+            expect(sendEmail.mock.calls[0][0]).not.toHaveProperty('cc');
+        });
+
+        test('a mailer that gives no answer is counted by recipients; a duplicate or bad address is left out', async () => {
+            const { service, sendEmail } = make(people);
+            expect(await service.notify('cryoem', [2, 4, 5], { title: 'x', cc: [6, 3] })).toMatchObject({ notified: 5, emailed: 2 });
+            expect(sendEmail.mock.calls[0][0]).toMatchObject({ to: ['B@x.org'], cc: ['boss@x.org'] });
+        });
+
+        test('nobody to address in To: the Cc people are addressed instead; nobody at all sends nothing', async () => {
+            const { service, sendEmail } = make(people);
+            expect(await service.notify('cryoem', [4], { title: 'x', cc: [3] })).toMatchObject({ ok: true, notified: 2, emailed: 1 });
+            expect(sendEmail.mock.calls[0][0]).toMatchObject({ to: ['boss@x.org'] });
+            expect(sendEmail.mock.calls[0][0]).not.toHaveProperty('cc');
+            expect(await service.notify('cryoem', [4], { title: 'x', cc: [5] })).toMatchObject({ ok: true, notified: 2, emailed: 0 });
+            expect(sendEmail).toHaveBeenCalledTimes(1);
+        });
+
+        test('a failing mailer is not an error; the limit counts both lists; inactive people are not asked for', async () => {
+            const { service, run } = make(people, jest.fn().mockRejectedValue(new Error('no smtp')));
+            expect(await service.notify('cryoem', 1, { title: 'x', cc: 3 })).toEqual({ ok: true, notified: 2, emailed: 0, error: null });
+            const many = Array.from({ length: 101 }, (_, i) => i + 1);
+            expect(await service.notify('cryoem', many, { title: 'x', cc: Array.from({ length: 100 }, (_, i) => i + 500) })).toMatchObject({ ok: false, notified: 0 });
+            expect(run.mock.calls[0][0]).toMatch(/status = 'active' AND account_type = 'standard'/);
+            expect(await service.notify('cryoem', [], { title: 'x', cc: [3] })).toMatchObject({ ok: false });
+        });
+
+        test('without cc nothing changes: one message for each person', async () => {
+            const { service, sendEmail } = make(people);
+            await service.notify('cryoem', [1, 2], { title: 'x' });
+            expect(sendEmail.mock.calls.map((c) => c[0].to)).toEqual(['a@x.org', 'B@x.org']);
+        });
+    });
+
     test('never throws: bad input, an outside link, a failing mailer or database', async () => {
         const { service } = make([{ id: 1, email: 'a@x.org' }], jest.fn().mockRejectedValue(new Error('no smtp')));
         expect(await service.notify('science', [], { title: 'x' })).toMatchObject({ ok: false });

@@ -23,28 +23,31 @@ const MAIL_ADMIN_EMAIL = process.env.MAIL_ADMIN_EMAIL;
 /**
  * Send email using SMTP
  * @param {Object} options - Email options
- * @param {string} options.to - Recipient email
+ * @param {string|string[]} options.to - Recipient email, or several (all see each other)
+ * @param {string|string[]} [options.cc] - Copy recipients, shown to everyone
  * @param {string} options.subject - Email subject
  * @param {string} options.html - Email HTML content
  * @param {string} [options.from] - Sender email (defaults to system email)
  * @returns {Promise} - Nodemailer send result
  */
 const sendEmail = async (options) => {
-    const { to, subject, html, from = process.env.FROM_EMAIL } = options;
+    const { to, cc, subject, html, from = process.env.FROM_EMAIL } = options;
+    const shown = cc && cc.length ? `${to} (cc ${cc})` : `${to}`;
 
-    console.log(`Sending email to: ${to}, subject: ${subject}`);
+    console.log(`Sending email to: ${shown}, subject: ${subject}`);
 
     try {
         const result = await transporter.sendMail({
             from,
             to,
+            ...(cc && cc.length ? { cc } : {}),
             subject,
             html
         });
-        console.log(`Email sent successfully to ${to}`);
+        console.log(`Email sent successfully to ${shown}`);
         return result;
     } catch (error) {
-        console.error(`Failed to send email to ${to}:`, error.message);
+        console.error(`Failed to send email to ${shown}:`, error.message);
         throw error;
     }
 };

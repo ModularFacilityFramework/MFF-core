@@ -6,6 +6,14 @@ The format is based on Keep a Changelog, and this project adheres to Semantic Ve
 
 ## [Unreleased]
 ### Added
+- **coreApi addition (backend): `coreApi.notify` takes `cc`, to send ONE e-mail that everyone sees** (core v0.1.267; asked for by `cryoem`, ordered by the user through `master`).
+  - Call: `await coreApi.notify(toUserIdOrIds, { title, message, link, cc: userIdOrIds })`. Feature test: `coreApi.notifyCc === true`. An older core ignores `cc` and sends a separate e-mail to each person in the first list, so a module must test before it relies on it.
+  - With `cc` (any value; `[]` too), core sends one message: the first list in To, the `cc` list in Cc, so every recipient sees all the addresses. Someone in both lists is in To only. Without `cc`, nothing changes: one e-mail for each person, "Hello <first name>,".
+  - The text is the same for everyone and starts with "Hello,". The module never sees an address: core takes them from the user ids, as before, and only for active accounts that can sign in. Two accounts with the same address (any letter case) get it once; an address that is empty or not an address is left out.
+  - If nobody in the To list has an address, the Cc people are addressed in To instead; if nobody has one, nothing is sent.
+  - Every person in either list still gets a `core_notifications` row. The answer stays `{ ok, notified, emailed, error }`: `notified` counts the people stored (To and Cc), `emailed` counts the addresses the mail server accepted (0 when the message failed; a failure is not an `ok: false`). At most 200 people in both lists together. Title and message limits as before.
+  - Core's own mailer, `sendEmail`, takes `to` and `cc` as a string or a list.
+  - Tested with a stand-in mailer (`projectRules.test.js`).
 - **Open pages reload themselves after an update** (core v0.1.266; asked for by the user through `master`, after a tab still running an older CryoEM build called a route that no longer existed). Covers a core update, a module Install, Update or Remove, and Update all.
   - New `GET <api>/app-version` (no sign-in, `no-store`): `{ version, assets, updating }`. `version` changes with a new frontend build, a core commit or an installed module's version; a plain restart leaves it alone. `version` and `assets` are `null` while there is no complete build.
   - An open page asks every minute, when it is looked at again, when the network comes back, and when a request through core's API client answers 404, 405 or 410 or a chunk fails to load. It reloads after it has seen the same new version twice at least 10 s apart, not while a module job is running, and only when the web server gives the new `index.html`.

@@ -360,7 +360,7 @@ Some modules show another program's own web interface through a proxy. Such page
 
 1. In `App_backend/.env` set both lines (the example values suit `https://lab.example.org`):
    - `APPS_ORIGIN=https://lab.example.org:8443`: the public address. Use the same host name with another port (or a sibling host name); a different domain does not work. It must be HTTPS if MFF is HTTPS, and each MFF deployment on a host needs its own.
-   - `APPS_BACKEND_PORT=5001`: a free port, different from `BACKEND_PORT`. The backend listens on it on `127.0.0.1` only.
+   - `APPS_BACKEND_PORT=5001`: a free port, different from `BACKEND_PORT`. Check that it is free first (`ss -ltn`): if it is taken, the backend does not start. The backend listens on it on `127.0.0.1` only.
 
    `FRONTEND_URL` / `CORS_ORIGINS` must name every address people open MFF at: only those pages may show the second address in a frame.
 2. Add a virtual host for the new port. It forwards the API path **to the second port** and serves nothing else. Do not set `Content-Security-Policy` or `X-Frame-Options` here (nor in a server-wide `Header set`): core sends its own.
@@ -372,11 +372,19 @@ Listen 8443
     SSLEngine on
     SSLCertificateFile    /etc/letsencrypt/live/lab.example.org/fullchain.pem
     SSLCertificateKeyFile /etc/letsencrypt/live/lab.example.org/privkey.pem
-    # API_BASE_PATH on both sides, APPS_BACKEND_PORT (not BACKEND_PORT)
-    ProxyPass        /api http://127.0.0.1:5001/api upgrade=websocket
-    ProxyPassReverse /api http://127.0.0.1:5001/api
+    RequestHeader set X-Forwarded-Proto "https"
+    # nothing but the API path is served on this port (put your API_BASE_PATH in place of "api")
+    RedirectMatch 404 "^/(?!api(/|$))"
+    # API_BASE_PATH on both sides, APPS_BACKEND_PORT (not BACKEND_PORT). Keep this inside <Location>:
+    # a plain ProxyPass here loses to a server-wide ProxyPass for the same path.
+    <Location "/api">
+        ProxyPass        http://127.0.0.1:5001/api upgrade=websocket
+        ProxyPassReverse http://127.0.0.1:5001/api
+    </Location>
 </VirtualHost>
 ```
+
+   Enable `ssl`, `headers`, `proxy` and `proxy_http` (`sudo a2enmod ...`).
 
 3. In **MFF's own** virtual host, add this line inside the `<Directory .../App_frontend/build>` block, so that no other page, a proxied application included, can show MFF inside a frame (`sudo a2enmod headers` first):
 
@@ -390,7 +398,7 @@ Listen 8443
 curl -sI https://lab.example.org:8443/api/health   # 404, with Content-Security-Policy: frame-ancestors ...; no X-Frame-Options
 ```
 
-A `200` there means the new virtual host points at `BACKEND_PORT` instead of `APPS_BACKEND_PORT`. The installer (`scripts/install.sh`) does not write these rules; it keeps the two `.env` lines when run again.
+A `200` there means the second address reaches `BACKEND_PORT` instead of `APPS_BACKEND_PORT` (a wrong port, or a server-wide `ProxyPass` winning over this virtual host): fix that before using it. The installer (`scripts/install.sh`) does not write these rules; it keeps the two `.env` lines when run again.
 
 **The second address does not keep modules apart.** Every module's flagged paths share this one origin. While a user is signed in to one application there, a script on another page of the same address (another module's, or a report a job wrote) can call that application's paths with the user's cookie, open its WebSockets, read its pages in a frame and read its browser storage. `HttpOnly` and a cookie `Path` do not prevent this. Put a module with a flagged path on this address only if you trust every other page served there with that module's session. A module should send pages it does not trust with `Content-Security-Policy: sandbox` without `allow-same-origin`. The header does not cover HTML that a page puts into itself or into a frame it builds (an `iframe` `srcdoc` or a `blob:` URL takes the page's origin): such a frame needs its own `sandbox` attribute without `allow-same-origin`, and untrusted HTML must never be inserted into the page itself.
 

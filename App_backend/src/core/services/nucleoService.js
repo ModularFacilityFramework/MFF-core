@@ -51,8 +51,9 @@ const MAX_NUCLEO_KEY = 200;     // what Nucleo takes
 const MAX_TITLE = 200;
 const MAX_ERROR = 1000;
 const MAX_IDS = 500;
-const MAX_TRAINING_BODY_BYTES = 4 * 1024 * 1024;
-const MAX_TRAINING_ANSWER_BYTES = 32 * 1024 * 1024;
+const MAX_TRAINING_BODY_BYTES = 64 * 1024 * 1024;       // what Nucleo takes on /training (0.17.0)
+// An edit is answered with the whole record, so this is above the body: a record's frames can add up to 80 MiB.
+const MAX_TRAINING_ANSWER_BYTES = 96 * 1024 * 1024;
 const MAX_TRAINING_IMAGE_BYTES = 64 * 1024 * 1024;      // Nucleo's own limit for a stored image
 const TRAINING_TIMEOUT_MS = 60000;
 const MAX_ACTOR = 128;
@@ -212,7 +213,7 @@ const jsonObjectText = (value, name, maxBytes) => {
     // (a number a module read from its own database may be a BigInt)
     try { text = JSON.stringify(value, (k, v) => (typeof v === 'bigint' ? Number(v) : v)); } catch (_) { throw invalid(`${name} cannot be written as JSON`); }
     if (!text || !text.startsWith('{')) throw invalid(`${name} must be an object`);
-    if (Buffer.byteLength(text) > maxBytes) throw invalid(`${name} are too large`);
+    if (Buffer.byteLength(text) > maxBytes) throw invalid(`${name} ${name === 'body' ? 'is' : 'are'} too large`);
     return text;
 };
 
@@ -222,7 +223,7 @@ async function bodyBytes(response, maxBytes) {
     let size = 0;
     for await (const chunk of response.body || []) {
         size += chunk.length;
-        if (size > maxBytes) throw new NucleoError('error', 'The answer from Nucleo is too large', { sent: true });
+        if (size > maxBytes) throw new NucleoError('error', 'The answer from Nucleo is too large', { status: response.status, sent: true });
         chunks.push(chunk);
     }
     return Buffer.concat(chunks);
@@ -232,7 +233,7 @@ const bodyText = async (response, maxBytes) => (maxBytes ? (await bodyBytes(resp
 
 function createNucleoService({
     run, env = process.env, fetchImpl = (...a) => fetch(...a), logger = console, timeoutMs = TIMEOUT_MS,
-    quickTimeoutMs = QUICK_TIMEOUT_MS
+    quickTimeoutMs = QUICK_TIMEOUT_MS, maxAnswerBytes = MAX_TRAINING_ANSWER_BYTES
 }) {
     const declared = new Map();   // moduleId -> [{ app, task }]
     const declaredQuick = new Map();   // moduleId -> [{ app, request }]
@@ -709,8 +710,18 @@ function createNucleoService({
         }
         const cfg = config();
         const actor = await actorName(userId);
-        const answered = await trainingCall(cfg, method, wanted.pathAndQuery, sent,
-            { actor, maxBytes: MAX_TRAINING_ANSWER_BYTES, withStatus: true });
+        let answered;
+        try {
+            answered = await trainingCall(cfg, method, wanted.pathAndQuery, sent,
+                { actor, maxBytes: maxAnswerBytes, withStatus: true });
+        } catch (err) {
+            // Nucleo had already taken the change: the module must not tell its user that it failed.
+            if (reviews && err instanceof NucleoError && err.status >= 200 && err.status < 300) {
+                logger.warn({ module: moduleId, userId, method, path, status: err.status }, 'Nucleo training: a review was taken, its answer could not be read');
+                err.message = `Nucleo took the change, but its answer could not be read (${err.message}): read the record again`.slice(0, MAX_ERROR);
+            }
+            throw err;
+        }
         if (reviews) logger.info({ module: moduleId, userId, method, path, status: answered.status }, 'Nucleo training: a review was sent');
         return { ok: true, status: answered.status, data: answered.data };
     }

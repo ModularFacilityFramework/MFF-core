@@ -166,7 +166,7 @@ describe('what may be asked', () => {
         }
         // what JSON leaves out is not sent, and cannot get past the check
         expect(await training.request({ method: 'PATCH', path: `/records/${ID}`, body: { toJSON: () => ({ revision: 1, marked_by: 'bob' }) }, requestedBy: 1 })).toMatchObject({ ok: false, reason: 'invalid_params' });
-        expect(await training.request({ method: 'PATCH', path: `/records/${ID}`, body: { revision: 1, data: { blob: 'x'.repeat(4 * 1024 * 1024) } }, requestedBy: 1 })).toMatchObject({ ok: false, reason: 'invalid_params' });
+        expect(await training.request({ method: 'PATCH', path: `/records/${ID}`, body: { revision: 1, data: { blob: 'x'.repeat(64 * 1024 * 1024) } }, requestedBy: 1 })).toEqual({ ok: false, reason: 'invalid_params', error: 'body is too large' });
         expect(seen).toEqual([]);
     });
 });
@@ -215,6 +215,23 @@ describe('what comes back', () => {
         expect(denied.error).not.toContain(TOKEN);
         refusal(401, 'forbidden', 'bad token');
         expect(await ask()).toEqual({ ok: false, reason: 'refused', error: 'Nucleo: bad token', status: 401, code: 'forbidden' });
+    });
+
+    test('an edit Nucleo took but whose answer cannot be read is not told as simply failed', async () => {
+        const s = createNucleoService({ run: async () => [USERS[1]], env: { NUCLEO_URL: url, NUCLEO_TOKEN: TOKEN }, logger, maxAnswerBytes: 100 });
+        s.declare('ai', [], [], { read: true, review: true });
+        const training = s.forModule('ai').training;
+        answer = () => [200, { record: 'x'.repeat(500) }];
+        const edit = await training.request({ method: 'PATCH', path: `/records/${ID}`, body: { revision: 1 }, requestedBy: 1 });
+        expect(edit).toEqual({ ok: false, reason: 'error', status: 200, error: 'Nucleo took the change, but its answer could not be read (The answer from Nucleo is too large): read the record again' });
+        const read = await training.request({ method: 'GET', path: `/records/${ID}`, requestedBy: 1 });
+        expect(read).toEqual({ ok: false, reason: 'error', status: 200, error: 'The answer from Nucleo is too large' });
+    });
+
+    test('an edit of several MiB goes through whole', async () => {
+        const marks = Array.from({ length: 10000 }, (_, i) => ({ image: 0, kind: 'point', x: 0.5, y: 0.5, units: 'fraction', number: i, note: 'n'.repeat(1000) }));
+        expect((await full().request({ method: 'PATCH', path: `/records/${ID}`, body: { revision: 1, marks }, requestedBy: 1 })).ok).toBe(true);
+        expect(seen[0].body.marks).toHaveLength(10000);
     });
 
     test('an image comes as its type and bytes', async () => {

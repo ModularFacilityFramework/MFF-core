@@ -249,6 +249,73 @@ describe('excluded places', () => {
     });
 });
 
+describe('one entry never fails its folder', () => {
+    // fs as the listing sees it, with a made-up mount list and chosen failures; records every entry looked at
+    const faked = ({ mounts = [], mountList, noTypes = false, failing = {} } = {}) => {
+        const looked = [];
+        const lines = mounts.map((at, i) => `${40 + i} 25 0:${50 + i} / ${at.replace(/[ \t\n\\]/g, (c) => `\\${c.charCodeAt(0).toString(8).padStart(3, '0')}`)} rw - nfs4 server:/x rw`);
+        const fake = {
+            readFileSync: (file, ...rest) => {
+                if (file !== '/proc/self/mountinfo') return fs.readFileSync(file, ...rest);
+                if (mountList instanceof Error) throw mountList;
+                return `25 1 8:1 / / rw - ext4 /dev/x rw\n${lines.join('\n')}\n`;
+            },
+            // a file system without types, with an entry that cannot be looked at: Node's own look fails the whole call
+            readdirSync: (p, options) => {
+                if (noTypes && options && options.withFileTypes) throw Object.assign(new Error('EIO'), { code: 'EIO' });
+                return fs.readdirSync(p, options);
+            },
+            lstatSync: (p) => {
+                const name = path.basename(p);
+                looked.push(name);
+                if (failing[name]) throw Object.assign(new Error(failing[name]), { code: failing[name] });
+                return fs.lstatSync(p);
+            }
+        };
+        return { looked, fs: new Proxy(fs, { get: (target, name) => fake[name] || target[name] }) };
+    };
+    let parent;
+    beforeAll(() => {
+        parent = path.join(home, 'local');
+        for (const name of ['R', 'Data3', 'my lab', 'plain', '.hid']) dir(parent, name);
+        fs.writeFileSync(path.join(parent, 'file.txt'), 'x');
+    });
+    afterAll(() => fs.rmSync(parent, { recursive: true, force: true }));
+    const read = (f, exclude = []) => readFolder({ mode: 'list', root: home, path: parent, exclude }, f.fs);
+
+    test('a disk mounted in the folder is listed without being looked at, with or without an exclusion beside it', () => {
+        for (const exclude of [[], [`${parent}/R`]]) {
+            // would fail if it were looked at: a disk that is gone
+            const f = faked({ mounts: [`${parent}/Data3`, `${parent}/my lab`, `${parent}/plain/deeper`, `${parent}/.hid`], failing: { Data3: 'ESTALE', 'my lab': 'EIO' } });
+            const result = read(f, exclude);
+            expect(result.names).toEqual(['Data3', 'my lab', 'plain', ...(exclude.length ? [] : ['R'])]);
+            expect(f.looked.sort()).toEqual(['file.txt', 'plain', ...(exclude.length ? [] : ['R'])].sort());
+        }
+    });
+
+    test('an excluded mount point is neither listed nor looked at', () => {
+        const f = faked({ mounts: [`${parent}/Data3`] });
+        expect(read(f, [`${parent}/Data3`]).names).toEqual(['my lab', 'plain', 'R']);
+        expect(f.looked).not.toContain('Data3');
+    });
+
+    test('where no types are given and one entry cannot be looked at, the others are listed', () => {
+        for (const code of ['EACCES', 'EIO', 'ESTALE', 'ENOENT']) {
+            expect(read(faked({ noTypes: true, failing: { Data3: code } }))).toEqual({ ok: true, names: ['my lab', 'plain', 'R'], truncated: false });
+        }
+    });
+
+    test('without a mount list the folder is still listed', () => {
+        expect(read(faked({ mountList: new Error('no /proc') })).names).toEqual(['Data3', 'my lab', 'plain', 'R']);
+    });
+
+    test('the folder itself being unreadable is still said', () => {
+        const f = faked();
+        const broken = new Proxy(f.fs, { get: (target, name) => (name === 'readdirSync' ? () => { throw Object.assign(new Error('EACCES'), { code: 'EACCES' }); } : target[name]) });
+        expect(readFolder({ mode: 'list', root: home, path: parent }, broken)).toEqual({ ok: false, reason: 'denied' });
+    });
+});
+
 describe('a dead disk', () => {
     let worker;
     let starts;

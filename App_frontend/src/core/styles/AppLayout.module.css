@@ -25,7 +25,7 @@
   display: flex;
   align-items: center;
   gap: 8px;
-  flex: 0 0 auto;
+  flex: 0 1 auto;
   min-width: 0;
 }
 
@@ -57,6 +57,9 @@
   font-weight: 700;
   line-height: 1;
   white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  min-width: 0;
   color: var(--on-chrome);
 }
 
@@ -174,8 +177,9 @@
   border-radius: 4px;
 }
 
-/* Header announcement banner (components/AnnouncementBanner.js): a gold pill in the middle of the header. The text is
-   one line; a long one ends in an ellipsis and the box's title holds the full text. */
+/* Header announcement banner (components/AnnouncementBanner.js): a gold pill in the middle of the header. A text that fits
+   stays still, centred; a text that does not fit scrolls across the pill (the component decides, from the real widths).
+   The pill never shrinks below 200 px: the title on the left gives way first (it ends in an ellipsis). */
 .announcementBanner {
   box-sizing: border-box;
   display: flex;
@@ -184,7 +188,7 @@
   height: 20px;
   max-width: 640px;
   flex: 1 1 auto;
-  min-width: 0;
+  min-width: 200px;
   margin: 0 auto;
   padding: 0 10px;
   border-radius: 10px;
@@ -201,16 +205,47 @@
   flex-shrink: 0;
 }
 
-.announcementText {
+.announcementViewport {
+  position: relative;
   flex: 1 1 auto;
   min-width: 0;
+  height: 20px;
   overflow: hidden;
+  text-align: center;
+}
+
+.announcementText {
+  display: inline-block;
   white-space: nowrap;
-  text-overflow: ellipsis;
   font-size: 12px;
   font-weight: 700;
   line-height: 20px;
-  text-align: center;
+}
+
+/* A text wider than the pill: it enters at the right edge and leaves past the left one (--announcement-start is the pill's
+   inner width, set by the component); hovering the pill holds it still so it can be read. */
+.announcementScrolling {
+  position: absolute;
+  top: 0;
+  left: 0;
+  will-change: transform;
+  animation-name: announcementScroll;
+  animation-timing-function: linear;
+  animation-iteration-count: 1;
+  animation-fill-mode: both;
+}
+
+.announcementBanner:hover .announcementScrolling {
+  animation-play-state: paused;
+}
+
+@keyframes announcementScroll {
+  from { transform: translateX(var(--announcement-start, 400px)); }
+  to { transform: translateX(-100%); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .announcementScrolling { animation-duration: 0.01s !important; }
 }
 
 .announcementCounter {

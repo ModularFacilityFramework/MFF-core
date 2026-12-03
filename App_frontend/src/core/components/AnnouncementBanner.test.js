@@ -1,6 +1,6 @@
 import React from 'react';
 import '@testing-library/jest-dom';
-import { render, screen, act } from '@testing-library/react';
+import { render, screen, act, fireEvent } from '@testing-library/react';
 import AnnouncementBanner from './AnnouncementBanner';
 import { durationSeconds, nextIndex, indexAfterRefresh, MIN_SECONDS, SHOW_SECONDS } from './announcementCycle';
 
@@ -81,10 +81,90 @@ describe('the banner keeps cycling', () => {
         expect(textNode()).toHaveTextContent('Back again');
     });
 
-    test('a long text is one line: the pill\'s title holds the full text (the CSS ends it with an ellipsis)', () => {
+    test('a long text: the pill\'s title holds the full text', () => {
         const long = 'x'.repeat(400);
         render(<AnnouncementBanner announcements={[ann(1, long)]} />);
         expect(screen.getByTestId('announcement-banner')).toHaveAttribute('title', long);
         expect(textNode()).toHaveTextContent(long);
+    });
+});
+
+// jsdom has no layout, so the widths the banner measures are set here: the pill's inner box is 300 px wide, a text is 800 px
+// wide when it is "long" and 100 px when it is short.
+describe('a text that does not fit scrolls across the pill instead of being cut off (v0.1.275 cut it off with "...")', () => {
+    const widths = { viewport: 300 };
+    let clientSpy;
+    let offsetSpy;
+    beforeEach(() => {
+        jest.useFakeTimers();
+        clientSpy = jest.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockImplementation(function () {
+            return this.className && String(this.className).includes('announcementViewport') ? widths.viewport : 0;
+        });
+        offsetSpy = jest.spyOn(HTMLElement.prototype, 'offsetWidth', 'get').mockImplementation(function () {
+            return this.dataset && this.dataset.testid === 'announcement-text' ? (this.textContent.length > 50 ? 800 : 100) : 0;
+        });
+    });
+    afterEach(() => { clientSpy.mockRestore(); offsetSpy.mockRestore(); jest.useRealTimers(); });
+    const LONG = 'The Krios is down for service until the fifth of December; please book the Glacios instead and tell us.';
+
+    test('a long text scrolls: the whole message passes by, at a readable speed', () => {
+        render(<AnnouncementBanner announcements={[ann(1, LONG)]} />);
+        expect(textNode()).toHaveAttribute('data-scrolling', 'true');
+        expect(textNode()).toHaveTextContent(LONG);                      // the full text is in the page, nothing is cut
+        expect(parseFloat(textNode().style.animationDuration)).toBeGreaterThanOrEqual(8);
+        expect(textNode().style.getPropertyValue('--announcement-start')).toBe('300px');
+    });
+
+    test('a short text stays still and has no animation', () => {
+        render(<AnnouncementBanner announcements={[ann(1, 'Short')]} />);
+        expect(textNode()).toHaveAttribute('data-scrolling', 'false');
+        expect(textNode().style.animationDuration).toBe('');
+    });
+
+    test('the next announcement comes when the scroll ends, not before', () => {
+        render(<AnnouncementBanner announcements={[ann(1, LONG), ann(2, 'Short')]} />);
+        act(() => { jest.advanceTimersByTime((SHOW_SECONDS + 1) * 1000); });   // a still text would have changed by now
+        expect(textNode()).toHaveTextContent(LONG);
+        fireEvent.animationEnd(textNode());
+        expect(textNode()).toHaveTextContent('Short');
+        expect(textNode()).toHaveAttribute('data-scrolling', 'false');
+        act(() => { jest.advanceTimersByTime(SHOW_SECONDS * 1000); });        // a still one moves on after SHOW_SECONDS
+        expect(textNode()).toHaveTextContent(LONG);
+    });
+
+    test('a lone long announcement starts again after every pass (a new element each time)', () => {
+        render(<AnnouncementBanner announcements={[ann(1, LONG)]} />);
+        const seen = new Set();
+        for (let i = 0; i < 4; i++) {
+            const node = textNode();
+            expect(seen.has(node)).toBe(false);
+            seen.add(node);
+            fireEvent.animationEnd(node);
+        }
+        expect(textNode()).toHaveAttribute('data-scrolling', 'true');
+    });
+
+    test('an end event from a child, or from a still text, does not skip an announcement', () => {
+        render(<AnnouncementBanner announcements={[ann(1, LONG), ann(2, 'Short')]} />);
+        const child = document.createElement('span');
+        textNode().appendChild(child);
+        fireEvent.animationEnd(child);
+        expect(textNode()).toHaveTextContent(LONG);
+    });
+
+    test('safety net: if the animation never reports its end the banner moves on by itself', () => {
+        render(<AnnouncementBanner announcements={[ann(1, LONG), ann(2, 'Short')]} />);
+        const seconds = parseFloat(textNode().style.animationDuration);
+        act(() => { jest.advanceTimersByTime((seconds + 3) * 1000); });
+        expect(textNode()).toHaveTextContent('Short');
+    });
+
+    test('the pill is measured again when the window is resized', () => {
+        render(<AnnouncementBanner announcements={[ann(1, LONG)]} />);
+        expect(textNode()).toHaveAttribute('data-scrolling', 'true');
+        widths.viewport = 1000;                                          // a wide window: the text now fits
+        act(() => { window.dispatchEvent(new Event('resize')); });
+        expect(textNode()).toHaveAttribute('data-scrolling', 'false');
+        widths.viewport = 300;
     });
 });

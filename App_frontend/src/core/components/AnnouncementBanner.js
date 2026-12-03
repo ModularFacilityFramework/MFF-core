@@ -5,16 +5,23 @@ import styles from '../styles/AppLayout.module.css';
 
 // The header banner: a gold pill in the middle of the 32 px header. Every active announcement is shown in turn, in the order
 // the server sends them (weight, then newest), and after the last it starts again at the first - never stopping.
-//  - A text that fits in the pill stays still for SHOW_SECONDS, then the next one comes.
-//  - A text that does NOT fit scrolls across the pill once, right to left (as the banner always did), then the next one
-//    comes. It is never cut off: the whole message passes by. Hovering the pill pauses the scroll, and its title holds the
-//    full text.
+// The text ALWAYS scrolls across the pill once, right to left, whatever its length (as the banner always did), then the next
+// one comes. It is never cut off: the whole message passes by. Hovering the pill pauses the scroll, and its title holds the
+// full text. Only a user who asked their system for reduced motion gets a still text, SHOW_SECONDS each.
 // A pass ends on the animation's own "end" event; a timer a little longer than the pass is a safety net (an animation that
 // never reports its end would otherwise freeze the banner for good).
+const FALLBACK_WIDTH = 400;   // the pill's inner width when it cannot be measured
+
+function prefersReducedMotion() {
+    return typeof window !== 'undefined' && typeof window.matchMedia === 'function'
+        && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+}
+
 export default function AnnouncementBanner({ announcements }) {
     const [index, setIndex] = useState(0);
     const [pass, setPass] = useState(0);                       // finished passes: part of the key, so a lone announcement restarts
-    const [scroll, setScroll] = useState(null);                // null = the text fits; { seconds, startPx } = it scrolls
+    const [scroll, setScroll] = useState({ seconds: durationSeconds(FALLBACK_WIDTH, 0), startPx: FALLBACK_WIDTH });
+    const [hovered, setHovered] = useState(false);
     const previous = useRef({ list: [], index: 0 });
     const viewRef = useRef(null);
     const textRef = useRef(null);
@@ -35,20 +42,15 @@ export default function AnnouncementBanner({ announcements }) {
     previous.current = { list: announcements, index: safeIndex };
     const count = announcements.length;
 
-    // Does the text fit in the pill? Measured from the real widths, again when the window is resized.
+    // How long one pass takes: measured from the real widths of the pill and the text, again when the window is resized.
     useLayoutEffect(() => {
         const measure = () => {
             const view = viewRef.current;
             const text = textRef.current;
             if (!view || !text) return;
-            const room = view.clientWidth;
-            const width = text.offsetWidth;
-            if (room > 0 && width > room) {
-                const seconds = durationSeconds(room, width);
-                setScroll((old) => (old && old.seconds === seconds && old.startPx === room ? old : { seconds, startPx: room }));
-            } else {
-                setScroll((old) => (old === null ? old : null));
-            }
+            const room = view.clientWidth || FALLBACK_WIDTH;
+            const seconds = durationSeconds(room, text.offsetWidth);
+            setScroll((old) => (old.seconds === seconds && old.startPx === room ? old : { seconds, startPx: room }));
         };
         measure();
         window.addEventListener('resize', measure);
@@ -60,23 +62,25 @@ export default function AnnouncementBanner({ announcements }) {
         setPass((p) => p + 1);
     };
 
-    // Moving on: a fixed time for a text that fits (only when there is more than one announcement); for a scrolling text the
-    // animation's end does it, and this timer is the safety net.
+    // Moving on: for a scrolling text the animation's end does it, and this timer is the safety net; a still text (reduced
+    // motion) moves on after SHOW_SECONDS, only when there is more than one announcement.
     const key = current ? `${current.id}-${pass}` : 'none';
-    const scrolls = scroll !== null;
+    const scrolls = !prefersReducedMotion();
     const seconds = scrolls ? scroll.seconds + 2 : SHOW_SECONDS;
+    // While the pointer is on the pill the scroll is paused (CSS), so the timer waits too.
     useEffect(() => {
-        if (!current) return undefined;
+        if (!current || hovered) return undefined;
         if (!scrolls && count < 2) return undefined;
         const timer = setTimeout(finishPass, seconds * 1000);
         return () => clearTimeout(timer);
         // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, [key, scrolls, seconds, count]);
+    }, [key, scrolls, seconds, count, hovered]);
 
     if (!current) return null;
 
     return (
-        <div className={styles.announcementBanner} data-testid="announcement-banner" title={current.content} role="status">
+        <div className={styles.announcementBanner} data-testid="announcement-banner" title={current.content} role="status"
+            onMouseEnter={() => setHovered(true)} onMouseLeave={() => setHovered(false)}>
             {current.image_file_id && current.file_name && (
                 <img src={buildFileUrl(current.file_name)} alt="Announcement" className={styles.announcementImage} />
             )}

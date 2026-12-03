@@ -177,8 +177,8 @@
   border-radius: 4px;
 }
 
-/* Header announcement banner (components/AnnouncementBanner.js): a gold pill in the middle of the header. A text that fits
-   stays still, centred; a text that does not fit scrolls across the pill (the component decides, from the real widths).
+/* Header announcement banner (components/AnnouncementBanner.js): a gold pill in the middle of the header. The text always
+   scrolls across the pill (a still, centred text only for a user who asked for reduced motion).
    The pill never shrinks below 200 px: the title on the left gives way first (it ends in an ellipsis). */
 .announcementBanner {
   box-sizing: border-box;
@@ -242,10 +242,6 @@
 @keyframes announcementScroll {
   from { transform: translateX(var(--announcement-start, 400px)); }
   to { transform: translateX(-100%); }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .announcementScrolling { animation-duration: 0.01s !important; }
 }
 
 .announcementCounter {

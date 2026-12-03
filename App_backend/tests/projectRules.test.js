@@ -147,6 +147,33 @@ describe('who may create a project', () => {
         expect(await setup({ owner: null }).service.publicApi.mayCreate(USERS.admin)).toBe(false);
     });
 
+    test('people the provider names with createsDirectly may create with no project, whatever the setting says', async () => {
+        const direct = (user) => user.id === USERS.nobody.id;
+        const { service, as, owner } = setup({ membersMayCreate: false, owner: provider({ createsDirectly: jest.fn(async (user) => direct(user)) }) });
+        // nobody has no project and the setting is off: still may
+        expect(await service.publicApi.hasWritableProject(USERS.nobody)).toBe(false);
+        expect(await service.publicApi.mayCreate(USERS.nobody)).toBe(true);
+        expect((await as('nobody').get('/api/projects/status')).body).toMatchObject({ has_writable_project: false, can_create: true });
+        expect((await as('nobody').get('/api/projects/provider')).body.can_create).toBe(true);
+        expect((await as('nobody').post('/api/projects', { title: 'Mine' })).status).toBe(201);
+        expect(owner.create).toHaveBeenCalledTimes(1);
+        // everyone else keeps the ordinary rule (setting off: no)
+        expect(await service.publicApi.mayCreate(USERS.writer)).toBe(false);
+        expect(await service.publicApi.mayCreate(USERS.admin)).toBe(true);
+        // a createsDirectly that fails or says no changes nothing
+        const failing = setup({ owner: provider({ createsDirectly: async () => { throw new Error('boom'); } }) });
+        expect(await failing.service.publicApi.mayCreate(USERS.writer)).toBe(true);
+        expect(await failing.service.publicApi.mayCreate(USERS.nobody)).toBe(false);
+        // with no create() nobody may, createsDirectly or not
+        const noCreate = setup({ owner: provider({ create: undefined, createsDirectly: async () => true }) });
+        expect(await noCreate.service.publicApi.mayCreate(USERS.nobody)).toBe(false);
+        // asking core back from inside createsDirectly does not loop
+        let api;
+        const asking = setup({ owner: provider({ createsDirectly: async (user) => { await api.mayCreate(user); return false; } }) });
+        api = asking.service.publicApi;
+        expect(await api.mayCreate(USERS.writer)).toBe(true);
+    });
+
     // What Science does: its status() asks coreApi.projects.mayCreate() to fill can_request. Before this was handled,
     // the two called each other until the backend ran out of memory.
     test('a provider that asks core back, from any of its functions, gets an answer instead of a loop', async () => {

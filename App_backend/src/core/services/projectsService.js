@@ -10,8 +10,10 @@
 // Core's own rules, the same for every module:
 //   - "having a project" = write access to at least one project that is not archived and not the Project template.
 //     Without one, project tasks are locked and the person cannot create a project: they request one.
-//   - administrators and developers may always create; others only when they have a project AND the facility setting
-//     "people who have a project may create more" is on (default on) AND the provider agrees.
+//   - administrators and developers may always create. So may anyone the provider names with createsDirectly(user)
+//     (the provider owns that list, e.g. by role or job position): with no project yet, no request, whatever the
+//     facility setting says. Everyone else only when they have a project AND the facility setting "people who have a
+//     project may create more" is on (default on) AND the provider agrees (canCreate).
 //
 //   provider = {
 //     list(user, { scope, search, includeArchived }) -> Project[]   scope 'mine'|'shared'|'all'; only readable ones
@@ -19,6 +21,7 @@
 //     // everything below is optional
 //     create(user, { title, description })           -> Project
 //     canCreate(user)                                -> boolean     (the provider's own reason to refuse; default true)
+//     createsDirectly(user)                          -> boolean     (default false: may create with no project and no request)
 //     status(user)    -> { has_project?, can_request?, is_approver?, pending_request?: { id, title, created_at }, request_link? }
 //     requests: { create(user, { title, description, group_id, pi_user_id }) -> Request, mine(user) -> Request[], cancel(user, id) }
 //     items(user, projectId, { moduleId })           -> Item[] | null   (null: not readable)
@@ -117,11 +120,11 @@ function createProjectsService({ loadUserById, canAccessModule, settings, logger
 
     function register(moduleId, provider) {
         const ok = provider && isFn(provider.list) && isFn(provider.get)
-            && ['create', 'canCreate', 'status', 'items'].every((n) => provider[n] === undefined || isFn(provider[n]))
+            && ['create', 'canCreate', 'createsDirectly', 'status', 'items'].every((n) => provider[n] === undefined || isFn(provider[n]))
             && optionalFns(provider.requests, ['create', 'mine', 'cancel'])
             && optionalFns(provider.assignment, ['options', 'apply']);
         if (!ok) {
-            throw new Error('registerProjectsProvider: provider needs list(user, options), get(user, id); optional: create, canCreate, status, items, '
+            throw new Error('registerProjectsProvider: provider needs list(user, options), get(user, id); optional: create, canCreate, createsDirectly, status, items, '
                 + 'requests { create, mine, cancel }, assignment { options, apply }');
         }
         if (owner && owner.moduleId !== moduleId) {
@@ -217,6 +220,15 @@ function createProjectsService({ loadUserById, canAccessModule, settings, logger
         if (!provider || !provider.create || !user) return false;
         if (isAdmin(user)) return true;
         try {
+            // The provider's own list of people who need no project, no request and not the facility setting. Asked from
+            // inside createsDirectly itself, core falls through to its ordinary rule instead of calling it again.
+            if (provider.createsDirectly && !isAsking('createsDirectly', user)) {
+                try {
+                    if (yes(await whileAsking('createsDirectly', user, () => provider.createsDirectly(user)))) return true;
+                } catch (err) {
+                    logger.error(`projects: createsDirectly failed: ${err.message}`);
+                }
+            }
             if (settings && !(await settings.getMembersMayCreate())) return false;
             if ((has === undefined ? await hasWritableProject(user) : has) !== true) return false;
             // asked from inside canCreate itself: core's own rule is the answer

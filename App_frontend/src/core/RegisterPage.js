@@ -69,11 +69,11 @@ function MfaSetupStep({ mfaSetupToken, onComplete }) {
             <div style={{ maxWidth: '480px', margin: '0 auto', padding: '20px', textAlign: 'center' }}>
                 <div style={{ fontSize: '48px', marginBottom: '16px' }}>🔐</div>
                 <h3>Two-Factor Authentication Required</h3>
-                <p style={{ color: '#555', marginBottom: '8px', lineHeight: '1.6' }}>
+                <p style={{ color: 'var(--ink-muted)', marginBottom: '8px', lineHeight: '1.6' }}>
                     All accounts must use an authenticator app (Google Authenticator, Authy, etc.).
                     You will need it every time you log in.
                 </p>
-                <p style={{ color: '#888', fontSize: '13px', marginBottom: '24px' }}>
+                <p style={{ color: 'var(--ink-muted)', fontSize: '13px', marginBottom: '24px' }}>
                     Install an authenticator app on your phone before continuing.
                 </p>
                 <button
@@ -92,15 +92,15 @@ function MfaSetupStep({ mfaSetupToken, onComplete }) {
         return (
             <div style={{ maxWidth: '480px', margin: '0 auto', padding: '20px' }}>
                 <h3 style={{ textAlign: 'center' }}>Scan QR Code</h3>
-                <p style={{ color: '#555', marginBottom: '16px', fontSize: '14px' }}>
+                <p style={{ color: 'var(--ink-muted)', marginBottom: '16px', fontSize: '14px' }}>
                     Open your authenticator app and scan this QR code, then enter the 6-digit code below to confirm.
                 </p>
                 <div style={{ textAlign: 'center', marginBottom: '16px' }}>
                     <img src={qr} alt="TOTP QR Code" style={{ width: '200px', height: '200px', border: '4px solid var(--brand)', borderRadius: '8px' }} />
                 </div>
-                <details style={{ marginBottom: '16px', fontSize: '13px', color: '#666' }}>
+                <details style={{ marginBottom: '16px', fontSize: '13px', color: 'var(--ink-muted)' }}>
                     <summary style={{ cursor: 'pointer' }}>Can't scan? Enter manually</summary>
-                    <div style={{ marginTop: '8px', padding: '10px', backgroundColor: '#f8f9fa', borderRadius: '4px', fontFamily: 'monospace', wordBreak: 'break-all' }}>
+                    <div style={{ marginTop: '8px', padding: '10px', backgroundColor: 'var(--surface-alt)', borderRadius: '4px', fontFamily: 'monospace', wordBreak: 'break-all' }}>
                         {secret}
                     </div>
                 </details>
@@ -145,14 +145,14 @@ function MfaSetupStep({ mfaSetupToken, onComplete }) {
                     </p>
                     <div style={{ fontFamily: 'monospace', display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '6px', marginBottom: '12px' }}>
                         {recoveryCodes.map((c, i) => (
-                            <div key={i} style={{ backgroundColor: '#fff', border: '1px solid #dee2e6', borderRadius: '4px', padding: '6px 10px', fontSize: '14px' }}>
+                            <div key={i} style={{ backgroundColor: 'var(--surface)', border: '1px solid var(--line)', borderRadius: '4px', padding: '6px 10px', fontSize: '14px' }}>
                                 {c}
                             </div>
                         ))}
                     </div>
                     <button
                         onClick={handleCopyCodes}
-                        style={{ padding: '8px 16px', backgroundColor: '#ffc107', color: '#212529', border: 'none', borderRadius: '4px', cursor: 'pointer', fontSize: '13px' }}
+                        style={{ padding: '8px 16px', backgroundColor: '#ffc107', color: 'var(--ink)', border: 'none', borderRadius: '4px', cursor: 'pointer', fontSize: '13px' }}
                     >
                         {copied ? 'Copied!' : 'Copy all codes'}
                     </button>
@@ -273,7 +273,7 @@ function RegisterPage({ onCancel }) {
             <div style={{ maxWidth: '600px', margin: '0 auto', padding: '20px', textAlign: 'center' }}>
                 <div style={{ fontSize: '48px', marginBottom: '16px' }}>📧</div>
                 <h3>Registration submitted</h3>
-                <p style={{ color: '#555' }}>
+                <p style={{ color: 'var(--ink-muted)' }}>
                     Your account is pending administrator approval. You will receive an email when your account has been activated.
                 </p>
                 <button
@@ -483,7 +483,7 @@ function RegisterPage({ onCancel }) {
                             disabled={isLoading}
                             style={{ 
                                 padding: '10px 20px', 
-                                backgroundColor: '#0066cc', 
+                                backgroundColor: 'var(--brand)', 
                                 color: 'white', 
                                 border: 'none', 
                                 borderRadius: '4px',
@@ -498,8 +498,8 @@ function RegisterPage({ onCancel }) {
                             onClick={onCancel}
                             style={{ 
                                 padding: '10px 20px', 
-                                backgroundColor: '#f2f2f2', 
-                                border: '1px solid #ccc', 
+                                backgroundColor: 'var(--surface-alt)', 
+                                border: '1px solid var(--line)', 
                                 borderRadius: '4px',
                                 cursor: 'pointer'
                             }}

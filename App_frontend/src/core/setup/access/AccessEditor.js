@@ -35,7 +35,7 @@ const chipStyle = (color) => ({
 const lockedChipStyle = {
     display: 'inline-flex', alignItems: 'center', gap: '5px',
     padding: '4px 12px', margin: '3px 4px', borderRadius: '14px',
-    backgroundColor: '#e9ecef', color: '#555', fontSize: '12px',
+    backgroundColor: 'var(--line)', color: 'var(--ink-muted)', fontSize: '12px',
     border: 'none', cursor: 'default', userSelect: 'none'
 };
 
@@ -54,14 +54,14 @@ function ChipArea({ title, color, items, onDropItem, onClickItem, emptyText, dra
             }}
             style={{
                 flex: 1, minWidth: '240px', minHeight: '44px', padding: '8px',
-                border: `1px ${over ? 'solid' : 'dashed'} ${over ? color : '#ccc'}`,
-                borderRadius: '4px', backgroundColor: over ? '#f3faf5' : '#f8f9fa'
+                border: `1px ${over ? 'solid' : 'dashed'} ${over ? color : 'var(--line)'}`,
+                borderRadius: '4px', backgroundColor: over ? '#f3faf5' : 'var(--surface-alt)'
             }}
         >
-            <div style={{ fontSize: '12px', fontWeight: 'bold', color: '#555', marginBottom: '4px' }}>{title}</div>
+            <div style={{ fontSize: '12px', fontWeight: 'bold', color: 'var(--ink-muted)', marginBottom: '4px' }}>{title}</div>
             {lockedChips}
             {items.length === 0 && !lockedChips && (
-                <div style={{ fontSize: '12px', color: '#999', fontStyle: 'italic', padding: '4px' }}>{emptyText}</div>
+                <div style={{ fontSize: '12px', color: 'var(--ink-muted)', fontStyle: 'italic', padding: '4px' }}>{emptyText}</div>
             )}
             {items.map(item => (
                 <span
@@ -221,7 +221,7 @@ export default function AccessEditor({ mode, moduleId, moduleLabel, pageKey, pag
     const lockedDefault = !restricted && (mode === 'module' || (mode === 'modulePage' && !openByDefault));
 
     return (
-        <div style={{ border: '1px solid #ddd', borderRadius: '4px', padding: '14px', marginTop: '10px', backgroundColor: 'white' }}>
+        <div style={{ border: '1px solid var(--line)', borderRadius: '4px', padding: '14px', marginTop: '10px', backgroundColor: 'var(--surface)' }}>
             <h4 style={{ marginTop: 0, marginBottom: '8px' }}>Access: {subjectName}</h4>
 
             {mode === 'corePage' && (
@@ -269,7 +269,7 @@ export default function AccessEditor({ mode, moduleId, moduleLabel, pageKey, pag
 
             {error && <div style={{ color: RED, fontSize: '13px', marginBottom: '10px' }}>{error}</div>}
 
-            <div style={{ display: 'flex', gap: '8px', borderTop: '1px solid #eee', paddingTop: '12px' }}>
+            <div style={{ display: 'flex', gap: '8px', borderTop: '1px solid var(--line)', paddingTop: '12px' }}>
                 <button
                     onClick={save}
                     disabled={loading || saving}
@@ -280,7 +280,7 @@ export default function AccessEditor({ mode, moduleId, moduleLabel, pageKey, pag
                 <button
                     onClick={onClose}
                     disabled={saving}
-                    style={{ padding: '6px 16px', backgroundColor: '#f8f9fa', color: '#333', border: '1px solid #ccc', borderRadius: '4px', cursor: 'pointer' }}
+                    style={{ padding: '6px 16px', backgroundColor: 'var(--surface-alt)', color: 'var(--ink)', border: '1px solid var(--line)', borderRadius: '4px', cursor: 'pointer' }}
                 >
                     Cancel
                 </button>

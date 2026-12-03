@@ -67,7 +67,7 @@ function Tickets({ userData }) {
             case 'high': return 'var(--danger)';
             case 'medium': return '#ffc107';
             case 'low': return '#28a745';
-            default: return '#6c757d';
+            default: return 'var(--ink-muted)';
         }
     };
 
@@ -75,7 +75,7 @@ function Tickets({ userData }) {
         switch (status) {
             case 'open': return 'var(--brand)';
             case 'resolved': return '#28a745';
-            default: return '#6c757d';
+            default: return 'var(--ink-muted)';
         }
     };
 
@@ -175,7 +175,7 @@ function Tickets({ userData }) {
     return (
         <div style={{ padding: '20px' }}>
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '20px' }}>
-                <h2 style={{ margin: 0, color: '#333' }}>Support Tickets</h2>
+                <h2 style={{ margin: 0, color: 'var(--ink)' }}>Support Tickets</h2>
                 <button
                     onClick={() => setShowNewTicketForm(true)}
                     style={{
@@ -225,7 +225,7 @@ function Tickets({ userData }) {
             )}
 
             {/* Ticket Status Tabs */}
-            <div style={{ display: 'flex', marginBottom: '20px', borderBottom: '1px solid #ddd' }}>
+            <div style={{ display: 'flex', marginBottom: '20px', borderBottom: '1px solid var(--line)' }}>
                 {[
                     { key: 'open', label: 'Open', count: tickets.filter(t => t.status === 'open').length },
                     { key: 'resolved', label: 'Resolved', count: tickets.filter(t => t.status === 'resolved').length }
@@ -236,7 +236,7 @@ function Tickets({ userData }) {
                         style={{
                             padding: '10px 20px',
                             border: 'none',
-                            backgroundColor: activeTab === tab.key ? '#f8f9fa' : 'transparent',
+                            backgroundColor: activeTab === tab.key ? 'var(--surface-alt)' : 'transparent',
                             borderBottom: activeTab === tab.key ? '2px solid var(--brand)' : 'none',
                             cursor: 'pointer',
                             fontSize: '14px',
@@ -263,7 +263,7 @@ function Tickets({ userData }) {
                     zIndex: 1000
                 }}>
                     <div style={{
-                        backgroundColor: 'white',
+                        backgroundColor: 'var(--surface)',
                         padding: '30px',
                         borderRadius: '8px',
                         width: '90%',
@@ -284,7 +284,7 @@ function Tickets({ userData }) {
                                     style={{
                                         width: '100%',
                                         padding: '8px',
-                                        border: '1px solid #ddd',
+                                        border: '1px solid var(--line)',
                                         borderRadius: '4px',
                                         fontSize: '14px'
                                     }}
@@ -303,7 +303,7 @@ function Tickets({ userData }) {
                                         style={{
                                             width: '100%',
                                             padding: '8px',
-                                            border: '1px solid #ddd',
+                                            border: '1px solid var(--line)',
                                             borderRadius: '4px',
                                             fontSize: '14px'
                                         }}
@@ -325,7 +325,7 @@ function Tickets({ userData }) {
                                         style={{
                                             width: '100%',
                                             padding: '8px',
-                                            border: '1px solid #ddd',
+                                            border: '1px solid var(--line)',
                                             borderRadius: '4px',
                                             fontSize: '14px'
                                         }}
@@ -348,7 +348,7 @@ function Tickets({ userData }) {
                                         width: '100%',
                                         height: '100px',
                                         padding: '8px',
-                                        border: '1px solid #ddd',
+                                        border: '1px solid var(--line)',
                                         borderRadius: '4px',
                                         fontSize: '14px',
                                         resize: 'vertical'
@@ -363,7 +363,7 @@ function Tickets({ userData }) {
                                     onClick={() => { setShowNewTicketForm(false); resetNewTicket(); }}
                                     style={{
                                         padding: '10px 20px',
-                                        backgroundColor: '#6c757d',
+                                        backgroundColor: 'var(--ink-muted)',
                                         color: 'white',
                                         border: 'none',
                                         borderRadius: '4px',
@@ -397,27 +397,27 @@ function Tickets({ userData }) {
                     <div style={{ 
                         textAlign: 'center', 
                         padding: '40px',
-                        backgroundColor: '#f8f9fa',
+                        backgroundColor: 'var(--surface-alt)',
                         borderRadius: '8px',
-                        color: '#666'
+                        color: 'var(--ink-muted)'
                     }}>
                         No {activeTab.replace('_', ' ')} tickets found.
                     </div>
                 ) : (
                     getFilteredTickets().map(ticket => (
                         <div key={ticket.id} style={{
-                            backgroundColor: 'white',
-                            border: '1px solid #ddd',
+                            backgroundColor: 'var(--surface)',
+                            border: '1px solid var(--line)',
                             borderRadius: '8px',
                             padding: '20px',
                             boxShadow: '0 2px 4px rgba(0,0,0,0.1)'
                         }}>
                             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: '10px' }}>
                                 <div style={{ flex: 1 }}>
-                                    <h3 style={{ margin: '0 0 5px 0', color: '#333' }}>
+                                    <h3 style={{ margin: '0 0 5px 0', color: 'var(--ink)' }}>
                                         {getCategoryIcon(ticket.category)} {ticket.title}
                                     </h3>
-                                    <div style={{ fontSize: '14px', color: '#666', marginBottom: '10px' }}>
+                                    <div style={{ fontSize: '14px', color: 'var(--ink-muted)', marginBottom: '10px' }}>
                                         <span>Ticket #{ticket.id}</span>
                                         <span style={{ margin: '0 10px' }}>•</span>
                                         <span>Created: {formatDateTime(ticket.created_at)}</span>
@@ -449,11 +449,11 @@ function Tickets({ userData }) {
                                 </div>
                             </div>
                             
-                            <p style={{ margin: '0 0 15px 0', color: '#555', lineHeight: '1.5' }}>
+                            <p style={{ margin: '0 0 15px 0', color: 'var(--ink-muted)', lineHeight: '1.5' }}>
                                 {ticket.description}
                             </p>
                             
-                            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: '14px', color: '#666' }}>
+                            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: '14px', color: 'var(--ink-muted)' }}>
                                 <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
                                     <span>Assigned to: <strong>{ticket.assigned_to}</strong></span>
                                     {canDeleteTickets && (

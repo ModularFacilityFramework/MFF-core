@@ -43,7 +43,7 @@ export function PiEditor({ value, onChange, candidates }) {
     return (
         <div style={{ gridColumn: '1 / -1' }}>
             <label>Principal investigators (one primary):</label>
-            {value.length === 0 && <div style={{ color: '#666', margin: '6px 0' }}>No PI linked yet.</div>}
+            {value.length === 0 && <div style={{ color: 'var(--ink-muted)', margin: '6px 0' }}>No PI linked yet.</div>}
             {value.map(p => (
                 <div key={p.user_id} style={{ display: 'flex', alignItems: 'center', gap: '10px', margin: '4px 0' }}>
                     <input type="radio" name="primary-pi" aria-label={`Primary: ${label(p.user_id)}`} checked={!!p.is_primary} onChange={() => setPrimary(p.user_id)} />
@@ -252,7 +252,7 @@ function GroupsTab({ userData }) {
                         onClick={() => setShowArchived(!showArchived)}
                         style={{ 
                             padding: '10px 20px', 
-                            backgroundColor: showArchived ? '#6c757d' : '#17a2b8', 
+                            backgroundColor: showArchived ? 'var(--ink-muted)' : '#17a2b8', 
                             color: 'white', 
                             border: 'none',
                             borderRadius: '4px'
@@ -263,7 +263,7 @@ function GroupsTab({ userData }) {
                     {canManageGroups && (
                         <button 
                             onClick={() => setShowCreateForm(true)}
-                            style={{ padding: '10px 20px', backgroundColor: '#0066cc', color: 'white', border: 'none', borderRadius: '4px' }}
+                            style={{ padding: '10px 20px', backgroundColor: 'var(--brand)', color: 'white', border: 'none', borderRadius: '4px' }}
                         >
                             Create New Group
                         </button>
@@ -274,7 +274,7 @@ function GroupsTab({ userData }) {
             {error && <div style={{ color: 'red', marginBottom: '15px' }}>{error}</div>}
 
             {showCreateForm && (
-                <div style={{ marginBottom: '30px', padding: '20px', border: '1px solid #ddd', borderRadius: '5px' }}>
+                <div style={{ marginBottom: '30px', padding: '20px', border: '1px solid var(--line)', borderRadius: '5px' }}>
                     <h3>Create New Group</h3>
                     <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '15px' }}>
                         <div>
@@ -293,7 +293,7 @@ function GroupsTab({ userData }) {
                     <div style={{ marginTop: '15px', display: 'flex', gap: '10px' }}>
                         <button 
                             onClick={handleCreateGroup}
-                            style={{ padding: '10px 20px', backgroundColor: '#0066cc', color: 'white', border: 'none' }}
+                            style={{ padding: '10px 20px', backgroundColor: 'var(--brand)', color: 'white', border: 'none' }}
                         >
                             Create Group
                         </button>
@@ -308,7 +308,7 @@ function GroupsTab({ userData }) {
             )}
 
             {editingGroup && (
-                <div style={{ marginBottom: '30px', padding: '20px', border: '1px solid #ddd', borderRadius: '5px' }}>
+                <div style={{ marginBottom: '30px', padding: '20px', border: '1px solid var(--line)', borderRadius: '5px' }}>
                     <h3>Edit Group</h3>
                     <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '15px' }}>
                         <div>
@@ -331,7 +331,7 @@ function GroupsTab({ userData }) {
                     <div style={{ marginTop: '15px', display: 'flex', gap: '10px' }}>
                         <button 
                             onClick={handleSaveGroup}
-                            style={{ padding: '10px 20px', backgroundColor: '#0066cc', color: 'white', border: 'none' }}
+                            style={{ padding: '10px 20px', backgroundColor: 'var(--brand)', color: 'white', border: 'none' }}
                         >
                             Save Changes
                         </button>
@@ -348,16 +348,16 @@ function GroupsTab({ userData }) {
             <table style={{ width: '100%', borderCollapse: 'collapse' }}>
                 <thead>
                     <tr>
-                        <SortHeader table={table} column="name" style={{ textAlign: 'left', padding: '8px', borderBottom: '1px solid #ddd' }}>Group Name</SortHeader>
-                        <SortHeader table={table} column="pis" style={{ textAlign: 'left', padding: '8px', borderBottom: '1px solid #ddd' }}>PIs (primary first)</SortHeader>
-                        <SortHeader table={table} column="email" style={{ textAlign: 'left', padding: '8px', borderBottom: '1px solid #ddd' }}>Primary PI email</SortHeader>
-                        <SortHeader table={table} column="members" style={{ textAlign: 'left', padding: '8px', borderBottom: '1px solid #ddd' }}>Members</SortHeader>
-                        <SortHeader table={table} column="lastLogin" style={{ textAlign: 'left', padding: '8px', borderBottom: '1px solid #ddd' }}>Last Login</SortHeader>
-                        <SortHeader table={table} column="created" style={{ textAlign: 'left', padding: '8px', borderBottom: '1px solid #ddd' }}>Created</SortHeader>
+                        <SortHeader table={table} column="name" style={{ textAlign: 'left', padding: '8px', borderBottom: '1px solid var(--line)' }}>Group Name</SortHeader>
+                        <SortHeader table={table} column="pis" style={{ textAlign: 'left', padding: '8px', borderBottom: '1px solid var(--line)' }}>PIs (primary first)</SortHeader>
+                        <SortHeader table={table} column="email" style={{ textAlign: 'left', padding: '8px', borderBottom: '1px solid var(--line)' }}>Primary PI email</SortHeader>
+                        <SortHeader table={table} column="members" style={{ textAlign: 'left', padding: '8px', borderBottom: '1px solid var(--line)' }}>Members</SortHeader>
+                        <SortHeader table={table} column="lastLogin" style={{ textAlign: 'left', padding: '8px', borderBottom: '1px solid var(--line)' }}>Last Login</SortHeader>
+                        <SortHeader table={table} column="created" style={{ textAlign: 'left', padding: '8px', borderBottom: '1px solid var(--line)' }}>Created</SortHeader>
                         {showArchived && (
-                            <SortHeader table={table} column="archived" style={{ textAlign: 'left', padding: '8px', borderBottom: '1px solid #ddd' }}>Archived</SortHeader>
+                            <SortHeader table={table} column="archived" style={{ textAlign: 'left', padding: '8px', borderBottom: '1px solid var(--line)' }}>Archived</SortHeader>
                         )}
-                        <th style={{ textAlign: 'left', padding: '8px', borderBottom: '1px solid #ddd' }}>Actions</th>
+                        <th style={{ textAlign: 'left', padding: '8px', borderBottom: '1px solid var(--line)' }}>Actions</th>
                     </tr>
                 </thead>
                 <tbody>
@@ -373,20 +373,20 @@ function GroupsTab({ userData }) {
 
                             return (
                                 <tr key={group.id}>
-                                    <td style={{ padding: '8px', borderBottom: '1px solid #ddd' }}>{group.group_name}</td>
-                                    <td style={{ padding: '8px', borderBottom: '1px solid #ddd' }}>
+                                    <td style={{ padding: '8px', borderBottom: '1px solid var(--line)' }}>{group.group_name}</td>
+                                    <td style={{ padding: '8px', borderBottom: '1px solid var(--line)' }}>
                                         {pisText(group)}
                                     </td>
-                                    <td style={{ padding: '8px', borderBottom: '1px solid #ddd' }}>{group.pi_email}</td>
-                                    <td style={{ padding: '8px', borderBottom: '1px solid #ddd' }}>{group.member_count || 0}</td>
-                                    <td style={{ padding: '8px', borderBottom: '1px solid #ddd' }}>{mostRecentLogin}</td>
-                                    <td style={{ padding: '8px', borderBottom: '1px solid #ddd' }}>{formatDate(group.created_at)}</td>
+                                    <td style={{ padding: '8px', borderBottom: '1px solid var(--line)' }}>{group.pi_email}</td>
+                                    <td style={{ padding: '8px', borderBottom: '1px solid var(--line)' }}>{group.member_count || 0}</td>
+                                    <td style={{ padding: '8px', borderBottom: '1px solid var(--line)' }}>{mostRecentLogin}</td>
+                                    <td style={{ padding: '8px', borderBottom: '1px solid var(--line)' }}>{formatDate(group.created_at)}</td>
                                     {showArchived && (
-                                        <td style={{ padding: '8px', borderBottom: '1px solid #ddd' }}>
+                                        <td style={{ padding: '8px', borderBottom: '1px solid var(--line)' }}>
                                             {formatDate(group.archived_at, '-')}
                                         </td>
                                     )}
-                                    <td style={{ padding: '8px', borderBottom: '1px solid #ddd' }}>
+                                    <td style={{ padding: '8px', borderBottom: '1px solid var(--line)' }}>
                                         {canManageGroups && (
                                             <>
                                                 {!showArchived ? (

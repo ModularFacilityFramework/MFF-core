@@ -28,9 +28,9 @@ const serverText = (err) => {
     return (data && (data.error || data.message)) || '';
 };
 
-const button = { padding: '5px 12px', borderRadius: '4px', border: '1px solid #ced4da', background: '#fff', color: '#212529', cursor: 'pointer' };
-const primary = { ...button, border: '1px solid #0066cc', background: '#0066cc', color: '#fff' };
-const link = { border: 'none', background: 'none', padding: '2px 3px', color: '#0066cc', cursor: 'pointer', font: 'inherit' };
+const button = { padding: '5px 12px', borderRadius: '4px', border: '1px solid var(--line)', background: 'var(--surface)', color: 'var(--ink)', cursor: 'pointer' };
+const primary = { ...button, border: '1px solid var(--brand)', background: 'var(--brand)', color: '#fff' };
+const link = { border: 'none', background: 'none', padding: '2px 3px', color: 'var(--brand)', cursor: 'pointer', font: 'inherit' };
 
 export default function ServerFolderPicker({
     endpoint, onChoose, onCancel, title = 'Choose a folder', chooseLabel = 'Choose this folder', rememberAs
@@ -108,7 +108,7 @@ export default function ServerFolderPicker({
         <div style={{ position: 'fixed', inset: 0, backgroundColor: 'rgba(0,0,0,0.4)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 1000 }}>
             <div ref={box} role="dialog" aria-modal="true" aria-label={title} tabIndex={-1}
                 onKeyDown={(e) => { if (e.key === 'Escape' && !choosing) { e.stopPropagation(); onCancel(); } }}
-                style={{ background: '#fff', color: '#212529', borderRadius: '6px', padding: '16px', width: 'min(640px, 94vw)', height: 'min(560px, 90vh)', display: 'flex', flexDirection: 'column', gap: '8px', outline: 'none', textAlign: 'left' }}>
+                style={{ background: 'var(--surface)', color: 'var(--ink)', borderRadius: '6px', padding: '16px', width: 'min(640px, 94vw)', height: 'min(560px, 90vh)', display: 'flex', flexDirection: 'column', gap: '8px', outline: 'none', textAlign: 'left' }}>
                 <h3 style={{ margin: 0 }}>{title}</h3>
                 <div style={{ display: 'flex', alignItems: 'flex-start', gap: '8px' }}>
                     <button type="button" style={{ ...button, opacity: listing && listing.parent && !busy ? 1 : 0.5 }}
@@ -118,7 +118,7 @@ export default function ServerFolderPicker({
                     <nav aria-label="Folder path" style={{ flex: 1, display: 'flex', flexWrap: 'wrap', alignItems: 'center', paddingTop: '3px', overflowWrap: 'anywhere' }}>
                         {crumbs.map((c, i) => (
                             <React.Fragment key={c.path}>
-                                {i > 0 && <span aria-hidden="true" style={{ color: '#6c757d' }}>/</span>}
+                                {i > 0 && <span aria-hidden="true" style={{ color: 'var(--ink-muted)' }}>/</span>}
                                 {i === crumbs.length - 1
                                     ? <strong aria-current="location" style={{ padding: '2px 3px' }}>{c.label}</strong>
                                     : <button type="button" style={link} disabled={busy} onClick={() => open(c.path)}>{c.label}</button>}
@@ -127,20 +127,20 @@ export default function ServerFolderPicker({
                     </nav>
                 </div>
                 {error && <div role="alert" style={{ color: '#a71d2a', background: '#f8d7da', borderRadius: '4px', padding: '6px 10px', overflowWrap: 'anywhere' }}>{error}</div>}
-                <div style={{ flex: 1, overflow: 'auto', border: '1px solid #dee2e6', borderRadius: '4px' }} aria-busy={loading}>
+                <div style={{ flex: 1, overflow: 'auto', border: '1px solid var(--line)', borderRadius: '4px' }} aria-busy={loading}>
                     {listing && listing.folders.length > 0 && (
                         <table style={{ width: '100%', borderCollapse: 'collapse', opacity: loading ? 0.5 : 1 }}>
                             <thead>
                                 <tr>
-                                    <SortHeader table={table} column="name" style={{ textAlign: 'left', padding: '6px 10px', position: 'sticky', top: 0, background: '#f8f9fa' }}>Folder</SortHeader>
+                                    <SortHeader table={table} column="name" style={{ textAlign: 'left', padding: '6px 10px', position: 'sticky', top: 0, background: 'var(--surface-alt)' }}>Folder</SortHeader>
                                 </tr>
                             </thead>
                             <tbody>
                                 {table.rows.map((folder) => (
                                     <tr key={folder.path}>
-                                        <td style={{ borderTop: '1px solid #f1f3f5', padding: 0 }}>
+                                        <td style={{ borderTop: '1px solid var(--surface-alt)', padding: 0 }}>
                                             <button type="button" disabled={busy} onClick={() => open(folder.path)}
-                                                style={{ ...link, color: '#212529', display: 'block', width: '100%', textAlign: 'left', padding: '6px 10px', whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>
+                                                style={{ ...link, color: 'var(--ink)', display: 'block', width: '100%', textAlign: 'left', padding: '6px 10px', whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>
                                                 <span aria-hidden="true">📁 </span>{folder.name}
                                             </button>
                                         </td>
@@ -150,9 +150,9 @@ export default function ServerFolderPicker({
                         </table>
                     )}
                     {loading && !listing && <p style={{ margin: '10px' }}>Loading…</p>}
-                    {!loading && listing && listing.folders.length === 0 && <p style={{ margin: '10px', color: '#6c757d' }}>No folders in here.</p>}
+                    {!loading && listing && listing.folders.length === 0 && <p style={{ margin: '10px', color: 'var(--ink-muted)' }}>No folders in here.</p>}
                 </div>
-                {listing && listing.truncated && <small style={{ color: '#6c757d' }}>This folder has too many sub-folders: only the first {listing.folders.length} are shown.</small>}
+                {listing && listing.truncated && <small style={{ color: 'var(--ink-muted)' }}>This folder has too many sub-folders: only the first {listing.folders.length} are shown.</small>}
                 <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '8px' }}>
                     <button type="button" style={button} disabled={choosing} onClick={onCancel}>Cancel</button>
                     <button type="button" style={{ ...primary, opacity: listing && !busy ? 1 : 0.5 }} disabled={busy || !listing} onClick={choose}>

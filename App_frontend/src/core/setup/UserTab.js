@@ -13,9 +13,9 @@ function UserTab({ userData }) {
             {/* Tab Navigation */}
             <div style={{
                 display: 'flex',
-                borderBottom: '1px solid #dee2e6',
+                borderBottom: '1px solid var(--line)',
                 marginBottom: '20px',
-                backgroundColor: '#f8f9fa'
+                backgroundColor: 'var(--surface-alt)'
             }}>
                 <div 
                     onClick={() => setActiveUserTab('users')}
@@ -24,8 +24,8 @@ function UserTab({ userData }) {
                         cursor: 'pointer',
                         backgroundColor: activeUserTab === 'users' ? '#ffffff' : 'transparent',
                         fontWeight: activeUserTab === 'users' ? 'bold' : 'normal',
-                        border: activeUserTab === 'users' ? '1px solid #dee2e6' : 'none',
-                        borderBottom: activeUserTab === 'users' ? 'none' : '1px solid #dee2e6'
+                        border: activeUserTab === 'users' ? '1px solid var(--line)' : 'none',
+                        borderBottom: activeUserTab === 'users' ? 'none' : '1px solid var(--line)'
                     }}
                 >
                     Users
@@ -37,8 +37,8 @@ function UserTab({ userData }) {
                         cursor: 'pointer',
                         backgroundColor: activeUserTab === 'groups' ? '#ffffff' : 'transparent',
                         fontWeight: activeUserTab === 'groups' ? 'bold' : 'normal',
-                        border: activeUserTab === 'groups' ? '1px solid #dee2e6' : 'none',
-                        borderBottom: activeUserTab === 'groups' ? 'none' : '1px solid #dee2e6'
+                        border: activeUserTab === 'groups' ? '1px solid var(--line)' : 'none',
+                        borderBottom: activeUserTab === 'groups' ? 'none' : '1px solid var(--line)'
                     }}
                 >
                     Groups
@@ -50,8 +50,8 @@ function UserTab({ userData }) {
                         cursor: 'pointer',
                         backgroundColor: activeUserTab === 'stats' ? '#ffffff' : 'transparent',
                         fontWeight: activeUserTab === 'stats' ? 'bold' : 'normal',
-                        border: activeUserTab === 'stats' ? '1px solid #dee2e6' : 'none',
-                        borderBottom: activeUserTab === 'stats' ? 'none' : '1px solid #dee2e6'
+                        border: activeUserTab === 'stats' ? '1px solid var(--line)' : 'none',
+                        borderBottom: activeUserTab === 'stats' ? 'none' : '1px solid var(--line)'
                     }}
                 >
                     Statistics
@@ -59,7 +59,7 @@ function UserTab({ userData }) {
             </div>
 
             {/* Tab Content */}
-            <div style={{ backgroundColor: '#ffffff', padding: '20px', border: '1px solid #dee2e6', borderRadius: '0 0 4px 4px' }}>
+            <div style={{ backgroundColor: 'var(--surface)', padding: '20px', border: '1px solid var(--line)', borderRadius: '0 0 4px 4px' }}>
                 {activeUserTab === 'users' && (
                     <UsersManagement userData={userData} />
                 )}

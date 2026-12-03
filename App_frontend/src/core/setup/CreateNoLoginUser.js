@@ -75,7 +75,7 @@ function CreateNoLoginUser({ users, groups, jobPositions, onCreated, onCancel })
     return (
         <div style={{ padding: '20px', maxWidth: '800px' }}>
             <h2>Create No-Login User</h2>
-            <p style={{ color: '#555' }}>
+            <p style={{ color: 'var(--ink-muted)' }}>
                 A record-only person (for example a PhD student, supervisor or PI). They have no password, cannot sign in
                 and no email is sent. They can be added to groups and picked in modules.
             </p>

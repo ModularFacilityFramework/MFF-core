@@ -131,9 +131,9 @@ export default function UserPicker({ mode = 'single', value, onChange, includeNo
                         </span>
                     )}
                     {selectedIds.map((id) => (
-                        <span key={id} style={{ display: 'inline-flex', alignItems: 'center', gap: '6px', padding: '3px 10px', borderRadius: '14px', backgroundColor: '#e7f1ff', color: '#0b4a8f', fontSize: '12px' }}>
+                        <span key={id} style={{ display: 'inline-flex', alignItems: 'center', gap: '6px', padding: '3px 10px', borderRadius: '14px', backgroundColor: 'var(--surface-hover)', color: 'var(--brand)', fontSize: '12px' }}>
                             {chosen[id] ? labelOf(chosen[id], showUsername) : `User ${id}`}
-                            {!disabled && <button type="button" onClick={() => remove(id)} aria-label={`Remove ${chosen[id] ? (showUsername ? userOptionLabel(chosen[id]) : userDisplayName(chosen[id])) : id}`} style={{ border: 'none', background: 'transparent', cursor: 'pointer', color: '#0b4a8f', fontSize: '14px', lineHeight: 1 }}>×</button>}
+                            {!disabled && <button type="button" onClick={() => remove(id)} aria-label={`Remove ${chosen[id] ? (showUsername ? userOptionLabel(chosen[id]) : userDisplayName(chosen[id])) : id}`} style={{ border: 'none', background: 'transparent', cursor: 'pointer', color: 'var(--brand)', fontSize: '14px', lineHeight: 1 }}>×</button>}
                         </span>
                     ))}
                 </div>
@@ -144,13 +144,13 @@ export default function UserPicker({ mode = 'single', value, onChange, includeNo
                         onFocus={() => setOpen(true)} onChange={(e) => { setSearch(e.target.value); setOpen(true); }}
                         style={{ width: '100%', padding: '6px', boxSizing: 'border-box' }} />
                     {open && (
-                        <ul role="listbox" style={{ listStyle: 'none', margin: '2px 0 0', padding: 0, maxHeight: '220px', overflow: 'auto', border: '1px solid #ced4da', borderRadius: '4px', backgroundColor: 'white' }}>
+                        <ul role="listbox" style={{ listStyle: 'none', margin: '2px 0 0', padding: 0, maxHeight: '220px', overflow: 'auto', border: '1px solid var(--line)', borderRadius: '4px', backgroundColor: 'var(--surface)' }}>
                             {error && <li role="alert" style={{ padding: '6px 8px', color: 'var(--danger)', fontSize: '13px' }}>{error}</li>}
-                            {!error && options.length === 0 && !(freeText && search.trim()) && <li style={{ padding: '6px 8px', color: '#6c757d', fontSize: '13px' }}>No match.</li>}
+                            {!error && options.length === 0 && !(freeText && search.trim()) && <li style={{ padding: '6px 8px', color: 'var(--ink-muted)', fontSize: '13px' }}>No match.</li>}
                             {options.map((u) => (
                                 <li key={u.id} role="option" aria-selected={selectedIds.includes(u.id)}>
                                     <button type="button" onClick={() => pick(u)}
-                                        style={{ display: 'block', width: '100%', textAlign: 'left', padding: '6px 8px', border: 'none', borderBottom: '1px solid #f1f3f5', cursor: 'pointer', backgroundColor: selectedIds.includes(u.id) ? '#e7f1ff' : 'transparent' }}>
+                                        style={{ display: 'block', width: '100%', textAlign: 'left', padding: '6px 8px', border: 'none', borderBottom: '1px solid var(--surface-alt)', cursor: 'pointer', backgroundColor: selectedIds.includes(u.id) ? 'var(--surface-hover)' : 'transparent' }}>
                                         {labelOf(u, showUsername)}
                                     </button>
                                 </li>
@@ -168,7 +168,7 @@ export default function UserPicker({ mode = 'single', value, onChange, includeNo
                 </div>
             )}
             {!disabled && !multi && (selectedIds.length > 0 || !!typedText) && !open && (
-                <button type="button" onClick={() => setOpen(true)} style={{ padding: '3px 10px', border: '1px solid #ced4da', backgroundColor: 'white', borderRadius: '4px', cursor: 'pointer', fontSize: '12px' }}>Change</button>
+                <button type="button" onClick={() => setOpen(true)} style={{ padding: '3px 10px', border: '1px solid var(--line)', backgroundColor: 'var(--surface)', borderRadius: '4px', cursor: 'pointer', fontSize: '12px' }}>Change</button>
             )}
         </div>
     );

@@ -46,11 +46,11 @@ export default function ShareDialog({ title = 'Share', levels = DEFAULT_LEVELS, 
     const has = (type, id) => grants.some((g) => g.type === type && String(g.id) === String(id));
 
     const candidateRow = (type, c) => (
-        <li key={`${type}-${c.id}`} style={{ display: 'flex', alignItems: 'center', gap: '8px', padding: '4px 0', borderBottom: '1px solid #f1f3f5' }}>
-            <span style={{ fontSize: '11px', color: '#6c757d', width: '42px' }}>{type}</span>
+        <li key={`${type}-${c.id}`} style={{ display: 'flex', alignItems: 'center', gap: '8px', padding: '4px 0', borderBottom: '1px solid var(--surface-alt)' }}>
+            <span style={{ fontSize: '11px', color: 'var(--ink-muted)', width: '42px' }}>{type}</span>
             <span style={{ flex: 1 }}>{c.label}</span>
             <button type="button" disabled={busy || has(type, c.id)} onClick={() => run(() => onGrant({ type, id: c.id, level }))}
-                style={{ padding: '3px 10px', border: 'none', borderRadius: '4px', backgroundColor: '#0066cc', color: 'white', cursor: 'pointer', opacity: has(type, c.id) ? 0.4 : 1 }}>
+                style={{ padding: '3px 10px', border: 'none', borderRadius: '4px', backgroundColor: 'var(--brand)', color: 'white', cursor: 'pointer', opacity: has(type, c.id) ? 0.4 : 1 }}>
                 {has(type, c.id) ? 'Shared' : 'Add'}
             </button>
         </li>
@@ -58,7 +58,7 @@ export default function ShareDialog({ title = 'Share', levels = DEFAULT_LEVELS, 
 
     return (
         <div role="dialog" aria-modal="true" aria-label={title} style={{ position: 'fixed', inset: 0, backgroundColor: 'rgba(0,0,0,0.4)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 1000 }}>
-            <div style={{ backgroundColor: 'white', borderRadius: '8px', padding: '16px', width: 'min(560px, 94vw)', maxHeight: '86vh', overflow: 'auto' }}>
+            <div style={{ backgroundColor: 'var(--surface)', borderRadius: '8px', padding: '16px', width: 'min(560px, 94vw)', maxHeight: '86vh', overflow: 'auto' }}>
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '10px' }}>
                     <h3 style={{ margin: 0 }}>{title}</h3>
                     <button type="button" onClick={onClose} aria-label="Close" style={{ border: 'none', background: 'transparent', fontSize: '20px', cursor: 'pointer' }}>×</button>
@@ -68,11 +68,11 @@ export default function ShareDialog({ title = 'Share', levels = DEFAULT_LEVELS, 
 
                 <h4 style={{ margin: '8px 0 4px' }}>Shared with</h4>
                 {loadError && <div role="alert" style={{ color: 'var(--danger)', fontSize: '13px' }}>{loadError}</div>}
-                {!loadError && grants.length === 0 && <div style={{ color: '#6c757d', fontSize: '13px' }}>Not shared with anyone yet.</div>}
+                {!loadError && grants.length === 0 && <div style={{ color: 'var(--ink-muted)', fontSize: '13px' }}>Not shared with anyone yet.</div>}
                 <ul style={{ listStyle: 'none', margin: 0, padding: 0 }}>
                     {grants.map((g) => (
-                        <li key={`${g.type}-${g.id}`} style={{ display: 'flex', alignItems: 'center', gap: '8px', padding: '4px 0', borderBottom: '1px solid #f1f3f5' }}>
-                            <span style={{ fontSize: '11px', color: '#6c757d', width: '42px' }}>{g.type}</span>
+                        <li key={`${g.type}-${g.id}`} style={{ display: 'flex', alignItems: 'center', gap: '8px', padding: '4px 0', borderBottom: '1px solid var(--surface-alt)' }}>
+                            <span style={{ fontSize: '11px', color: 'var(--ink-muted)', width: '42px' }}>{g.type}</span>
                             <span style={{ flex: 1 }}>{g.label}</span>
                             <select aria-label={`Level for ${g.label}`} value={g.level} disabled={busy} onChange={(e) => run(() => onGrant({ type: g.type, id: g.id, level: e.target.value }))}>
                                 {levels.map((l) => <option key={l.value} value={l.value}>{l.label}</option>)}
@@ -93,7 +93,7 @@ export default function ShareDialog({ title = 'Share', levels = DEFAULT_LEVELS, 
                     {candidates.groups.map((c) => candidateRow('group', c))}
                     {candidates.users.map((c) => candidateRow('user', c))}
                 </ul>
-                {candidates.users.length === 0 && candidates.groups.length === 0 && <div style={{ color: '#6c757d', fontSize: '13px' }}>No match.</div>}
+                {candidates.users.length === 0 && candidates.groups.length === 0 && <div style={{ color: 'var(--ink-muted)', fontSize: '13px' }}>No match.</div>}
             </div>
         </div>
     );

@@ -9,9 +9,9 @@ import { usePageState } from '../hooks/usePageState';
 import { notifyProjectsChanged, useProjectStatus } from '../projectsClient';
 
 const messageOf = (err, fallback) => (err && err.response && err.response.data && (err.response.data.message || err.response.data.error)) || fallback;
-const input = { width: '100%', padding: '6px', boxSizing: 'border-box', marginBottom: '6px', border: '1px solid #ced4da', borderRadius: '4px' };
+const input = { width: '100%', padding: '6px', boxSizing: 'border-box', marginBottom: '6px', border: '1px solid var(--line)', borderRadius: '4px' };
 const button = (colour) => ({ padding: '6px 12px', backgroundColor: colour, color: 'white', border: 'none', borderRadius: '4px', cursor: 'pointer' });
-const plain = { padding: '6px 12px', backgroundColor: 'white', border: '1px solid #ced4da', borderRadius: '4px', cursor: 'pointer' };
+const plain = { padding: '6px 12px', backgroundColor: 'var(--surface)', border: '1px solid var(--line)', borderRadius: '4px', cursor: 'pointer' };
 
 function RequestForm({ pending, onClose }) {
     const [draft, setDraft, resetDraft] = usePageState('core.projects.requestDraft', { title: '', description: '' },
@@ -53,13 +53,13 @@ function RequestForm({ pending, onClose }) {
     const waiting = requests.some((r) => r.status === 'pending') || !!pending;
 
     return (
-        <div style={{ marginTop: '10px', backgroundColor: 'white', border: '1px solid #dee2e6', borderRadius: '4px', padding: '10px', color: '#212529', maxWidth: '640px' }}>
+        <div style={{ marginTop: '10px', backgroundColor: 'var(--surface)', border: '1px solid var(--line)', borderRadius: '4px', padding: '10px', color: 'var(--ink)', maxWidth: '640px' }}>
             {requests.length > 0 && (
                 <ul style={{ listStyle: 'none', margin: '0 0 8px', padding: 0 }} aria-label="Your project requests">
                     {requests.map((r) => (
                         <li key={r.id} style={{ display: 'flex', gap: '8px', alignItems: 'center', padding: '3px 0', flexWrap: 'wrap' }}>
                             <strong>{r.title}</strong>
-                            <span style={{ fontSize: '12px', color: '#6c757d' }}>{r.status}{r.decision_note ? `: ${r.decision_note}` : ''}</span>
+                            <span style={{ fontSize: '12px', color: 'var(--ink-muted)' }}>{r.status}{r.decision_note ? `: ${r.decision_note}` : ''}</span>
                             {r.status === 'pending' && (
                                 <button type="button" disabled={busy} style={plain} onClick={() => run(() => api.post(`/projects/requests/${encodeURIComponent(r.id)}/cancel`), 'Could not cancel the request.')}>Cancel request</button>
                             )}
@@ -102,7 +102,7 @@ export default function ProjectLockedBanner() {
                     </div>
                 </div>
                 {(goesToOwner || canRequest) && (
-                    <button type="button" style={button('#0066cc')} onClick={() => (goesToOwner ? navigate(requestLink) : setOpen(!open))}>
+                    <button type="button" style={button('var(--brand)')} onClick={() => (goesToOwner ? navigate(requestLink) : setOpen(!open))}>
                         {pendingRequest ? 'View your request' : 'Request a project'}
                     </button>
                 )}

@@ -979,7 +979,7 @@ function PreferencesTab({ userData, accessiblePages = {} }) {
         if (!dbActionResult) return null;
         const { columnsAdded = [], columnsSkipped = [], errors = [] } = dbActionResult;
         return (
-            <div style={{ marginTop: '10px', padding: '10px 12px', border: '1px solid #ddd', borderRadius: '4px', backgroundColor: '#f9f9f9', fontSize: '13px' }}>
+            <div style={{ marginTop: '10px', padding: '10px 12px', border: '1px solid var(--line)', borderRadius: '4px', backgroundColor: 'var(--surface-alt)', fontSize: '13px' }}>
                 <div style={{ marginBottom: '6px' }}>{dbActionResult.message}</div>
                 {columnsAdded.length > 0 && (
                     <div style={{ color: '#28a745' }}>
@@ -1005,14 +1005,14 @@ function PreferencesTab({ userData, accessiblePages = {} }) {
     };
 
     const renderDatabaseCard = (target, label, status) => (
-        <div key={target} style={{ border: '1px solid #ddd', borderRadius: '4px', padding: '15px', marginBottom: '15px' }}>
+        <div key={target} style={{ border: '1px solid var(--line)', borderRadius: '4px', padding: '15px', marginBottom: '15px' }}>
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '8px' }}>
                 <h4 style={{ margin: 0 }}>{label}</h4>
                 <span style={{ fontSize: '13px', color: status.reachable ? '#28a745' : 'var(--danger)' }}>
                     {status.reachable ? `Reachable — ${status.tableCount} table(s)` : `Unreachable${status.error ? `: ${status.error}` : ''}`}
                 </span>
             </div>
-            <div style={{ fontSize: '13px', color: '#666', marginBottom: '10px' }}>
+            <div style={{ fontSize: '13px', color: 'var(--ink-muted)', marginBottom: '10px' }}>
                 Last backup: {status.lastBackup ? backupTaken(status.lastBackup) : 'never'}
                 {status.lastBackup && (
                     <button
@@ -1033,7 +1033,7 @@ function PreferencesTab({ userData, accessiblePages = {} }) {
             <button
                 onClick={() => handleDbBackup(target)}
                 disabled={dbActionBusy === target || !status.reachable}
-                style={{ padding: '4px 10px', marginLeft: '6px', backgroundColor: '#6c757d', color: 'white', border: 'none', borderRadius: '4px', cursor: 'pointer', fontSize: '12px' }}
+                style={{ padding: '4px 10px', marginLeft: '6px', backgroundColor: 'var(--ink-muted)', color: 'white', border: 'none', borderRadius: '4px', cursor: 'pointer', fontSize: '12px' }}
             >
                 {dbActionBusy === target ? 'Backing up...' : 'Backup'}
             </button>
@@ -1043,7 +1043,7 @@ function PreferencesTab({ userData, accessiblePages = {} }) {
 
     const renderDatabaseSection = () => (
         <div>
-            <p style={{ color: '#666', fontSize: '14px', marginBottom: '15px' }}>
+            <p style={{ color: 'var(--ink-muted)', fontSize: '14px', marginBottom: '15px' }}>
                 Apply schema.sql (new tables and new columns — never drops or modifies existing data) and take
                 backups for core's own database and every installed module's own database.
             </p>
@@ -1063,7 +1063,7 @@ function PreferencesTab({ userData, accessiblePages = {} }) {
         <div>
             <div style={{
                 display: 'flex', alignItems: 'center', gap: '14px', marginBottom: '20px',
-                padding: '12px 16px', backgroundColor: '#f8f9fa', border: '1px solid #dee2e6', borderRadius: '6px'
+                padding: '12px 16px', backgroundColor: 'var(--surface-alt)', border: '1px solid var(--line)', borderRadius: '6px'
             }}>
                 <label style={{ position: 'relative', display: 'inline-block', width: '46px', height: '26px', flexShrink: 0 }}>
                     <input
@@ -1080,7 +1080,7 @@ function PreferencesTab({ userData, accessiblePages = {} }) {
                     }}>
                         <span style={{
                             position: 'absolute', top: '3px', left: testerLoginsEnabled ? '23px' : '3px',
-                            width: '20px', height: '20px', borderRadius: '50%', backgroundColor: 'white', transition: '0.2s'
+                            width: '20px', height: '20px', borderRadius: '50%', backgroundColor: '#ffffff', transition: '0.2s'
                         }} />
                     </span>
                 </label>
@@ -1088,7 +1088,7 @@ function PreferencesTab({ userData, accessiblePages = {} }) {
                     <div style={{ fontWeight: 'bold', fontSize: '14px' }}>
                         Tester logins: {testerLoginsEnabled === null ? 'checking...' : (testerLoginsEnabled ? 'Open' : 'Closed')}
                     </div>
-                    <div style={{ fontSize: '13px', color: '#666' }}>
+                    <div style={{ fontSize: '13px', color: 'var(--ink-muted)' }}>
                         Turns sign-in on/off for every <code>tester###</code> account at once — nobody else's account is
                         affected. Closed testers see "Account is not active" at login, exactly as a suspended account
                         would.
@@ -1097,7 +1097,7 @@ function PreferencesTab({ userData, accessiblePages = {} }) {
             </div>
             {testerLoginsError && <div style={{ color: 'var(--danger)', fontSize: '13px', marginBottom: '15px' }}>{testerLoginsError}</div>}
 
-            <p style={{ color: '#666', fontSize: '14px', marginBottom: '15px' }}>
+            <p style={{ color: 'var(--ink-muted)', fontSize: '14px', marginBottom: '15px' }}>
                 Bulk-create a batch of predetermined test accounts (<code>tester001</code>, <code>tester002</code>, ...)
                 and download them as a single Excel file — one row per account with its QR code (login link +
                 username + password) and the plain login link, plus a blank Email column for you to fill in and
@@ -1107,7 +1107,7 @@ function PreferencesTab({ userData, accessiblePages = {} }) {
             {testerError && <div style={{ color: 'var(--danger)', fontSize: '13px', marginBottom: '10px' }}>{testerError}</div>}
             <div style={{ display: 'flex', gap: '12px', alignItems: 'flex-end', flexWrap: 'wrap' }}>
                 <div>
-                    <label style={{ display: 'block', fontSize: '13px', color: '#555', marginBottom: '4px' }}>
+                    <label style={{ display: 'block', fontSize: '13px', color: 'var(--ink-muted)', marginBottom: '4px' }}>
                         Number of testers
                     </label>
                     <input
@@ -1115,18 +1115,18 @@ function PreferencesTab({ userData, accessiblePages = {} }) {
                         min="1"
                         value={testerCount}
                         onChange={(e) => setTesterCount(e.target.value)}
-                        style={{ padding: '8px 12px', border: '1px solid #ccc', borderRadius: '4px', width: '120px' }}
+                        style={{ padding: '8px 12px', border: '1px solid var(--line)', borderRadius: '4px', width: '120px' }}
                     />
                 </div>
                 <div>
-                    <label style={{ display: 'block', fontSize: '13px', color: '#555', marginBottom: '4px' }}>
+                    <label style={{ display: 'block', fontSize: '13px', color: 'var(--ink-muted)', marginBottom: '4px' }}>
                         Role
                     </label>
                     <input
                         type="text"
                         value={testerRole}
                         onChange={(e) => setTesterRole(e.target.value)}
-                        style={{ padding: '8px 12px', border: '1px solid #ccc', borderRadius: '4px', width: '200px' }}
+                        style={{ padding: '8px 12px', border: '1px solid var(--line)', borderRadius: '4px', width: '200px' }}
                     />
                 </div>
                 <button
@@ -1145,9 +1145,9 @@ function PreferencesTab({ userData, accessiblePages = {} }) {
                 </button>
             </div>
 
-            <hr style={{ margin: '25px 0', border: 'none', borderTop: '1px solid #ddd' }} />
+            <hr style={{ margin: '25px 0', border: 'none', borderTop: '1px solid var(--line)' }} />
 
-            <p style={{ color: '#666', fontSize: '14px', marginBottom: '15px' }}>
+            <p style={{ color: 'var(--ink-muted)', fontSize: '14px', marginBottom: '15px' }}>
                 Already have <code>tester###</code> accounts whose original password was never saved anywhere?
                 Passwords are stored as a one-way hash, so the old one can't be recovered — this resets every
                 existing tester's password to a new random one and downloads the same Excel for them. No accounts
@@ -1174,7 +1174,7 @@ function PreferencesTab({ userData, accessiblePages = {} }) {
 
     const renderModulesSection = () => (
         <div>
-            <p style={{ color: '#666', fontSize: '14px', marginBottom: '15px' }}>
+            <p style={{ color: 'var(--ink-muted)', fontSize: '14px', marginBottom: '15px' }}>
                 Modules currently registered with this MFF-core installation. A module appears here once it is
                 installed and reports itself active — there is no separate activation step.
             </p>
@@ -1183,7 +1183,7 @@ function PreferencesTab({ userData, accessiblePages = {} }) {
                 <div style={{ marginBottom: '10px', display: 'flex', gap: '10px', alignItems: 'center' }}>
                     <button
                         onClick={() => { fetchInstalledModules(); fetchAvailableModules(); }}
-                        style={{ padding: '6px 14px', backgroundColor: '#6c757d', color: 'white', border: 'none', borderRadius: '4px', cursor: 'pointer', fontSize: '13px' }}
+                        style={{ padding: '6px 14px', backgroundColor: 'var(--ink-muted)', color: 'white', border: 'none', borderRadius: '4px', cursor: 'pointer', fontSize: '13px' }}
                     >
                         🔄 Sync
                     </button>
@@ -1223,7 +1223,7 @@ function PreferencesTab({ userData, accessiblePages = {} }) {
 
             {moduleJob && (moduleJobWaiting || moduleJob.action === 'update-all') && (
                 <div style={{
-                    marginBottom: '15px', backgroundColor: '#f8f9fa', border: '1px solid #dee2e6',
+                    marginBottom: '15px', backgroundColor: 'var(--surface-alt)', border: '1px solid var(--line)',
                     borderRadius: '4px', padding: '10px 12px'
                 }}>
                     <div style={{ fontSize: '13px', fontWeight: 'bold', marginBottom: '6px' }}>
@@ -1242,8 +1242,8 @@ function PreferencesTab({ userData, accessiblePages = {} }) {
                                 {updateResultsTable.rows.map((m) => (
                                     <tr key={m.id}>
                                         <td style={{ padding: '2px 10px 2px 0', fontWeight: 'bold' }}>{m.label || m.id}</td>
-                                        <td style={{ padding: '2px 10px 2px 0', color: '#666' }}>{m.from || '?'} → {m.to || '?'}{m.behind ? `, ${m.behind} new commit${m.behind === 1 ? '' : 's'}` : ''}{m.retry ? ', retrying an unfinished update' : ''}</td>
-                                        <td style={{ padding: '2px 10px 2px 0', color: m.status === 'failed' ? 'var(--danger)' : m.status === 'done' ? '#28a745' : '#666' }}>
+                                        <td style={{ padding: '2px 10px 2px 0', color: 'var(--ink-muted)' }}>{m.from || '?'} → {m.to || '?'}{m.behind ? `, ${m.behind} new commit${m.behind === 1 ? '' : 's'}` : ''}{m.retry ? ', retrying an unfinished update' : ''}</td>
+                                        <td style={{ padding: '2px 10px 2px 0', color: m.status === 'failed' ? 'var(--danger)' : m.status === 'done' ? '#28a745' : 'var(--ink-muted)' }}>
                                             {updateResultText(m)}
                                         </td>
                                     </tr>
@@ -1291,37 +1291,37 @@ function PreferencesTab({ userData, accessiblePages = {} }) {
             ) : modulesLoading ? (
                 <div style={{ textAlign: 'center', padding: '20px' }}>Loading modules...</div>
             ) : modulesList.length === 0 ? (
-                <div style={{ padding: '20px', color: '#999', fontStyle: 'italic', border: '1px solid #ddd', borderRadius: '4px' }}>
+                <div style={{ padding: '20px', color: 'var(--ink-muted)', fontStyle: 'italic', border: '1px solid var(--line)', borderRadius: '4px' }}>
                     No modules installed.
                 </div>
             ) : (
-                <div style={{ border: '1px solid #ddd', borderRadius: '4px', overflow: 'auto' }}>
+                <div style={{ border: '1px solid var(--line)', borderRadius: '4px', overflow: 'auto' }}>
                     <table style={{ width: '100%', borderCollapse: 'collapse' }}>
-                        <thead style={{ backgroundColor: '#f8f9fa' }}>
+                        <thead style={{ backgroundColor: 'var(--surface-alt)' }}>
                             <tr>
-                                <SortHeader table={installedTable} column="module" style={{ padding: '12px', textAlign: 'left', borderBottom: '1px solid #ddd' }}>Module</SortHeader>
-                                <SortHeader table={installedTable} column="id" style={{ padding: '12px', textAlign: 'left', borderBottom: '1px solid #ddd' }}>ID</SortHeader>
-                                <SortHeader table={installedTable} column="version" style={{ padding: '12px', textAlign: 'left', borderBottom: '1px solid #ddd' }}>Version</SortHeader>
-                                <SortHeader table={installedTable} column="requirements" style={{ padding: '12px', textAlign: 'left', borderBottom: '1px solid #ddd' }}>Requirements</SortHeader>
-                                {canManageModules && <SortHeader table={installedTable} column="access" style={{ padding: '12px', textAlign: 'left', borderBottom: '1px solid #ddd' }}>Access</SortHeader>}
-                                {canManageModules && <th style={{ padding: '12px', textAlign: 'left', borderBottom: '1px solid #ddd' }}>Actions</th>}
+                                <SortHeader table={installedTable} column="module" style={{ padding: '12px', textAlign: 'left', borderBottom: '1px solid var(--line)' }}>Module</SortHeader>
+                                <SortHeader table={installedTable} column="id" style={{ padding: '12px', textAlign: 'left', borderBottom: '1px solid var(--line)' }}>ID</SortHeader>
+                                <SortHeader table={installedTable} column="version" style={{ padding: '12px', textAlign: 'left', borderBottom: '1px solid var(--line)' }}>Version</SortHeader>
+                                <SortHeader table={installedTable} column="requirements" style={{ padding: '12px', textAlign: 'left', borderBottom: '1px solid var(--line)' }}>Requirements</SortHeader>
+                                {canManageModules && <SortHeader table={installedTable} column="access" style={{ padding: '12px', textAlign: 'left', borderBottom: '1px solid var(--line)' }}>Access</SortHeader>}
+                                {canManageModules && <th style={{ padding: '12px', textAlign: 'left', borderBottom: '1px solid var(--line)' }}>Actions</th>}
                             </tr>
                         </thead>
                         <tbody>
                             {installedTable.rows.map(mod => (
                                 <React.Fragment key={mod.id}>
                                     <tr>
-                                        <td style={{ padding: '12px', borderBottom: '1px solid #eee' }}>{mod.label}</td>
-                                        <td style={{ padding: '12px', borderBottom: '1px solid #eee', color: '#666' }}>{mod.id}</td>
-                                        <td style={{ padding: '12px', borderBottom: '1px solid #eee' }}>
+                                        <td style={{ padding: '12px', borderBottom: '1px solid var(--line)' }}>{mod.label}</td>
+                                        <td style={{ padding: '12px', borderBottom: '1px solid var(--line)', color: 'var(--ink-muted)' }}>{mod.id}</td>
+                                        <td style={{ padding: '12px', borderBottom: '1px solid var(--line)' }}>
                                             {mod.version}
                                             {canManageModules && problemOf(mod.id) && problemBadge(problemOf(mod.id))}
                                         </td>
-                                        <td style={{ padding: '12px', borderBottom: '1px solid #eee', color: '#666' }}>
+                                        <td style={{ padding: '12px', borderBottom: '1px solid var(--line)', color: 'var(--ink-muted)' }}>
                                             {mod.requires && mod.requires.length > 0 ? mod.requires.join(', ') : '—'}
                                         </td>
                                         {canManageModules && (
-                                            <td style={{ padding: '12px', borderBottom: '1px solid #eee' }}>
+                                            <td style={{ padding: '12px', borderBottom: '1px solid var(--line)' }}>
                                                 <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
                                                     <AccessSummary granted={accessSummary[mod.id]} lockedRoles={lockedRoles} emptyLabel={MODULE_LOCKED_LABEL} />
                                                     {mod.restrictedByModule && <ModuleLimitNote what="module" />}
@@ -1336,7 +1336,7 @@ function PreferencesTab({ userData, accessiblePages = {} }) {
                                             </td>
                                         )}
                                         {canManageModules && (
-                                            <td style={{ padding: '12px', borderBottom: '1px solid #eee' }}>
+                                            <td style={{ padding: '12px', borderBottom: '1px solid var(--line)' }}>
                                                 <button
                                                     onClick={() => handleModuleUpdate(mod.id)}
                                                     disabled={moduleJobWaiting || moduleActionBusy === mod.id}
@@ -1357,7 +1357,7 @@ function PreferencesTab({ userData, accessiblePages = {} }) {
                                     </tr>
                                     {canManageModules && accessEditing === mod.id && (
                                         <tr>
-                                            <td colSpan={6} style={{ padding: '0 12px 12px', borderBottom: '1px solid #eee' }}>
+                                            <td colSpan={6} style={{ padding: '0 12px 12px', borderBottom: '1px solid var(--line)' }}>
                                                 <AccessEditor
                                                     key={accessEditing}
                                                     mode="module"
@@ -1387,7 +1387,7 @@ function PreferencesTab({ userData, accessiblePages = {} }) {
             {canManageModules && (
                 <div style={{ marginTop: '25px' }}>
                     <h4 style={{ marginBottom: '10px' }}>Available to install</h4>
-                    <p style={{ color: '#666', fontSize: '13px', marginBottom: '10px' }}>
+                    <p style={{ color: 'var(--ink-muted)', fontSize: '13px', marginBottom: '10px' }}>
                         Read live from the ModularFacilityFramework GitHub org — a repo removed there stops showing up here automatically.
                     </p>
                     {discoveryError && (
@@ -1398,27 +1398,27 @@ function PreferencesTab({ userData, accessiblePages = {} }) {
                     {availableLoading ? (
                         <div style={{ textAlign: 'center', padding: '20px' }}>Loading...</div>
                     ) : availableModules.length === 0 ? (
-                        <div style={{ padding: '20px', color: '#999', fontStyle: 'italic', border: '1px solid #ddd', borderRadius: '4px' }}>
+                        <div style={{ padding: '20px', color: 'var(--ink-muted)', fontStyle: 'italic', border: '1px solid var(--line)', borderRadius: '4px' }}>
                             {discoveryError ? 'Nothing to show — see the error above.' : 'Nothing available — every module repo on GitHub is already installed.'}
                         </div>
                     ) : (
-                        <div style={{ border: '1px solid #ddd', borderRadius: '4px', overflow: 'auto' }}>
+                        <div style={{ border: '1px solid var(--line)', borderRadius: '4px', overflow: 'auto' }}>
                             <table style={{ width: '100%', borderCollapse: 'collapse' }}>
-                                <thead style={{ backgroundColor: '#f8f9fa' }}>
+                                <thead style={{ backgroundColor: 'var(--surface-alt)' }}>
                                     <tr>
-                                        <SortHeader table={availableTable} column="module" style={{ padding: '12px', textAlign: 'left', borderBottom: '1px solid #ddd' }}>Module</SortHeader>
-                                        <SortHeader table={availableTable} column="id" style={{ padding: '12px', textAlign: 'left', borderBottom: '1px solid #ddd' }}>ID</SortHeader>
-                                        <SortHeader table={availableTable} column="status" style={{ padding: '12px', textAlign: 'left', borderBottom: '1px solid #ddd' }}>Status</SortHeader>
-                                        <SortHeader table={availableTable} column="requirements" style={{ padding: '12px', textAlign: 'left', borderBottom: '1px solid #ddd' }}>Requirements</SortHeader>
-                                        <th style={{ padding: '12px', textAlign: 'left', borderBottom: '1px solid #ddd' }}>Actions</th>
+                                        <SortHeader table={availableTable} column="module" style={{ padding: '12px', textAlign: 'left', borderBottom: '1px solid var(--line)' }}>Module</SortHeader>
+                                        <SortHeader table={availableTable} column="id" style={{ padding: '12px', textAlign: 'left', borderBottom: '1px solid var(--line)' }}>ID</SortHeader>
+                                        <SortHeader table={availableTable} column="status" style={{ padding: '12px', textAlign: 'left', borderBottom: '1px solid var(--line)' }}>Status</SortHeader>
+                                        <SortHeader table={availableTable} column="requirements" style={{ padding: '12px', textAlign: 'left', borderBottom: '1px solid var(--line)' }}>Requirements</SortHeader>
+                                        <th style={{ padding: '12px', textAlign: 'left', borderBottom: '1px solid var(--line)' }}>Actions</th>
                                     </tr>
                                 </thead>
                                 <tbody>
                                     {availableTable.rows.map(mod => (
                                         <tr key={mod.repo || mod.id}>
-                                            <td style={{ padding: '12px', borderBottom: '1px solid #eee' }}>
+                                            <td style={{ padding: '12px', borderBottom: '1px solid var(--line)' }}>
                                                 {mod.label}
-                                                {mod.repo && <div style={{ fontSize: '11px', color: '#888' }}>repo: {mod.repo}</div>}
+                                                {mod.repo && <div style={{ fontSize: '11px', color: 'var(--ink-muted)' }}>repo: {mod.repo}</div>}
                                                 {mod.duplicateId && (
                                                     <span style={{ display: 'inline-block', marginTop: '2px', padding: '1px 6px', borderRadius: '3px', fontSize: '11px', backgroundColor: '#fff3cd', color: '#856404' }}
                                                         title="More than one repo in the org declares this module id; only one can be installed (they share one folder)">
@@ -1426,11 +1426,11 @@ function PreferencesTab({ userData, accessiblePages = {} }) {
                                                     </span>
                                                 )}
                                             </td>
-                                            <td style={{ padding: '12px', borderBottom: '1px solid #eee', color: '#666' }}>{mod.id}</td>
-                                            <td style={{ padding: '12px', borderBottom: '1px solid #eee', color: !mod.alreadyCloned ? '#999' : mod.pendingRestart ? '#856404' : '#c0392b' }}>
+                                            <td style={{ padding: '12px', borderBottom: '1px solid var(--line)', color: 'var(--ink-muted)' }}>{mod.id}</td>
+                                            <td style={{ padding: '12px', borderBottom: '1px solid var(--line)', color: !mod.alreadyCloned ? 'var(--ink-muted)' : mod.pendingRestart ? '#856404' : '#c0392b' }}>
                                                 {mod.alreadyCloned && problemOf(mod.id) ? <>Not loaded{problemBadge(problemOf(mod.id))}<div style={{ fontSize: '11px', color: '#c0392b' }}>{problemText(problemOf(mod.id))}</div></> : availableStatus(mod)}
                                             </td>
-                                            <td style={{ padding: '12px', borderBottom: '1px solid #eee' }}>
+                                            <td style={{ padding: '12px', borderBottom: '1px solid var(--line)' }}>
                                                 {mod.requirementsError ? (
                                                     <span style={{ padding: '2px 6px', borderRadius: '3px', fontSize: '11px', backgroundColor: '#fff3cd', color: '#856404' }}>
                                                         Requirements unknown
@@ -1455,7 +1455,7 @@ function PreferencesTab({ userData, accessiblePages = {} }) {
                                                     })
                                                 )}
                                             </td>
-                                            <td style={{ padding: '12px', borderBottom: '1px solid #eee' }}>
+                                            <td style={{ padding: '12px', borderBottom: '1px solid var(--line)' }}>
                                                 {mod.alreadyCloned ? (
                                                     <>
                                                     <button
@@ -1497,7 +1497,7 @@ function PreferencesTab({ userData, accessiblePages = {} }) {
                         </div>
                     )}
                     {skippedRepos.length > 0 && (
-                        <div style={{ marginTop: '8px', fontSize: '12px', color: '#666' }}>
+                        <div style={{ marginTop: '8px', fontSize: '12px', color: 'var(--ink-muted)' }}>
                             Other repos in the organisation (no usable module.manifest.json on the default branch): {skippedRepos.map((r) => r.repo).join(', ')}
                         </div>
                     )}
@@ -1565,7 +1565,7 @@ function PreferencesTab({ userData, accessiblePages = {} }) {
         const [showDropdown, setShowDropdown] = getDropdownState(field);
 
         return (
-            <div style={{ marginBottom: '30px', padding: '20px', border: '1px solid #ddd', borderRadius: '8px', backgroundColor: '#f9f9f9' }}>
+            <div style={{ marginBottom: '30px', padding: '20px', border: '1px solid var(--line)', borderRadius: '8px', backgroundColor: 'var(--surface-alt)' }}>
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '10px' }}>
                     <h4 style={{ margin: 0 }}>{title}</h4>
                     {canManageUsers && (
@@ -1585,7 +1585,7 @@ function PreferencesTab({ userData, accessiblePages = {} }) {
                         </button>
                     )}
                 </div>
-                <p style={{ margin: '0 0 15px 0', fontSize: '14px', color: '#666' }}>{description}</p>
+                <p style={{ margin: '0 0 15px 0', fontSize: '14px', color: 'var(--ink-muted)' }}>{description}</p>
 
                 {showDropdown && canManageUsers && (
                     <div style={{ marginBottom: '15px' }}>
@@ -1599,9 +1599,9 @@ function PreferencesTab({ userData, accessiblePages = {} }) {
                             }}
                             style={{
                                 padding: '8px 12px',
-                                border: '1px solid #ccc',
+                                border: '1px solid var(--line)',
                                 borderRadius: '4px',
-                                backgroundColor: 'white',
+                                backgroundColor: 'var(--surface)',
                                 fontSize: '14px',
                                 width: '100%'
                             }}
@@ -1619,7 +1619,7 @@ function PreferencesTab({ userData, accessiblePages = {} }) {
                 )}
 
                 {selectedUsers.length === 0 ? (
-                    <p style={{ margin: '0', fontSize: '14px', color: '#999', fontStyle: 'italic' }}>No users selected</p>
+                    <p style={{ margin: '0', fontSize: '14px', color: 'var(--ink-muted)', fontStyle: 'italic' }}>No users selected</p>
                 ) : (
                     <ul style={{ margin: 0, padding: '0 0 0 20px', listStyleType: 'disc' }}>
                         {selectedUsers.map(user => (
@@ -1654,9 +1654,9 @@ function PreferencesTab({ userData, accessiblePages = {} }) {
     const renderSubNavigation = () => (
         <div style={{
             display: 'flex',
-            borderBottom: '1px solid #dee2e6',
+            borderBottom: '1px solid var(--line)',
             marginBottom: '0',
-            backgroundColor: '#f8f9fa'
+            backgroundColor: 'var(--surface-alt)'
         }}>
             {accessiblePages['setup_preferences_notifications'] !== false && (
                 <div
@@ -1666,8 +1666,8 @@ function PreferencesTab({ userData, accessiblePages = {} }) {
                         cursor: 'pointer',
                         backgroundColor: activeSubTab === 'notifications' ? '#ffffff' : 'transparent',
                         fontWeight: activeSubTab === 'notifications' ? 'bold' : 'normal',
-                        border: activeSubTab === 'notifications' ? '1px solid #dee2e6' : 'none',
-                        borderBottom: activeSubTab === 'notifications' ? 'none' : '1px solid #dee2e6'
+                        border: activeSubTab === 'notifications' ? '1px solid var(--line)' : 'none',
+                        borderBottom: activeSubTab === 'notifications' ? 'none' : '1px solid var(--line)'
                     }}
                 >
                     📧 Notifications
@@ -1681,8 +1681,8 @@ function PreferencesTab({ userData, accessiblePages = {} }) {
                         cursor: 'pointer',
                         backgroundColor: activeSubTab === 'appearance' ? '#ffffff' : 'transparent',
                         fontWeight: activeSubTab === 'appearance' ? 'bold' : 'normal',
-                        border: activeSubTab === 'appearance' ? '1px solid #dee2e6' : 'none',
-                        borderBottom: activeSubTab === 'appearance' ? 'none' : '1px solid #dee2e6'
+                        border: activeSubTab === 'appearance' ? '1px solid var(--line)' : 'none',
+                        borderBottom: activeSubTab === 'appearance' ? 'none' : '1px solid var(--line)'
                     }}
                 >
                     🎨 Appearance
@@ -1696,8 +1696,8 @@ function PreferencesTab({ userData, accessiblePages = {} }) {
                         cursor: 'pointer',
                         backgroundColor: activeSubTab === 'pageAccess' ? '#ffffff' : 'transparent',
                         fontWeight: activeSubTab === 'pageAccess' ? 'bold' : 'normal',
-                        border: activeSubTab === 'pageAccess' ? '1px solid #dee2e6' : 'none',
-                        borderBottom: activeSubTab === 'pageAccess' ? 'none' : '1px solid #dee2e6'
+                        border: activeSubTab === 'pageAccess' ? '1px solid var(--line)' : 'none',
+                        borderBottom: activeSubTab === 'pageAccess' ? 'none' : '1px solid var(--line)'
                     }}
                 >
                     🔐 Access
@@ -1710,8 +1710,8 @@ function PreferencesTab({ userData, accessiblePages = {} }) {
                     cursor: 'pointer',
                     backgroundColor: activeSubTab === 'modules' ? '#ffffff' : 'transparent',
                     fontWeight: activeSubTab === 'modules' ? 'bold' : 'normal',
-                    border: activeSubTab === 'modules' ? '1px solid #dee2e6' : 'none',
-                    borderBottom: activeSubTab === 'modules' ? 'none' : '1px solid #dee2e6'
+                    border: activeSubTab === 'modules' ? '1px solid var(--line)' : 'none',
+                    borderBottom: activeSubTab === 'modules' ? 'none' : '1px solid var(--line)'
                 }}
             >
                 🧩 Modules
@@ -1724,8 +1724,8 @@ function PreferencesTab({ userData, accessiblePages = {} }) {
                         cursor: 'pointer',
                         backgroundColor: activeSubTab === 'database' ? '#ffffff' : 'transparent',
                         fontWeight: activeSubTab === 'database' ? 'bold' : 'normal',
-                        border: activeSubTab === 'database' ? '1px solid #dee2e6' : 'none',
-                        borderBottom: activeSubTab === 'database' ? 'none' : '1px solid #dee2e6'
+                        border: activeSubTab === 'database' ? '1px solid var(--line)' : 'none',
+                        borderBottom: activeSubTab === 'database' ? 'none' : '1px solid var(--line)'
                     }}
                 >
                     🗄️ Database
@@ -1739,8 +1739,8 @@ function PreferencesTab({ userData, accessiblePages = {} }) {
                         cursor: 'pointer',
                         backgroundColor: activeSubTab === 'testers' ? '#ffffff' : 'transparent',
                         fontWeight: activeSubTab === 'testers' ? 'bold' : 'normal',
-                        border: activeSubTab === 'testers' ? '1px solid #dee2e6' : 'none',
-                        borderBottom: activeSubTab === 'testers' ? 'none' : '1px solid #dee2e6'
+                        border: activeSubTab === 'testers' ? '1px solid var(--line)' : 'none',
+                        borderBottom: activeSubTab === 'testers' ? 'none' : '1px solid var(--line)'
                     }}
                 >
                     🧪 Testers
@@ -1753,8 +1753,8 @@ function PreferencesTab({ userData, accessiblePages = {} }) {
                     cursor: 'pointer',
                     backgroundColor: activeSubTab === 'security' ? '#ffffff' : 'transparent',
                     fontWeight: activeSubTab === 'security' ? 'bold' : 'normal',
-                    border: activeSubTab === 'security' ? '1px solid #dee2e6' : 'none',
-                    borderBottom: activeSubTab === 'security' ? 'none' : '1px solid #dee2e6'
+                    border: activeSubTab === 'security' ? '1px solid var(--line)' : 'none',
+                    borderBottom: activeSubTab === 'security' ? 'none' : '1px solid var(--line)'
                 }}
             >
                 🔒 Security
@@ -1791,7 +1791,7 @@ function PreferencesTab({ userData, accessiblePages = {} }) {
         <div>
 
                 {/* App Logo Upload */}
-                <div style={{ marginBottom: '30px', padding: '20px', border: '1px solid #ddd', borderRadius: '8px', backgroundColor: '#f9f9f9' }}>
+                <div style={{ marginBottom: '30px', padding: '20px', border: '1px solid var(--line)', borderRadius: '8px', backgroundColor: 'var(--surface-alt)' }}>
                     <h4 style={{ marginTop: 0, marginBottom: '15px' }}>App Logo</h4>
                     <div style={{ display: 'flex', alignItems: 'center', gap: '15px', marginBottom: '15px' }}>
                         {facultyLogo ? (
@@ -1803,7 +1803,7 @@ function PreferencesTab({ userData, accessiblePages = {} }) {
                                     width: 'auto',
                                     maxWidth: '150px',
                                     objectFit: 'contain',
-                                    border: '1px solid #ccc',
+                                    border: '1px solid var(--line)',
                                     borderRadius: '4px'
                                 }}
                             />
@@ -1824,10 +1824,10 @@ function PreferencesTab({ userData, accessiblePages = {} }) {
                             </div>
                         )}
                         <div>
-                            <p style={{ margin: 0, fontSize: '14px', color: '#666' }}>
+                            <p style={{ margin: 0, fontSize: '14px', color: 'var(--ink-muted)' }}>
                                 Select a logo from your uploaded files
                             </p>
-                            <small style={{ color: '#888' }}>Choose from files you've uploaded to the system</small>
+                            <small style={{ color: 'var(--ink-muted)' }}>Choose from files you've uploaded to the system</small>
                         </div>
                     </div>
                     <div style={{ display: 'flex', gap: '10px', alignItems: 'center' }}>
@@ -1836,9 +1836,9 @@ function PreferencesTab({ userData, accessiblePages = {} }) {
                             onChange={(e) => handleFileSelection('faculty', e.target.value)}
                             style={{
                                 padding: '8px 12px',
-                                border: '1px solid #ccc',
+                                border: '1px solid var(--line)',
                                 borderRadius: '4px',
-                                backgroundColor: 'white',
+                                backgroundColor: 'var(--surface)',
                                 fontSize: '14px',
                                 minWidth: '200px'
                             }}
@@ -1869,7 +1869,7 @@ function PreferencesTab({ userData, accessiblePages = {} }) {
                 </div>
 
                 {/* User Profile Image Upload */}
-                <div style={{ marginBottom: '30px', padding: '20px', border: '1px solid #ddd', borderRadius: '8px', backgroundColor: '#f9f9f9' }}>
+                <div style={{ marginBottom: '30px', padding: '20px', border: '1px solid var(--line)', borderRadius: '8px', backgroundColor: 'var(--surface-alt)' }}>
                     <h4 style={{ marginTop: 0, marginBottom: '15px' }}>Profile Image</h4>
                     <div style={{ display: 'flex', alignItems: 'center', gap: '15px', marginBottom: '15px' }}>
                         {userImage ? (
@@ -1901,10 +1901,10 @@ function PreferencesTab({ userData, accessiblePages = {} }) {
                             </div>
                         )}
                         <div>
-                            <p style={{ margin: 0, fontSize: '14px', color: '#666' }}>
+                            <p style={{ margin: 0, fontSize: '14px', color: 'var(--ink-muted)' }}>
                                 Select your profile picture from uploaded files
                             </p>
-                            <small style={{ color: '#888' }}>Choose from files you've uploaded to the system</small>
+                            <small style={{ color: 'var(--ink-muted)' }}>Choose from files you've uploaded to the system</small>
                         </div>
                     </div>
                     <div style={{ display: 'flex', gap: '10px', alignItems: 'center' }}>
@@ -1913,9 +1913,9 @@ function PreferencesTab({ userData, accessiblePages = {} }) {
                             onChange={(e) => handleFileSelection('user', e.target.value)}
                             style={{
                                 padding: '8px 12px',
-                                border: '1px solid #ccc',
+                                border: '1px solid var(--line)',
                                 borderRadius: '4px',
-                                backgroundColor: 'white',
+                                backgroundColor: 'var(--surface)',
                                 fontSize: '14px',
                                 minWidth: '200px'
                             }}
@@ -1946,7 +1946,7 @@ function PreferencesTab({ userData, accessiblePages = {} }) {
                 </div>
 
                 {/* Login Page Logo Upload */}
-                <div style={{ marginBottom: '30px', padding: '20px', border: '1px solid #ddd', borderRadius: '8px', backgroundColor: '#f9f9f9' }}>
+                <div style={{ marginBottom: '30px', padding: '20px', border: '1px solid var(--line)', borderRadius: '8px', backgroundColor: 'var(--surface-alt)' }}>
                     <h4 style={{ marginTop: 0, marginBottom: '15px' }}>Login Page Logo</h4>
                     <div style={{ display: 'flex', alignItems: 'center', gap: '15px', marginBottom: '15px' }}>
                         {loginLogo ? (
@@ -1957,9 +1957,9 @@ function PreferencesTab({ userData, accessiblePages = {} }) {
                                     maxHeight: '120px',
                                     maxWidth: '300px',
                                     objectFit: 'contain',
-                                    border: '1px solid #ccc',
+                                    border: '1px solid var(--line)',
                                     borderRadius: '4px',
-                                    backgroundColor: 'white',
+                                    backgroundColor: 'var(--surface)',
                                     padding: '10px'
                                 }}
                             />
@@ -1983,10 +1983,10 @@ function PreferencesTab({ userData, accessiblePages = {} }) {
                             </div>
                         )}
                         <div>
-                            <p style={{ margin: 0, fontSize: '14px', color: '#666' }}>
+                            <p style={{ margin: 0, fontSize: '14px', color: 'var(--ink-muted)' }}>
                                 Large logo displayed on the login page
                             </p>
-                            <small style={{ color: '#888' }}>This helps users identify the application. Choose a clear, high-quality image.</small>
+                            <small style={{ color: 'var(--ink-muted)' }}>This helps users identify the application. Choose a clear, high-quality image.</small>
                         </div>
                     </div>
                     <div style={{ display: 'flex', gap: '10px', alignItems: 'center' }}>
@@ -1995,9 +1995,9 @@ function PreferencesTab({ userData, accessiblePages = {} }) {
                             onChange={(e) => handleFileSelection('login', e.target.value)}
                             style={{
                                 padding: '8px 12px',
-                                border: '1px solid #ccc',
+                                border: '1px solid var(--line)',
                                 borderRadius: '4px',
-                                backgroundColor: 'white',
+                                backgroundColor: 'var(--surface)',
                                 fontSize: '14px',
                                 minWidth: '200px'
                             }}
@@ -2028,7 +2028,7 @@ function PreferencesTab({ userData, accessiblePages = {} }) {
                 </div>
 
                 {/* Favicon Upload */}
-                <div style={{ marginBottom: '30px', padding: '20px', border: '1px solid #ddd', borderRadius: '8px', backgroundColor: '#f9f9f9' }}>
+                <div style={{ marginBottom: '30px', padding: '20px', border: '1px solid var(--line)', borderRadius: '8px', backgroundColor: 'var(--surface-alt)' }}>
                     <h4 style={{ marginTop: 0, marginBottom: '15px' }}>App Favicon</h4>
                     <div style={{ display: 'flex', alignItems: 'center', gap: '15px', marginBottom: '15px' }}>
                         {favicon ? (
@@ -2039,9 +2039,9 @@ function PreferencesTab({ userData, accessiblePages = {} }) {
                                     width: '32px',
                                     height: '32px',
                                     objectFit: 'contain',
-                                    border: '1px solid #ccc',
+                                    border: '1px solid var(--line)',
                                     borderRadius: '4px',
-                                    backgroundColor: 'white'
+                                    backgroundColor: 'var(--surface)'
                                 }}
                             />
                         ) : (
@@ -2061,10 +2061,10 @@ function PreferencesTab({ userData, accessiblePages = {} }) {
                             </div>
                         )}
                         <div>
-                            <p style={{ margin: 0, fontSize: '14px', color: '#666' }}>
+                            <p style={{ margin: 0, fontSize: '14px', color: 'var(--ink-muted)' }}>
                                 Select a favicon for the browser tab
                             </p>
-                            <small style={{ color: '#888' }}>Image will be automatically scaled to 32x32 pixels</small>
+                            <small style={{ color: 'var(--ink-muted)' }}>Image will be automatically scaled to 32x32 pixels</small>
                         </div>
                     </div>
                     <div style={{ display: 'flex', gap: '10px', alignItems: 'center' }}>
@@ -2073,9 +2073,9 @@ function PreferencesTab({ userData, accessiblePages = {} }) {
                             onChange={(e) => handleFileSelection('favicon', e.target.value)}
                             style={{
                                 padding: '8px 12px',
-                                border: '1px solid #ccc',
+                                border: '1px solid var(--line)',
                                 borderRadius: '4px',
-                                backgroundColor: 'white',
+                                backgroundColor: 'var(--surface)',
                                 fontSize: '14px',
                                 minWidth: '200px'
                             }}
@@ -2114,7 +2114,7 @@ function PreferencesTab({ userData, accessiblePages = {} }) {
             {modulesUnreachable && (
                 <div role="status" style={{ padding: '8px 12px', marginBottom: '10px', backgroundColor: '#fff3cd', border: '1px solid #ffeeba', borderRadius: '4px', color: '#856404' }}>{CANT_REACH}</div>
             )}
-            <div style={{ display: 'flex', borderBottom: '1px solid #dee2e6', marginBottom: '20px', flexWrap: 'wrap' }}>
+            <div style={{ display: 'flex', borderBottom: '1px solid var(--line)', marginBottom: '20px', flexWrap: 'wrap' }}>
                 <div
                     onClick={() => setAccessModuleTab('core')}
                     style={{
@@ -2122,8 +2122,8 @@ function PreferencesTab({ userData, accessiblePages = {} }) {
                         cursor: 'pointer',
                         backgroundColor: accessModuleTab === 'core' ? '#ffffff' : 'transparent',
                         fontWeight: accessModuleTab === 'core' ? 'bold' : 'normal',
-                        border: accessModuleTab === 'core' ? '1px solid #dee2e6' : 'none',
-                        borderBottom: accessModuleTab === 'core' ? 'none' : '1px solid #dee2e6',
+                        border: accessModuleTab === 'core' ? '1px solid var(--line)' : 'none',
+                        borderBottom: accessModuleTab === 'core' ? 'none' : '1px solid var(--line)',
                         fontSize: '13px'
                     }}
                 >
@@ -2138,8 +2138,8 @@ function PreferencesTab({ userData, accessiblePages = {} }) {
                             cursor: 'pointer',
                             backgroundColor: accessModuleTab === mod.id ? '#ffffff' : 'transparent',
                             fontWeight: accessModuleTab === mod.id ? 'bold' : 'normal',
-                            border: accessModuleTab === mod.id ? '1px solid #dee2e6' : 'none',
-                            borderBottom: accessModuleTab === mod.id ? 'none' : '1px solid #dee2e6',
+                            border: accessModuleTab === mod.id ? '1px solid var(--line)' : 'none',
+                            borderBottom: accessModuleTab === mod.id ? 'none' : '1px solid var(--line)',
                             fontSize: '13px'
                         }}
                     >
@@ -2159,7 +2159,7 @@ function PreferencesTab({ userData, accessiblePages = {} }) {
             if (!modulesKnown) {
                 return <div role="status" style={{ padding: '20px', color: '#856404', fontStyle: 'italic' }}>{modulesUnreachable ? CANT_REACH : 'Loading modules...'}</div>;
             }
-            return <div style={{ padding: '20px', color: '#999', fontStyle: 'italic' }}>This module is no longer installed.</div>;
+            return <div style={{ padding: '20px', color: 'var(--ink-muted)', fontStyle: 'italic' }}>This module is no longer installed.</div>;
         }
         return (
             <div>
@@ -2196,30 +2196,30 @@ function PreferencesTab({ userData, accessiblePages = {} }) {
 
                 <h4 style={{ marginTop: '24px', marginBottom: '10px' }}>Pages</h4>
                 {modulePagesLoading ? (
-                    <div style={{ padding: '12px', color: '#666' }}>Loading pages...</div>
+                    <div style={{ padding: '12px', color: 'var(--ink-muted)' }}>Loading pages...</div>
                 ) : mod.declaredPages && mod.declaredPages.length > 0 ? (
-                    <div style={{ border: '1px solid #ddd', borderRadius: '4px', overflow: 'auto' }}>
+                    <div style={{ border: '1px solid var(--line)', borderRadius: '4px', overflow: 'auto' }}>
                         <table style={{ width: '100%', borderCollapse: 'collapse' }}>
-                            <thead style={{ backgroundColor: '#f8f9fa' }}>
+                            <thead style={{ backgroundColor: 'var(--surface-alt)' }}>
                                 <tr>
-                                    <SortHeader table={modulePagesTable} column="page" style={{ padding: '10px 12px', textAlign: 'left', borderBottom: '1px solid #ddd' }}>Page</SortHeader>
-                                    <SortHeader table={modulePagesTable} column="access" style={{ padding: '10px 12px', textAlign: 'left', borderBottom: '1px solid #ddd' }}>Access</SortHeader>
-                                    <th style={{ padding: '10px 12px', textAlign: 'left', borderBottom: '1px solid #ddd' }}></th>
+                                    <SortHeader table={modulePagesTable} column="page" style={{ padding: '10px 12px', textAlign: 'left', borderBottom: '1px solid var(--line)' }}>Page</SortHeader>
+                                    <SortHeader table={modulePagesTable} column="access" style={{ padding: '10px 12px', textAlign: 'left', borderBottom: '1px solid var(--line)' }}>Access</SortHeader>
+                                    <th style={{ padding: '10px 12px', textAlign: 'left', borderBottom: '1px solid var(--line)' }}></th>
                                 </tr>
                             </thead>
                             <tbody>
                                 {modulePagesTable.rows.map(page => (
                                     <React.Fragment key={page.key}>
                                         <tr>
-                                            <td style={{ padding: '10px 12px', borderBottom: '1px solid #eee' }}>
+                                            <td style={{ padding: '10px 12px', borderBottom: '1px solid var(--line)' }}>
                                                 <strong>{page.label}</strong>
-                                                <div style={{ fontSize: '11px', color: '#999' }}>{page.key}</div>
+                                                <div style={{ fontSize: '11px', color: 'var(--ink-muted)' }}>{page.key}</div>
                                             </td>
-                                            <td style={{ padding: '10px 12px', borderBottom: '1px solid #eee' }}>
+                                            <td style={{ padding: '10px 12px', borderBottom: '1px solid var(--line)' }}>
                                                 <AccessSummary granted={modulePagesSummary[page.key]} lockedRoles={lockedRoles} emptyLabel={page.openByDefault ? '🌐 Everyone with module access' : '🔒 Developer/administrator only - grant a role to open it'} />
                                                 {mod.restrictedPages?.includes(page.key) && <ModuleLimitNote what="page" />}
                                             </td>
-                                            <td style={{ padding: '10px 12px', borderBottom: '1px solid #eee' }}>
+                                            <td style={{ padding: '10px 12px', borderBottom: '1px solid var(--line)' }}>
                                                 <button
                                                     onClick={() => setPageEditing(pageEditing === page.key ? null : page.key)}
                                                     style={{ padding: '4px 10px', backgroundColor: '#6f42c1', color: 'white', border: 'none', borderRadius: '4px', cursor: 'pointer', fontSize: '12px' }}
@@ -2230,7 +2230,7 @@ function PreferencesTab({ userData, accessiblePages = {} }) {
                                         </tr>
                                         {pageEditing === page.key && (
                                             <tr>
-                                                <td colSpan={3} style={{ padding: 0, borderBottom: '1px solid #eee' }}>
+                                                <td colSpan={3} style={{ padding: 0, borderBottom: '1px solid var(--line)' }}>
                                                     <AccessEditor
                                                         key={`${moduleId}:${page.key}:${pageEditorVersion}`}
                                                         mode="modulePage"
@@ -2262,7 +2262,7 @@ function PreferencesTab({ userData, accessiblePages = {} }) {
                         </table>
                     </div>
                 ) : (
-                    <div style={{ padding: '12px', color: '#999', fontStyle: 'italic' }}>
+                    <div style={{ padding: '12px', color: 'var(--ink-muted)', fontStyle: 'italic' }}>
                         This module has not declared any pages for per-page access control.
                     </div>
                 )}
@@ -2281,12 +2281,12 @@ function PreferencesTab({ userData, accessiblePages = {} }) {
             const granted = rolesGranted(page);
             return (
                 <React.Fragment key={page.id}>
-                    <tr style={{ backgroundColor: depth % 2 === 0 ? '#fff' : '#f9f9f9' }}>
-                        <td style={{ padding: '12px', borderBottom: '1px solid #eee', paddingLeft: `${indent + 12}px` }}>
+                    <tr style={{ backgroundColor: depth % 2 === 0 ? 'var(--surface)' : 'var(--surface-alt)' }}>
+                        <td style={{ padding: '12px', borderBottom: '1px solid var(--line)', paddingLeft: `${indent + 12}px` }}>
                             <strong>{page.page_name}</strong>
-                            <div style={{ fontSize: '11px', color: '#999' }}>{page.page_key}</div>
+                            <div style={{ fontSize: '11px', color: 'var(--ink-muted)' }}>{page.page_key}</div>
                         </td>
-                        <td style={{ padding: '12px', borderBottom: '1px solid #eee' }}>
+                        <td style={{ padding: '12px', borderBottom: '1px solid var(--line)' }}>
                             <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
                                 <AccessSummary granted={granted} lockedRoles={lockedRoles} />
                                 <span style={{
@@ -2298,7 +2298,7 @@ function PreferencesTab({ userData, accessiblePages = {} }) {
                                 </span>
                             </div>
                         </td>
-                        <td style={{ padding: '12px', borderBottom: '1px solid #eee' }}>
+                        <td style={{ padding: '12px', borderBottom: '1px solid var(--line)' }}>
                             <button
                                 onClick={() => setCorePageEditing(corePageEditing === page.id ? null : page.id)}
                                 style={{ padding: '4px 10px', backgroundColor: '#6f42c1', color: 'white', border: 'none', borderRadius: '4px', cursor: 'pointer', fontSize: '12px' }}
@@ -2309,7 +2309,7 @@ function PreferencesTab({ userData, accessiblePages = {} }) {
                     </tr>
                     {corePageEditing === page.id && (
                         <tr>
-                            <td colSpan={3} style={{ padding: 0, borderBottom: '1px solid #eee' }}>
+                            <td colSpan={3} style={{ padding: 0, borderBottom: '1px solid var(--line)' }}>
                                 <AccessEditor
                                     mode="corePage"
                                     corePageId={page.id}
@@ -2327,7 +2327,7 @@ function PreferencesTab({ userData, accessiblePages = {} }) {
 
         return (
             <div>
-                <p style={{ color: '#666', fontSize: '14px', marginBottom: '15px' }}>
+                <p style={{ color: 'var(--ink-muted)', fontSize: '14px', marginBottom: '15px' }}>
                     Control which roles can access specific pages and features in the application.
                     <strong> developer</strong> and <strong>administrator</strong> can always see everything.
                 </p>
@@ -2335,13 +2335,13 @@ function PreferencesTab({ userData, accessiblePages = {} }) {
                 {loadingPages ? (
                     <div style={{ textAlign: 'center', padding: '20px' }}>Loading pages...</div>
                 ) : (
-                    <div style={{ border: '1px solid #ddd', borderRadius: '4px', overflow: 'auto' }}>
+                    <div style={{ border: '1px solid var(--line)', borderRadius: '4px', overflow: 'auto' }}>
                         <table style={{ width: '100%', borderCollapse: 'collapse' }}>
-                            <thead style={{ backgroundColor: '#f8f9fa' }}>
+                            <thead style={{ backgroundColor: 'var(--surface-alt)' }}>
                                 <tr>
-                                    <SortHeader table={corePagesTable} column="page" style={{ padding: '12px', textAlign: 'left', borderBottom: '1px solid #ddd' }}>Page / Feature</SortHeader>
-                                    <SortHeader table={corePagesTable} column="access" style={{ padding: '12px', textAlign: 'left', borderBottom: '1px solid #ddd' }}>Access</SortHeader>
-                                    <th style={{ padding: '12px', textAlign: 'left', borderBottom: '1px solid #ddd' }}></th>
+                                    <SortHeader table={corePagesTable} column="page" style={{ padding: '12px', textAlign: 'left', borderBottom: '1px solid var(--line)' }}>Page / Feature</SortHeader>
+                                    <SortHeader table={corePagesTable} column="access" style={{ padding: '12px', textAlign: 'left', borderBottom: '1px solid var(--line)' }}>Access</SortHeader>
+                                    <th style={{ padding: '12px', textAlign: 'left', borderBottom: '1px solid var(--line)' }}></th>
                                 </tr>
                             </thead>
                             <tbody>
@@ -2436,11 +2436,11 @@ function PreferencesTab({ userData, accessiblePages = {} }) {
                     </p>
                     <div style={{ fontFamily: 'monospace', display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '6px', marginBottom: '12px' }}>
                         {mfaRecoveryCodes.map((c, i) => (
-                            <div key={i} style={{ backgroundColor: '#fff', border: '1px solid #dee2e6', borderRadius: '4px', padding: '6px 10px', fontSize: '14px' }}>{c}</div>
+                            <div key={i} style={{ backgroundColor: 'var(--surface)', border: '1px solid var(--line)', borderRadius: '4px', padding: '6px 10px', fontSize: '14px' }}>{c}</div>
                         ))}
                     </div>
                     <button onClick={() => { navigator.clipboard.writeText(mfaRecoveryCodes.join('\n')).then(() => { setMfaCodesCopied(true); setTimeout(() => setMfaCodesCopied(false), 2000); }); }}
-                        style={{ padding: '8px 16px', backgroundColor: '#ffc107', color: '#212529', border: 'none', borderRadius: '4px', cursor: 'pointer', fontSize: '13px', marginRight: '10px' }}>
+                        style={{ padding: '8px 16px', backgroundColor: '#ffc107', color: 'var(--ink)', border: 'none', borderRadius: '4px', cursor: 'pointer', fontSize: '13px', marginRight: '10px' }}>
                         {mfaCodesCopied ? 'Copied!' : 'Copy all codes'}
                     </button>
                     <button onClick={mfaFinishSetup} style={{ padding: '8px 16px', backgroundColor: '#28a745', color: 'white', border: 'none', borderRadius: '4px', cursor: 'pointer', fontSize: '13px' }}>
@@ -2451,15 +2451,15 @@ function PreferencesTab({ userData, accessiblePages = {} }) {
 
             {/* QR setup */}
             {mfaSetupStep === 'qr' && (
-                <div style={{ border: '1px solid #dee2e6', borderRadius: '6px', padding: '20px', marginBottom: '20px' }}>
+                <div style={{ border: '1px solid var(--line)', borderRadius: '6px', padding: '20px', marginBottom: '20px' }}>
                     <h4 style={{ marginTop: 0 }}>Scan QR Code</h4>
-                    <p style={{ fontSize: '14px', color: '#555' }}>Open your authenticator app and scan this code, then enter the 6-digit code to confirm.</p>
+                    <p style={{ fontSize: '14px', color: 'var(--ink-muted)' }}>Open your authenticator app and scan this code, then enter the 6-digit code to confirm.</p>
                     <div style={{ textAlign: 'center', margin: '16px 0' }}>
                         <img src={mfaQr} alt="TOTP QR Code" style={{ width: '180px', height: '180px', border: '3px solid var(--brand)', borderRadius: '6px' }} />
                     </div>
-                    <details style={{ marginBottom: '16px', fontSize: '13px', color: '#666' }}>
+                    <details style={{ marginBottom: '16px', fontSize: '13px', color: 'var(--ink-muted)' }}>
                         <summary style={{ cursor: 'pointer' }}>Can't scan? Enter manually</summary>
-                        <div style={{ marginTop: '8px', padding: '10px', backgroundColor: '#f8f9fa', borderRadius: '4px', fontFamily: 'monospace', wordBreak: 'break-all' }}>{mfaSecret}</div>
+                        <div style={{ marginTop: '8px', padding: '10px', backgroundColor: 'var(--surface-alt)', borderRadius: '4px', fontFamily: 'monospace', wordBreak: 'break-all' }}>{mfaSecret}</div>
                     </details>
                     <form onSubmit={mfaConfirm}>
                         <input type="text" inputMode="numeric" placeholder="6-digit code" value={mfaCode} onChange={e => setMfaCode(e.target.value)} maxLength={8}
@@ -2469,7 +2469,7 @@ function PreferencesTab({ userData, accessiblePages = {} }) {
                             <button type="submit" disabled={mfaLoading} style={{ flex: 1, padding: '10px', backgroundColor: '#28a745', color: 'white', border: 'none', borderRadius: '4px', cursor: 'pointer' }}>
                                 {mfaLoading ? 'Verifying...' : 'Enable MFA'}
                             </button>
-                            <button type="button" onClick={() => { setMfaSetupStep('idle'); setMfaCode(''); setMfaQr(''); setMfaSecret(''); }} style={{ padding: '10px 16px', backgroundColor: '#6c757d', color: 'white', border: 'none', borderRadius: '4px', cursor: 'pointer' }}>
+                            <button type="button" onClick={() => { setMfaSetupStep('idle'); setMfaCode(''); setMfaQr(''); setMfaSecret(''); }} style={{ padding: '10px 16px', backgroundColor: 'var(--ink-muted)', color: 'white', border: 'none', borderRadius: '4px', cursor: 'pointer' }}>
                                 Cancel
                             </button>
                         </div>
@@ -2479,20 +2479,20 @@ function PreferencesTab({ userData, accessiblePages = {} }) {
 
             {/* Current status card */}
             {mfaSetupStep === 'idle' && (
-                <div style={{ border: '1px solid #dee2e6', borderRadius: '6px', padding: '20px' }}>
+                <div style={{ border: '1px solid var(--line)', borderRadius: '6px', padding: '20px' }}>
                     {!mfaStatus ? (
-                        <div style={{ color: '#888', fontSize: '14px' }}>Loading status...</div>
+                        <div style={{ color: 'var(--ink-muted)', fontSize: '14px' }}>Loading status...</div>
                     ) : mfaStatus.totp_enabled ? (
                         <>
                             <div style={{ display: 'flex', alignItems: 'center', gap: '10px', marginBottom: '16px' }}>
                                 <span style={{ fontSize: '24px' }}>✅</span>
                                 <div>
                                     <strong>MFA is enabled</strong>
-                                    <div style={{ fontSize: '13px', color: '#555' }}>{mfaStatus.recovery_codes_remaining} recovery code{mfaStatus.recovery_codes_remaining !== 1 ? 's' : ''} remaining</div>
+                                    <div style={{ fontSize: '13px', color: 'var(--ink-muted)' }}>{mfaStatus.recovery_codes_remaining} recovery code{mfaStatus.recovery_codes_remaining !== 1 ? 's' : ''} remaining</div>
                                 </div>
                             </div>
                             <div style={{ display: 'flex', gap: '10px', flexWrap: 'wrap' }}>
-                                <button onClick={mfaRegenCodes} disabled={mfaLoading} style={{ padding: '8px 16px', backgroundColor: '#ffc107', color: '#212529', border: 'none', borderRadius: '4px', cursor: 'pointer', fontSize: '13px' }}>
+                                <button onClick={mfaRegenCodes} disabled={mfaLoading} style={{ padding: '8px 16px', backgroundColor: '#ffc107', color: 'var(--ink)', border: 'none', borderRadius: '4px', cursor: 'pointer', fontSize: '13px' }}>
                                     {mfaLoading ? '...' : 'Regenerate recovery codes'}
                                 </button>
                                 <button onClick={mfaDisable} disabled={mfaLoading} style={{ padding: '8px 16px', backgroundColor: 'var(--danger)', color: 'white', border: 'none', borderRadius: '4px', cursor: 'pointer', fontSize: '13px' }}>
@@ -2506,7 +2506,7 @@ function PreferencesTab({ userData, accessiblePages = {} }) {
                                 <span style={{ fontSize: '24px' }}>⚠️</span>
                                 <div>
                                     <strong>MFA is not enabled</strong>
-                                    <div style={{ fontSize: '13px', color: '#555' }}>Your account is protected by password only.</div>
+                                    <div style={{ fontSize: '13px', color: 'var(--ink-muted)' }}>Your account is protected by password only.</div>
                                 </div>
                             </div>
                             <button onClick={mfaStartSetup} disabled={mfaLoading} style={{ padding: '10px 20px', backgroundColor: 'var(--brand)', color: 'white', border: 'none', borderRadius: '4px', cursor: 'pointer', fontSize: '14px' }}>

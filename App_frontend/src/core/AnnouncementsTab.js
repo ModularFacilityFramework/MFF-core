@@ -186,7 +186,7 @@ function AnnouncementsTab({ userData }) {
                     zIndex: 1000
                 }}>
                     <div style={{
-                        backgroundColor: 'white',
+                        backgroundColor: 'var(--surface)',
                         padding: '30px',
                         borderRadius: '8px',
                         width: '90%',
@@ -207,7 +207,7 @@ function AnnouncementsTab({ userData }) {
                                     style={{
                                         width: '100%',
                                         padding: '8px',
-                                        border: '1px solid #ddd',
+                                        border: '1px solid var(--line)',
                                         borderRadius: '4px'
                                     }}
                                     required
@@ -225,7 +225,7 @@ function AnnouncementsTab({ userData }) {
                                         width: '100%',
                                         height: '150px',
                                         padding: '8px',
-                                        border: '1px solid #ddd',
+                                        border: '1px solid var(--line)',
                                         borderRadius: '4px',
                                         resize: 'vertical'
                                     }}
@@ -243,7 +243,7 @@ function AnnouncementsTab({ userData }) {
                                     style={{
                                         width: '100%',
                                         padding: '8px',
-                                        border: '1px solid #ddd',
+                                        border: '1px solid var(--line)',
                                         borderRadius: '4px'
                                     }}
                                 >
@@ -270,7 +270,7 @@ function AnnouncementsTab({ userData }) {
                                         style={{
                                             width: '100%',
                                             padding: '8px',
-                                            border: '1px solid #ddd',
+                                            border: '1px solid var(--line)',
                                             borderRadius: '4px'
                                         }}
                                     />
@@ -286,7 +286,7 @@ function AnnouncementsTab({ userData }) {
                                         style={{
                                             width: '100%',
                                             padding: '8px',
-                                            border: '1px solid #ddd',
+                                            border: '1px solid var(--line)',
                                             borderRadius: '4px'
                                         }}
                                     >
@@ -302,7 +302,7 @@ function AnnouncementsTab({ userData }) {
                                     onClick={handleCancel}
                                     style={{
                                         padding: '10px 20px',
-                                        backgroundColor: '#6c757d',
+                                        backgroundColor: 'var(--ink-muted)',
                                         color: 'white',
                                         border: 'none',
                                         borderRadius: '4px',
@@ -336,9 +336,9 @@ function AnnouncementsTab({ userData }) {
                     <div style={{
                         textAlign: 'center',
                         padding: '40px',
-                        backgroundColor: '#f8f9fa',
+                        backgroundColor: 'var(--surface-alt)',
                         borderRadius: '8px',
-                        color: '#666'
+                        color: 'var(--ink-muted)'
                     }}>
                         No announcements yet. Create your first one!
                     </div>
@@ -347,8 +347,8 @@ function AnnouncementsTab({ userData }) {
                         <div
                             key={announcement.id}
                             style={{
-                                backgroundColor: 'white',
-                                border: '1px solid #ddd',
+                                backgroundColor: 'var(--surface)',
+                                border: '1px solid var(--line)',
                                 borderRadius: '8px',
                                 padding: '20px',
                                 opacity: announcement.status === 'suspended' ? 0.6 : 1
@@ -367,12 +367,12 @@ function AnnouncementsTab({ userData }) {
                                                 maxHeight: '150px',
                                                 objectFit: 'contain',
                                                 marginTop: '10px',
-                                                border: '1px solid #ddd',
+                                                border: '1px solid var(--line)',
                                                 borderRadius: '4px'
                                             }}
                                         />
                                     )}
-                                    <div style={{ fontSize: '12px', color: '#666', marginTop: '10px' }}>
+                                    <div style={{ fontSize: '12px', color: 'var(--ink-muted)', marginTop: '10px' }}>
                                         Weight: {announcement.weight} | Status: {announcement.status}
                                     </div>
                                 </div>

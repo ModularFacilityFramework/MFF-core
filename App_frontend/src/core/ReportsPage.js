@@ -9,7 +9,7 @@ function Bar({ label, value, max }) {
         <span>{label}</span>
         <strong>{value}</strong>
       </div>
-      <div style={{ background: '#eee', height: 8, borderRadius: 4 }}>
+      <div style={{ background: 'var(--line)', height: 8, borderRadius: 4 }}>
         <div style={{ width: `${width}%`, background: '#4f46e5', height: 8, borderRadius: 4 }} />
       </div>
     </div>

@@ -13,10 +13,10 @@ import { TYPE_ICON, LOCK_ICON } from './types';
 const chipStyle = {
     display: 'inline-flex', alignItems: 'center', gap: '4px',
     padding: '2px 8px', margin: '2px 3px 2px 0', borderRadius: '10px',
-    backgroundColor: '#eef0f2', color: '#444', fontSize: '12px'
+    backgroundColor: '#eef0f2', color: 'var(--ink-muted)', fontSize: '12px'
 };
 
-const lockedChipStyle = { ...chipStyle, backgroundColor: '#e9ecef', color: '#666' };
+const lockedChipStyle = { ...chipStyle, backgroundColor: 'var(--line)', color: 'var(--ink-muted)' };
 
 export default function AccessSummary({ granted, lockedRoles = [], emptyLabel = '🌐 Open to everyone' }) {
     const roles = (granted?.roles || []).filter((r) => !lockedRoles.includes(r.name));
@@ -25,7 +25,7 @@ export default function AccessSummary({ granted, lockedRoles = [], emptyLabel = 
     const hasGrants = roles.length > 0 || groups.length > 0 || users.length > 0;
 
     if (!hasGrants) {
-        return <span style={{ fontSize: '12px', color: '#888', fontStyle: 'italic' }}>{emptyLabel}</span>;
+        return <span style={{ fontSize: '12px', color: 'var(--ink-muted)', fontStyle: 'italic' }}>{emptyLabel}</span>;
     }
 
     return (

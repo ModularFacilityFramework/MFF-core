@@ -29,7 +29,7 @@ const isNoLogin = (user) => user.account_type === 'no_login';
 const TypeBadge = ({ user }) => (
     <span
         title={isNoLogin(user) ? 'No-login account: a contact/record that cannot log in' : 'Standard account: can log in when active'}
-        style={{ marginLeft: '6px', padding: '1px 6px', borderRadius: '8px', fontSize: '11px', background: isNoLogin(user) ? '#eee' : '#e6f0ff', color: '#444' }}
+        style={{ marginLeft: '6px', padding: '1px 6px', borderRadius: '8px', fontSize: '11px', background: isNoLogin(user) ? 'var(--line)' : '#e6f0ff', color: 'var(--ink-muted)' }}
     >
         {isNoLogin(user) ? 'No login' : 'Standard'}
     </span>
@@ -42,7 +42,7 @@ const shownUsername = (user) => user.requested_username || user.username;
 const shownEmail = (user) => user.requested_email || user.email;
 // What may be merged into a record: a waiting registration, or an inactive login account that never logged in.
 const canBeMerged = (user) => !isNoLogin(user) && !user.last_login && (!!user.registration_pending || user.status !== 'active');
-const mergeButton = { marginRight: '5px', padding: '5px 10px', backgroundColor: '#0066cc', color: 'white', border: 'none' };
+const mergeButton = { marginRight: '5px', padding: '5px 10px', backgroundColor: 'var(--brand)', color: 'white', border: 'none' };
 // What is really stored: the first role's name, or '' when the user has none.
 // What each sortable column of the user tables sorts by (the raw values, not the formatted cell text).
 const text = (value) => ({ value, type: 'text' });
@@ -360,7 +360,7 @@ function UsersManagement({ userData }) {
 
     // Job position cell: a select for those who may edit users, plain text ("—" when none) for the rest.
     const jobPositionCell = (user) => (
-        <td style={{ padding: '8px', borderBottom: '1px solid #ddd' }}>
+        <td style={{ padding: '8px', borderBottom: '1px solid var(--line)' }}>
             {canEditUsers && !isMatched(user) ? (
                 <select
                     value={user.job_position_id || ''}
@@ -481,7 +481,7 @@ function UsersManagement({ userData }) {
                                     onChange={handleFormChange}
                                     style={{ width: '100%', padding: '8px', marginBottom: '10px' }}
                                 />
-                                <div style={{ fontSize: '12px', color: '#666' }}>At least 8 characters with an upper-case letter, a lower-case letter and a number.</div>
+                                <div style={{ fontSize: '12px', color: 'var(--ink-muted)' }}>At least 8 characters with an upper-case letter, a lower-case letter and a number.</div>
                             </div>
                         )}
                         <div>
@@ -684,7 +684,7 @@ function UsersManagement({ userData }) {
                         <button
                             type="button"
                             onClick={handleSaveUser}
-                            style={{ padding: '10px 20px', backgroundColor: '#0066cc', color: 'white', border: 'none' }}
+                            style={{ padding: '10px 20px', backgroundColor: 'var(--brand)', color: 'white', border: 'none' }}
                         >
                             Save Changes
                         </button>
@@ -728,16 +728,16 @@ function UsersManagement({ userData }) {
                 <table style={{ width: '100%', borderCollapse: 'collapse' }}>
                     <thead>
                         <tr>
-                            <SortHeader table={pendingTable} column="id" style={{ textAlign: 'left', padding: '8px', borderBottom: '1px solid #ddd' }}>ID</SortHeader>
-                            <SortHeader table={pendingTable} column="username" style={{ textAlign: 'left', padding: '8px', borderBottom: '1px solid #ddd' }}>Username</SortHeader>
-                            <SortHeader table={pendingTable} column="name" style={{ textAlign: 'left', padding: '8px', borderBottom: '1px solid #ddd' }}>Name</SortHeader>
-                            <SortHeader table={pendingTable} column="email" style={{ textAlign: 'left', padding: '8px', borderBottom: '1px solid #ddd' }}>Email</SortHeader>
-                            <SortHeader table={pendingTable} column="group" style={{ textAlign: 'left', padding: '8px', borderBottom: '1px solid #ddd' }}>Group</SortHeader>
-                            <SortHeader table={pendingTable} column="jobPosition" style={{ textAlign: 'left', padding: '8px', borderBottom: '1px solid #ddd' }}>Job position</SortHeader>
-                            <SortHeader table={pendingTable} column="role" style={{ textAlign: 'left', padding: '8px', borderBottom: '1px solid #ddd' }}>Requested Role</SortHeader>
-                            <SortHeader table={pendingTable} column="registered" style={{ textAlign: 'left', padding: '8px', borderBottom: '1px solid #ddd' }}>Date Registered</SortHeader>
-                            <SortHeader table={pendingTable} column="storage" style={{ textAlign: 'center', padding: '8px', borderBottom: '1px solid #ddd' }}>Server Storage</SortHeader>
-                            <th style={{ textAlign: 'left', padding: '8px', borderBottom: '1px solid #ddd' }}>Actions</th>
+                            <SortHeader table={pendingTable} column="id" style={{ textAlign: 'left', padding: '8px', borderBottom: '1px solid var(--line)' }}>ID</SortHeader>
+                            <SortHeader table={pendingTable} column="username" style={{ textAlign: 'left', padding: '8px', borderBottom: '1px solid var(--line)' }}>Username</SortHeader>
+                            <SortHeader table={pendingTable} column="name" style={{ textAlign: 'left', padding: '8px', borderBottom: '1px solid var(--line)' }}>Name</SortHeader>
+                            <SortHeader table={pendingTable} column="email" style={{ textAlign: 'left', padding: '8px', borderBottom: '1px solid var(--line)' }}>Email</SortHeader>
+                            <SortHeader table={pendingTable} column="group" style={{ textAlign: 'left', padding: '8px', borderBottom: '1px solid var(--line)' }}>Group</SortHeader>
+                            <SortHeader table={pendingTable} column="jobPosition" style={{ textAlign: 'left', padding: '8px', borderBottom: '1px solid var(--line)' }}>Job position</SortHeader>
+                            <SortHeader table={pendingTable} column="role" style={{ textAlign: 'left', padding: '8px', borderBottom: '1px solid var(--line)' }}>Requested Role</SortHeader>
+                            <SortHeader table={pendingTable} column="registered" style={{ textAlign: 'left', padding: '8px', borderBottom: '1px solid var(--line)' }}>Date Registered</SortHeader>
+                            <SortHeader table={pendingTable} column="storage" style={{ textAlign: 'center', padding: '8px', borderBottom: '1px solid var(--line)' }}>Server Storage</SortHeader>
+                            <th style={{ textAlign: 'left', padding: '8px', borderBottom: '1px solid var(--line)' }}>Actions</th>
                         </tr>
                     </thead>
                     <tbody>
@@ -748,22 +748,22 @@ function UsersManagement({ userData }) {
                         ) : (
                             pendingTable.rows.map(user => (
                                 <tr key={user.id}>
-                                    <td style={{ padding: '8px', borderBottom: '1px solid #ddd', color: '#666' }}>{user.id}</td>
-                                    <td style={{ padding: '8px', borderBottom: '1px solid #ddd' }}>{shownUsername(user)}<TypeBadge user={user} />
+                                    <td style={{ padding: '8px', borderBottom: '1px solid var(--line)', color: 'var(--ink-muted)' }}>{user.id}</td>
+                                    <td style={{ padding: '8px', borderBottom: '1px solid var(--line)' }}>{shownUsername(user)}<TypeBadge user={user} />
                                         {isMatched(user) && (
-                                            <div style={{ fontSize: '12px', color: '#0b4a8f' }}>
+                                            <div style={{ fontSize: '12px', color: 'var(--brand-dark)' }}>
                                                 {user.merge_target_id ? `Matches no-login record #${user.merge_target_id} (${user.merge_target_username})` : 'The record it matched has been deleted'}
                                                 {user.merge_target_id && !canMergeUsers ? ' - an administrator has to merge it' : ''}
                                             </div>
                                         )}
                                     </td>
-                                    <td style={{ padding: '8px', borderBottom: '1px solid #ddd' }}>{user.first_name} {user.last_name}</td>
-                                    <td style={{ padding: '8px', borderBottom: '1px solid #ddd' }}>{shownEmail(user)}</td>
-                                    <td style={{ padding: '8px', borderBottom: '1px solid #ddd' }}>{user.group_name || 'N/A'}</td>
+                                    <td style={{ padding: '8px', borderBottom: '1px solid var(--line)' }}>{user.first_name} {user.last_name}</td>
+                                    <td style={{ padding: '8px', borderBottom: '1px solid var(--line)' }}>{shownEmail(user)}</td>
+                                    <td style={{ padding: '8px', borderBottom: '1px solid var(--line)' }}>{user.group_name || 'N/A'}</td>
                                     {jobPositionCell(user)}
-                                    <td style={{ padding: '8px', borderBottom: '1px solid #ddd' }}>{rolesLabel(user)}</td>
-                                    <td style={{ padding: '8px', borderBottom: '1px solid #ddd' }}>{formatDate(user.created_at)}</td>
-                                    <td style={{ padding: '8px', borderBottom: '1px solid #ddd', textAlign: 'center' }}>
+                                    <td style={{ padding: '8px', borderBottom: '1px solid var(--line)' }}>{rolesLabel(user)}</td>
+                                    <td style={{ padding: '8px', borderBottom: '1px solid var(--line)' }}>{formatDate(user.created_at)}</td>
+                                    <td style={{ padding: '8px', borderBottom: '1px solid var(--line)', textAlign: 'center' }}>
                                         <input
                                             type="checkbox"
                                             checked={!!user.workspace_storage_enabled}
@@ -771,7 +771,7 @@ function UsersManagement({ userData }) {
                                             onChange={() => handleToggleWorkspaceStorage(user.id, user.workspace_storage_enabled)}
                                         />
                                     </td>
-                                    <td style={{ padding: '8px', borderBottom: '1px solid #ddd' }}>
+                                    <td style={{ padding: '8px', borderBottom: '1px solid var(--line)' }}>
                                         {canMergeUsers && canBeMerged(user) && (
                                             <button onClick={() => openMerge(user)} style={mergeButton}
                                                 title="Approve this registration by merging it into an existing no-login record">
@@ -789,7 +789,7 @@ function UsersManagement({ userData }) {
                                                 </button>}
                                                 <button
                                                     onClick={() => handleRejectUser(user.id)}
-                                                    style={{ marginRight: '5px', padding: '5px 10px', backgroundColor: '#999', color: 'white', border: 'none' }}
+                                                    style={{ marginRight: '5px', padding: '5px 10px', backgroundColor: 'var(--ink-muted)', color: 'white', border: 'none' }}
                                                 >
                                                     Reject
                                                 </button>
@@ -822,16 +822,16 @@ function UsersManagement({ userData }) {
                 <table style={{ width: '100%', borderCollapse: 'collapse' }}>
                     <thead>
                         <tr>
-                            <SortHeader table={activeTable} column="id" style={{ textAlign: 'left', padding: '8px', borderBottom: '1px solid #ddd' }}>ID</SortHeader>
-                            <SortHeader table={activeTable} column="username" style={{ textAlign: 'left', padding: '8px', borderBottom: '1px solid #ddd' }}>Username</SortHeader>
-                            <SortHeader table={activeTable} column="name" style={{ textAlign: 'left', padding: '8px', borderBottom: '1px solid #ddd' }}>Name</SortHeader>
-                            <SortHeader table={activeTable} column="email" style={{ textAlign: 'left', padding: '8px', borderBottom: '1px solid #ddd' }}>Email</SortHeader>
-                            <SortHeader table={activeTable} column="group" style={{ textAlign: 'left', padding: '8px', borderBottom: '1px solid #ddd' }}>Group</SortHeader>
-                            <SortHeader table={activeTable} column="jobPosition" style={{ textAlign: 'left', padding: '8px', borderBottom: '1px solid #ddd' }}>Job position</SortHeader>
-                            <SortHeader table={activeTable} column="role" style={{ textAlign: 'left', padding: '8px', borderBottom: '1px solid #ddd' }}>Role</SortHeader>
-                            <SortHeader table={activeTable} column="lastLogin" style={{ textAlign: 'left', padding: '8px', borderBottom: '1px solid #ddd' }}>Last Login</SortHeader>
-                            <SortHeader table={activeTable} column="storage" style={{ textAlign: 'center', padding: '8px', borderBottom: '1px solid #ddd' }}>Server Storage</SortHeader>
-                            <th style={{ textAlign: 'left', padding: '8px', borderBottom: '1px solid #ddd' }}>Actions</th>
+                            <SortHeader table={activeTable} column="id" style={{ textAlign: 'left', padding: '8px', borderBottom: '1px solid var(--line)' }}>ID</SortHeader>
+                            <SortHeader table={activeTable} column="username" style={{ textAlign: 'left', padding: '8px', borderBottom: '1px solid var(--line)' }}>Username</SortHeader>
+                            <SortHeader table={activeTable} column="name" style={{ textAlign: 'left', padding: '8px', borderBottom: '1px solid var(--line)' }}>Name</SortHeader>
+                            <SortHeader table={activeTable} column="email" style={{ textAlign: 'left', padding: '8px', borderBottom: '1px solid var(--line)' }}>Email</SortHeader>
+                            <SortHeader table={activeTable} column="group" style={{ textAlign: 'left', padding: '8px', borderBottom: '1px solid var(--line)' }}>Group</SortHeader>
+                            <SortHeader table={activeTable} column="jobPosition" style={{ textAlign: 'left', padding: '8px', borderBottom: '1px solid var(--line)' }}>Job position</SortHeader>
+                            <SortHeader table={activeTable} column="role" style={{ textAlign: 'left', padding: '8px', borderBottom: '1px solid var(--line)' }}>Role</SortHeader>
+                            <SortHeader table={activeTable} column="lastLogin" style={{ textAlign: 'left', padding: '8px', borderBottom: '1px solid var(--line)' }}>Last Login</SortHeader>
+                            <SortHeader table={activeTable} column="storage" style={{ textAlign: 'center', padding: '8px', borderBottom: '1px solid var(--line)' }}>Server Storage</SortHeader>
+                            <th style={{ textAlign: 'left', padding: '8px', borderBottom: '1px solid var(--line)' }}>Actions</th>
                         </tr>
                     </thead>
                     <tbody>
@@ -842,15 +842,15 @@ function UsersManagement({ userData }) {
                         ) : (
                             activeTable.rows.map(user => (
                                 <tr key={user.id}>
-                                    <td style={{ padding: '8px', borderBottom: '1px solid #ddd', color: '#666' }}>{user.id}</td>
-                                    <td style={{ padding: '8px', borderBottom: '1px solid #ddd' }}>{user.username}<TypeBadge user={user} /></td>
-                                    <td style={{ padding: '8px', borderBottom: '1px solid #ddd' }}>{user.first_name} {user.last_name}</td>
-                                    <td style={{ padding: '8px', borderBottom: '1px solid #ddd' }}>{user.email}</td>
-                                    <td style={{ padding: '8px', borderBottom: '1px solid #ddd' }}>{user.group_name || 'N/A'}</td>
+                                    <td style={{ padding: '8px', borderBottom: '1px solid var(--line)', color: 'var(--ink-muted)' }}>{user.id}</td>
+                                    <td style={{ padding: '8px', borderBottom: '1px solid var(--line)' }}>{user.username}<TypeBadge user={user} /></td>
+                                    <td style={{ padding: '8px', borderBottom: '1px solid var(--line)' }}>{user.first_name} {user.last_name}</td>
+                                    <td style={{ padding: '8px', borderBottom: '1px solid var(--line)' }}>{user.email}</td>
+                                    <td style={{ padding: '8px', borderBottom: '1px solid var(--line)' }}>{user.group_name || 'N/A'}</td>
                                     {jobPositionCell(user)}
-                                    <td style={{ padding: '8px', borderBottom: '1px solid #ddd' }}>{rolesLabel(user)}</td>
-                                    <td style={{ padding: '8px', borderBottom: '1px solid #ddd' }}>{formatDate(user.last_login, 'Never')}</td>
-                                    <td style={{ padding: '8px', borderBottom: '1px solid #ddd', textAlign: 'center' }}>
+                                    <td style={{ padding: '8px', borderBottom: '1px solid var(--line)' }}>{rolesLabel(user)}</td>
+                                    <td style={{ padding: '8px', borderBottom: '1px solid var(--line)' }}>{formatDate(user.last_login, 'Never')}</td>
+                                    <td style={{ padding: '8px', borderBottom: '1px solid var(--line)', textAlign: 'center' }}>
                                         <input
                                             type="checkbox"
                                             checked={!!user.workspace_storage_enabled}
@@ -858,7 +858,7 @@ function UsersManagement({ userData }) {
                                             onChange={() => handleToggleWorkspaceStorage(user.id, user.workspace_storage_enabled)}
                                         />
                                     </td>
-                                    <td style={{ padding: '8px', borderBottom: '1px solid #ddd' }}>
+                                    <td style={{ padding: '8px', borderBottom: '1px solid var(--line)' }}>
                                         {canEditUsers && (
                                             <>
                                                 <button
@@ -869,7 +869,7 @@ function UsersManagement({ userData }) {
                                                 </button>
                                                 <button
                                                     onClick={() => handleArchiveUser(user.id)}
-                                                    style={{ marginRight: '5px', padding: '5px 10px', backgroundColor: '#999', color: 'white', border: 'none' }}
+                                                    style={{ marginRight: '5px', padding: '5px 10px', backgroundColor: 'var(--ink-muted)', color: 'white', border: 'none' }}
                                                 >
                                                     Make inactive
                                                 </button>
@@ -896,16 +896,16 @@ function UsersManagement({ userData }) {
                 <table style={{ width: '100%', borderCollapse: 'collapse' }}>
                     <thead>
                         <tr>
-                            <SortHeader table={inactiveTable} column="id" style={{ textAlign: 'left', padding: '8px', borderBottom: '1px solid #ddd' }}>ID</SortHeader>
-                            <SortHeader table={inactiveTable} column="username" style={{ textAlign: 'left', padding: '8px', borderBottom: '1px solid #ddd' }}>Username</SortHeader>
-                            <SortHeader table={inactiveTable} column="name" style={{ textAlign: 'left', padding: '8px', borderBottom: '1px solid #ddd' }}>Name</SortHeader>
-                            <SortHeader table={inactiveTable} column="email" style={{ textAlign: 'left', padding: '8px', borderBottom: '1px solid #ddd' }}>Email</SortHeader>
-                            <SortHeader table={inactiveTable} column="group" style={{ textAlign: 'left', padding: '8px', borderBottom: '1px solid #ddd' }}>Group</SortHeader>
-                            <SortHeader table={inactiveTable} column="jobPosition" style={{ textAlign: 'left', padding: '8px', borderBottom: '1px solid #ddd' }}>Job position</SortHeader>
-                            <SortHeader table={inactiveTable} column="role" style={{ textAlign: 'left', padding: '8px', borderBottom: '1px solid #ddd' }}>Role</SortHeader>
-                            <SortHeader table={inactiveTable} column="lastLogin" style={{ textAlign: 'left', padding: '8px', borderBottom: '1px solid #ddd' }}>Last Login</SortHeader>
-                            <SortHeader table={inactiveTable} column="storage" style={{ textAlign: 'center', padding: '8px', borderBottom: '1px solid #ddd' }}>Server Storage</SortHeader>
-                            <th style={{ textAlign: 'left', padding: '8px', borderBottom: '1px solid #ddd' }}>Actions</th>
+                            <SortHeader table={inactiveTable} column="id" style={{ textAlign: 'left', padding: '8px', borderBottom: '1px solid var(--line)' }}>ID</SortHeader>
+                            <SortHeader table={inactiveTable} column="username" style={{ textAlign: 'left', padding: '8px', borderBottom: '1px solid var(--line)' }}>Username</SortHeader>
+                            <SortHeader table={inactiveTable} column="name" style={{ textAlign: 'left', padding: '8px', borderBottom: '1px solid var(--line)' }}>Name</SortHeader>
+                            <SortHeader table={inactiveTable} column="email" style={{ textAlign: 'left', padding: '8px', borderBottom: '1px solid var(--line)' }}>Email</SortHeader>
+                            <SortHeader table={inactiveTable} column="group" style={{ textAlign: 'left', padding: '8px', borderBottom: '1px solid var(--line)' }}>Group</SortHeader>
+                            <SortHeader table={inactiveTable} column="jobPosition" style={{ textAlign: 'left', padding: '8px', borderBottom: '1px solid var(--line)' }}>Job position</SortHeader>
+                            <SortHeader table={inactiveTable} column="role" style={{ textAlign: 'left', padding: '8px', borderBottom: '1px solid var(--line)' }}>Role</SortHeader>
+                            <SortHeader table={inactiveTable} column="lastLogin" style={{ textAlign: 'left', padding: '8px', borderBottom: '1px solid var(--line)' }}>Last Login</SortHeader>
+                            <SortHeader table={inactiveTable} column="storage" style={{ textAlign: 'center', padding: '8px', borderBottom: '1px solid var(--line)' }}>Server Storage</SortHeader>
+                            <th style={{ textAlign: 'left', padding: '8px', borderBottom: '1px solid var(--line)' }}>Actions</th>
                         </tr>
                     </thead>
                     <tbody>
@@ -916,15 +916,15 @@ function UsersManagement({ userData }) {
                         ) : (
                             inactiveTable.rows.map(user => (
                                 <tr key={user.id}>
-                                    <td style={{ padding: '8px', borderBottom: '1px solid #ddd', color: '#666' }}>{user.id}</td>
-                                    <td style={{ padding: '8px', borderBottom: '1px solid #ddd' }}>{user.username}<TypeBadge user={user} /></td>
-                                    <td style={{ padding: '8px', borderBottom: '1px solid #ddd' }}>{user.first_name} {user.last_name}</td>
-                                    <td style={{ padding: '8px', borderBottom: '1px solid #ddd' }}>{user.email}</td>
-                                    <td style={{ padding: '8px', borderBottom: '1px solid #ddd' }}>{user.group_name || 'N/A'}</td>
+                                    <td style={{ padding: '8px', borderBottom: '1px solid var(--line)', color: 'var(--ink-muted)' }}>{user.id}</td>
+                                    <td style={{ padding: '8px', borderBottom: '1px solid var(--line)' }}>{user.username}<TypeBadge user={user} /></td>
+                                    <td style={{ padding: '8px', borderBottom: '1px solid var(--line)' }}>{user.first_name} {user.last_name}</td>
+                                    <td style={{ padding: '8px', borderBottom: '1px solid var(--line)' }}>{user.email}</td>
+                                    <td style={{ padding: '8px', borderBottom: '1px solid var(--line)' }}>{user.group_name || 'N/A'}</td>
                                     {jobPositionCell(user)}
-                                    <td style={{ padding: '8px', borderBottom: '1px solid #ddd' }}>{rolesLabel(user)}</td>
-                                    <td style={{ padding: '8px', borderBottom: '1px solid #ddd' }}>{formatDate(user.last_login, 'Never')}</td>
-                                    <td style={{ padding: '8px', borderBottom: '1px solid #ddd', textAlign: 'center' }}>
+                                    <td style={{ padding: '8px', borderBottom: '1px solid var(--line)' }}>{rolesLabel(user)}</td>
+                                    <td style={{ padding: '8px', borderBottom: '1px solid var(--line)' }}>{formatDate(user.last_login, 'Never')}</td>
+                                    <td style={{ padding: '8px', borderBottom: '1px solid var(--line)', textAlign: 'center' }}>
                                         <input
                                             type="checkbox"
                                             checked={!!user.workspace_storage_enabled}
@@ -932,7 +932,7 @@ function UsersManagement({ userData }) {
                                             onChange={() => handleToggleWorkspaceStorage(user.id, user.workspace_storage_enabled)}
                                         />
                                     </td>
-                                    <td style={{ padding: '8px', borderBottom: '1px solid #ddd' }}>
+                                    <td style={{ padding: '8px', borderBottom: '1px solid var(--line)' }}>
                                         {canMergeUsers && canBeMerged(user) && (
                                             <button onClick={() => openMerge(user)} style={mergeButton}
                                                 title="This account never logged in: merge it into an existing no-login record">

@@ -32,7 +32,7 @@ export const READ_ONLY_REASON = 'Read-only for you: you need write access to use
 
 const badge = (project) => ({
     display: 'inline-block', padding: '1px 8px', borderRadius: '10px', fontSize: '11px', color: 'white',
-    backgroundColor: project.can_write ? '#28a745' : '#6c757d'
+    backgroundColor: project.can_write ? '#28a745' : 'var(--ink-muted)'
 });
 
 // recent ids first (most recent first), then the rest in the order given
@@ -180,13 +180,13 @@ export default function ProjectPicker({ mode = 'single', rememberAs, value, onCh
     };
 
     const rows = useMemo(() => sortByRecent(projects, recent), [projects, recent]);
-    const box = { border: '1px solid #ced4da', borderRadius: '6px', padding: '10px', backgroundColor: 'white', maxWidth: '720px' };
+    const box = { border: '1px solid var(--line)', borderRadius: '6px', padding: '10px', backgroundColor: 'var(--surface)', maxWidth: '720px' };
 
     if (provider === undefined) {
-        return <div role="status" style={{ ...box, color: '#6c757d', fontSize: '13px' }}>Loading projects...</div>;
+        return <div role="status" style={{ ...box, color: 'var(--ink-muted)', fontSize: '13px' }}>Loading projects...</div>;
     }
     if (!provider) {
-        return <div role="status" style={{ ...box, color: '#6c757d', fontSize: '13px' }}>Projects are not available here (the module that provides them is not installed).</div>;
+        return <div role="status" style={{ ...box, color: 'var(--ink-muted)', fontSize: '13px' }}>Projects are not available here (the module that provides them is not installed).</div>;
     }
 
     return (
@@ -196,9 +196,9 @@ export default function ProjectPicker({ mode = 'single', rememberAs, value, onCh
                     {selectedIds.map((id) => {
                         const p = chosen[id];
                         return (
-                            <span key={id} style={{ display: 'inline-flex', alignItems: 'center', gap: '6px', padding: '3px 10px', borderRadius: '14px', backgroundColor: '#e7f1ff', color: '#0b4a8f', fontSize: '12px' }}>
+                            <span key={id} style={{ display: 'inline-flex', alignItems: 'center', gap: '6px', padding: '3px 10px', borderRadius: '14px', backgroundColor: 'var(--surface-hover)', color: 'var(--brand)', fontSize: '12px' }}>
                                 {p ? (p.is_personal ? p.title : `${p.number || p.id} ${p.title}`) : `Project ${id}`}
-                                <button type="button" onClick={() => remove(id)} aria-label={`Remove ${p ? p.title : id}`} style={{ border: 'none', background: 'transparent', cursor: 'pointer', color: '#0b4a8f', fontSize: '14px', lineHeight: 1 }}>×</button>
+                                <button type="button" onClick={() => remove(id)} aria-label={`Remove ${p ? p.title : id}`} style={{ border: 'none', background: 'transparent', cursor: 'pointer', color: 'var(--brand)', fontSize: '14px', lineHeight: 1 }}>×</button>
                             </span>
                         );
                     })}
@@ -208,32 +208,32 @@ export default function ProjectPicker({ mode = 'single', rememberAs, value, onCh
             <div style={{ display: 'flex', gap: '8px', alignItems: 'center', marginBottom: '8px', flexWrap: 'wrap' }}>
                 <input type="search" value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Search number or title" aria-label="Search projects" style={{ flex: 1, minWidth: '160px', padding: '6px' }} />
                 {provider.create && (
-                    <button type="button" onClick={() => setCreating(!creating)} style={{ padding: '6px 12px', backgroundColor: '#0066cc', color: 'white', border: 'none', borderRadius: '4px', cursor: 'pointer' }}>+ New project</button>
+                    <button type="button" onClick={() => setCreating(!creating)} style={{ padding: '6px 12px', backgroundColor: 'var(--brand)', color: 'white', border: 'none', borderRadius: '4px', cursor: 'pointer' }}>+ New project</button>
                 )}
             </div>
 
             {creating && provider.create && (
-                <div style={{ border: '1px solid #dee2e6', borderRadius: '4px', padding: '8px', marginBottom: '8px', backgroundColor: '#f8f9fa' }}>
+                <div style={{ border: '1px solid var(--line)', borderRadius: '4px', padding: '8px', marginBottom: '8px', backgroundColor: 'var(--surface-alt)' }}>
                     <input value={draft.title} onChange={(e) => setDraft({ ...draft, title: e.target.value })} placeholder="Title" aria-label="New project title" style={{ width: '100%', padding: '6px', marginBottom: '6px', boxSizing: 'border-box' }} />
                     <textarea value={draft.description} onChange={(e) => setDraft({ ...draft, description: e.target.value })} placeholder="Description (optional)" aria-label="New project description" rows={2} style={{ width: '100%', padding: '6px', boxSizing: 'border-box' }} />
                     {createError && <div style={{ color: 'var(--danger)', fontSize: '12px', margin: '4px 0' }}>{createError}</div>}
                     <div style={{ display: 'flex', gap: '8px', marginTop: '6px' }}>
                         <button type="button" disabled={busyCreate} onClick={create} style={{ padding: '5px 12px', backgroundColor: '#28a745', color: 'white', border: 'none', borderRadius: '4px', cursor: 'pointer' }}>{busyCreate ? 'Creating...' : 'Create'}</button>
-                        <button type="button" onClick={() => { resetDraft(); setCreating(false); setCreateError(''); }} style={{ padding: '5px 12px', border: '1px solid #ced4da', backgroundColor: 'white', borderRadius: '4px', cursor: 'pointer' }}>Cancel</button>
+                        <button type="button" onClick={() => { resetDraft(); setCreating(false); setCreateError(''); }} style={{ padding: '5px 12px', border: '1px solid var(--line)', backgroundColor: 'var(--surface)', borderRadius: '4px', cursor: 'pointer' }}>Cancel</button>
                     </div>
                 </div>
             )}
 
-            <div role="tablist" style={{ display: 'flex', borderBottom: '1px solid #dee2e6', marginBottom: '6px' }}>
+            <div role="tablist" style={{ display: 'flex', borderBottom: '1px solid var(--line)', marginBottom: '6px' }}>
                 {tabs.map(([k, label]) => (
                     <button key={k} type="button" role="tab" aria-selected={tab === k} onClick={() => setTab(k)}
-                        style={{ padding: '6px 14px', border: 'none', background: tab === k ? '#fff' : 'transparent', fontWeight: tab === k ? 'bold' : 'normal', borderBottom: tab === k ? '2px solid #0066cc' : '2px solid transparent', cursor: 'pointer' }}>{label}</button>
+                        style={{ padding: '6px 14px', border: 'none', background: tab === k ? 'var(--surface)' : 'transparent', fontWeight: tab === k ? 'bold' : 'normal', borderBottom: tab === k ? '2px solid var(--brand)' : '2px solid transparent', cursor: 'pointer' }}>{label}</button>
                 ))}
             </div>
 
             {error && <div role="alert" style={{ color: 'var(--danger)', fontSize: '13px', padding: '6px 0' }}>{error}</div>}
-            {loading && <div style={{ color: '#6c757d', fontSize: '12px', padding: '4px 0' }}>Loading...</div>}
-            {!loading && !error && rows.length === 0 && <div style={{ color: '#6c757d', fontSize: '13px', padding: '8px 0' }}>{search ? 'No project matches.' : 'No projects here yet.'}</div>}
+            {loading && <div style={{ color: 'var(--ink-muted)', fontSize: '12px', padding: '4px 0' }}>Loading...</div>}
+            {!loading && !error && rows.length === 0 && <div style={{ color: 'var(--ink-muted)', fontSize: '13px', padding: '8px 0' }}>{search ? 'No project matches.' : 'No projects here yet.'}</div>}
 
             <ul style={{ listStyle: 'none', margin: 0, padding: 0, maxHeight: '260px', overflow: 'auto' }}>
                 {rows.map((p) => {
@@ -243,12 +243,12 @@ export default function ProjectPicker({ mode = 'single', rememberAs, value, onCh
                         <li key={p.id}>
                             <button type="button" disabled={disabled} aria-pressed={isSel} onClick={() => pick(p)}
                                 title={disabled ? READ_ONLY_REASON : undefined}
-                                style={{ display: 'flex', width: '100%', alignItems: 'center', gap: '10px', padding: '6px 8px', textAlign: 'left', border: 'none', borderBottom: '1px solid #f1f3f5', cursor: disabled ? 'not-allowed' : 'pointer', opacity: disabled ? 0.5 : 1, backgroundColor: isSel ? '#e7f1ff' : 'transparent' }}>
-                                <span style={{ width: '70px', color: '#6c757d', fontSize: '12px' }}>{p.is_personal ? '' : (p.number || p.id)}</span>
+                                style={{ display: 'flex', width: '100%', alignItems: 'center', gap: '10px', padding: '6px 8px', textAlign: 'left', border: 'none', borderBottom: '1px solid var(--surface-alt)', cursor: disabled ? 'not-allowed' : 'pointer', opacity: disabled ? 0.5 : 1, backgroundColor: isSel ? 'var(--surface-hover)' : 'transparent' }}>
+                                <span style={{ width: '70px', color: 'var(--ink-muted)', fontSize: '12px' }}>{p.is_personal ? '' : (p.number || p.id)}</span>
                                 <span style={{ flex: 1 }}>{p.title}{p.archived ? ' (archived)' : ''}</span>
-                                <span style={{ color: '#6c757d', fontSize: '12px' }}>{p.owner_label}</span>
+                                <span style={{ color: 'var(--ink-muted)', fontSize: '12px' }}>{p.owner_label}</span>
                                 <span style={badge(p)}>{p.can_write ? 'write' : 'read'}</span>
-                                {disabled && <span style={{ color: '#6c757d', fontSize: '11px' }}>{READ_ONLY_REASON}</span>}
+                                {disabled && <span style={{ color: 'var(--ink-muted)', fontSize: '11px' }}>{READ_ONLY_REASON}</span>}
                             </button>
                         </li>
                     );

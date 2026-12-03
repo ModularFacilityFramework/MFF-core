@@ -59,7 +59,7 @@ function MfaChallenge({ mfaSessionToken, onSuccess }) {
         padding: '8px 16px',
         cursor: 'pointer',
         fontWeight: active ? 'bold' : 'normal',
-        color: active ? 'var(--brand)' : '#555',
+        color: active ? 'var(--brand)' : 'var(--ink-muted)',
         background: 'none',
         border: 'none',
         borderBottom: active ? '2px solid var(--brand)' : '2px solid transparent',
@@ -69,12 +69,12 @@ function MfaChallenge({ mfaSessionToken, onSuccess }) {
     return (
         <div style={{ maxWidth: '380px', margin: '0 auto', padding: '20px', textAlign: 'left' }}>
             <h3 style={{ textAlign: 'center', marginBottom: '6px' }}>Two-Factor Authentication</h3>
-            <p style={{ textAlign: 'center', color: '#666', fontSize: '14px', marginBottom: '20px' }}>
+            <p style={{ textAlign: 'center', color: 'var(--ink-muted)', fontSize: '14px', marginBottom: '20px' }}>
                 Choose a verification method
             </p>
 
             {/* Method tabs */}
-            <div style={{ display: 'flex', borderBottom: '1px solid #dee2e6', marginBottom: '20px', justifyContent: 'center' }}>
+            <div style={{ display: 'flex', borderBottom: '1px solid var(--line)', marginBottom: '20px', justifyContent: 'center' }}>
                 <button type="button" style={tabStyle(method === 'totp')} onClick={() => switchMethod('totp')}>Authenticator</button>
                 <button type="button" style={tabStyle(method === 'email')} onClick={() => switchMethod('email')}>Email code</button>
                 <button type="button" style={tabStyle(method === 'recovery')} onClick={() => switchMethod('recovery')}>Recovery</button>
@@ -84,7 +84,7 @@ function MfaChallenge({ mfaSessionToken, onSuccess }) {
 
             {method === 'totp' && (
                 <form onSubmit={handleVerify}>
-                    <p style={{ fontSize: '14px', color: '#555', marginBottom: '12px' }}>
+                    <p style={{ fontSize: '14px', color: 'var(--ink-muted)', marginBottom: '12px' }}>
                         Enter the 6-digit code from your authenticator app.
                     </p>
                     <input
@@ -107,7 +107,7 @@ function MfaChallenge({ mfaSessionToken, onSuccess }) {
 
             {method === 'email' && (
                 <form onSubmit={handleVerify}>
-                    <p style={{ fontSize: '14px', color: '#555', marginBottom: '12px' }}>
+                    <p style={{ fontSize: '14px', color: 'var(--ink-muted)', marginBottom: '12px' }}>
                         {emailSent ? 'A 6-digit code was sent to your registered email address.' : 'We will send a 6-digit code to your registered email address.'}
                     </p>
                     {!emailSent && (
@@ -143,7 +143,7 @@ function MfaChallenge({ mfaSessionToken, onSuccess }) {
 
             {method === 'recovery' && (
                 <form onSubmit={handleVerify}>
-                    <p style={{ fontSize: '14px', color: '#555', marginBottom: '12px' }}>
+                    <p style={{ fontSize: '14px', color: 'var(--ink-muted)', marginBottom: '12px' }}>
                         Enter one of your 10-character recovery codes (e.g. <code>ABCD-EFGH-IJKL</code>). Each code can only be used once.
                     </p>
                     <input
@@ -311,7 +311,7 @@ const handleResetPassword = async () => {
                 <h1 style={{
                     fontSize: '32px',
                     fontWeight: 'bold',
-                    color: '#333',
+                    color: 'var(--ink)',
                     marginBottom: '30px',
                     letterSpacing: '0.5px'
                 }}>
@@ -340,10 +340,10 @@ const handleResetPassword = async () => {
                         flexDirection: 'column',
                         alignItems: 'center',
                         justifyContent: 'center',
-                        border: '2px dashed #ddd',
+                        border: '2px dashed var(--line)',
                         borderRadius: '8px',
-                        backgroundColor: '#f9f9f9',
-                        color: '#999'
+                        backgroundColor: 'var(--surface-alt)',
+                        color: 'var(--ink-muted)'
                     }}>
                         <div style={{ fontSize: '64px', marginBottom: '15px' }}>🖼️</div>
                         <div style={{ fontSize: '14px', fontWeight: 'bold' }}>Login Logo</div>
@@ -424,7 +424,7 @@ const handleResetPassword = async () => {
                         type="button"
                         onClick={handleResetPassword}
                         style={{
-                            color: '#0066cc',
+                            color: 'var(--brand)',
                             background: 'transparent',
                             border: 'none',
                             textDecoration: 'underline',
@@ -443,7 +443,7 @@ const handleResetPassword = async () => {
                             type="button"
                             onClick={() => navigate('/register')}
                             style={{
-                                color: '#0066cc',
+                                color: 'var(--brand)',
                                 background: 'transparent',
                                 border: 'none',
                                 textDecoration: 'underline',

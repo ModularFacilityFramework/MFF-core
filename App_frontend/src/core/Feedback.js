@@ -49,7 +49,7 @@ function Feedback({ userData }) {
             case 'suggestion': return 'var(--brand)';
             case 'complaint': return 'var(--danger)';
             case 'compliment': return '#28a745';
-            default: return '#6c757d';
+            default: return 'var(--ink-muted)';
         }
     };
 
@@ -60,7 +60,7 @@ function Feedback({ userData }) {
             case 'planned': return '#fd7e14';
             case 'resolved': return '#28a745';
             case 'acknowledged': return '#6f42c1';
-            default: return '#6c757d';
+            default: return 'var(--ink-muted)';
         }
     };
 
@@ -81,7 +81,7 @@ function Feedback({ userData }) {
                         key={star}
                         onClick={interactive ? () => setFeedback({...feedback, rating: star}) : undefined}
                         style={{
-                            color: star <= rating ? '#ffc107' : '#e9ecef',
+                            color: star <= rating ? '#ffc107' : 'var(--line)',
                             fontSize: '20px',
                             cursor: interactive ? 'pointer' : 'default'
                         }}
@@ -95,7 +95,7 @@ function Feedback({ userData }) {
 
     return (
         <div style={{ padding: '20px' }}>
-            <h2 style={{ marginBottom: '20px', color: '#333' }}>User Feedback</h2>
+            <h2 style={{ marginBottom: '20px', color: 'var(--ink)' }}>User Feedback</h2>
 
             {error && (
                 <div style={{
@@ -111,13 +111,13 @@ function Feedback({ userData }) {
             )}
 
             {/* Tab Navigation */}
-            <div style={{ display: 'flex', marginBottom: '20px', borderBottom: '1px solid #ddd' }}>
+            <div style={{ display: 'flex', marginBottom: '20px', borderBottom: '1px solid var(--line)' }}>
                 <button
                     onClick={() => setActiveTab('submit')}
                     style={{
                         padding: '10px 20px',
                         border: 'none',
-                        backgroundColor: activeTab === 'submit' ? '#f8f9fa' : 'transparent',
+                        backgroundColor: activeTab === 'submit' ? 'var(--surface-alt)' : 'transparent',
                         borderBottom: activeTab === 'submit' ? '2px solid var(--brand)' : 'none',
                         cursor: 'pointer',
                         fontSize: '14px',
@@ -131,7 +131,7 @@ function Feedback({ userData }) {
                     style={{
                         padding: '10px 20px',
                         border: 'none',
-                        backgroundColor: activeTab === 'view' ? '#f8f9fa' : 'transparent',
+                        backgroundColor: activeTab === 'view' ? 'var(--surface-alt)' : 'transparent',
                         borderBottom: activeTab === 'view' ? '2px solid var(--brand)' : 'none',
                         cursor: 'pointer',
                         fontSize: '14px',
@@ -159,9 +159,9 @@ function Feedback({ userData }) {
                         </div>
                     ) : (
                         <form onSubmit={handleSubmitFeedback} style={{
-                            backgroundColor: 'white',
+                            backgroundColor: 'var(--surface)',
                             padding: '30px',
-                            border: '1px solid #ddd',
+                            border: '1px solid var(--line)',
                             borderRadius: '8px'
                         }}>
                             <div style={{ display: 'flex', gap: '20px', marginBottom: '20px' }}>
@@ -175,7 +175,7 @@ function Feedback({ userData }) {
                                         style={{
                                             width: '100%',
                                             padding: '8px',
-                                            border: '1px solid #ddd',
+                                            border: '1px solid var(--line)',
                                             borderRadius: '4px',
                                             fontSize: '14px'
                                         }}
@@ -196,7 +196,7 @@ function Feedback({ userData }) {
                                         style={{
                                             width: '100%',
                                             padding: '8px',
-                                            border: '1px solid #ddd',
+                                            border: '1px solid var(--line)',
                                             borderRadius: '4px',
                                             fontSize: '14px'
                                         }}
@@ -222,7 +222,7 @@ function Feedback({ userData }) {
                                     style={{
                                         width: '100%',
                                         padding: '8px',
-                                        border: '1px solid #ddd',
+                                        border: '1px solid var(--line)',
                                         borderRadius: '4px',
                                         fontSize: '14px'
                                     }}
@@ -241,7 +241,7 @@ function Feedback({ userData }) {
                                         width: '100%',
                                         height: '120px',
                                         padding: '8px',
-                                        border: '1px solid #ddd',
+                                        border: '1px solid var(--line)',
                                         borderRadius: '4px',
                                         fontSize: '14px',
                                         resize: 'vertical'
@@ -255,7 +255,7 @@ function Feedback({ userData }) {
                                     Overall Rating
                                 </label>
                                 {renderStars(feedback.rating, true)}
-                                <small style={{ color: '#666', display: 'block', marginTop: '5px' }}>
+                                <small style={{ color: 'var(--ink-muted)', display: 'block', marginTop: '5px' }}>
                                     Click on stars to rate (1 = Poor, 5 = Excellent)
                                 </small>
                             </div>
@@ -300,27 +300,27 @@ function Feedback({ userData }) {
                             <div style={{ 
                                 textAlign: 'center', 
                                 padding: '40px',
-                                backgroundColor: '#f8f9fa',
+                                backgroundColor: 'var(--surface-alt)',
                                 borderRadius: '8px',
-                                color: '#666'
+                                color: 'var(--ink-muted)'
                             }}>
                                 No feedback submitted yet.
                             </div>
                         ) : (
                             feedbackList.map(item => (
                                 <div key={item.id} style={{
-                                    backgroundColor: 'white',
-                                    border: '1px solid #ddd',
+                                    backgroundColor: 'var(--surface)',
+                                    border: '1px solid var(--line)',
                                     borderRadius: '8px',
                                     padding: '20px',
                                     boxShadow: '0 2px 4px rgba(0,0,0,0.1)'
                                 }}>
                                     <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: '10px' }}>
                                         <div style={{ flex: 1 }}>
-                                            <h3 style={{ margin: '0 0 5px 0', color: '#333' }}>
+                                            <h3 style={{ margin: '0 0 5px 0', color: 'var(--ink)' }}>
                                                 {getTypeIcon(item.type)} {item.title}
                                             </h3>
-                                            <div style={{ fontSize: '14px', color: '#666', marginBottom: '10px' }}>
+                                            <div style={{ fontSize: '14px', color: 'var(--ink-muted)', marginBottom: '10px' }}>
                                                 <span>#{item.id}</span>
                                                 <span style={{ margin: '0 10px' }}>•</span>
                                                 <span>{formatDateTime(item.created_at)}</span>
@@ -354,21 +354,21 @@ function Feedback({ userData }) {
                                         </div>
                                     </div>
                                     
-                                    <p style={{ margin: '0 0 15px 0', color: '#555', lineHeight: '1.5' }}>
+                                    <p style={{ margin: '0 0 15px 0', color: 'var(--ink-muted)', lineHeight: '1.5' }}>
                                         {item.description}
                                     </p>
 
                                     <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '15px' }}>
                                         <div>
-                                            <span style={{ fontSize: '14px', color: '#666', marginRight: '10px' }}>Rating:</span>
+                                            <span style={{ fontSize: '14px', color: 'var(--ink-muted)', marginRight: '10px' }}>Rating:</span>
                                             {renderStars(item.rating)}
                                         </div>
                                     </div>
                                     
                                     {item.response && (
                                         <div style={{
-                                            backgroundColor: '#f8f9fa',
-                                            border: '1px solid #e9ecef',
+                                            backgroundColor: 'var(--surface-alt)',
+                                            border: '1px solid var(--line)',
                                             borderRadius: '4px',
                                             padding: '15px',
                                             marginTop: '15px'
@@ -376,7 +376,7 @@ function Feedback({ userData }) {
                                             <h4 style={{ margin: '0 0 10px 0', color: 'var(--brand)', fontSize: '14px' }}>
                                                 Team Response:
                                             </h4>
-                                            <p style={{ margin: 0, color: '#555', fontSize: '14px', lineHeight: '1.5' }}>
+                                            <p style={{ margin: 0, color: 'var(--ink-muted)', fontSize: '14px', lineHeight: '1.5' }}>
                                                 {item.response}
                                             </p>
                                         </div>

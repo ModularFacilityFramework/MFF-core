@@ -302,9 +302,9 @@ function FileUploadTab() {
             <div style={{
                 marginBottom: '20px',
                 padding: '15px',
-                border: '1px solid #ddd',
+                border: '1px solid var(--line)',
                 borderRadius: '4px',
-                backgroundColor: '#f8f9fa'
+                backgroundColor: 'var(--surface-alt)'
             }}>
                 <h4>Upload Configuration</h4>
                 <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '15px', marginBottom: '15px' }}>
@@ -315,7 +315,7 @@ function FileUploadTab() {
                         <select
                             value={fileCategory}
                             onChange={(e) => setFileCategory(e.target.value)}
-                            style={{ width: '100%', padding: '8px', borderRadius: '4px', border: '1px solid #ccc' }}
+                            style={{ width: '100%', padding: '8px', borderRadius: '4px', border: '1px solid var(--line)' }}
                         >
                             <option value="certificate">Certificate</option>
                             <option value="document">Document</option>
@@ -336,7 +336,7 @@ function FileUploadTab() {
                             value={description}
                             onChange={(e) => setDescription(e.target.value)}
                             placeholder="Brief description of the file"
-                            style={{ width: '100%', padding: '8px', borderRadius: '4px', border: '1px solid #ccc' }}
+                            style={{ width: '100%', padding: '8px', borderRadius: '4px', border: '1px solid var(--line)' }}
                         />
                     </div>
                 </div>
@@ -350,11 +350,11 @@ function FileUploadTab() {
                         onDragOver={handleDragOver}
                         onDrop={handleDrop}
                         style={{
-                            border: '2px dashed #ccc',
+                            border: '2px dashed var(--line)',
                             borderRadius: '8px',
                             padding: '40px',
                             textAlign: 'center',
-                            backgroundColor: '#fafafa',
+                            backgroundColor: 'var(--surface-alt)',
                             cursor: 'pointer',
                             height: 'auto',
                             minHeight: '200px',
@@ -364,14 +364,14 @@ function FileUploadTab() {
                         }}
                         onClick={() => fileInputRef.current?.click()}
                     >
-                        <div style={{ fontSize: '48px', marginBottom: '10px', color: '#999' }}>📁</div>
+                        <div style={{ fontSize: '48px', marginBottom: '10px', color: 'var(--ink-muted)' }}>📁</div>
                         <p style={{ fontSize: '18px', marginBottom: '10px' }}>
                             Drag and drop a file here, or click to select a file
                         </p>
-                        <p style={{ fontSize: '14px', color: '#666' }}>
+                        <p style={{ fontSize: '14px', color: 'var(--ink-muted)' }}>
                             Upload one file at a time to ensure proper categorization
                         </p>
-                        <p style={{ fontSize: '12px', color: '#666' }}>
+                        <p style={{ fontSize: '12px', color: 'var(--ink-muted)' }}>
                             Supported formats: Documents, Images, PDFs, Spreadsheets
                         </p>
                         <input
@@ -388,12 +388,12 @@ function FileUploadTab() {
                 <div style={{ flex: '1' }}>
                     <div style={{
                         padding: '20px',
-                        backgroundColor: '#e9ecef',
+                        backgroundColor: 'var(--line)',
                         borderRadius: '8px',
-                        border: '1px solid #dee2e6',
+                        border: '1px solid var(--line)',
                         height: 'auto'
                     }}>
-                        <h4 style={{ marginTop: '0', marginBottom: '15px', color: '#495057' }}>File Upload Guidelines</h4>
+                        <h4 style={{ marginTop: '0', marginBottom: '15px', color: 'var(--ink-muted)' }}>File Upload Guidelines</h4>
                         <ul style={{ marginBottom: '15px', paddingLeft: '20px' }}>
                             <li style={{ marginBottom: '8px' }}>Maximum file size: 50MB per file</li>
                             <li style={{ marginBottom: '8px' }}>Supported formats: PDF, DOC, DOCX, XLS, XLSX, PNG, JPG, JPEG, GIF, TXT, CSV</li>
@@ -410,7 +410,7 @@ function FileUploadTab() {
             {selectedFiles.length > 0 && (
                 <div style={{ marginBottom: '20px' }}>
                     <h4>Selected File</h4>
-                    <div style={{ border: '1px solid #ddd', borderRadius: '4px' }}>
+                    <div style={{ border: '1px solid var(--line)', borderRadius: '4px' }}>
                         {selectedFiles.map((file, index) => (
                             <div key={index} style={{
                                 display: 'flex',
@@ -420,7 +420,7 @@ function FileUploadTab() {
                             }}>
                                 <div style={{ flex: 1 }}>
                                     <div style={{ fontWeight: 'bold', fontSize: '16px' }}>{file.name}</div>
-                                    <div style={{ fontSize: '14px', color: '#666', marginTop: '5px' }}>
+                                    <div style={{ fontSize: '14px', color: 'var(--ink-muted)', marginTop: '5px' }}>
                                         {formatFileSize(file.size)} • {file.type || 'Unknown type'}
                                     </div>
                                     {uploadProgress[file.name] !== undefined && (
@@ -428,7 +428,7 @@ function FileUploadTab() {
                                             <div style={{
                                                 width: '100%',
                                                 height: '6px',
-                                                backgroundColor: '#eee',
+                                                backgroundColor: 'var(--line)',
                                                 borderRadius: '3px',
                                                 overflow: 'hidden'
                                             }}>
@@ -439,7 +439,7 @@ function FileUploadTab() {
                                                     transition: 'width 0.3s ease'
                                                 }}></div>
                                             </div>
-                                            <div style={{ fontSize: '12px', color: '#666', marginTop: '5px' }}>
+                                            <div style={{ fontSize: '12px', color: 'var(--ink-muted)', marginTop: '5px' }}>
                                                 Upload Progress: {uploadProgress[file.name]}%
                                             </div>
                                         </div>
@@ -477,7 +477,7 @@ function FileUploadTab() {
                         onClick={uploadFiles}
                         disabled={uploading}
                         style={{
-                            backgroundColor: uploading ? '#6c757d' : 'var(--brand)',
+                            backgroundColor: uploading ? 'var(--ink-muted)' : 'var(--brand)',
                             color: 'white',
                             border: 'none',
                             borderRadius: '4px',
@@ -495,11 +495,11 @@ function FileUploadTab() {
             {uploadResults.length > 0 && (
                 <div style={{ marginBottom: '30px' }}>
                     <h4>Upload Results</h4>
-                    <div style={{ border: '1px solid #ddd', borderRadius: '4px' }}>
+                    <div style={{ border: '1px solid var(--line)', borderRadius: '4px' }}>
                         {uploadResults.map((result, index) => (
                             <div key={index} style={{
                                 padding: '10px',
-                                borderBottom: index < uploadResults.length - 1 ? '1px solid #eee' : 'none',
+                                borderBottom: index < uploadResults.length - 1 ? '1px solid var(--line)' : 'none',
                                 backgroundColor: result.status === 'success' ? '#d4edda' : '#f8d7da'
                             }}>
                                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
@@ -531,18 +531,18 @@ function FileUploadTab() {
                 {loading ? (
                     <div style={{ textAlign: 'center', padding: '20px' }}>Loading files...</div>
                 ) : (
-                    <div style={{ border: '1px solid #ddd', borderRadius: '4px', overflow: 'hidden' }}>
+                    <div style={{ border: '1px solid var(--line)', borderRadius: '4px', overflow: 'hidden' }}>
                         <table style={{ width: '100%', borderCollapse: 'collapse' }}>
-                            <thead style={{ backgroundColor: '#f8f9fa' }}>
+                            <thead style={{ backgroundColor: 'var(--surface-alt)' }}>
                                 <tr>
-                                    <SortHeader table={table} column="name" style={{ padding: '12px', textAlign: 'left', borderBottom: '1px solid #ddd' }}>File Name</SortHeader>
-                                    <SortHeader table={table} column="description" style={{ padding: '12px', textAlign: 'left', borderBottom: '1px solid #ddd' }}>Description</SortHeader>
-                                    <SortHeader table={table} column="category" style={{ padding: '12px', textAlign: 'left', borderBottom: '1px solid #ddd' }}>Category</SortHeader>
-                                    <SortHeader table={table} column="roles" style={{ padding: '12px', textAlign: 'left', borderBottom: '1px solid #ddd' }}>Roles</SortHeader>
-                                    <SortHeader table={table} column="size" style={{ padding: '12px', textAlign: 'left', borderBottom: '1px solid #ddd' }}>Size</SortHeader>
-                                    <SortHeader table={table} column="uploadedBy" style={{ padding: '12px', textAlign: 'left', borderBottom: '1px solid #ddd' }}>Uploaded By</SortHeader>
-                                    <SortHeader table={table} column="uploaded" style={{ padding: '12px', textAlign: 'left', borderBottom: '1px solid #ddd' }}>Upload Date</SortHeader>
-                                    <th style={{ padding: '12px', textAlign: 'left', borderBottom: '1px solid #ddd' }}>Actions</th>
+                                    <SortHeader table={table} column="name" style={{ padding: '12px', textAlign: 'left', borderBottom: '1px solid var(--line)' }}>File Name</SortHeader>
+                                    <SortHeader table={table} column="description" style={{ padding: '12px', textAlign: 'left', borderBottom: '1px solid var(--line)' }}>Description</SortHeader>
+                                    <SortHeader table={table} column="category" style={{ padding: '12px', textAlign: 'left', borderBottom: '1px solid var(--line)' }}>Category</SortHeader>
+                                    <SortHeader table={table} column="roles" style={{ padding: '12px', textAlign: 'left', borderBottom: '1px solid var(--line)' }}>Roles</SortHeader>
+                                    <SortHeader table={table} column="size" style={{ padding: '12px', textAlign: 'left', borderBottom: '1px solid var(--line)' }}>Size</SortHeader>
+                                    <SortHeader table={table} column="uploadedBy" style={{ padding: '12px', textAlign: 'left', borderBottom: '1px solid var(--line)' }}>Uploaded By</SortHeader>
+                                    <SortHeader table={table} column="uploaded" style={{ padding: '12px', textAlign: 'left', borderBottom: '1px solid var(--line)' }}>Upload Date</SortHeader>
+                                    <th style={{ padding: '12px', textAlign: 'left', borderBottom: '1px solid var(--line)' }}>Actions</th>
                                 </tr>
                             </thead>
                             <tbody>
@@ -551,7 +551,7 @@ function FileUploadTab() {
                                         <td colSpan="8" style={{
                                             padding: '20px',
                                             textAlign: 'center',
-                                            color: '#666',
+                                            color: 'var(--ink-muted)',
                                             fontStyle: 'italic',
                                             borderBottom: 'none'
                                         }}>
@@ -561,33 +561,33 @@ function FileUploadTab() {
                                 ) : (
                                     table.rows.map((upload, index) => {
                                         return (
-                                        <tr key={upload.id} style={{ backgroundColor: index % 2 === 0 ? '#fff' : '#f9f9f9' }}>
-                                            <td style={{ padding: '12px', borderBottom: '1px solid #eee' }}>
+                                        <tr key={upload.id} style={{ backgroundColor: index % 2 === 0 ? 'var(--surface)' : 'var(--surface-alt)' }}>
+                                            <td style={{ padding: '12px', borderBottom: '1px solid var(--line)' }}>
                                                 <div style={{ fontWeight: 'bold' }}>
                                                     <a href={buildFileUrl(upload.file_name)} target="_blank" rel="noopener noreferrer">
                                                         {upload.original_name}
                                                     </a>
                                                 </div>
                                             </td>
-                                            <td style={{ padding: '12px', borderBottom: '1px solid #eee' }}>
+                                            <td style={{ padding: '12px', borderBottom: '1px solid var(--line)' }}>
                                                 {upload.description ? (
-                                                    <span style={{ fontSize: '13px', color: '#333' }}>{upload.description}</span>
+                                                    <span style={{ fontSize: '13px', color: 'var(--ink)' }}>{upload.description}</span>
                                                 ) : (
-                                                    <span style={{ fontSize: '12px', color: '#999', fontStyle: 'italic' }}>-</span>
+                                                    <span style={{ fontSize: '12px', color: 'var(--ink-muted)', fontStyle: 'italic' }}>-</span>
                                                 )}
                                             </td>
-                                            <td style={{ padding: '12px', borderBottom: '1px solid #eee' }}>
+                                            <td style={{ padding: '12px', borderBottom: '1px solid var(--line)' }}>
                                                 <span style={{
                                                     padding: '4px 8px',
                                                     borderRadius: '12px',
                                                     fontSize: '12px',
-                                                    backgroundColor: '#e9ecef',
-                                                    color: '#495057'
+                                                    backgroundColor: 'var(--line)',
+                                                    color: 'var(--ink-muted)'
                                                 }}>
                                                     {upload.file_category}
                                                 </span>
                                             </td>
-                                            <td style={{ padding: '12px', borderBottom: '1px solid #eee' }}>
+                                            <td style={{ padding: '12px', borderBottom: '1px solid var(--line)' }}>
                                                 {upload.roles && upload.roles.length > 0 ? (
                                                     <div style={{ display: 'flex', flexWrap: 'wrap', gap: '4px' }}>
                                                         {upload.roles.map(role => (
@@ -606,19 +606,19 @@ function FileUploadTab() {
                                                         ))}
                                                     </div>
                                                 ) : (
-                                                    <span style={{ fontSize: '12px', color: '#999', fontStyle: 'italic' }}>All users</span>
+                                                    <span style={{ fontSize: '12px', color: 'var(--ink-muted)', fontStyle: 'italic' }}>All users</span>
                                                 )}
                                             </td>
-                                            <td style={{ padding: '12px', borderBottom: '1px solid #eee' }}>
+                                            <td style={{ padding: '12px', borderBottom: '1px solid var(--line)' }}>
                                                 {formatFileSize(upload.file_size)}
                                             </td>
-                                            <td style={{ padding: '12px', borderBottom: '1px solid #eee' }}>
+                                            <td style={{ padding: '12px', borderBottom: '1px solid var(--line)' }}>
                                                 {upload.first_name} {upload.last_name}
                                             </td>
-                                            <td style={{ padding: '12px', borderBottom: '1px solid #eee' }}>
+                                            <td style={{ padding: '12px', borderBottom: '1px solid var(--line)' }}>
                                                 {formatDate(upload.upload_timestamp)}
                                             </td>
-                                            <td style={{ padding: '12px', borderBottom: '1px solid #eee' }}>
+                                            <td style={{ padding: '12px', borderBottom: '1px solid var(--line)' }}>
                                                 <div style={{ display: 'flex', gap: '8px' }}>
                                                     <button
                                                         onClick={() => handleEditFile(upload)}
@@ -631,7 +631,7 @@ function FileUploadTab() {
                                                             cursor: 'pointer',
                                                             fontSize: '12px'
                                                         }}
-                                                        onMouseOver={(e) => e.target.style.backgroundColor = '#0056b3'}
+                                                        onMouseOver={(e) => e.target.style.backgroundColor = 'var(--brand-dark)'}
                                                         onMouseOut={(e) => e.target.style.backgroundColor = 'var(--brand)'}
                                                         title="Edit category and description"
                                                     >
@@ -680,7 +680,7 @@ function FileUploadTab() {
                     zIndex: 1000
                 }}>
                     <div style={{
-                        backgroundColor: 'white',
+                        backgroundColor: 'var(--surface)',
                         borderRadius: '8px',
                         padding: '30px',
                         maxWidth: '500px',
@@ -708,9 +708,9 @@ function FileUploadTab() {
                             </label>
                             <div style={{
                                 padding: '8px',
-                                backgroundColor: '#f8f9fa',
+                                backgroundColor: 'var(--surface-alt)',
                                 borderRadius: '4px',
-                                color: '#666'
+                                color: 'var(--ink-muted)'
                             }}>
                                 {editingFile.original_name}
                             </div>
@@ -727,7 +727,7 @@ function FileUploadTab() {
                                     width: '100%',
                                     padding: '8px',
                                     borderRadius: '4px',
-                                    border: '1px solid #ccc'
+                                    border: '1px solid var(--line)'
                                 }}
                             >
                                 <option value="certificate">Certificate</option>
@@ -754,18 +754,18 @@ function FileUploadTab() {
                                     width: '100%',
                                     padding: '8px',
                                     borderRadius: '4px',
-                                    border: '1px solid #ccc',
+                                    border: '1px solid var(--line)',
                                     resize: 'vertical'
                                 }}
                             />
                         </div>
 
                         {/* Role Management Section */}
-                        <div style={{ marginBottom: '20px', padding: '15px', border: '1px solid #ddd', borderRadius: '4px', backgroundColor: '#f8f9fa' }}>
+                        <div style={{ marginBottom: '20px', padding: '15px', border: '1px solid var(--line)', borderRadius: '4px', backgroundColor: 'var(--surface-alt)' }}>
                             <label style={{ display: 'block', marginBottom: '10px', fontWeight: 'bold' }}>
                                 Access Roles:
                             </label>
-                            <p style={{ fontSize: '12px', color: '#666', marginBottom: '10px' }}>
+                            <p style={{ fontSize: '12px', color: 'var(--ink-muted)', marginBottom: '10px' }}>
                                 Assign roles to control which users can access this file
                             </p>
 
@@ -778,7 +778,7 @@ function FileUploadTab() {
                                         flex: 1,
                                         padding: '6px',
                                         borderRadius: '4px',
-                                        border: '1px solid #ccc',
+                                        border: '1px solid var(--line)',
                                         fontSize: '13px'
                                     }}
                                 >
@@ -792,7 +792,7 @@ function FileUploadTab() {
                                     disabled={!roleToAdd}
                                     style={{
                                         padding: '6px 12px',
-                                        backgroundColor: roleToAdd ? '#28a745' : '#ccc',
+                                        backgroundColor: roleToAdd ? '#28a745' : 'var(--line)',
                                         color: 'white',
                                         border: 'none',
                                         borderRadius: '4px',
@@ -806,7 +806,7 @@ function FileUploadTab() {
 
                             {/* Selected Roles Display */}
                             {selectedRoles.length === 0 ? (
-                                <div style={{ fontSize: '13px', color: '#999', fontStyle: 'italic', padding: '8px' }}>
+                                <div style={{ fontSize: '13px', color: 'var(--ink-muted)', fontStyle: 'italic', padding: '8px' }}>
                                     No roles assigned (file accessible to all users)
                                 </div>
                             ) : (
@@ -853,7 +853,7 @@ function FileUploadTab() {
                                 disabled={saving}
                                 style={{
                                     padding: '10px 20px',
-                                    backgroundColor: '#6c757d',
+                                    backgroundColor: 'var(--ink-muted)',
                                     color: 'white',
                                     border: 'none',
                                     borderRadius: '4px',

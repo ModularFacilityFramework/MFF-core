@@ -51,9 +51,9 @@ function ForceMfaSetup({ onLogout }) {
 
     return (
         <div style={{ maxWidth: '480px', margin: '60px auto', padding: '0 20px' }}>
-            <div style={{ border: '1px solid #dee2e6', borderRadius: '8px', padding: '30px', backgroundColor: '#fff' }}>
+            <div style={{ border: '1px solid var(--line)', borderRadius: '8px', padding: '30px', backgroundColor: 'var(--surface)' }}>
                 <h2 style={{ marginTop: 0, textAlign: 'center' }}>🔒 Set up two-factor authentication</h2>
-                <p style={{ color: '#555', textAlign: 'center', fontSize: '14px' }}>
+                <p style={{ color: 'var(--ink-muted)', textAlign: 'center', fontSize: '14px' }}>
                     MFA is required on this account before you can continue.
                 </p>
 
@@ -70,13 +70,13 @@ function ForceMfaSetup({ onLogout }) {
 
                 {step === 'qr' && (
                     <div>
-                        <p style={{ fontSize: '14px', color: '#555' }}>Scan this code with an authenticator app, then enter the 6-digit code it shows to confirm.</p>
+                        <p style={{ fontSize: '14px', color: 'var(--ink-muted)' }}>Scan this code with an authenticator app, then enter the 6-digit code it shows to confirm.</p>
                         <div style={{ textAlign: 'center', margin: '16px 0' }}>
                             <img src={qr} alt="TOTP QR Code" style={{ width: '180px', height: '180px', border: '3px solid var(--brand)', borderRadius: '6px' }} />
                         </div>
-                        <details style={{ marginBottom: '16px', fontSize: '13px', color: '#666' }}>
+                        <details style={{ marginBottom: '16px', fontSize: '13px', color: 'var(--ink-muted)' }}>
                             <summary style={{ cursor: 'pointer' }}>Can't scan? Enter manually</summary>
-                            <div style={{ marginTop: '8px', padding: '10px', backgroundColor: '#f8f9fa', borderRadius: '4px', fontFamily: 'monospace', wordBreak: 'break-all' }}>{secret}</div>
+                            <div style={{ marginTop: '8px', padding: '10px', backgroundColor: 'var(--surface-alt)', borderRadius: '4px', fontFamily: 'monospace', wordBreak: 'break-all' }}>{secret}</div>
                         </details>
                         <form onSubmit={confirmSetup}>
                             <input type="text" inputMode="numeric" placeholder="6-digit code" value={code} onChange={e => setCode(e.target.value)} maxLength={8}
@@ -99,11 +99,11 @@ function ForceMfaSetup({ onLogout }) {
                             </p>
                             <div style={{ fontFamily: 'monospace', display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '6px', marginBottom: '12px' }}>
                                 {recoveryCodes.map((c, i) => (
-                                    <div key={i} style={{ backgroundColor: '#fff', border: '1px solid #dee2e6', borderRadius: '4px', padding: '6px 10px', fontSize: '14px' }}>{c}</div>
+                                    <div key={i} style={{ backgroundColor: 'var(--surface)', border: '1px solid var(--line)', borderRadius: '4px', padding: '6px 10px', fontSize: '14px' }}>{c}</div>
                                 ))}
                             </div>
                             <button onClick={() => { navigator.clipboard.writeText(recoveryCodes.join('\n')).then(() => { setCodesCopied(true); setTimeout(() => setCodesCopied(false), 2000); }); }}
-                                style={{ padding: '8px 16px', backgroundColor: '#ffc107', color: '#212529', border: 'none', borderRadius: '4px', cursor: 'pointer', fontSize: '13px' }}>
+                                style={{ padding: '8px 16px', backgroundColor: '#ffc107', color: 'var(--ink)', border: 'none', borderRadius: '4px', cursor: 'pointer', fontSize: '13px' }}>
                                 {codesCopied ? 'Copied!' : 'Copy all codes'}
                             </button>
                         </div>
@@ -116,7 +116,7 @@ function ForceMfaSetup({ onLogout }) {
 
                 {onLogout && (
                     <div style={{ textAlign: 'center', marginTop: '20px' }}>
-                        <button onClick={onLogout} style={{ background: 'none', border: 'none', color: '#888', fontSize: '13px', cursor: 'pointer', textDecoration: 'underline' }}>
+                        <button onClick={onLogout} style={{ background: 'none', border: 'none', color: 'var(--ink-muted)', fontSize: '13px', cursor: 'pointer', textDecoration: 'underline' }}>
                             Log out
                         </button>
                     </div>

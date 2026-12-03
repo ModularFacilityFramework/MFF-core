@@ -9,7 +9,7 @@ import SortHeader from '../tables/SortHeader';
 import { useSortedRows } from '../tables/useSortedRows';
 import { ProjectAssignmentFields, applyProject, assignmentBody, projectDoneText, useProjectOptions } from './ApprovalProject';
 
-const cell = { textAlign: 'left', padding: '6px 8px', borderBottom: '1px solid #ddd', verticalAlign: 'top' };
+const cell = { textAlign: 'left', padding: '6px 8px', borderBottom: '1px solid var(--line)', verticalAlign: 'top' };
 const note = (color, background) => ({ border: `1px solid ${color}`, background, borderRadius: '4px', padding: '8px 12px', marginBottom: '8px' });
 const serverMessage = (err, fallback) => (err && err.response && err.response.data && err.response.data.message) || fallback;
 const fullName = (u) => `${u.first_name || ''} ${u.last_name || ''}`.trim();
@@ -39,13 +39,13 @@ export const filterRecords = (records, text) => {
 
 function RecordChoice({ record, selected, onSelect, reasons }) {
     return (
-        <label style={{ display: 'block', padding: '5px 8px', borderBottom: '1px solid #f1f3f5', background: selected ? '#e7f1ff' : 'transparent', cursor: 'pointer' }}>
+        <label style={{ display: 'block', padding: '5px 8px', borderBottom: '1px solid var(--surface-alt)', background: selected ? '#e7f1ff' : 'transparent', cursor: 'pointer' }}>
             <input type="radio" name="merge-target" checked={selected} onChange={() => onSelect(record.id)} style={{ marginRight: '8px' }} />
             <strong>{fullName(record)}</strong> ({record.username}) #{record.id}
-            <span style={{ color: '#666', fontSize: '12px' }}>
+            <span style={{ color: 'var(--ink-muted)', fontSize: '12px' }}>
                 {' '}{[record.email, record.group_name, record.job_position, record.status === 'active' ? null : 'inactive'].filter(Boolean).join(' · ')}
             </span>
-            {reasons && <span style={{ display: 'block', marginLeft: '24px', color: '#0b4a8f', fontSize: '12px' }}>Match: {reasons.join(', ')}</span>}
+            {reasons && <span style={{ display: 'block', marginLeft: '24px', color: 'var(--brand-dark)', fontSize: '12px' }}>Match: {reasons.join(', ')}</span>}
         </label>
     );
 }
@@ -169,9 +169,9 @@ export default function MergeAccounts({ state, onChange, onClose, onMerged }) {
                         <>
                             <input type="search" value={search} onChange={(e) => update({ search: e.target.value })} aria-label="Search no-login records"
                                 placeholder="Search the other no-login records by name, username, email or group" style={{ width: '100%', padding: '8px', boxSizing: 'border-box' }} />
-                            <div aria-label="Other records" style={{ maxHeight: '180px', overflow: 'auto', border: '1px solid #ddd', borderRadius: '4px', marginTop: '4px' }}>
+                            <div aria-label="Other records" style={{ maxHeight: '180px', overflow: 'auto', border: '1px solid var(--line)', borderRadius: '4px', marginTop: '4px' }}>
                                 {others.map((r) => <RecordChoice key={r.id} record={r} selected={targetId === r.id} onSelect={choose} />)}
-                                {others.length === 0 && <div style={{ padding: '8px', color: '#666' }}>No record matches.</div>}
+                                {others.length === 0 && <div style={{ padding: '8px', color: 'var(--ink-muted)' }}>No record matches.</div>}
                             </div>
                         </>
                     )}

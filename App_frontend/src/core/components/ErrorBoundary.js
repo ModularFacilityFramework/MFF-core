@@ -33,7 +33,7 @@ class ErrorBoundary extends React.Component {
       return (
         <div role="alert" aria-live="assertive" style={{ padding: '2rem', textAlign: 'center' }}>
           <h1 style={{ marginBottom: '0.5rem' }}>Something went wrong</h1>
-          <p style={{ marginTop: 0, color: '#666' }}>
+          <p style={{ marginTop: 0, color: 'var(--ink-muted)' }}>
             An unexpected error occurred while rendering this page.
           </p>
           {process.env.NODE_ENV !== 'production' && this.state.error && (

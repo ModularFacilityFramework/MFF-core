@@ -9,7 +9,7 @@ import SortHeader from '../tables/SortHeader';
 import { useSortedRows } from '../tables/useSortedRows';
 import { notifyProjectsChanged } from '../projectsClient';
 
-const cell = { textAlign: 'left', padding: '6px 8px', borderBottom: '1px solid #ddd', verticalAlign: 'top' };
+const cell = { textAlign: 'left', padding: '6px 8px', borderBottom: '1px solid var(--line)', verticalAlign: 'top' };
 const input = { width: '100%', padding: '8px', boxSizing: 'border-box', marginBottom: '8px' };
 const errorBox = { border: '1px solid var(--danger)', background: '#fdecee', borderRadius: '4px', padding: '8px 12px', marginBottom: '8px' };
 const serverMessage = (err, fallback) => (err && err.response && err.response.data && err.response.data.message) || fallback;
@@ -97,10 +97,10 @@ export function ProjectAssignmentFields({ projects, value, onChange }) {
                 </div>
             )}
             <p style={{ margin: '10px 0 6px' }}><strong>Give access to existing projects</strong>{chosen > 0 ? ` (${chosen} chosen)` : ''}</p>
-            {projects.length === 0 ? <p style={{ color: '#666' }}>There is no existing project to give access to.</p> : (
+            {projects.length === 0 ? <p style={{ color: 'var(--ink-muted)' }}>There is no existing project to give access to.</p> : (
                 <>
                     <input type="search" value={choice.search} onChange={(e) => set({ search: e.target.value })} placeholder="Search number, title or owner" aria-label="Search projects to give access to" style={{ ...input, maxWidth: '560px' }} />
-                    <div style={{ maxHeight: '300px', overflow: 'auto', border: '1px solid #ddd', borderRadius: '4px' }}>
+                    <div style={{ maxHeight: '300px', overflow: 'auto', border: '1px solid var(--line)', borderRadius: '4px' }}>
                         <table style={{ width: '100%', borderCollapse: 'collapse' }}>
                             <thead>
                                 <tr>
@@ -193,7 +193,7 @@ export function ApprovalPanel({ user, state, onChange, onClose, onDone }) {
             {ready && (
                 <>
                     <h3>Project (optional)</h3>
-                    <p style={{ color: '#555' }}>They need a project they can write to before they can start work in a project module.</p>
+                    <p style={{ color: 'var(--ink-muted)' }}>They need a project they can write to before they can start work in a project module.</p>
                     <ProjectAssignmentFields projects={options.projects} value={choice} onChange={set} />
                 </>
             )}
@@ -243,7 +243,7 @@ export function ProjectCreationSetting() {
                 <input type="checkbox" checked={value} onChange={(e) => save(e.target.checked)} style={{ marginRight: '8px' }} />
                 People who already have a project may create more projects
             </label>
-            <div style={{ color: '#666', fontSize: '12px', marginLeft: '24px' }}>Administrators and developers always may. Someone without a project requests one.</div>
+            <div style={{ color: 'var(--ink-muted)', fontSize: '12px', marginLeft: '24px' }}>Administrators and developers always may. Someone without a project requests one.</div>
             {error && <div role="alert" style={{ color: 'red' }}>{error}</div>}
         </div>
     );

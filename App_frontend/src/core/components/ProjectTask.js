@@ -11,7 +11,7 @@ export default function ProjectTask({ selection, need = 'selected', children }) 
     const reason = projectTaskReason(selection, need);
     return (
         <>
-            {reason && <div data-testid="project-task-reason" style={{ color: '#6c757d', fontSize: '13px', margin: '4px 0' }}>{reason}</div>}
+            {reason && <div data-testid="project-task-reason" style={{ color: 'var(--ink-muted)', fontSize: '13px', margin: '4px 0' }}>{reason}</div>}
             <fieldset disabled={!!reason} title={reason || undefined}
                 style={{ border: 'none', margin: 0, padding: 0, minWidth: 0, opacity: reason ? 0.55 : 1 }}>
                 {children}

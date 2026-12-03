@@ -8,8 +8,8 @@ import { columnDefinition } from './naturalSort';
 const BUTTONS = [['asc', '▲', 'ascending'], ['desc', '▼', 'descending']];
 
 const buttonStyle = (on) => ({
-    border: '1px solid', borderColor: on ? '#0066cc' : 'transparent', borderRadius: '3px',
-    background: on ? '#0066cc' : 'transparent', color: on ? '#fff' : 'inherit', opacity: on ? 1 : 0.4,
+    border: '1px solid', borderColor: on ? 'var(--brand)' : 'transparent', borderRadius: '3px',
+    background: on ? 'var(--brand)' : 'transparent', color: on ? '#fff' : 'inherit', opacity: on ? 1 : 0.4,
     cursor: 'pointer', padding: '0 3px', margin: 0, fontSize: '9px', lineHeight: '14px', minWidth: 0, width: 'auto'
 });
 

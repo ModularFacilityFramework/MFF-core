@@ -63,7 +63,7 @@ const boundary = (kind, value, endOfDay) => {
     return kind === 'datetime' && endOfDay && /^\d{4}-\d{2}-\d{2}$/.test(String(value)) ? `${normal.slice(0, 10)}T23:59` : normal;
 };
 
-const button = { border: '1px solid #ccc', background: '#fff', borderRadius: 4, cursor: 'pointer', fontSize: 13, color: '#222' };
+const button = { border: '1px solid var(--line)', background: 'var(--surface)', borderRadius: 4, cursor: 'pointer', fontSize: 13, color: 'var(--ink)' };
 
 function DateField({
     kind, value = '', onChange, min, max, disabled, readOnly, required, id, name, title, className, style, onBlur, autoFocus,
@@ -243,7 +243,7 @@ function DateField({
                     aria-describedby={[describedBy, flagged ? messageId : ''].filter(Boolean).join(' ') || undefined}
                     aria-invalid={flagged || undefined}
                     data-testid={testId}
-                    style={{ minWidth: 0, padding: '6px 8px', border: '1px solid #ccc', borderRadius: 4, font: 'inherit', ...style, ...(flagged ? { border: '1px solid var(--danger)' } : {}) }}
+                    style={{ minWidth: 0, padding: '6px 8px', border: '1px solid var(--line)', borderRadius: 4, font: 'inherit', ...style, ...(flagged ? { border: '1px solid var(--danger)' } : {}) }}
                 />
                 <button
                     type="button"
@@ -264,7 +264,7 @@ function DateField({
                     ref={popup}
                     role="dialog"
                     aria-label="Choose a date"
-                    style={{ position: 'fixed', top: place ? place.top : 0, left: place ? place.left : 0, visibility: place ? 'visible' : 'hidden', zIndex: 10000, background: '#fff', color: '#222', border: '1px solid #ccc', borderRadius: 6, boxShadow: '0 6px 20px rgba(0,0,0,0.18)', padding: 10, width: 256, fontSize: 13, fontWeight: 'normal', textAlign: 'left' }}
+                    style={{ position: 'fixed', top: place ? place.top : 0, left: place ? place.left : 0, visibility: place ? 'visible' : 'hidden', zIndex: 10000, background: 'var(--surface)', color: 'var(--ink)', border: '1px solid var(--line)', borderRadius: 6, boxShadow: '0 6px 20px rgba(0,0,0,0.18)', padding: 10, width: 256, fontSize: 13, fontWeight: 'normal', textAlign: 'left' }}
                 >
                     <div style={{ display: 'flex', gap: 4, alignItems: 'center', marginBottom: 6 }}>
                         <button type="button" style={button} aria-label="Previous month" onClick={() => { const d = addMonths(focusDay, -1); if (usable(d)) setFocusDay(d); }}>‹</button>
@@ -290,7 +290,7 @@ function DateField({
                         <button type="button" style={button} aria-label="Next month" onClick={() => { const d = addMonths(focusDay, 1); if (usable(d)) setFocusDay(d); }}>›</button>
                     </div>
                     <div onKeyDown={gridKeys}>
-                        <div aria-hidden="true" style={{ display: 'grid', gridTemplateColumns: 'repeat(7, 1fr)', gap: 2, color: '#666', textAlign: 'center' }}>
+                        <div aria-hidden="true" style={{ display: 'grid', gridTemplateColumns: 'repeat(7, 1fr)', gap: 2, color: 'var(--ink-muted)', textAlign: 'center' }}>
                             {WEEKDAYS.map((w) => <span key={w}>{w}</span>)}
                         </div>
                         {weeksOf(focusDay).map((week) => (
@@ -309,7 +309,7 @@ function DateField({
                                             aria-label={formatDateShort(day)}
                                             aria-pressed={chosen}
                                             onClick={() => { setFocusDay(day); pick(day); }}
-                                            style={{ ...button, padding: '4px 0', border: day === today() ? '1px solid var(--brand)' : '1px solid transparent', background: chosen ? 'var(--brand)' : 'transparent', color: chosen ? '#fff' : (!allowed ? '#bbb' : (inMonth ? '#222' : '#888')), cursor: allowed ? 'pointer' : 'default' }}
+                                            style={{ ...button, padding: '4px 0', border: day === today() ? '1px solid var(--brand)' : '1px solid transparent', background: chosen ? 'var(--brand)' : 'transparent', color: chosen ? '#fff' : (!allowed ? '#bbb' : (inMonth ? 'var(--ink)' : 'var(--ink-muted)')), cursor: allowed ? 'pointer' : 'default' }}
                                         >
                                             {Number(day.slice(8))}
                                         </button>
@@ -318,7 +318,7 @@ function DateField({
                             </div>
                         ))}
                     </div>
-                    <div style={{ marginTop: 6, color: '#555' }} aria-live="polite">{MONTHS_SHORT[Number(focusDay.slice(5, 7)) - 1]} {focusDay.slice(0, 4)}</div>
+                    <div style={{ marginTop: 6, color: 'var(--ink-muted)' }} aria-live="polite">{MONTHS_SHORT[Number(focusDay.slice(5, 7)) - 1]} {focusDay.slice(0, 4)}</div>
                     {kind === 'datetime' ? (
                         <label style={{ display: 'flex', gap: 6, alignItems: 'center', marginTop: 6 }}>
                             Time (24 h)

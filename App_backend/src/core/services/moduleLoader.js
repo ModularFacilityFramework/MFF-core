@@ -30,6 +30,7 @@ const { normalizeIdentifiedRoutes, normalizeAppsRoutes } = require('./moduleIden
 const { normalizeServiceRoutes } = require('./serviceTokens');
 const { normalizeNucleoTasks, normalizeNucleoQuick } = require('./nucleoService');
 const { normalizeNucleoTraining } = require('./nucleoTrainingRules');
+const { normalizeNucleoScreens } = require('./screensService');
 const restrictions = require('./moduleRestrictions');
 const signOutEvents = require('./signOutEvents');
 
@@ -155,7 +156,7 @@ function loadModules(app, coreApi, { dir } = {}) {
       const register = require(path.join(moduleDir, manifest.backendEntry));
       // `_background` is core's internal service (takes the caller as a parameter): never handed to a module, which
       // only gets the versions bound to its own id below.
-      const { _background, _upgrade, _projects, _notify, _pages, _identify, _serviceTokens, _nucleo, _serverFolders, _apps, ...publicApi } = coreApi;
+      const { _background, _upgrade, _projects, _notify, _pages, _identify, _serviceTokens, _nucleo, _screens, _serverFolders, _apps, ...publicApi } = coreApi;
       // Paths this module may sign in itself (moduleIdentify.js). Read before register(), which registers them.
       const identifiedRoutes = normalizeIdentifiedRoutes(manifest.identifiedRoutes, manifest.id);
       // Those of them flagged "origin": "apps" are served on the apps origin only (appsOrigin.js).
@@ -172,6 +173,8 @@ function loadModules(app, coreApi, { dir } = {}) {
         _nucleo.declare(manifest.id, normalizeNucleoTasks(manifest.nucleoTasks, manifest.id),
           normalizeNucleoQuick(manifest.nucleoQuick, manifest.id), normalizeNucleoTraining(manifest.nucleoTraining, manifest.id));
       }
+      // The program screens this module shows (screensService.js), and the page of its own that grants them.
+      if (_screens) _screens.declare(manifest.id, normalizeNucleoScreens(manifest.nucleoScreens, manifest.id));
       const { router, moduleId, label } = register({
         ...publicApi,
         getModuleConfig: () => getModuleConfig(manifest.id),
@@ -303,6 +306,7 @@ function loadModules(app, coreApi, { dir } = {}) {
       if (coreApi._identify) coreApi._identify.unregisterModule(entry.name);   // ... and no sign-in of its own
       if (coreApi._serviceTokens) coreApi._serviceTokens.unregisterModule(entry.name);   // ... and no service routes
       if (coreApi._nucleo) coreApi._nucleo.unregisterModule(entry.name);   // ... and may start nothing on Nucleo
+      if (coreApi._screens) coreApi._screens.unregisterModule(entry.name);   // ... and shows no program screens
       restrictions.unregisterModule(entry.name);   // (it is not listed or mounted at all)
       signOutEvents.unregisterModule(entry.name);
       if (coreApi._projects) coreApi._projects.unregisterModule(entry.name);   // ... and no projects provider

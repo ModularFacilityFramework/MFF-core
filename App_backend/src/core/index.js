@@ -18,6 +18,8 @@ const { createModuleUpgradeService } = require('./services/moduleUpgrade');
 const { createModuleIdentifyService } = require('./services/moduleIdentify');
 const { createServiceTokenService, ensureServiceTokenSchema } = require('./services/serviceTokens');
 const { createNucleoService, ensureNucleoSchema } = require('./services/nucleoService');
+const { createScreensService } = require('./services/screensService');
+const { createScreensRouter } = require('./routes/screensRoutes');
 const { createServerFolders } = require('./services/serverFoldersService');
 const { createAppVersionService } = require('./services/appVersionService');
 const { trustedOrigins, crossSiteRefusal } = require('./services/crossSite');
@@ -272,6 +274,14 @@ const pagesService = createModulePagesService({
     },
     logger: require('./services/logger').getLogger('notify')
 });
+const nucleoService = createNucleoService({ run: runSql, logger: require('./services/logger').getLogger('nucleo') });
+const screensService = createScreensService({
+    nucleo: nucleoService, canAccess: moduleAccess.canAccess, canAccessPage: moduleAccess.canAccessPage, logger: require('./services/logger').getLogger('screens')
+});
+app.use(`${config.apiBasePath}/screens`, createScreensRouter({
+    service: screensService, authenticate: authenticateToken, authenticateFromQuery: authenticateTokenFromHeaderOrQuery,
+    logger: require('./services/logger').getLogger('screens')
+}));
 loadModules(app, {
     _upgrade: upgradeService,
     _identify: identifyService,
@@ -282,7 +292,9 @@ loadModules(app, {
     _serviceTokens: serviceTokenService,
     // Jobs on Nucleo (services/nucleoService.js; NUCLEO_* in App_backend/.env). A module gets coreApi.nucleo, bound to
     // its own id, never the address or the token.
-    _nucleo: createNucleoService({ run: runSql, logger: require('./services/logger').getLogger('nucleo') }),
+    _nucleo: nucleoService,
+    // Screens generated from a program's .ui files (services/screensService.js): the routes are mounted below.
+    _screens: screensService,
     // The server's folders under /home (services/serverFoldersService.js). A module gets coreApi.serverFolders.
     _serverFolders: createServerFolders({
         canAccessPage: moduleAccess.canAccessPage, authenticate: authenticateToken,

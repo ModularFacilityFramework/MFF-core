@@ -252,7 +252,7 @@ function createNucleoService({
     // One request to Nucleo. The token is only ever put in the header: never in a message or a log line, and a
     // redirect is refused so that it cannot be sent anywhere else. onBehalfOf null with an actor: a training-store call.
     // binary: a good answer is { bytes, type } instead of JSON. withStatus: { status, data }.
-    async function call(cfg, onBehalfOf, method, path, body, { timeout = timeoutMs, maxBytes = 0, actor = null, binary = false, withStatus = false } = {}) {
+    async function call(cfg, onBehalfOf, method, path, body, { timeout = timeoutMs, maxBytes = 0, actor = null, binary = false, withStatus = false, screen = null, headers = null } = {}) {
         let response;
         let text;
         let bytes = null;
@@ -265,6 +265,9 @@ function createNucleoService({
                     Authorization: `Bearer ${cfg.token}`,
                     ...(onBehalfOf === null ? {} : { 'X-Nucleo-On-Behalf-Of': onBehalfOf }),
                     ...(actor === null ? {} : { 'X-Nucleo-Actor': actor }),
+                    // the screen a request comes from (screensService.js): Nucleo checks it against that screen's bindings
+                    ...(screen === null ? {} : { 'X-Nucleo-Screen': screen }),
+                    ...(headers || {}),
                     'X-Nucleo-Client': 'web',
                     ...(body === undefined ? {} : { 'Content-Type': 'application/json' })
                 },
@@ -806,6 +809,8 @@ function createNucleoService({
             declaredTraining.set(moduleId, trainingRights);
         },
         unregisterModule: (moduleId) => { declared.delete(moduleId); declaredQuick.delete(moduleId); declaredTraining.delete(moduleId); },
+        // For core's own services only (screensService.js); never part of a module's coreApi.nucleo.
+        internals: { call, config, submitterName, appPath, quickTimeoutMs, maxAnswerBytes },
         // coreApi.nucleo of one module: every call is bound to its id.
         forModule: (moduleId) => Object.freeze({
             configured: () => !readConfig(env).problem,

@@ -52,6 +52,7 @@ const USER_COLUMNS = {
     name: text((u) => `${u.first_name || ''} ${u.last_name || ''}`),
     email: text(shownEmail),
     group: text((u) => u.group_name),
+    jobPosition: text((u) => u.job_position),
     role: text((u) => (u.roles || []).map((r) => r.role)),
     registered: { value: (u) => u.created_at, type: 'date' },
     lastLogin: { value: (u) => u.last_login, type: 'date' },
@@ -302,6 +303,18 @@ function UsersManagement({ userData }) {
         }
     };
 
+    // The job position set straight from the row (the Edit form can set it too). '' clears it.
+    const handleSetJobPosition = async (userId, jobPositionId) => {
+        setError('');
+        try {
+            await api.put(`/users/${userId}`, { job_position_id: jobPositionId === '' ? null : Number(jobPositionId) });
+            fetchUsers(true);
+        } catch (err) {
+            setError(err.response?.data?.message || 'Failed to update the job position. Please try again.');
+            console.error('Error updating job position:', err);
+        }
+    };
+
     const handleDeleteUser = async (userId, username) => {
         if (!window.confirm(`Are you sure you want to delete user ${username}? This action cannot be undone.`)) {
             return;
@@ -344,6 +357,23 @@ function UsersManagement({ userData }) {
 
     const canEditUsers = hasRole(['developer', 'administrator', 'facility_manager']);
     const canDeleteUsers = hasRole(['developer', 'facility_manager', 'facility_staff']);
+
+    // Job position cell: a select for those who may edit users, plain text ("—" when none) for the rest.
+    const jobPositionCell = (user) => (
+        <td style={{ padding: '8px', borderBottom: '1px solid #ddd' }}>
+            {canEditUsers && !isMatched(user) ? (
+                <select
+                    value={user.job_position_id || ''}
+                    onChange={(e) => handleSetJobPosition(user.id, e.target.value)}
+                    aria-label={`Job position of ${shownUsername(user)}`}
+                    style={{ maxWidth: '170px', padding: '3px' }}
+                >
+                    <option value="">—</option>
+                    {jobPositions.map(jp => <option key={jp.id} value={jp.id}>{jp.name}</option>)}
+                </select>
+            ) : (user.job_position || '—')}
+        </td>
+    );
     // exactly the roles the merge endpoints accept
     const canMergeUsers = !!userData?.roles?.some(r => r.role === 'developer' || r.role === 'administrator');
     const openMerge = (user) => { setError(''); setMergedMessage(''); setMerging({ sourceId: user.id, targetId: null, choices: {}, search: '' }); };
@@ -703,6 +733,7 @@ function UsersManagement({ userData }) {
                             <SortHeader table={pendingTable} column="name" style={{ textAlign: 'left', padding: '8px', borderBottom: '1px solid #ddd' }}>Name</SortHeader>
                             <SortHeader table={pendingTable} column="email" style={{ textAlign: 'left', padding: '8px', borderBottom: '1px solid #ddd' }}>Email</SortHeader>
                             <SortHeader table={pendingTable} column="group" style={{ textAlign: 'left', padding: '8px', borderBottom: '1px solid #ddd' }}>Group</SortHeader>
+                            <SortHeader table={pendingTable} column="jobPosition" style={{ textAlign: 'left', padding: '8px', borderBottom: '1px solid #ddd' }}>Job position</SortHeader>
                             <SortHeader table={pendingTable} column="role" style={{ textAlign: 'left', padding: '8px', borderBottom: '1px solid #ddd' }}>Requested Role</SortHeader>
                             <SortHeader table={pendingTable} column="registered" style={{ textAlign: 'left', padding: '8px', borderBottom: '1px solid #ddd' }}>Date Registered</SortHeader>
                             <SortHeader table={pendingTable} column="storage" style={{ textAlign: 'center', padding: '8px', borderBottom: '1px solid #ddd' }}>Server Storage</SortHeader>
@@ -712,7 +743,7 @@ function UsersManagement({ userData }) {
                     <tbody>
                         {pendingUsers.length === 0 ? (
                             <tr>
-                                <td colSpan="9" style={{ textAlign: 'center', padding: '8px' }}>No pending users</td>
+                                <td colSpan="10" style={{ textAlign: 'center', padding: '8px' }}>No pending users</td>
                             </tr>
                         ) : (
                             pendingTable.rows.map(user => (
@@ -729,6 +760,7 @@ function UsersManagement({ userData }) {
                                     <td style={{ padding: '8px', borderBottom: '1px solid #ddd' }}>{user.first_name} {user.last_name}</td>
                                     <td style={{ padding: '8px', borderBottom: '1px solid #ddd' }}>{shownEmail(user)}</td>
                                     <td style={{ padding: '8px', borderBottom: '1px solid #ddd' }}>{user.group_name || 'N/A'}</td>
+                                    {jobPositionCell(user)}
                                     <td style={{ padding: '8px', borderBottom: '1px solid #ddd' }}>{rolesLabel(user)}</td>
                                     <td style={{ padding: '8px', borderBottom: '1px solid #ddd' }}>{formatDate(user.created_at)}</td>
                                     <td style={{ padding: '8px', borderBottom: '1px solid #ddd', textAlign: 'center' }}>
@@ -795,6 +827,7 @@ function UsersManagement({ userData }) {
                             <SortHeader table={activeTable} column="name" style={{ textAlign: 'left', padding: '8px', borderBottom: '1px solid #ddd' }}>Name</SortHeader>
                             <SortHeader table={activeTable} column="email" style={{ textAlign: 'left', padding: '8px', borderBottom: '1px solid #ddd' }}>Email</SortHeader>
                             <SortHeader table={activeTable} column="group" style={{ textAlign: 'left', padding: '8px', borderBottom: '1px solid #ddd' }}>Group</SortHeader>
+                            <SortHeader table={activeTable} column="jobPosition" style={{ textAlign: 'left', padding: '8px', borderBottom: '1px solid #ddd' }}>Job position</SortHeader>
                             <SortHeader table={activeTable} column="role" style={{ textAlign: 'left', padding: '8px', borderBottom: '1px solid #ddd' }}>Role</SortHeader>
                             <SortHeader table={activeTable} column="lastLogin" style={{ textAlign: 'left', padding: '8px', borderBottom: '1px solid #ddd' }}>Last Login</SortHeader>
                             <SortHeader table={activeTable} column="storage" style={{ textAlign: 'center', padding: '8px', borderBottom: '1px solid #ddd' }}>Server Storage</SortHeader>
@@ -804,7 +837,7 @@ function UsersManagement({ userData }) {
                     <tbody>
                         {activeUsers.length === 0 ? (
                             <tr>
-                                <td colSpan="9" style={{ textAlign: 'center', padding: '8px' }}>No active users</td>
+                                <td colSpan="10" style={{ textAlign: 'center', padding: '8px' }}>No active users</td>
                             </tr>
                         ) : (
                             activeTable.rows.map(user => (
@@ -814,6 +847,7 @@ function UsersManagement({ userData }) {
                                     <td style={{ padding: '8px', borderBottom: '1px solid #ddd' }}>{user.first_name} {user.last_name}</td>
                                     <td style={{ padding: '8px', borderBottom: '1px solid #ddd' }}>{user.email}</td>
                                     <td style={{ padding: '8px', borderBottom: '1px solid #ddd' }}>{user.group_name || 'N/A'}</td>
+                                    {jobPositionCell(user)}
                                     <td style={{ padding: '8px', borderBottom: '1px solid #ddd' }}>{rolesLabel(user)}</td>
                                     <td style={{ padding: '8px', borderBottom: '1px solid #ddd' }}>{formatDate(user.last_login, 'Never')}</td>
                                     <td style={{ padding: '8px', borderBottom: '1px solid #ddd', textAlign: 'center' }}>
@@ -867,6 +901,7 @@ function UsersManagement({ userData }) {
                             <SortHeader table={inactiveTable} column="name" style={{ textAlign: 'left', padding: '8px', borderBottom: '1px solid #ddd' }}>Name</SortHeader>
                             <SortHeader table={inactiveTable} column="email" style={{ textAlign: 'left', padding: '8px', borderBottom: '1px solid #ddd' }}>Email</SortHeader>
                             <SortHeader table={inactiveTable} column="group" style={{ textAlign: 'left', padding: '8px', borderBottom: '1px solid #ddd' }}>Group</SortHeader>
+                            <SortHeader table={inactiveTable} column="jobPosition" style={{ textAlign: 'left', padding: '8px', borderBottom: '1px solid #ddd' }}>Job position</SortHeader>
                             <SortHeader table={inactiveTable} column="role" style={{ textAlign: 'left', padding: '8px', borderBottom: '1px solid #ddd' }}>Role</SortHeader>
                             <SortHeader table={inactiveTable} column="lastLogin" style={{ textAlign: 'left', padding: '8px', borderBottom: '1px solid #ddd' }}>Last Login</SortHeader>
                             <SortHeader table={inactiveTable} column="storage" style={{ textAlign: 'center', padding: '8px', borderBottom: '1px solid #ddd' }}>Server Storage</SortHeader>
@@ -876,7 +911,7 @@ function UsersManagement({ userData }) {
                     <tbody>
                         {archivedUsers.length === 0 ? (
                             <tr>
-                                <td colSpan="9" style={{ textAlign: 'center', padding: '8px' }}>No inactive users</td>
+                                <td colSpan="10" style={{ textAlign: 'center', padding: '8px' }}>No inactive users</td>
                             </tr>
                         ) : (
                             inactiveTable.rows.map(user => (
@@ -886,6 +921,7 @@ function UsersManagement({ userData }) {
                                     <td style={{ padding: '8px', borderBottom: '1px solid #ddd' }}>{user.first_name} {user.last_name}</td>
                                     <td style={{ padding: '8px', borderBottom: '1px solid #ddd' }}>{user.email}</td>
                                     <td style={{ padding: '8px', borderBottom: '1px solid #ddd' }}>{user.group_name || 'N/A'}</td>
+                                    {jobPositionCell(user)}
                                     <td style={{ padding: '8px', borderBottom: '1px solid #ddd' }}>{rolesLabel(user)}</td>
                                     <td style={{ padding: '8px', borderBottom: '1px solid #ddd' }}>{formatDate(user.last_login, 'Never')}</td>
                                     <td style={{ padding: '8px', borderBottom: '1px solid #ddd', textAlign: 'center' }}>

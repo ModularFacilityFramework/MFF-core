@@ -92,6 +92,63 @@ describe('UsersManagement', () => {
     });
 });
 
+describe('UsersManagement: Job position column', () => {
+    const admin = { roles: [{ role: 'administrator' }] };
+    const viewer = { user: { can_list_users: true }, roles: [{ role: 'facility_staff' }] };
+    const positions = [{ id: 1, name: 'PI' }, { id: 2, name: 'Postdoc' }, { id: 3, name: 'Technician' }];
+    beforeEach(() => {
+        jest.clearAllMocks();
+        api.get.mockImplementation(async (url) => {
+            if (url === '/users') {
+                return { data: { users: [
+                    { ...U(1, 'active', 'standard'), job_position: 'Technician', job_position_id: 3 },
+                    { ...U(2, 'active', 'standard'), job_position: 'PI', job_position_id: 1 },
+                    { ...U(3, 'active', 'standard'), job_position: null, job_position_id: null },
+                    { ...U(4, 'inactive', 'standard', 1), job_position: 'Postdoc', job_position_id: 2 }
+                ] } };
+            }
+            return { data: url === '/users/job-positions' ? { jobPositions: positions } : [] };
+        });
+        api.put.mockResolvedValue({ data: {} });
+    });
+
+    test('Active Users and Pending Approval both have a sortable "Job position" column between Group and Role', async () => {
+        render(<UsersManagement userData={admin} />);
+        await screen.findByText('User Management');
+        for (const title of ['Pending Approval', 'Active Users']) {
+            const headers = [...screen.getByText(title).parentElement.querySelectorAll('thead th')].map((th) => th.textContent);
+            const at = headers.findIndex((h) => h.includes('Job position'));
+            expect(at).toBeGreaterThan(-1);
+            expect(headers[at - 1]).toContain('Group');
+            expect(headers[at + 1]).toMatch(/Role/);
+        }
+        // sort buttons: two per column, like every column
+        const active = screen.getByText('Active Users').parentElement;
+        expect(active.querySelectorAll('thead th')[5].querySelectorAll('button').length).toBe(2);
+    });
+
+    test('an admin sets the position from the row ("—" when none); others only read it', async () => {
+        const { unmount } = render(<UsersManagement userData={admin} />);
+        await screen.findByText('User Management');
+        const none = screen.getByLabelText('Job position of u3');
+        expect(none).toHaveValue('');
+        expect(none.querySelector('option').textContent).toBe('—');
+        expect(screen.getByLabelText('Job position of u2')).toHaveValue('1');
+        fireEvent.change(none, { target: { value: '2' } });
+        await waitFor(() => expect(api.put).toHaveBeenCalledWith('/users/3', { job_position_id: 2 }));
+        fireEvent.change(screen.getByLabelText('Job position of u2'), { target: { value: '' } });
+        await waitFor(() => expect(api.put).toHaveBeenCalledWith('/users/2', { job_position_id: null }));
+        unmount();
+
+        render(<UsersManagement userData={viewer} />);
+        await screen.findByText('User Management');
+        expect(screen.queryByLabelText('Job position of u3')).toBeNull();
+        const row = screen.getByText('u3').closest('tr');
+        expect(row).toHaveTextContent('—');
+        expect(screen.getByText('u2').closest('tr')).toHaveTextContent('PI');
+    });
+});
+
 describe('Create No-Login User', () => {
     const admin = { roles: [{ role: 'administrator' }] };
     beforeEach(() => {

@@ -1,13 +1,20 @@
-// coreApi.notify(userIdOrIds, { title, message, link, cc }) - a module telling people something happened (a project
+// coreApi.notify(userIdOrIds, { title, message, link, cc, extraTo }) - a module telling people something happened (a project
 // request was approved, a job finished). Each person gets a row in core_notifications and an e-mail. Only active
 // accounts that can log in are told. Never throws: a notification must not undo the work it reports.
 //
 // Without cc, each person gets an e-mail of their own ("Hello <first name>,"). With cc (any value, [] included), ONE
 // e-mail goes to everyone: the first list in To, the cc list in Cc, so each recipient sees all the addresses. A person
 // in both lists is in To only. The module never sees an address; core takes them from the user ids.
+// extraTo: up to 20 plain e-mail addresses of people with NO account (a cryoSPARC user given a project, say). They go
+// into To of the same single e-mail (so extraTo makes the e-mail a shared one, with or without cc), are checked like an
+// account's address (malformed ones are dropped and counted), appear once whatever else lists them, and get no
+// core_notifications row. The answer then also carries extraEmailed and extraDropped; the addresses are never logged
+// or returned.
 const { buildFrontendUrl, escapeHtml, linkHtml, linkText } = require('../utils/emailLinks');
 
 const MAX_RECIPIENTS = 200;
+const MAX_EXTRA_TO = 20;
+const MAX_ADDRESS = 254;
 const MAX_TITLE = 200;
 const MAX_MESSAGE = 4000;
 const ADDRESS = /^[^\s@,;<>"'`]+@[^\s@,;<>"'`]+\.[^\s@,;<>"'`]+$/;
@@ -45,13 +52,34 @@ function messageHtml(message) {
 const cleanIds = (v) => [...new Set((Array.isArray(v) ? v : [v]).map(Number))].filter((n) => Number.isSafeInteger(n) && n > 0);
 
 function createModuleNotifyService({ run, sendEmail, logger = console }) {
-    async function notify(moduleId, userIdOrIds, { title, message, link, cc } = {}) {
-        const result = (ok, notified, emailed, error = null) => ({ ok, notified, emailed, error });
+    async function notify(moduleId, userIdOrIds, { title, message, link, cc, extraTo } = {}) {
+        let extraDropped = 0;
+        let extraCount = 0;
+        const hasExtraOption = extraTo !== undefined && extraTo !== null;
+        const result = (ok, notified, emailed, error = null, extraEmailed = 0) => ({
+            ok, notified, emailed, error, ...(hasExtraOption ? { extraEmailed, extraDropped } : {})
+        });
         try {
             const toIds = cleanIds(userIdOrIds);
-            const shared = cc !== undefined && cc !== null;
-            const ccIds = shared ? cleanIds(cc).filter((id) => !toIds.includes(id)) : [];
-            if (!toIds.length) return result(false, 0, 0, 'No user to notify');
+            // The extra addresses: trimmed, valid ones only, each once (case-insensitive).
+            const extra = [];
+            if (hasExtraOption) {
+                const given = Array.isArray(extraTo) ? extraTo : [extraTo];
+                if (given.length > MAX_EXTRA_TO) return result(false, 0, 0, `At most ${MAX_EXTRA_TO} extra e-mail addresses`);
+                const seenExtra = new Set();
+                for (const item of given) {
+                    const address = typeof item === 'string' ? item.trim() : '';
+                    const key = address.toLowerCase();
+                    if (!address || address.length > MAX_ADDRESS || !ADDRESS.test(address)) { extraDropped += 1; continue; }
+                    if (seenExtra.has(key)) continue;
+                    seenExtra.add(key);
+                    extra.push(address);
+                }
+                extraCount = extra.length;
+            }
+            const shared = (cc !== undefined && cc !== null) || extra.length > 0;
+            const ccIds = (cc !== undefined && cc !== null) ? cleanIds(cc).filter((id) => !toIds.includes(id)) : [];
+            if (!toIds.length && !extra.length) return result(false, 0, 0, 'No user to notify');
             if (toIds.length + ccIds.length > MAX_RECIPIENTS) return result(false, 0, 0, `At most ${MAX_RECIPIENTS} people at once`);
             const cleanTitle = String(title || '').replace(/[\r\n]+/g, ' ').trim().slice(0, MAX_TITLE);
             if (!cleanTitle) return result(false, 0, 0, 'A title is required');
@@ -60,11 +88,11 @@ function createModuleNotifyService({ run, sendEmail, logger = console }) {
             if (link && !path) return result(false, 0, 0, 'The link must be a path inside the app, starting with "/"');
 
             const allIds = [...toIds, ...ccIds];
-            const found = await run(
+            const found = allIds.length ? await run(
                 `SELECT id, email, first_name FROM setup_users
                  WHERE id IN (${allIds.map(() => '?').join(', ')}) AND status = 'active' AND account_type = 'standard'`,
                 allIds
-            );
+            ) : [];
             const users = found.slice().sort((a, b) => allIds.indexOf(Number(a.id)) - allIds.indexOf(Number(b.id)));
             const payload = JSON.stringify({ title: cleanTitle, message: cleanMessage, link: path, module_id: moduleId });
             const body = cleanMessage || cleanTitle;
@@ -85,8 +113,13 @@ function createModuleNotifyService({ run, sendEmail, logger = console }) {
                     logger.error(`notify (${moduleId}): e-mail to user ${user.id} failed: ${err.message}`);
                 }
             }
-            if (shared) emailed = await sendShared({ moduleId, users, toIds, cleanTitle, text, plain });
-            return result(true, notified, emailed);
+            let extraEmailed = 0;
+            if (shared) {
+                const sent = await sendShared({ moduleId, users, toIds, extra, cleanTitle, text, plain });
+                emailed = sent.accepted;
+                extraEmailed = sent.extraAccepted;
+            }
+            return result(true, notified, emailed, null, extraEmailed);
         } catch (err) {
             logger.error(`notify (${moduleId}) failed: ${err.message}`);
             return result(false, 0, 0, 'Could not send the notification');
@@ -94,7 +127,9 @@ function createModuleNotifyService({ run, sendEmail, logger = console }) {
     }
 
     // One message for everyone; returns how many addresses the mail server accepted (0 when it failed).
-    async function sendShared({ moduleId, users, toIds, cleanTitle, text, plain }) {
+    // (and, when the mail server says which addresses it took, how many of the extra ones those were.)
+    async function sendShared({ moduleId, users, toIds, extra = [], cleanTitle, text, plain }) {
+        const none = { accepted: 0, extraAccepted: 0 };
         const seen = new Set();
         const take = (list) => list.map((u) => String(u.email || '').trim()).filter((address) => {
             const key = address.toLowerCase();
@@ -102,18 +137,23 @@ function createModuleNotifyService({ run, sendEmail, logger = console }) {
             seen.add(key);
             return true;
         });
-        let to = take(users.filter((u) => toIds.includes(Number(u.id))));
+        const accountTo = take(users.filter((u) => toIds.includes(Number(u.id))));
+        const extraTo = take(extra.map((address) => ({ email: address })));   // after the accounts: an account's address counts once
+        let to = [...accountTo, ...extraTo];
         let cc = take(users.filter((u) => !toIds.includes(Number(u.id))));
         if (!to.length) { to = cc; cc = []; }          // a message needs someone in To
-        if (!to.length) return 0;
+        if (!to.length) return none;
+        const extraKeys = new Set(extraTo.map((a) => a.toLowerCase()));
         try {
             const sent = await sendEmail({ to, ...(cc.length ? { cc } : {}), subject: cleanTitle, html: `<p>Hello,</p>` + text, text: `Hello,\n\n${plain}` });
-            const accepted = sent && Array.isArray(sent.accepted) ? sent.accepted.length : to.length + cc.length;
+            const took = sent && Array.isArray(sent.accepted) ? sent.accepted.map((a) => String((a && a.address) || a).trim().toLowerCase()) : null;
+            const accepted = took ? took.length : to.length + cc.length;
+            const extraAccepted = took ? took.filter((a) => extraKeys.has(a)).length : extraKeys.size;
             if (sent && Array.isArray(sent.rejected) && sent.rejected.length) logger.error(`notify (${moduleId}): the mail server refused ${sent.rejected.length} address(es)`);
-            return accepted;
+            return { accepted, extraAccepted };
         } catch (err) {
             logger.error(`notify (${moduleId}): the shared e-mail failed: ${err.message}`);
-            return 0;
+            return none;
         }
     }
 

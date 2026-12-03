@@ -188,7 +188,8 @@ function loadModules(app, coreApi, { dir } = {}) {
         } : {}),
         // Tell people something happened (e-mail + core_notifications), recorded as coming from this module.
         // notifyCc: true says notify() takes `cc` (one e-mail for everyone); an older core would ignore it and send separate mails.
-        ...(_notify ? { notify: (userIdOrIds, message) => _notify.notify(manifest.id, userIdOrIds, message || {}), notifyCc: true } : {}),
+        // notifyExtraTo: true says it takes `extraTo` (plain e-mail addresses of people with no account, into To of that one e-mail).
+        ...(_notify ? { notify: (userIdOrIds, message) => _notify.notify(manifest.id, userIdOrIds, message || {}), notifyCc: true, notifyExtraTo: true } : {}),
         // May this user use one of THIS module's declared pages? The non-middleware form of requirePage.
         ...(_pages ? {
           hasPage: (userOrId, pageKey) => _pages.hasPage(manifest.id, userOrId, pageKey),

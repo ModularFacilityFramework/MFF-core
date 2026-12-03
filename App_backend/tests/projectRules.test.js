@@ -329,13 +329,13 @@ describe('giving a project at approval (service)', () => {
 });
 
 describe('coreApi.notify', () => {
-    const make = (users, sendEmail = jest.fn().mockResolvedValue(true)) => {
+    const make = (users, sendEmail = jest.fn().mockResolvedValue(true), logger = quiet) => {
         const inserted = [];
         const run = jest.fn(async (sql, params) => {
             if (/^INSERT/.test(sql)) { inserted.push(params); return {}; }
             return users.filter((u) => params.includes(u.id));
         });
-        return { service: createModuleNotifyService({ run, sendEmail, logger: quiet }), inserted, sendEmail, run };
+        return { service: createModuleNotifyService({ run, sendEmail, logger }), inserted, sendEmail, run };
     };
 
     test('stores and e-mails each person once; text is escaped; only active login accounts are asked for', async () => {
@@ -466,6 +466,85 @@ describe('coreApi.notify', () => {
             const { service, sendEmail } = make(people);
             await service.notify('cryoem', [1, 2], { title: 'x' });
             expect(sendEmail.mock.calls.map((c) => c[0].to)).toEqual(['a@x.org', 'B@x.org']);
+        });
+    });
+
+    describe('extraTo: addresses of people with no account', () => {
+        const people = [
+            { id: 1, email: 'a@x.org', first_name: 'A' }, { id: 2, email: 'B@x.org', first_name: 'B' },
+            { id: 3, email: 'boss@x.org', first_name: 'Boss' }
+        ];
+        const ask = (mail) => jest.fn().mockResolvedValue(mail);
+
+        test('they join To of the one e-mail, with or without cc; no row for them; the answer counts them', async () => {
+            const { service, inserted, sendEmail } = make(people, ask({ accepted: ['a@x.org', 'student@lab.org', 'boss@x.org'], rejected: [] }));
+            const done = await service.notify('cryoem', [1], { title: 'Export done', cc: [3], extraTo: ['student@lab.org'] });
+            expect(done).toEqual({ ok: true, notified: 2, emailed: 3, error: null, extraEmailed: 1, extraDropped: 0 });
+            expect(sendEmail).toHaveBeenCalledTimes(1);
+            const mail = sendEmail.mock.calls[0][0];
+            expect(mail.to).toEqual(['a@x.org', 'student@lab.org']);
+            expect(mail.cc).toEqual(['boss@x.org']);
+            expect(mail.html).toMatch(/^<p>Hello,<\/p>/);
+            expect(inserted.map((p) => p[0])).toEqual([1, 3]);           // accounts only
+            // without cc: still ONE e-mail (the extra address is in it), not one per person
+            const second = make(people, ask({ accepted: ['a@x.org', 'B@x.org', 'student@lab.org'], rejected: [] }));
+            expect(await second.service.notify('cryoem', [1, 2], { title: 'x', extraTo: 'student@lab.org' }))
+                .toEqual({ ok: true, notified: 2, emailed: 3, error: null, extraEmailed: 1, extraDropped: 0 });
+            expect(second.sendEmail).toHaveBeenCalledTimes(1);
+            expect(second.sendEmail.mock.calls[0][0].to).toEqual(['a@x.org', 'B@x.org', 'student@lab.org']);
+        });
+
+        test('malformed ones are dropped and counted, an address listed twice or also an account is sent once', async () => {
+            const { service, sendEmail } = make(people);
+            const done = await service.notify('cryoem', [1], {
+                title: 'x', extraTo: ['not an address', '', 42, 'x@y', 'A@X.ORG', ' new@lab.org ', 'NEW@lab.org', 'a@b.org\nBcc: z@z.org']
+            });
+            expect(done).toMatchObject({ ok: true, extraDropped: 5, emailed: 2, extraEmailed: 1 });
+            expect(sendEmail.mock.calls[0][0].to).toEqual(['a@x.org', 'new@lab.org']);
+            // an extra address that is also an account in Cc goes to To only
+            const other = make(people);
+            await other.service.notify('cryoem', [1], { title: 'x', cc: [3], extraTo: ['BOSS@x.org'] });
+            expect(other.sendEmail.mock.calls[0][0]).toMatchObject({ to: ['a@x.org', 'BOSS@x.org'] });
+            expect(other.sendEmail.mock.calls[0][0]).not.toHaveProperty('cc');
+        });
+
+        test('no accounts but a valid extra address still sends; only bad addresses is an error; more than 20 is refused', async () => {
+            const { service, inserted, sendEmail } = make(people, ask({ accepted: ['student@lab.org'], rejected: [] }));
+            expect(await service.notify('cryoem', [], { title: 'x', extraTo: ['student@lab.org'] }))
+                .toEqual({ ok: true, notified: 0, emailed: 1, error: null, extraEmailed: 1, extraDropped: 0 });
+            expect(sendEmail.mock.calls[0][0].to).toEqual(['student@lab.org']);
+            expect(inserted).toEqual([]);
+            expect(await service.notify('cryoem', [], { title: 'x', extraTo: ['nope'] })).toMatchObject({ ok: false, extraDropped: 1 });
+            const many = Array.from({ length: 21 }, (_, i) => `p${i}@lab.org`);
+            expect(await service.notify('cryoem', [1], { title: 'x', extraTo: many })).toMatchObject({ ok: false, notified: 0, emailed: 0 });
+            expect(sendEmail).toHaveBeenCalledTimes(1);
+            const twenty = many.slice(0, 20);
+            expect(await service.notify('cryoem', [1], { title: 'x', extraTo: twenty })).toMatchObject({ ok: true, extraDropped: 0 });
+        });
+
+        test('extraEmailed counts only the extra addresses the mail server accepted; a mailer with no answer counts them all; a failure is 0', async () => {
+            const partial = make(people, ask({ accepted: ['a@x.org', 'one@lab.org'], rejected: ['two@lab.org'] }));
+            expect(await partial.service.notify('cryoem', [1], { title: 'x', extraTo: ['one@lab.org', 'two@lab.org'] }))
+                .toMatchObject({ emailed: 2, extraEmailed: 1 });
+            const silent = make(people);
+            expect(await silent.service.notify('cryoem', [1], { title: 'x', extraTo: ['one@lab.org', 'two@lab.org'] }))
+                .toMatchObject({ emailed: 3, extraEmailed: 2 });
+            const failing = make(people, jest.fn().mockRejectedValue(new Error('no smtp')));
+            expect(await failing.service.notify('cryoem', [1], { title: 'x', extraTo: ['one@lab.org'] }))
+                .toMatchObject({ ok: true, emailed: 0, extraEmailed: 0 });
+        });
+
+        test('the addresses are never logged or returned', async () => {
+            const logs = { error: jest.fn() };
+            const { service } = make(people, jest.fn().mockRejectedValue(new Error('no smtp')), logs);
+            const done = await service.notify('cryoem', [1], { title: 'x', extraTo: ['secret.person@lab.org', 'bad'] });
+            expect(JSON.stringify(done)).not.toMatch(/secret/);
+            expect(JSON.stringify(logs.error.mock.calls)).not.toMatch(/secret/);
+        });
+
+        test('without extraTo the answer has the same fields as before', async () => {
+            const { service } = make(people);
+            expect(await service.notify('cryoem', [1], { title: 'x' })).toEqual({ ok: true, notified: 1, emailed: 1, error: null });
         });
     });
 

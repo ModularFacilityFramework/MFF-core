@@ -1,4 +1,4 @@
-import React, { useEffect } from 'react';
+import React, { useEffect, useState } from 'react';
 import { useOutletContext, useSearchParams, useLocation, useNavigate } from 'react-router-dom';
 import UserTab from './setup/UserTab.js';
 import PreferencesTab from './setup/PreferencesTab.js';
@@ -10,6 +10,8 @@ import { useRoles } from './hooks/useRoles';
 import { getDashboardTabs, isPageAllowed, sortByLabel, nestedModulePaths } from './moduleSlots';
 import { usePageState } from './hooks/usePageState';
 import { setActiveDashboardTab } from './dashboardTabState';
+import { useShell, TabRowProvider } from './components/shellContext';
+import styles from './styles/AppLayout.module.css';
 
 // Tab bar + tab content only - the persistent shell (header, sidebar) lives in
 // components/Layout.js, rendered once by App.js around every protected route.
@@ -33,6 +35,9 @@ function Dashboard() {
     const [activeSetupTab, setActiveSetupTab] = usePageState('core.dashboard.setupTab', 'preferences', ['preferences', 'file-upload']);
     const [activeSupportTab, setActiveSupportTab] = usePageState('core.dashboard.supportTab', 'tickets', ['tickets', 'feedback', 'announcements']);
     const { canManageUsers } = useRoles(userData);
+    const shell = useShell();
+    // The right end of the tab row: the project picker of the module's ProjectTabs goes here (components/ProjectTabs.js).
+    const [slotEl, setSlotEl] = useState(null);
 
     // Module-provided dashboard tabs, filtered to modules the backend reports as active,
     // and further filtered out (not just content-gated) when the tab declares a pageKey
@@ -106,27 +111,28 @@ function Dashboard() {
         // minWidth 0: this column sits in the app shell's flex row. Without it, anything wide inside a tab (a wide table,
         // many project tabs) stretches the whole page instead of scrolling where it is.
         <div style={{ flex: 1, minWidth: 0, padding: '0', display: 'flex', flexDirection: 'column' }}>
-            {/* Tab Navigation */}
-            <div style={{ display: 'flex', flexWrap: 'wrap', borderBottom: '1px solid #ddd' }}>
-                {allTabs.map(tab => (
-                    <div
-                        key={tab.key}
-                        onClick={() => setActiveTab(tab.key)}
-                        style={{
-                            padding: '15px 25px',
-                            cursor: 'pointer',
-                            backgroundColor: shownTab === tab.key ? '#f8f9fa' : 'transparent',
-                            borderBottom: shownTab === tab.key ? '2px solid #007bff' : 'none',
-                            fontWeight: shownTab === tab.key ? 'bold' : 'normal'
-                        }}
-                    >
-                        {tab.label}
-                    </div>
-                ))}
+            {/* The one row (30 px): the module's tabs on the left, the project picker on the right. Hidden in Focus mode. */}
+            <div className={`${styles.tabRow} ${shell.focus ? styles.hidden : ''}`} data-testid="dashboard-tab-row">
+                <div className={styles.tabs} role="tablist" aria-label="Dashboard">
+                    {allTabs.map(tab => (
+                        <button
+                            type="button"
+                            role="tab"
+                            aria-selected={shownTab === tab.key}
+                            key={tab.key}
+                            onClick={() => setActiveTab(tab.key)}
+                            className={`${styles.tab} ${shownTab === tab.key ? styles.tabActive : ''}`}
+                        >
+                            {tab.label}
+                        </button>
+                    ))}
+                </div>
+                <div className={styles.tabRowSlot} ref={setSlotEl} data-testid="tab-row-slot" />
             </div>
 
-            {/* Tab Content */}
-            <div style={{ padding: '20px', flex: 1, overflowY: 'auto' }}>
+            {/* Tab Content: 8 px around ordinary pages, none around a viewer (a tab registered with viewer: true) */}
+            <TabRowProvider slotEl={slotEl}>
+            <div className={`${styles.pageBody} ${shell.viewer ? styles.pageBodyViewer : ''}`} style={{ flex: 1 }}>
                 {shownTab === 'users' && canManageUsers && (
                     <UserTab userData={userData} />
                 )}
@@ -137,17 +143,17 @@ function Dashboard() {
 
                 {shownTab === 'setup' && accessiblePages['setup'] !== false && (
                     <div>
-                        <div style={{ display: 'flex', borderBottom: '1px solid #dee2e6', marginBottom: '20px', backgroundColor: '#f8f9fa' }}>
+                        <div style={{ display: 'flex', borderBottom: '1px solid var(--line)', marginBottom: '20px', backgroundColor: 'var(--surface-alt)' }}>
                             {accessiblePages['setup_preferences'] !== false && (
                                 <div
                                     onClick={() => setActiveSetupTab('preferences')}
                                     style={{
                                         padding: '10px 20px',
                                         cursor: 'pointer',
-                                        backgroundColor: activeSetupTab === 'preferences' ? '#ffffff' : 'transparent',
-                                        borderBottom: activeSetupTab === 'preferences' ? '2px solid #007bff' : 'none',
+                                        backgroundColor: activeSetupTab === 'preferences' ? 'var(--surface)' : 'transparent',
+                                        borderBottom: activeSetupTab === 'preferences' ? '2px solid var(--brand)' : 'none',
                                         fontWeight: activeSetupTab === 'preferences' ? 'bold' : 'normal',
-                                        border: activeSetupTab === 'preferences' ? '1px solid #dee2e6' : 'none'
+                                        border: activeSetupTab === 'preferences' ? '1px solid var(--line)' : 'none'
                                     }}
                                 >
                                     Preferences
@@ -159,17 +165,17 @@ function Dashboard() {
                                     style={{
                                         padding: '10px 20px',
                                         cursor: 'pointer',
-                                        backgroundColor: activeSetupTab === 'file-upload' ? '#ffffff' : 'transparent',
-                                        borderBottom: activeSetupTab === 'file-upload' ? '2px solid #007bff' : 'none',
+                                        backgroundColor: activeSetupTab === 'file-upload' ? 'var(--surface)' : 'transparent',
+                                        borderBottom: activeSetupTab === 'file-upload' ? '2px solid var(--brand)' : 'none',
                                         fontWeight: activeSetupTab === 'file-upload' ? 'bold' : 'normal',
-                                        border: activeSetupTab === 'file-upload' ? '1px solid #dee2e6' : 'none'
+                                        border: activeSetupTab === 'file-upload' ? '1px solid var(--line)' : 'none'
                                     }}
                                 >
                                     File Upload
                                 </div>
                             )}
                         </div>
-                        <div style={{ backgroundColor: '#ffffff', padding: '20px', border: '1px solid #dee2e6', borderRadius: '0 0 4px 4px' }}>
+                        <div style={{ backgroundColor: 'var(--surface)', padding: '20px', border: '1px solid var(--line)', borderRadius: '0 0 4px 4px' }}>
                             {activeSetupTab === 'preferences' && accessiblePages['setup_preferences'] !== false && (
                                 <PreferencesTab userData={userData} accessiblePages={accessiblePages} />
                             )}
@@ -182,17 +188,17 @@ function Dashboard() {
 
                 {shownTab === 'support' && accessiblePages['support'] !== false && (
                     <div>
-                        <div style={{ display: 'flex', borderBottom: '1px solid #dee2e6', marginBottom: '20px', backgroundColor: '#f8f9fa' }}>
+                        <div style={{ display: 'flex', borderBottom: '1px solid var(--line)', marginBottom: '20px', backgroundColor: 'var(--surface-alt)' }}>
                             {accessiblePages['support_tickets'] !== false && (
                                 <div
                                     onClick={() => setActiveSupportTab('tickets')}
                                     style={{
                                         padding: '10px 20px',
                                         cursor: 'pointer',
-                                        backgroundColor: activeSupportTab === 'tickets' ? '#ffffff' : 'transparent',
-                                        borderBottom: activeSupportTab === 'tickets' ? '2px solid #007bff' : 'none',
+                                        backgroundColor: activeSupportTab === 'tickets' ? 'var(--surface)' : 'transparent',
+                                        borderBottom: activeSupportTab === 'tickets' ? '2px solid var(--brand)' : 'none',
                                         fontWeight: activeSupportTab === 'tickets' ? 'bold' : 'normal',
-                                        border: activeSupportTab === 'tickets' ? '1px solid #dee2e6' : 'none'
+                                        border: activeSupportTab === 'tickets' ? '1px solid var(--line)' : 'none'
                                     }}
                                 >
                                     Tickets
@@ -204,10 +210,10 @@ function Dashboard() {
                                     style={{
                                         padding: '10px 20px',
                                         cursor: 'pointer',
-                                        backgroundColor: activeSupportTab === 'feedback' ? '#ffffff' : 'transparent',
-                                        borderBottom: activeSupportTab === 'feedback' ? '2px solid #007bff' : 'none',
+                                        backgroundColor: activeSupportTab === 'feedback' ? 'var(--surface)' : 'transparent',
+                                        borderBottom: activeSupportTab === 'feedback' ? '2px solid var(--brand)' : 'none',
                                         fontWeight: activeSupportTab === 'feedback' ? 'bold' : 'normal',
-                                        border: activeSupportTab === 'feedback' ? '1px solid #dee2e6' : 'none'
+                                        border: activeSupportTab === 'feedback' ? '1px solid var(--line)' : 'none'
                                     }}
                                 >
                                     Feedback
@@ -219,17 +225,17 @@ function Dashboard() {
                                     style={{
                                         padding: '10px 20px',
                                         cursor: 'pointer',
-                                        backgroundColor: activeSupportTab === 'announcements' ? '#ffffff' : 'transparent',
-                                        borderBottom: activeSupportTab === 'announcements' ? '2px solid #007bff' : 'none',
+                                        backgroundColor: activeSupportTab === 'announcements' ? 'var(--surface)' : 'transparent',
+                                        borderBottom: activeSupportTab === 'announcements' ? '2px solid var(--brand)' : 'none',
                                         fontWeight: activeSupportTab === 'announcements' ? 'bold' : 'normal',
-                                        border: activeSupportTab === 'announcements' ? '1px solid #dee2e6' : 'none'
+                                        border: activeSupportTab === 'announcements' ? '1px solid var(--line)' : 'none'
                                     }}
                                 >
                                     Announcements
                                 </div>
                             )}
                         </div>
-                        <div style={{ backgroundColor: '#ffffff', padding: '20px', border: '1px solid #dee2e6', borderRadius: '0 0 4px 4px' }}>
+                        <div style={{ backgroundColor: 'var(--surface)', padding: '20px', border: '1px solid var(--line)', borderRadius: '0 0 4px 4px' }}>
                             {activeSupportTab === 'tickets' && accessiblePages['support_tickets'] !== false && (
                                 <Tickets userData={userData} />
                             )}
@@ -243,6 +249,7 @@ function Dashboard() {
                     </div>
                 )}
             </div>
+            </TabRowProvider>
         </div>
     );
 }

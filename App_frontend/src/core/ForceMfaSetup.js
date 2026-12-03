@@ -62,7 +62,7 @@ function ForceMfaSetup({ onLogout }) {
                 {step === 'intro' && (
                     <div style={{ textAlign: 'center' }}>
                         <button onClick={startSetup} disabled={loading}
-                            style={{ padding: '10px 24px', backgroundColor: '#007bff', color: 'white', border: 'none', borderRadius: '4px', cursor: 'pointer', fontSize: '14px' }}>
+                            style={{ padding: '10px 24px', backgroundColor: 'var(--brand)', color: 'white', border: 'none', borderRadius: '4px', cursor: 'pointer', fontSize: '14px' }}>
                             {loading ? 'Loading...' : 'Set up MFA'}
                         </button>
                     </div>
@@ -72,7 +72,7 @@ function ForceMfaSetup({ onLogout }) {
                     <div>
                         <p style={{ fontSize: '14px', color: '#555' }}>Scan this code with an authenticator app, then enter the 6-digit code it shows to confirm.</p>
                         <div style={{ textAlign: 'center', margin: '16px 0' }}>
-                            <img src={qr} alt="TOTP QR Code" style={{ width: '180px', height: '180px', border: '3px solid #007bff', borderRadius: '6px' }} />
+                            <img src={qr} alt="TOTP QR Code" style={{ width: '180px', height: '180px', border: '3px solid var(--brand)', borderRadius: '6px' }} />
                         </div>
                         <details style={{ marginBottom: '16px', fontSize: '13px', color: '#666' }}>
                             <summary style={{ cursor: 'pointer' }}>Can't scan? Enter manually</summary>

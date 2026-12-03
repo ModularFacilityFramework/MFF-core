@@ -23,7 +23,7 @@ import { TYPE_ICON, LOCK_ICON } from './types';
 const REAL = { __realToken: true };
 
 const GREEN = '#28a745';
-const RED = '#dc3545';
+const RED = 'var(--danger)';
 
 const chipStyle = (color) => ({
     display: 'inline-flex', alignItems: 'center', gap: '5px',
@@ -273,7 +273,7 @@ export default function AccessEditor({ mode, moduleId, moduleLabel, pageKey, pag
                 <button
                     onClick={save}
                     disabled={loading || saving}
-                    style={{ padding: '6px 16px', backgroundColor: '#007bff', color: 'white', border: 'none', borderRadius: '4px', cursor: 'pointer' }}
+                    style={{ padding: '6px 16px', backgroundColor: 'var(--brand)', color: 'white', border: 'none', borderRadius: '4px', cursor: 'pointer' }}
                 >
                     {saving ? 'Saving...' : 'Save Changes'}
                 </button>

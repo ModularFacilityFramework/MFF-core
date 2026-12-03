@@ -1,8 +1,6 @@
-import React, { useEffect, useState } from 'react';
+import React from 'react';
 import { useNavigate, useLocation } from 'react-router-dom';
-import api, { buildFileUrl } from '../api/client';
 import { menuEntries } from '../moduleSlots';
-import { nsKey } from '../config/storageKeys';
 import { userOptionLabel, sortUsersByName } from '../userOptions';
 import { useActiveDashboardTab, effectiveDashboardTab, isNavEntryActive } from '../dashboardTabState';
 import styles from '../styles/Sidebar.module.css';
@@ -20,109 +18,33 @@ const runOnSelect = ({ moduleId, onSelect }) => {
     }
 };
 
-// Guard against 'undefined'/'null' string values stored in localStorage
-const normalizePath = (val) => {
-    if (!val) return '';
-    const s = String(val).trim();
-    if (!s || s.toLowerCase() === 'undefined' || s.toLowerCase() === 'null') return '';
-    return s;
-};
+// The small picture before an entry: the module's own `icon` (registerMenuPage / registerDashboardTab), else the first
+// letter of its name.
+const iconOf = (entry) => entry.icon || String(entry.label || '?').replace(/^[^\p{L}\p{N}]+/u, '').charAt(0).toUpperCase() || '?';
 
-function Sidebar({ userData, isDeveloper, activeModules, viewAsRole, setViewAsRole, viewAsUser, setViewAsUser, availableRoles, allUsers }) {
+// The left menu (navy, one line per entry). The person's own name and picture are in the header now; what stays here is
+// the entries, the developer's "view as" controls, and the fold button (48 px of icons, names on hover).
+// `folded` / `onToggleFold`: the fold state is kept per user by Layout.
+function Sidebar({ userData, isDeveloper, activeModules, viewAsRole, setViewAsRole, viewAsUser, setViewAsUser, availableRoles, allUsers, folded = false, onToggleFold }) {
     const navigate = useNavigate();
     const location = useLocation();
-
-    // This viewer's own profile picture - lazy-initialized from localStorage (already a
-    // built URL) only so there's something to paint before the fetch below resolves; the
-    // fetch is what makes it show up even when this is the first page this session has
-    // rendered, instead of depending on PreferencesTab having already run once to
-    // populate that cache.
-    // Only the stored file path is cached (never a built URL: that carries a login token that expires); the URL is
-    // built from it with the current token.
-    const [userImageUrl, setUserImageUrl] = useState(() => buildFileUrl(normalizePath(localStorage.getItem(nsKey('userImage')))));
-    // The picture that failed to load, by URL: a new URL (fresh token, another picture) gets a fresh chance - the
-    // initials stand in only for the URL that really failed.
-    const [failedImageUrl, setFailedImageUrl] = useState('');
-    const showImage = !!userImageUrl && userImageUrl !== failedImageUrl;
-
-    useEffect(() => {
-        let cancelled = false;
-        api.get('/user-preferences')
-            .then((res) => {
-                if (cancelled) return;
-                const path = res.data?.user_image_path;
-                if (path) {
-                    localStorage.setItem(nsKey('userImage'), path);
-                    setUserImageUrl(buildFileUrl(path));
-                } else {
-                    localStorage.removeItem(nsKey('userImage'));
-                    setUserImageUrl('');
-                }
-            })
-            .catch((err) => console.error('Error loading profile picture:', err));
-        return () => { cancelled = true; };
-    }, []);
 
     // After the fixed Dashboard entry: the modules' own entries (moduleSlots.js menuEntries) - menu pages, and
     // dashboard-tab shortcuts (registerDashboardTab sidebarEntry), which open '/dashboard?tab=<key>': Dashboard.js
     // consumes that parameter on landing, so `to` (where the button goes) and `path` differ.
     const navEntries = [
-        { key: 'dashboard', label: '🏠 Dashboard', path: '/dashboard', to: '/dashboard' },
+        { key: 'dashboard', label: 'Dashboard', icon: '⌂', path: '/dashboard', to: '/dashboard' },
         ...menuEntries(activeModules),
     ];
 
-    // Only the entry that is really open is blue: a dashboard-tab shortcut is active only while its own tab is
+    // Only the entry that is really open is highlighted: a dashboard-tab shortcut is active only while its own tab is
     // the one shown, and "Dashboard" itself only when none of those shortcut tabs is (dashboardTabState.js).
     const activeDashboardTab = useActiveDashboardTab();
     const shownTabKey = effectiveDashboardTab(location.search, activeDashboardTab);
     const shortcutTabKeys = navEntries.filter(e => e.tabKey).map(e => e.tabKey);
 
     return (
-        <div style={{
-            width: '130px',
-            padding: '10px',
-            borderRight: '1px solid #ddd',
-            backgroundColor: '#f8f9fa'
-        }}>
-            <div style={{ textAlign: 'center', marginBottom: '10px' }}>
-                {/* User Image */}
-                {showImage ? (
-                    <img
-                        src={userImageUrl}
-                        alt="User Profile"
-                        style={{
-                            width: '40px',
-                            height: '40px',
-                            borderRadius: '50%',
-                            objectFit: 'cover',
-                            margin: '0 auto 6px',
-                            border: '2px solid #007bff'
-                        }}
-                        onError={() => {
-                            console.error('User image failed to load');
-                            setFailedImageUrl(userImageUrl);   // initials until a different URL comes along
-                        }}
-                    />
-                ) : null}
-                <div style={{
-                    width: '40px',
-                    height: '40px',
-                    borderRadius: '50%',
-                    backgroundColor: '#007bff',
-                    color: 'white',
-                    display: showImage ? 'none' : 'flex',
-                    alignItems: 'center',
-                    justifyContent: 'center',
-                    fontSize: '14px',
-                    margin: '0 auto 6px'
-                }}>
-                    {userData?.user?.first_name ? userData.user.first_name.charAt(0) : ''}
-                    {userData?.user?.last_name ? userData.user.last_name.charAt(0) : ''}
-                </div>
-                <h3 style={{ fontSize: '11px', margin: '0 0 2px', overflowWrap: 'break-word' }}>{userData?.user?.first_name || ''} {userData?.user?.last_name || ''}</h3>
-                <p style={{ fontSize: '9px', margin: 0, overflowWrap: 'break-word', color: '#666' }}>{userData?.user?.email || ''}</p>
-            </div>
-
+        <nav className={`${styles.menu} ${folded ? styles.menuFolded : ''}`} aria-label="Main menu" data-testid="main-menu" data-folded={folded ? 'true' : 'false'}>
             <ul className={styles.navList}>
                 {navEntries.map(entry => {
                     const active = isNavEntryActive(entry, location.pathname, shownTabKey, shortcutTabKeys);
@@ -130,29 +52,25 @@ function Sidebar({ userData, isDeveloper, activeModules, viewAsRole, setViewAsRo
                         <li key={entry.key} className={entry.child ? styles.navChild : undefined}>
                             <button
                                 type="button"
+                                title={entry.label}
+                                aria-label={entry.label}
+                                aria-current={active ? 'page' : undefined}
                                 onClick={() => { runOnSelect(entry); navigate(entry.to); }}
                                 className={`${styles.navButton} ${active ? styles.navButtonActive : ''}`}
                             >
-                                {entry.label}
+                                <span className={styles.navIcon} aria-hidden="true">{iconOf(entry)}</span>
+                                <span className={styles.navLabel}>{entry.label}</span>
                             </button>
                         </li>
                     );
                 })}
             </ul>
 
-            {isDeveloper && (
+            {isDeveloper && !folded && (
                 <div>
-                    <h4 style={{ fontSize: '10px', margin: '0 0 4px' }}>Roles:</h4>
-                    <ul style={{ listStyleType: 'none', padding: 0, margin: 0 }}>
+                    <ul className={styles.roles} aria-label="Roles">
                         {(Array.isArray(userData?.roles) ? userData.roles : []).map((role, index) => (
-                            <li key={index} style={{
-                                backgroundColor: '#e9ecef',
-                                padding: '4px 6px',
-                                borderRadius: '3px',
-                                marginBottom: '4px',
-                                fontSize: '10px',
-                                overflowWrap: 'break-word'
-                            }}>
+                            <li key={index}>
                                 {typeof role === 'string' ? role : role.role}
                                 {typeof role !== 'string' && role.facility_name &&
                                     <span style={{ fontSize: '0.8em', display: 'block' }}>
@@ -162,58 +80,23 @@ function Sidebar({ userData, isDeveloper, activeModules, viewAsRole, setViewAsRo
                             </li>
                         ))}
                     </ul>
-                </div>
-            )}
 
-            {/* Developer Mode Controls */}
-            {isDeveloper && (
-                <div style={{ marginTop: '10px', padding: '6px', backgroundColor: '#fff3cd', borderRadius: '4px', border: '1px solid #ffc107' }}>
-                    <h4 style={{ marginTop: 0, marginBottom: '6px', fontSize: '10px', color: '#856404' }}>👨‍💻 Dev Mode</h4>
+                    {/* Developer Mode Controls */}
+                    <div className={styles.devPanel}>
+                        <h4>Dev Mode</h4>
 
-                    {/* View as Role */}
-                    <div style={{ marginBottom: '8px' }}>
-                        <label style={{ display: 'block', marginBottom: '4px', fontSize: '9px', fontWeight: 'bold', color: '#856404' }}>
-                            View as Role:
-                        </label>
-                        <select
-                            value={viewAsRole}
-                            onChange={(e) => setViewAsRole(e.target.value)}
-                            style={{
-                                width: '100%',
-                                padding: '4px',
-                                borderRadius: '4px',
-                                border: '1px solid #ffc107',
-                                fontSize: '9px'
-                            }}
-                        >
+                        {/* View as Role */}
+                        <label htmlFor="dev-view-as-role">View as Role:</label>
+                        <select id="dev-view-as-role" value={viewAsRole} onChange={(e) => setViewAsRole(e.target.value)}>
                             <option value="">-- Current --</option>
                             {availableRoles.map(role => (
                                 <option key={role} value={role}>{role}</option>
                             ))}
                         </select>
-                        {viewAsRole && (
-                            <div style={{ fontSize: '9px', color: '#856404', marginTop: '4px', overflowWrap: 'break-word' }}>
-                                ℹ️ <strong>{viewAsRole}</strong>
-                            </div>
-                        )}
-                    </div>
 
-                    {/* View as User */}
-                    <div style={{ marginBottom: '6px' }}>
-                        <label style={{ display: 'block', marginBottom: '4px', fontSize: '9px', fontWeight: 'bold', color: '#856404' }}>
-                            View as User:
-                        </label>
-                        <select
-                            value={viewAsUser}
-                            onChange={(e) => setViewAsUser(e.target.value)}
-                            style={{
-                                width: '100%',
-                                padding: '4px',
-                                borderRadius: '4px',
-                                border: '1px solid #ffc107',
-                                fontSize: '9px'
-                            }}
-                        >
+                        {/* View as User */}
+                        <label htmlFor="dev-view-as-user">View as User:</label>
+                        <select id="dev-view-as-user" value={viewAsUser} onChange={(e) => setViewAsUser(e.target.value)}>
                             <option value="">-- Current --</option>
                             {Array.isArray(allUsers) && sortUsersByName(allUsers).map(user => (
                                 <option key={user.id} value={user.id}>
@@ -222,36 +105,50 @@ function Sidebar({ userData, isDeveloper, activeModules, viewAsRole, setViewAsRo
                             ))}
                         </select>
                         {viewAsUser && Array.isArray(allUsers) && (
-                            <div style={{ fontSize: '9px', color: '#856404', marginTop: '4px', overflowWrap: 'break-word' }}>
-                                ℹ️ <strong>{allUsers.find(u => u.id === parseInt(viewAsUser))?.email}</strong>
+                            <div style={{ marginBottom: '6px', overflowWrap: 'break-word' }}>
+                                {allUsers.find(u => u.id === parseInt(viewAsUser))?.email}
                             </div>
                         )}
-                    </div>
 
-                    {(viewAsRole || viewAsUser) && (
-                        <button
-                            onClick={() => {
-                                setViewAsRole('');
-                                setViewAsUser('');
-                            }}
-                            style={{
-                                width: '100%',
-                                padding: '4px',
-                                backgroundColor: '#dc3545',
-                                color: 'white',
-                                border: 'none',
-                                borderRadius: '4px',
-                                cursor: 'pointer',
-                                fontSize: '9px',
-                                marginTop: '4px'
-                            }}
-                        >
-                            Reset View
-                        </button>
-                    )}
+                        {(viewAsRole || viewAsUser) && (
+                            <button
+                                type="button"
+                                onClick={() => {
+                                    setViewAsRole('');
+                                    setViewAsUser('');
+                                }}
+                                style={{
+                                    width: '100%',
+                                    padding: '3px',
+                                    backgroundColor: 'var(--danger)',
+                                    color: 'white',
+                                    border: 'none',
+                                    borderRadius: '4px',
+                                    cursor: 'pointer',
+                                    fontSize: '11px'
+                                }}
+                            >
+                                Reset View
+                            </button>
+                        )}
+                    </div>
                 </div>
             )}
-        </div>
+
+            <div className={styles.spacer} />
+            {onToggleFold && (
+                <button
+                    type="button"
+                    className={styles.foldButton}
+                    onClick={onToggleFold}
+                    aria-pressed={folded}
+                    aria-label={folded ? 'Unfold the menu' : 'Fold the menu'}
+                    title={folded ? 'Unfold the menu' : 'Fold the menu'}
+                >
+                    {folded ? '»' : <>Fold <span aria-hidden="true">«</span></>}
+                </button>
+            )}
+        </nav>
     );
 }
 

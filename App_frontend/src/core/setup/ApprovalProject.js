@@ -11,7 +11,7 @@ import { notifyProjectsChanged } from '../projectsClient';
 
 const cell = { textAlign: 'left', padding: '6px 8px', borderBottom: '1px solid #ddd', verticalAlign: 'top' };
 const input = { width: '100%', padding: '8px', boxSizing: 'border-box', marginBottom: '8px' };
-const errorBox = { border: '1px solid #dc3545', background: '#fdecee', borderRadius: '4px', padding: '8px 12px', marginBottom: '8px' };
+const errorBox = { border: '1px solid var(--danger)', background: '#fdecee', borderRadius: '4px', padding: '8px 12px', marginBottom: '8px' };
 const serverMessage = (err, fallback) => (err && err.response && err.response.data && err.response.data.message) || fallback;
 const ACCESS_TEXT = { none: 'none', read: 'read', write: 'write', owner: 'owner' };
 

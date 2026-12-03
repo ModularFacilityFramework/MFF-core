@@ -1,43 +1,200 @@
+/* The left menu: navy (--chrome), 172 px wide (--menu-width), one line per entry, 26 px rows, folds to 48 px of icons. */
+.menu {
+  box-sizing: border-box;
+  flex: 0 0 var(--menu-width);
+  width: var(--menu-width);
+  display: flex;
+  flex-direction: column;
+  padding: 6px 6px 0;
+  background-color: var(--chrome);
+  color: var(--on-chrome);
+  /* condensed face, so most names fit on one line */
+  font-family: 'Roboto Condensed', 'Arial Narrow', 'Liberation Sans Narrow', 'Nimbus Sans Narrow', 'Segoe UI', system-ui, sans-serif;
+  font-stretch: condensed;
+}
+
+.menuFolded {
+  flex-basis: var(--menu-width-folded);
+  width: var(--menu-width-folded);
+  padding-left: 4px;
+  padding-right: 4px;
+}
+
 .navList {
   list-style: none;
-  margin: 0 0 10px;
+  margin: 0 0 6px;
   padding: 0;
   display: flex;
   flex-direction: column;
-  gap: 4px;
+  gap: 1px;
 }
 
-/* A page that sits under another module's entry (registerMenuPage underModule). */
+/* A page that sits under another module's entry (registerMenuPage underModule): indented, with a thin guide line. */
 .navChild {
-  margin-left: 15px;
+  margin-left: 14px;
+  padding-left: 4px;
+  border-left: 1px solid var(--chrome-line);
 }
 
 .navButton {
-  display: block;
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  gap: 7px;
   width: 100%;
-  padding: 8px 6px;
+  height: var(--menu-row-height);
+  padding: 0 6px;
   border: none;
-  border-radius: 5px;
-  background-color: #e9ecef;
-  color: #212529;
-  font-size: 11px;
-  font-weight: 600;
-  text-align: center;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--on-chrome);
+  font: inherit;
+  font-size: 12.5px;
+  font-weight: 500;
+  line-height: 1;
+  text-align: left;
   text-decoration: none;
-  white-space: normal;
-  overflow-wrap: break-word;
-  line-height: 1.2;
   cursor: pointer;
-  transition: background-color 0.15s ease, color 0.15s ease;
+  transition: background-color 0.12s ease;
 }
 
 .navButton:hover {
-  background-color: #dbe4ff;
+  background-color: var(--chrome-hover);
+}
+
+.navButton:focus-visible {
+  outline: 2px solid var(--brand-light);
+  outline-offset: -2px;
 }
 
 .navButtonActive,
 .navButtonActive:hover {
-  background-color: #007bff;
+  background-color: var(--brand);
   color: #ffffff;
-  box-shadow: inset 0 0 0 2px #0056b3;
+  font-weight: 600;
+}
+
+.navIcon {
+  flex: 0 0 16px;
+  width: 16px;
+  height: 16px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 3px;
+  background-color: var(--chrome-line);
+  color: var(--on-chrome);
+  font-size: 10px;
+  font-weight: 700;
+  line-height: 1;
+}
+
+.navButtonActive .navIcon {
+  background-color: transparent;
+  color: var(--accent);
+  font-size: 11px;
+}
+
+/* One line, never wraps: a name that is too long ends in an ellipsis (the full name is the button's title). */
+.navLabel {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.menuFolded .navButton {
+  justify-content: center;
+  padding: 0;
+}
+
+.menuFolded .navLabel {
+  display: none;
+}
+
+.menuFolded .navChild {
+  margin-left: 0;
+  padding-left: 0;
+  border-left: none;
+}
+
+.spacer {
+  flex: 1 1 auto;
+}
+
+.foldButton {
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 6px;
+  width: 100%;
+  height: var(--menu-row-height);
+  margin: 4px 0 6px;
+  padding: 0 8px;
+  border: none;
+  border-top: 1px solid var(--chrome-line);
+  border-radius: 0;
+  background: transparent;
+  color: var(--on-chrome-muted);
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.foldButton:hover {
+  color: var(--on-chrome);
+}
+
+.menuFolded .foldButton {
+  justify-content: center;
+  padding: 0;
+}
+
+.devPanel {
+  margin: 6px 0;
+  padding: 6px;
+  border: 1px solid var(--accent);
+  border-radius: 4px;
+  background-color: rgba(233, 171, 64, 0.12);
+  color: var(--on-chrome);
+  font-size: 11px;
+}
+
+.devPanel h4 {
+  margin: 0 0 4px;
+  font-size: 11px;
+  color: var(--accent);
+}
+
+.devPanel label {
+  display: block;
+  margin-bottom: 2px;
+  font-weight: 600;
+}
+
+.devPanel select {
+  box-sizing: border-box;
+  width: 100%;
+  margin-bottom: 6px;
+  padding: 2px;
+  border: 1px solid var(--line);
+  border-radius: 3px;
+  font-size: 11px;
+}
+
+.roles {
+  list-style: none;
+  margin: 0 0 6px;
+  padding: 0;
+  font-size: 11px;
+}
+
+.roles li {
+  margin-bottom: 2px;
+  padding: 2px 6px;
+  border-radius: 3px;
+  background-color: var(--chrome-line);
+  overflow-wrap: break-word;
 }

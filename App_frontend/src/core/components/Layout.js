@@ -1,7 +1,9 @@
 import React, { useState, useEffect } from 'react';
-import { Outlet } from 'react-router-dom';
+import { Outlet, Link, useLocation } from 'react-router-dom';
 import api, { buildPublicAssetUrl } from '../api/client';
 import Sidebar from './Sidebar.js';
+import UserBadge from './UserBadge';
+import { ShellProvider } from './shellContext';
 import { getConfig } from '../config/appConfig';
 import { useAuth } from '../context/AuthContext';
 import { getModules, onModulesChanged, onModulesReset } from '../config/modules';
@@ -9,6 +11,11 @@ import { nsKey } from '../config/storageKeys';
 import AnnouncementBanner from './AnnouncementBanner';
 import ViewAsBar, { viewAsDescription } from './ViewAsBar';
 import { onAnnouncementsChanged, FOCUS_REFETCH_MIN_MS } from '../config/announcementsEvents';
+import { usePageState } from '../hooks/usePageState';
+import { getDashboardTabs, getMenuPages } from '../moduleSlots';
+import { useActiveDashboardTab } from '../dashboardTabState';
+import { currentPageOptions, focusKeyAction } from '../focusMode';
+import { useShell } from './shellContext';
 import styles from '../styles/AppLayout.module.css';
 
 // Guard against 'undefined'/'null' string values stored in localStorage
@@ -221,6 +228,41 @@ function Layout({ userData, onLogout }) {
         fetchAccessiblePages();
     }, [userData]);
 
+    // The menu is folded to 48 px of icons or not, and which module pages are in Focus mode - both kept per user.
+    const [folded, setFolded] = usePageState('core.menu.folded', false, (v) => typeof v === 'boolean');
+    const [focusMap, setFocusMap] = usePageState('core.focus', {}, (v) => !!v && typeof v === 'object' && !Array.isArray(v));
+    const location = useLocation();
+    const shownTabKey = useActiveDashboardTab();
+    // The page open now, when it is a module's: its label, whether it can go into Focus mode, whether it is a viewer.
+    const page = currentPageOptions({
+        pathname: location.pathname, tabKey: shownTabKey,
+        dashboardTabs: getDashboardTabs(), menuPages: getMenuPages(), activeModules
+    });
+    const focusable = !!(page && page.focus);
+    const focused = focusable && focusMap[page.moduleId] === true;
+    const setFocused = (on) => {
+        if (!page) return;
+        setFocusMap((map) => {
+            const next = { ...map };
+            if (on) next[page.moduleId] = true; else delete next[page.moduleId];
+            return next;
+        });
+    };
+    // F (when no field has the focus) toggles Focus mode on a page that offers it; Esc leaves it.
+    const keyState = React.useRef({});
+    keyState.current = { focusable, focused, setFocused };
+    useEffect(() => {
+        const onKey = (event) => {
+            const { focusable: can, focused: on, setFocused: set } = keyState.current;
+            const action = focusKeyAction(event, { focusable: can, focused: on });
+            if (!action) return;
+            event.preventDefault();
+            set(action === 'toggle' ? !on : false);
+        };
+        document.addEventListener('keydown', onKey);
+        return () => document.removeEventListener('keydown', onKey);
+    }, []);
+
     // Fetch all users and roles for developer mode
     useEffect(() => {
         if (isRealDeveloper) {
@@ -247,78 +289,57 @@ function Layout({ userData, onLogout }) {
             {/* Impossible to miss: a preview is read-only and lives in this tab only */}
             <ViewAsBar viewAs={viewAs} viewedUser={viewedUser} onReset={stopViewAs} />
 
-            {/* Header */}
-            <header className={styles.appHeader}>
-                <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+            {/* Header: navy, 32 px, one line. Hidden (not removed) in Focus mode, so nothing in it loses its state. */}
+            <header className={`${styles.appHeader} ${focused ? styles.hidden : ''}`} data-testid="app-header">
+                <div className={styles.headerBrand}>
                     {/* Faculty Logo in top left */}
                     {facultyLogoUrl && facultyLogoUrl !== failedLogoUrl ? (
                         <img
                             src={facultyLogoUrl}
                             alt="Faculty Logo"
-                            style={{
-                                height: '24px',
-                                width: 'auto',
-                                maxWidth: '70px',
-                                objectFit: 'contain',
-                                marginRight: '8px'
-                            }}
+                            className={styles.headerLogo}
                             onError={() => {
                                 console.error('Faculty logo failed to load');
                                 setFailedLogoUrl(facultyLogoUrl);
                             }}
                         />
                     ) : (
-                        <div style={{
-                            height: '24px',
-                            width: '24px',
-                            backgroundColor: '#28a745',
-                            borderRadius: '5px',
-                            display: 'flex',
-                            alignItems: 'center',
-                            justifyContent: 'center',
-                            color: 'white',
-                            fontSize: '9px',
-                            fontWeight: 'bold',
-                            marginRight: '8px'
-                        }}>
-                            {appConfig.appName}
-                        </div>
+                        <div className={styles.headerLogoFallback}>{appConfig.appName}</div>
                     )}
-                    <h1 style={{ margin: 0, fontSize: '16px', lineHeight: 1.2 }}>{appConfig.bannerTitle}</h1>
+                    <h1 className={styles.headerTitle}>{appConfig.bannerTitle}</h1>
                 </div>
 
-                {/* Announcement Banner in Header: cycles through every active announcement, forever */}
+                {/* Announcement Banner in Header: a gold pill, cycles through every active announcement, forever */}
                 <AnnouncementBanner announcements={announcements} />
 
-                <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+                <div className={styles.headerRight}>
+                    {focusable && (
+                        <button type="button" className={styles.headerButton} onClick={() => setFocused(true)}
+                            title="Focus mode: hide the header, the menu and the tabs (F key; Esc leaves it)" aria-label="Focus mode">
+                            <span aria-hidden="true">⤢</span> Focus
+                        </button>
+                    )}
+                    <Link to="/search" className={styles.headerButton} title="Search" aria-label="Search">
+                        <span aria-hidden="true">⌕</span>
+                    </Link>
                     {appConfig.version && (
-                        <span style={{ fontSize: '11px', color: '#999' }}>
+                        <span className={styles.headerVersion}>
                             v{appConfig.version}{appConfig.commitCount ? `.${appConfig.commitCount}` : ''}
                         </span>
                     )}
-                    <button
-                        onClick={onLogout}
-                        style={{
-                            padding: '5px 10px',
-                            fontSize: '13px',
-                            backgroundColor: '#dc3545',
-                            color: 'white',
-                            border: 'none',
-                            borderRadius: '4px',
-                            cursor: 'pointer'
-                        }}
-                    >
+                    <UserBadge user={userData?.user} />
+                    <button type="button" className={styles.headerButton} onClick={onLogout}>
                         Log Out
                     </button>
                 </div>
             </header>
 
             {/* Config Error Warning */}
-            {configError && (
+            {configError && !focused && (
                 <div style={{
                     backgroundColor: '#fff3cd',
-                    borderBottom: '2px solid #ffc107',
-                    padding: '12px 20px',
+                    borderBottom: '2px solid var(--accent)',
+                    padding: '6px 12px',
                     color: '#856404',
                     fontWeight: 'bold',
                     textAlign: 'center'
@@ -327,29 +348,53 @@ function Layout({ userData, onLogout }) {
                 </div>
             )}
 
-            {/* Main Content */}
-            <div style={{ display: 'flex', flex: 1 }}>
-                {/* User Panel - Left Side */}
-                <Sidebar
-                    userData={userData}
-                    isDeveloper={isRealDeveloper}
-                    activeModules={activeModules}
-                    viewAsRole={viewAsRole}
-                    setViewAsRole={setViewAsRole}
-                    viewAsUser={viewAsUser}
-                    setViewAsUser={setViewAsUser}
-                    availableRoles={availableRoles}
-                    allUsers={allUsers}
-                />
+            <ShellProvider focus={focused} viewer={!!(page && page.viewer)}>
+                {focused && <FocusBar label={page.label} onExit={() => setFocused(false)} />}
 
-                {/* Routed content - swaps here, shell above never unmounts. The box takes the rest of the row and
-                    may be narrower than what is in it (minWidth 0), so a wide table scrolls here instead of widening the
-                    whole page. A page is stacked in it from the top, whether it returns one element or several. */}
-                <div style={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column', overflowX: 'auto' }}>
-                    <Outlet context={{ userData, isDeveloper, activeModules, modulesLoaded, accessiblePages }} />
+                {/* Main Content */}
+                <div className={styles.appBody}>
+                    {/* The left menu */}
+                    <div className={focused ? styles.hidden : undefined} style={{ display: focused ? undefined : 'flex' }}>
+                        <Sidebar
+                            userData={userData}
+                            isDeveloper={isRealDeveloper}
+                            activeModules={activeModules}
+                            viewAsRole={viewAsRole}
+                            setViewAsRole={setViewAsRole}
+                            viewAsUser={viewAsUser}
+                            setViewAsUser={setViewAsUser}
+                            availableRoles={availableRoles}
+                            allUsers={allUsers}
+                            folded={folded}
+                            onToggleFold={() => setFolded(!folded)}
+                        />
+                    </div>
+
+                    {/* Routed content - swaps here, shell above never unmounts. The box takes the rest of the row and
+                        may be narrower than what is in it (minWidth 0), so a wide table scrolls here instead of widening the
+                        whole page. A page is stacked in it from the top, whether it returns one element or several. */}
+                    <div className={styles.appPage}>
+                        <Outlet context={{ userData, isDeveloper, activeModules, modulesLoaded, accessiblePages }} />
+                    </div>
                 </div>
-            </div>
+            </ShellProvider>
         </div>
+    );
+}
+
+// Focus mode's two marks: a 3 px brand line at the very top and a small pill (module - project - exit) that brings the
+// bars back. Esc does the same. The project is the one the page's ProjectTabs reports (shellContext.js).
+function FocusBar({ label, onExit }) {
+    const { projectLabel } = useShell();
+    return (
+        <>
+            <div className={styles.focusLine} data-testid="focus-line" />
+            <div className={styles.focusPill} data-testid="focus-pill" role="group" aria-label="Focus mode">
+                <span className={styles.focusPillName}>{label}</span>
+                {projectLabel && <span className={styles.focusPillProject}>{projectLabel}</span>}
+                <button type="button" className={styles.focusPillExit} onClick={onExit} title="Leave Focus mode (Esc)">⤡ exit</button>
+            </div>
+        </>
     );
 }
 

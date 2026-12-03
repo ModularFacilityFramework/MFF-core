@@ -1,5 +1,9 @@
 // Pure rules for the header announcement banner (AnnouncementBanner.js), kept apart so they can be tested.
 
+// Each announcement stays in the header pill this long before the next one (when there is more than one).
+export const SHOW_SECONDS = 10;
+
+// (Not used by the header any more - the pill is static text now - kept for the older scrolling rule.)
 // The banner scrolls at this speed, whatever the text length: a long text takes longer to cross, a short one
 // does not crawl. Never faster than MIN_SECONDS so a very short text is still readable.
 export const SPEED_PX_PER_SECOND = 70;

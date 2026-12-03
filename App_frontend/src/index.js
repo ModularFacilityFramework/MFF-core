@@ -1,8 +1,12 @@
 import React from 'react';
 import ReactDOM from 'react-dom/client';
 import './index.css';
+import './core/styles/theme.css';
+import { applySavedMode } from './core/theme';
 import App from './core/App.js';
 import { getConfig } from './core/config/appConfig';
+
+applySavedMode();
 
 // Load runtime config from backend and inject into window for runtime access
 (async () => {

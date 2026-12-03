@@ -484,7 +484,7 @@ function PreferencesTab({ userData, accessiblePages = {} }) {
     const problemOf = (id) => moduleProblems.find((m) => m.id === id);
     const problemText = (p) => p.reasons.map((r) => r.message).join('; ');
     const problemBadge = (p) => (
-        <span title={problemText(p)} style={{ display: 'inline-block', marginLeft: '6px', padding: '1px 6px', borderRadius: '3px', fontSize: '11px', backgroundColor: '#dc3545', color: 'white' }}>
+        <span title={problemText(p)} style={{ display: 'inline-block', marginLeft: '6px', padding: '1px 6px', borderRadius: '3px', fontSize: '11px', backgroundColor: 'var(--danger)', color: 'white' }}>
             Update failed - retry needed
         </span>
     );
@@ -994,7 +994,7 @@ function PreferencesTab({ userData, accessiblePages = {} }) {
                     </div>
                 )}
                 {errors.length > 0 && (
-                    <div style={{ color: '#dc3545' }}>
+                    <div style={{ color: 'var(--danger)' }}>
                         {errors.map((e, i) => (
                             <div key={i}>Error on {e.table}.{e.column}: {e.error}</div>
                         ))}
@@ -1008,7 +1008,7 @@ function PreferencesTab({ userData, accessiblePages = {} }) {
         <div key={target} style={{ border: '1px solid #ddd', borderRadius: '4px', padding: '15px', marginBottom: '15px' }}>
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '8px' }}>
                 <h4 style={{ margin: 0 }}>{label}</h4>
-                <span style={{ fontSize: '13px', color: status.reachable ? '#28a745' : '#dc3545' }}>
+                <span style={{ fontSize: '13px', color: status.reachable ? '#28a745' : 'var(--danger)' }}>
                     {status.reachable ? `Reachable — ${status.tableCount} table(s)` : `Unreachable${status.error ? `: ${status.error}` : ''}`}
                 </span>
             </div>
@@ -1026,7 +1026,7 @@ function PreferencesTab({ userData, accessiblePages = {} }) {
             <button
                 onClick={() => handleApplySchema(target)}
                 disabled={dbActionBusy === target || !status.reachable}
-                style={{ padding: '4px 10px', backgroundColor: '#007bff', color: 'white', border: 'none', borderRadius: '4px', cursor: 'pointer', fontSize: '12px' }}
+                style={{ padding: '4px 10px', backgroundColor: 'var(--brand)', color: 'white', border: 'none', borderRadius: '4px', cursor: 'pointer', fontSize: '12px' }}
             >
                 {dbActionBusy === target ? 'Applying...' : 'Apply Schema'}
             </button>
@@ -1047,7 +1047,7 @@ function PreferencesTab({ userData, accessiblePages = {} }) {
                 Apply schema.sql (new tables and new columns — never drops or modifies existing data) and take
                 backups for core's own database and every installed module's own database.
             </p>
-            {dbActionError && <div style={{ color: '#dc3545', fontSize: '13px', marginBottom: '10px' }}>{dbActionError}</div>}
+            {dbActionError && <div style={{ color: 'var(--danger)', fontSize: '13px', marginBottom: '10px' }}>{dbActionError}</div>}
             {dbStatusLoading || !dbStatus ? (
                 <div style={{ textAlign: 'center', padding: '20px' }}>Loading database status...</div>
             ) : (
@@ -1095,7 +1095,7 @@ function PreferencesTab({ userData, accessiblePages = {} }) {
                     </div>
                 </div>
             </div>
-            {testerLoginsError && <div style={{ color: '#dc3545', fontSize: '13px', marginBottom: '15px' }}>{testerLoginsError}</div>}
+            {testerLoginsError && <div style={{ color: 'var(--danger)', fontSize: '13px', marginBottom: '15px' }}>{testerLoginsError}</div>}
 
             <p style={{ color: '#666', fontSize: '14px', marginBottom: '15px' }}>
                 Bulk-create a batch of predetermined test accounts (<code>tester001</code>, <code>tester002</code>, ...)
@@ -1104,7 +1104,7 @@ function PreferencesTab({ userData, accessiblePages = {} }) {
                 send out yourself. Numbering continues from the highest existing <code>tester###</code> account, so
                 running this again adds a further batch rather than overwriting the first.
             </p>
-            {testerError && <div style={{ color: '#dc3545', fontSize: '13px', marginBottom: '10px' }}>{testerError}</div>}
+            {testerError && <div style={{ color: 'var(--danger)', fontSize: '13px', marginBottom: '10px' }}>{testerError}</div>}
             <div style={{ display: 'flex', gap: '12px', alignItems: 'flex-end', flexWrap: 'wrap' }}>
                 <div>
                     <label style={{ display: 'block', fontSize: '13px', color: '#555', marginBottom: '4px' }}>
@@ -1134,7 +1134,7 @@ function PreferencesTab({ userData, accessiblePages = {} }) {
                     disabled={testerBusy}
                     style={{
                         padding: '9px 18px',
-                        backgroundColor: testerBusy ? '#aaa' : '#007bff',
+                        backgroundColor: testerBusy ? '#aaa' : 'var(--brand)',
                         color: 'white',
                         border: 'none',
                         borderRadius: '4px',
@@ -1154,13 +1154,13 @@ function PreferencesTab({ userData, accessiblePages = {} }) {
                 are created or deleted; only their passwords change, so any existing sign-in with the old password
                 stops working the moment this runs.
             </p>
-            {resetError && <div style={{ color: '#dc3545', fontSize: '13px', marginBottom: '10px' }}>{resetError}</div>}
+            {resetError && <div style={{ color: 'var(--danger)', fontSize: '13px', marginBottom: '10px' }}>{resetError}</div>}
             <button
                 onClick={handleResetTesterPasswords}
                 disabled={resetBusy}
                 style={{
                     padding: '9px 18px',
-                    backgroundColor: resetBusy ? '#aaa' : '#dc3545',
+                    backgroundColor: resetBusy ? '#aaa' : 'var(--danger)',
                     color: 'white',
                     border: 'none',
                     borderRadius: '4px',
@@ -1190,13 +1190,13 @@ function PreferencesTab({ userData, accessiblePages = {} }) {
                     <button
                         onClick={handleUpdateAll}
                         disabled={moduleJobWaiting || moduleActionBusy !== '' || (modulesList.length === 0 && moduleProblems.length === 0)}
-                        style={{ padding: '6px 14px', backgroundColor: '#007bff', color: 'white', border: 'none', borderRadius: '4px', cursor: 'pointer', fontSize: '13px', fontWeight: 'bold' }}
+                        style={{ padding: '6px 14px', backgroundColor: 'var(--brand)', color: 'white', border: 'none', borderRadius: '4px', cursor: 'pointer', fontSize: '13px', fontWeight: 'bold' }}
                         title="Update every installed module that has a new version or an unfinished update: database backup, git pull, packages, schema sync, then one build and one restart"
                     >
                         {moduleActionBusy === '__all' ? 'Checking...' : '⬆ Update all'}
                     </button>
                     {moduleActionMessage && <span style={{ color: '#28a745', fontSize: '13px' }}>{moduleActionMessage}</span>}
-                    {moduleActionError && <span style={{ color: '#dc3545', fontSize: '13px' }}>{moduleActionError}</span>}
+                    {moduleActionError && <span style={{ color: 'var(--danger)', fontSize: '13px' }}>{moduleActionError}</span>}
                     {moduleResetBackup && (
                         <button
                             onClick={() => handleDownloadBackup(moduleResetBackup.moduleId, moduleResetBackup.filename)}
@@ -1243,7 +1243,7 @@ function PreferencesTab({ userData, accessiblePages = {} }) {
                                     <tr key={m.id}>
                                         <td style={{ padding: '2px 10px 2px 0', fontWeight: 'bold' }}>{m.label || m.id}</td>
                                         <td style={{ padding: '2px 10px 2px 0', color: '#666' }}>{m.from || '?'} → {m.to || '?'}{m.behind ? `, ${m.behind} new commit${m.behind === 1 ? '' : 's'}` : ''}{m.retry ? ', retrying an unfinished update' : ''}</td>
-                                        <td style={{ padding: '2px 10px 2px 0', color: m.status === 'failed' ? '#dc3545' : m.status === 'done' ? '#28a745' : '#666' }}>
+                                        <td style={{ padding: '2px 10px 2px 0', color: m.status === 'failed' ? 'var(--danger)' : m.status === 'done' ? '#28a745' : '#666' }}>
                                             {updateResultText(m)}
                                         </td>
                                     </tr>
@@ -1340,14 +1340,14 @@ function PreferencesTab({ userData, accessiblePages = {} }) {
                                                 <button
                                                     onClick={() => handleModuleUpdate(mod.id)}
                                                     disabled={moduleJobWaiting || moduleActionBusy === mod.id}
-                                                    style={{ padding: '4px 10px', backgroundColor: '#007bff', color: 'white', border: 'none', borderRadius: '4px', cursor: 'pointer', fontSize: '12px' }}
+                                                    style={{ padding: '4px 10px', backgroundColor: 'var(--brand)', color: 'white', border: 'none', borderRadius: '4px', cursor: 'pointer', fontSize: '12px' }}
                                                 >
                                                     {moduleActionBusy === mod.id ? 'Updating...' : 'Update'}
                                                 </button>
                                                 <button
                                                     onClick={() => handleModuleRemove(mod.id)}
                                                     disabled={moduleJobWaiting || moduleActionBusy === mod.id}
-                                                    style={{ padding: '4px 10px', marginLeft: '6px', backgroundColor: '#dc3545', color: 'white', border: 'none', borderRadius: '4px', cursor: 'pointer', fontSize: '12px' }}
+                                                    style={{ padding: '4px 10px', marginLeft: '6px', backgroundColor: 'var(--danger)', color: 'white', border: 'none', borderRadius: '4px', cursor: 'pointer', fontSize: '12px' }}
                                                     title="Uninstall this module: drops its database/user and deletes its cloned folder"
                                                 >
                                                     {moduleActionBusy === mod.id ? 'Removing...' : 'Remove'}
@@ -1446,7 +1446,7 @@ function PreferencesTab({ userData, accessiblePages = {} }) {
                                                                 style={{
                                                                     display: 'inline-block', padding: '2px 6px', margin: '1px 3px 1px 0',
                                                                     borderRadius: '3px', fontSize: '11px', color: 'white',
-                                                                    backgroundColor: satisfied ? '#28a745' : '#dc3545'
+                                                                    backgroundColor: satisfied ? '#28a745' : 'var(--danger)'
                                                                 }}
                                                             >
                                                                 {r}
@@ -1461,7 +1461,7 @@ function PreferencesTab({ userData, accessiblePages = {} }) {
                                                     <button
                                                         onClick={() => handleModuleUpdate(mod.id)}
                                                         disabled={moduleJobWaiting || moduleActionBusy === mod.id}
-                                                        style={{ padding: '4px 10px', backgroundColor: '#007bff', color: 'white', border: 'none', borderRadius: '4px', cursor: 'pointer', fontSize: '12px' }}
+                                                        style={{ padding: '4px 10px', backgroundColor: 'var(--brand)', color: 'white', border: 'none', borderRadius: '4px', cursor: 'pointer', fontSize: '12px' }}
                                                         title="This module's folder already exists (from an earlier failed/partial attempt) - retry via Update, not Install"
                                                     >
                                                         {moduleActionBusy === mod.id ? 'Updating...' : 'Retry (Update)'}
@@ -1469,7 +1469,7 @@ function PreferencesTab({ userData, accessiblePages = {} }) {
                                                     <button
                                                         onClick={() => handleModuleReset(mod.id)}
                                                         disabled={moduleJobWaiting || moduleActionBusy === mod.id}
-                                                        style={{ padding: '4px 10px', marginLeft: '6px', backgroundColor: '#dc3545', color: 'white', border: 'none', borderRadius: '4px', cursor: 'pointer', fontSize: '12px' }}
+                                                        style={{ padding: '4px 10px', marginLeft: '6px', backgroundColor: 'var(--danger)', color: 'white', border: 'none', borderRadius: '4px', cursor: 'pointer', fontSize: '12px' }}
                                                         title="Drop this module's database/user and delete its cloned folder, so Install can start clean"
                                                     >
                                                         {moduleActionBusy === mod.id ? 'Resetting...' : 'Reset'}
@@ -1573,7 +1573,7 @@ function PreferencesTab({ userData, accessiblePages = {} }) {
                             onClick={() => setShowDropdown(!showDropdown)}
                             style={{
                                 padding: '6px 12px',
-                                backgroundColor: '#007bff',
+                                backgroundColor: 'var(--brand)',
                                 color: 'white',
                                 border: 'none',
                                 borderRadius: '4px',
@@ -1631,7 +1631,7 @@ function PreferencesTab({ userData, accessiblePages = {} }) {
                                         style={{
                                             marginLeft: '10px',
                                             padding: '2px 8px',
-                                            backgroundColor: '#dc3545',
+                                            backgroundColor: 'var(--danger)',
                                             color: 'white',
                                             border: 'none',
                                             borderRadius: '3px',
@@ -1811,7 +1811,7 @@ function PreferencesTab({ userData, accessiblePages = {} }) {
                             <div style={{
                                 height: '60px',
                                 width: '60px',
-                                backgroundColor: '#007bff',
+                                backgroundColor: 'var(--brand)',
                                 borderRadius: '8px',
                                 display: 'flex',
                                 alignItems: 'center',
@@ -1855,7 +1855,7 @@ function PreferencesTab({ userData, accessiblePages = {} }) {
                                 onClick={() => handleRemoveImage('faculty')}
                                 style={{
                                     padding: '8px 16px',
-                                    backgroundColor: '#dc3545',
+                                    backgroundColor: 'var(--danger)',
                                     color: 'white',
                                     border: 'none',
                                     borderRadius: '4px',
@@ -1881,7 +1881,7 @@ function PreferencesTab({ userData, accessiblePages = {} }) {
                                     height: '60px',
                                     borderRadius: '50%',
                                     objectFit: 'cover',
-                                    border: '3px solid #007bff'
+                                    border: '3px solid var(--brand)'
                                 }}
                             />
                         ) : (
@@ -1889,7 +1889,7 @@ function PreferencesTab({ userData, accessiblePages = {} }) {
                                 width: '60px',
                                 height: '60px',
                                 borderRadius: '50%',
-                                backgroundColor: '#007bff',
+                                backgroundColor: 'var(--brand)',
                                 color: 'white',
                                 display: 'flex',
                                 alignItems: 'center',
@@ -1932,7 +1932,7 @@ function PreferencesTab({ userData, accessiblePages = {} }) {
                                 onClick={() => handleRemoveImage('user')}
                                 style={{
                                     padding: '8px 16px',
-                                    backgroundColor: '#dc3545',
+                                    backgroundColor: 'var(--danger)',
                                     color: 'white',
                                     border: 'none',
                                     borderRadius: '4px',
@@ -1967,7 +1967,7 @@ function PreferencesTab({ userData, accessiblePages = {} }) {
                             <div style={{
                                 height: '120px',
                                 width: '200px',
-                                backgroundColor: '#007bff',
+                                backgroundColor: 'var(--brand)',
                                 borderRadius: '8px',
                                 display: 'flex',
                                 alignItems: 'center',
@@ -2014,7 +2014,7 @@ function PreferencesTab({ userData, accessiblePages = {} }) {
                                 onClick={() => handleRemoveImage('login')}
                                 style={{
                                     padding: '8px 16px',
-                                    backgroundColor: '#dc3545',
+                                    backgroundColor: 'var(--danger)',
                                     color: 'white',
                                     border: 'none',
                                     borderRadius: '4px',
@@ -2048,7 +2048,7 @@ function PreferencesTab({ userData, accessiblePages = {} }) {
                             <div style={{
                                 width: '32px',
                                 height: '32px',
-                                backgroundColor: '#007bff',
+                                backgroundColor: 'var(--brand)',
                                 borderRadius: '4px',
                                 display: 'flex',
                                 alignItems: 'center',
@@ -2092,7 +2092,7 @@ function PreferencesTab({ userData, accessiblePages = {} }) {
                                 onClick={() => handleRemoveImage('favicon')}
                                 style={{
                                     padding: '8px 16px',
-                                    backgroundColor: '#dc3545',
+                                    backgroundColor: 'var(--danger)',
                                     color: 'white',
                                     border: 'none',
                                     borderRadius: '4px',
@@ -2455,7 +2455,7 @@ function PreferencesTab({ userData, accessiblePages = {} }) {
                     <h4 style={{ marginTop: 0 }}>Scan QR Code</h4>
                     <p style={{ fontSize: '14px', color: '#555' }}>Open your authenticator app and scan this code, then enter the 6-digit code to confirm.</p>
                     <div style={{ textAlign: 'center', margin: '16px 0' }}>
-                        <img src={mfaQr} alt="TOTP QR Code" style={{ width: '180px', height: '180px', border: '3px solid #007bff', borderRadius: '6px' }} />
+                        <img src={mfaQr} alt="TOTP QR Code" style={{ width: '180px', height: '180px', border: '3px solid var(--brand)', borderRadius: '6px' }} />
                     </div>
                     <details style={{ marginBottom: '16px', fontSize: '13px', color: '#666' }}>
                         <summary style={{ cursor: 'pointer' }}>Can't scan? Enter manually</summary>
@@ -2495,7 +2495,7 @@ function PreferencesTab({ userData, accessiblePages = {} }) {
                                 <button onClick={mfaRegenCodes} disabled={mfaLoading} style={{ padding: '8px 16px', backgroundColor: '#ffc107', color: '#212529', border: 'none', borderRadius: '4px', cursor: 'pointer', fontSize: '13px' }}>
                                     {mfaLoading ? '...' : 'Regenerate recovery codes'}
                                 </button>
-                                <button onClick={mfaDisable} disabled={mfaLoading} style={{ padding: '8px 16px', backgroundColor: '#dc3545', color: 'white', border: 'none', borderRadius: '4px', cursor: 'pointer', fontSize: '13px' }}>
+                                <button onClick={mfaDisable} disabled={mfaLoading} style={{ padding: '8px 16px', backgroundColor: 'var(--danger)', color: 'white', border: 'none', borderRadius: '4px', cursor: 'pointer', fontSize: '13px' }}>
                                     {mfaLoading ? '...' : 'Disable MFA'}
                                 </button>
                             </div>
@@ -2509,7 +2509,7 @@ function PreferencesTab({ userData, accessiblePages = {} }) {
                                     <div style={{ fontSize: '13px', color: '#555' }}>Your account is protected by password only.</div>
                                 </div>
                             </div>
-                            <button onClick={mfaStartSetup} disabled={mfaLoading} style={{ padding: '10px 20px', backgroundColor: '#007bff', color: 'white', border: 'none', borderRadius: '4px', cursor: 'pointer', fontSize: '14px' }}>
+                            <button onClick={mfaStartSetup} disabled={mfaLoading} style={{ padding: '10px 20px', backgroundColor: 'var(--brand)', color: 'white', border: 'none', borderRadius: '4px', cursor: 'pointer', fontSize: '14px' }}>
                                 {mfaLoading ? 'Loading...' : 'Set up MFA'}
                             </button>
                         </>

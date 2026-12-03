@@ -59,10 +59,10 @@ function MfaChallenge({ mfaSessionToken, onSuccess }) {
         padding: '8px 16px',
         cursor: 'pointer',
         fontWeight: active ? 'bold' : 'normal',
-        color: active ? '#007bff' : '#555',
+        color: active ? 'var(--brand)' : '#555',
         background: 'none',
         border: 'none',
-        borderBottom: active ? '2px solid #007bff' : '2px solid transparent',
+        borderBottom: active ? '2px solid var(--brand)' : '2px solid transparent',
         fontSize: '14px',
     });
 
@@ -99,7 +99,7 @@ function MfaChallenge({ mfaSessionToken, onSuccess }) {
                         autoFocus
                         disabled={loading}
                     />
-                    <button type="submit" disabled={loading} style={{ width: '100%', padding: '10px', backgroundColor: '#007bff', color: 'white', border: 'none', borderRadius: '4px', cursor: 'pointer', fontSize: '15px' }}>
+                    <button type="submit" disabled={loading} style={{ width: '100%', padding: '10px', backgroundColor: 'var(--brand)', color: 'white', border: 'none', borderRadius: '4px', cursor: 'pointer', fontSize: '15px' }}>
                         {loading ? 'Verifying...' : 'Verify'}
                     </button>
                 </form>
@@ -130,10 +130,10 @@ function MfaChallenge({ mfaSessionToken, onSuccess }) {
                                 autoFocus
                                 disabled={loading}
                             />
-                            <button type="submit" disabled={loading} style={{ width: '100%', padding: '10px', backgroundColor: '#007bff', color: 'white', border: 'none', borderRadius: '4px', cursor: 'pointer', fontSize: '15px', marginBottom: '8px' }}>
+                            <button type="submit" disabled={loading} style={{ width: '100%', padding: '10px', backgroundColor: 'var(--brand)', color: 'white', border: 'none', borderRadius: '4px', cursor: 'pointer', fontSize: '15px', marginBottom: '8px' }}>
                                 {loading ? 'Verifying...' : 'Verify'}
                             </button>
-                            <button type="button" onClick={() => { setEmailSent(false); setCode(''); }} style={{ width: '100%', padding: '8px', background: 'none', border: 'none', color: '#007bff', cursor: 'pointer', fontSize: '13px' }}>
+                            <button type="button" onClick={() => { setEmailSent(false); setCode(''); }} style={{ width: '100%', padding: '8px', background: 'none', border: 'none', color: 'var(--brand)', cursor: 'pointer', fontSize: '13px' }}>
                                 Resend code
                             </button>
                         </>
@@ -156,7 +156,7 @@ function MfaChallenge({ mfaSessionToken, onSuccess }) {
                         autoFocus
                         disabled={loading}
                     />
-                    <button type="submit" disabled={loading} style={{ width: '100%', padding: '10px', backgroundColor: '#007bff', color: 'white', border: 'none', borderRadius: '4px', cursor: 'pointer', fontSize: '15px' }}>
+                    <button type="submit" disabled={loading} style={{ width: '100%', padding: '10px', backgroundColor: 'var(--brand)', color: 'white', border: 'none', borderRadius: '4px', cursor: 'pointer', fontSize: '15px' }}>
                         {loading ? 'Verifying...' : 'Verify'}
                     </button>
                 </form>

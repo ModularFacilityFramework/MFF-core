@@ -64,7 +64,7 @@ function Tickets({ userData }) {
 
     const getPriorityColor = (priority) => {
         switch (priority) {
-            case 'high': return '#dc3545';
+            case 'high': return 'var(--danger)';
             case 'medium': return '#ffc107';
             case 'low': return '#28a745';
             default: return '#6c757d';
@@ -73,7 +73,7 @@ function Tickets({ userData }) {
 
     const getStatusColor = (status) => {
         switch (status) {
-            case 'open': return '#007bff';
+            case 'open': return 'var(--brand)';
             case 'resolved': return '#28a745';
             default: return '#6c757d';
         }
@@ -180,7 +180,7 @@ function Tickets({ userData }) {
                     onClick={() => setShowNewTicketForm(true)}
                     style={{
                         padding: '10px 20px',
-                        backgroundColor: '#007bff',
+                        backgroundColor: 'var(--brand)',
                         color: 'white',
                         border: 'none',
                         borderRadius: '4px',
@@ -237,7 +237,7 @@ function Tickets({ userData }) {
                             padding: '10px 20px',
                             border: 'none',
                             backgroundColor: activeTab === tab.key ? '#f8f9fa' : 'transparent',
-                            borderBottom: activeTab === tab.key ? '2px solid #007bff' : 'none',
+                            borderBottom: activeTab === tab.key ? '2px solid var(--brand)' : 'none',
                             cursor: 'pointer',
                             fontSize: '14px',
                             fontWeight: activeTab === tab.key ? 'bold' : 'normal'
@@ -376,7 +376,7 @@ function Tickets({ userData }) {
                                     type="submit"
                                     style={{
                                         padding: '10px 20px',
-                                        backgroundColor: '#007bff',
+                                        backgroundColor: 'var(--brand)',
                                         color: 'white',
                                         border: 'none',
                                         borderRadius: '4px',
@@ -568,7 +568,7 @@ function Tickets({ userData }) {
                                             onClick={() => handleDeleteTicket(ticket.id, ticket.title)}
                                             style={{
                                                 padding: '5px 10px',
-                                                backgroundColor: '#dc3545',
+                                                backgroundColor: 'var(--danger)',
                                                 color: 'white',
                                                 border: 'none',
                                                 borderRadius: '4px',

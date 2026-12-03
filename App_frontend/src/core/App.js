@@ -35,6 +35,7 @@ import styles from './styles/AppLayout.module.css';
 import UpdateNotice from './components/UpdateNotice';
 import { holdReload, onBeforeReload } from './appUpdate';
 import { useHoldReload } from './hooks/useHoldReload';
+import theme from './theme';
 
 // Auto-registers every installed module's frontend entry point (see
 // moduleLoader.js) by handing each one this curated coreApi bundle — a module
@@ -63,6 +64,13 @@ loadModules({
     // what it still has to with onBeforeReload(async () => {}) -> unsubscribe.
     useHoldReload, holdReload, onBeforeReload,
     registerDashboardTab, registerMenuPage,
+    // The MFF colours as CSS variables (styles/theme.css) and the shell's measurements: coreApi.theme.color.brand is
+    // 'var(--brand)'; never a hard-coded hex colour in a module. See theme.js.
+    theme,
+    // true: registerDashboardTab / registerMenuPage honour `icon` (the small picture of the left-menu entry), `focus`
+    // (the page can go into Focus mode: header, tab row and menu hidden - button, F key, Esc) and `viewer` (no padding
+    // around the page, Focus on). An older core ignores all three without saying so.
+    focusMode: true,
     // true: registerMenuPage calls a page's onSelect on a menu click (an older core ignores onSelect without saying so)
     menuPageOnSelect: true,
     // true: registerMenuPage honours underModule (an older core ignores it and lists the page as an ordinary entry)

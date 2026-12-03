@@ -1,0 +1,65 @@
+/* The MFF theme: the ONE place core and every module take their colours from (coreApi.theme names these variables).
+   The palette comes from the facility logo. No colour is hard-coded in core outside this file.
+   Dark: :root[data-theme="dark"] (set by coreApi.theme.setMode('dark')); light is the default. */
+:root {
+  /* Brand */
+  --brand: #2b71a9;          /* Tyne Bridge blue: active menu entry, primary buttons, active tab, links */
+  --brand-light: #3884c2;    /* hover and focus rings */
+  --brand-dark: #235b88;     /* pressed buttons, borders of the active entry */
+  --chrome: #05365f;         /* bridge navy: top header and left menu */
+  --chrome-hover: #0d4a7a;
+  --chrome-line: rgba(255, 255, 255, 0.14);
+  --on-chrome: #ffffff;
+  --on-chrome-muted: rgba(255, 255, 255, 0.72);
+  --accent: #e9ab40;         /* helix gold: highlights, the active item's icon, the banner */
+  --on-accent: #231f20;
+  --info: #00769b;           /* teal: info badges */
+  --danger: #c4261b;         /* beta-barrel red: errors and delete only */
+
+  /* Text and surfaces */
+  --ink: #231f20;
+  --ink-muted: #5d6670;
+  --surface: #ffffff;
+  --surface-alt: #f3f5f7;
+  --surface-hover: #e6ecf2;
+  --line: #d3dae1;
+
+  /* Status colours: separate from the brand colours */
+  --status-ok: #2e7d32;
+  --status-warn: #b36b00;
+  --status-danger: #c4261b;
+
+  /* The shell's measurements (px), read by the layout and by coreApi.theme.sizes */
+  --header-height: 32px;
+  --tabrow-height: 30px;
+  --menu-width: 172px;
+  --menu-width-folded: 48px;
+  --menu-row-height: 26px;
+  --page-padding: 8px;
+  --focus-line-height: 3px;
+}
+
+:root[data-theme="dark"] {
+  --chrome: #0a2238;
+  --chrome-hover: #12395c;
+  --ink: #e6eaee;
+  --ink-muted: #9aa7b3;
+  --surface: #0f1c2a;
+  --surface-alt: #152638;
+  --surface-hover: #1d3248;
+  --line: #28405a;
+  --brand: #3884c2;
+  --brand-light: #5a9ed2;
+  --brand-dark: #2b71a9;
+  --status-ok: #5cb85c;
+  --status-warn: #e0a030;
+}
+
+body {
+  background: var(--surface);
+  color: var(--ink);
+}
+
+a { color: var(--brand); }
+
+:focus-visible { outline: 2px solid var(--brand-light); outline-offset: 1px; }

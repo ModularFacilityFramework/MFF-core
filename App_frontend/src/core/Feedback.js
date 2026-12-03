@@ -46,8 +46,8 @@ function Feedback({ userData }) {
 
     const getTypeColor = (type) => {
         switch (type) {
-            case 'suggestion': return '#007bff';
-            case 'complaint': return '#dc3545';
+            case 'suggestion': return 'var(--brand)';
+            case 'complaint': return 'var(--danger)';
             case 'compliment': return '#28a745';
             default: return '#6c757d';
         }
@@ -118,7 +118,7 @@ function Feedback({ userData }) {
                         padding: '10px 20px',
                         border: 'none',
                         backgroundColor: activeTab === 'submit' ? '#f8f9fa' : 'transparent',
-                        borderBottom: activeTab === 'submit' ? '2px solid #007bff' : 'none',
+                        borderBottom: activeTab === 'submit' ? '2px solid var(--brand)' : 'none',
                         cursor: 'pointer',
                         fontSize: '14px',
                         fontWeight: activeTab === 'submit' ? 'bold' : 'normal'
@@ -132,7 +132,7 @@ function Feedback({ userData }) {
                         padding: '10px 20px',
                         border: 'none',
                         backgroundColor: activeTab === 'view' ? '#f8f9fa' : 'transparent',
-                        borderBottom: activeTab === 'view' ? '2px solid #007bff' : 'none',
+                        borderBottom: activeTab === 'view' ? '2px solid var(--brand)' : 'none',
                         cursor: 'pointer',
                         fontSize: '14px',
                         fontWeight: activeTab === 'view' ? 'bold' : 'normal'
@@ -276,7 +276,7 @@ function Feedback({ userData }) {
                                 type="submit"
                                 style={{
                                     padding: '12px 30px',
-                                    backgroundColor: '#007bff',
+                                    backgroundColor: 'var(--brand)',
                                     color: 'white',
                                     border: 'none',
                                     borderRadius: '4px',
@@ -373,7 +373,7 @@ function Feedback({ userData }) {
                                             padding: '15px',
                                             marginTop: '15px'
                                         }}>
-                                            <h4 style={{ margin: '0 0 10px 0', color: '#007bff', fontSize: '14px' }}>
+                                            <h4 style={{ margin: '0 0 10px 0', color: 'var(--brand)', fontSize: '14px' }}>
                                                 Team Response:
                                             </h4>
                                             <p style={{ margin: 0, color: '#555', fontSize: '14px', lineHeight: '1.5' }}>

@@ -79,7 +79,7 @@ function MfaSetupStep({ mfaSetupToken, onComplete }) {
                 <button
                     onClick={handleStartSetup}
                     disabled={loading}
-                    style={{ padding: '12px 28px', backgroundColor: '#007bff', color: 'white', border: 'none', borderRadius: '4px', cursor: 'pointer', fontSize: '15px' }}
+                    style={{ padding: '12px 28px', backgroundColor: 'var(--brand)', color: 'white', border: 'none', borderRadius: '4px', cursor: 'pointer', fontSize: '15px' }}
                 >
                     {loading ? 'Loading...' : 'Set up MFA'}
                 </button>
@@ -96,7 +96,7 @@ function MfaSetupStep({ mfaSetupToken, onComplete }) {
                     Open your authenticator app and scan this QR code, then enter the 6-digit code below to confirm.
                 </p>
                 <div style={{ textAlign: 'center', marginBottom: '16px' }}>
-                    <img src={qr} alt="TOTP QR Code" style={{ width: '200px', height: '200px', border: '4px solid #007bff', borderRadius: '8px' }} />
+                    <img src={qr} alt="TOTP QR Code" style={{ width: '200px', height: '200px', border: '4px solid var(--brand)', borderRadius: '8px' }} />
                 </div>
                 <details style={{ marginBottom: '16px', fontSize: '13px', color: '#666' }}>
                     <summary style={{ cursor: 'pointer' }}>Can't scan? Enter manually</summary>
@@ -159,7 +159,7 @@ function MfaSetupStep({ mfaSetupToken, onComplete }) {
                 </div>
                 <button
                     onClick={onComplete}
-                    style={{ width: '100%', padding: '12px', backgroundColor: '#007bff', color: 'white', border: 'none', borderRadius: '4px', cursor: 'pointer', fontSize: '15px' }}
+                    style={{ width: '100%', padding: '12px', backgroundColor: 'var(--brand)', color: 'white', border: 'none', borderRadius: '4px', cursor: 'pointer', fontSize: '15px' }}
                 >
                     I've saved my codes — continue
                 </button>
@@ -278,7 +278,7 @@ function RegisterPage({ onCancel }) {
                 </p>
                 <button
                     onClick={onCancel}
-                    style={{ marginTop: '20px', padding: '10px 24px', backgroundColor: '#007bff', color: 'white', border: 'none', borderRadius: '4px', cursor: 'pointer' }}
+                    style={{ marginTop: '20px', padding: '10px 24px', backgroundColor: 'var(--brand)', color: 'white', border: 'none', borderRadius: '4px', cursor: 'pointer' }}
                 >
                     Return to Login
                 </button>

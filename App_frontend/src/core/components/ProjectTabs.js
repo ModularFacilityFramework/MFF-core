@@ -1,5 +1,8 @@
-// The project layer of a module's page (coreApi.ui.ProjectTabs): one tab per project the person can see - "Project
-// template" first, then their own and those shared with them - and what is below shows the selected one.
+// The project layer of a module's page (coreApi.ui.ProjectTabs): the project the person works in is a PICKER ("P-0107
+// Apoferritin ▾") - its list has "Project template" first, then their own and those shared with them, archived ones and
+// (for an administrator) everyone's - and what is below shows the selected one. The picker sits at the right end of the
+// Dashboard's tab row (ONE 30 px row with the module's tabs: shellContext.js); on a page without that row it has a 30 px
+// row of its own. In Focus mode it is hidden (the Focus pill names the project).
 //
 //   <coreApi.ui.ProjectTabs rememberAs="abcfold.jobs" moduleId="abcfold">
 //       {(selection) => <Jobs projectId={selection.projectId} canCreate={selection.canCreate} />}
@@ -18,10 +21,11 @@
 //   ready false: still loading, or the projects could not be loaded (error says so) - show nothing project-specific.
 //   projectId null with ready true: there is no project at all (or none is provided here: available false).
 //   canCreate: new items may go into this project (write access, not the template, not archived, not locked).
-// A remembered project that is gone or no longer readable falls back to another tab without an error, and is not
-// forgotten: only choosing a tab writes it. A request that merely fails never changes the choice.
-// Archived projects have no tab; they are in "All projects", and opening one shows a tab for it.
+// A remembered project that is gone or no longer readable falls back to another project without an error, and is not
+// forgotten: only choosing one writes it. A request that merely fails never changes the choice.
+// Archived projects are listed under "Archived" in the picker; opening one shows it.
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { useAuth } from '../context/AuthContext';
 import { useRoles } from '../hooks/useRoles';
 import { usePageState } from '../hooks/usePageState';
@@ -29,6 +33,7 @@ import { naturalCompare } from '../tables/naturalSort';
 import api from '../api/client';
 import { notifyProjectsChanged, projectTaskReason, useProjectStatus, useProjectsProvider, useProjectsRefresh } from '../projectsClient';
 import ProjectLockedBanner from './ProjectLockedBanner';
+import { useShell } from './shellContext';
 
 const RECENT_KEY = 'core.projectPicker.recent'; // shared with ProjectPicker
 const MAX_RECENT = 12;
@@ -59,20 +64,21 @@ export function defaultProject(tabs, recent) {
 }
 
 const chip = (colour) => ({ display: 'inline-block', padding: '0 7px', borderRadius: '9px', fontSize: '10px', lineHeight: '16px', color: 'white', backgroundColor: colour });
-const barButton = { flex: '0 0 auto', padding: '7px 12px', border: '1px solid #ced4da', borderRadius: '4px', backgroundColor: 'white', cursor: 'pointer', fontSize: '13px', whiteSpace: 'nowrap' };
+const barButton = { flex: '0 0 auto', padding: '4px 10px', border: '1px solid var(--line)', borderRadius: '4px', backgroundColor: 'var(--surface)', color: 'var(--ink)', cursor: 'pointer', fontSize: '13px', whiteSpace: 'nowrap' };
 
 function Badges({ project, moduleId }) {
     const count = moduleId && project.item_counts ? project.item_counts[moduleId] : undefined;
     return (
         <>
-            {count > 0 && <span style={chip('#0066cc')} title={`${count} in this module`}>{count}</span>}
-            {project.archived && <span style={chip('#856404')}>archived</span>}
-            {!project.archived && !project.can_write && <span style={chip('#6c757d')}>read-only</span>}
+            {count > 0 && <span style={chip('var(--brand)')} title={`${count} in this module`}>{count}</span>}
+            {project.archived && <span style={chip('var(--status-warn)')}>archived</span>}
+            {!project.archived && !project.can_write && <span style={chip('var(--ink-muted)')}>read-only</span>}
         </>
     );
 }
 
-function AllProjectsMenu({ projects, provider, isAdmin, search, setSearch, selectedId, onPick, onClose }) {
+// The picker's list: search box, then the projects (template first), archived ones, and for an administrator everyone's.
+function ProjectMenu({ projects, provider, isAdmin, moduleId, search, setSearch, selectedId, onPick, onClose, onNew, mayCreate }) {
     const [every, setEvery] = useState([]);
     const [error, setError] = useState('');
     useEffect(() => {
@@ -96,31 +102,34 @@ function AllProjectsMenu({ projects, provider, isAdmin, search, setSearch, selec
     ].filter(([, rows]) => rows.length);
 
     return (
-        <div data-testid="project-menu" onKeyDown={(e) => { if (e.key === 'Escape') onClose(); }}
-            style={{ position: 'absolute', right: 0, top: '100%', zIndex: 20, width: '360px', maxWidth: '90vw', backgroundColor: 'white', border: '1px solid #ced4da', borderRadius: '6px', boxShadow: '0 6px 18px rgba(0,0,0,0.15)', padding: '8px' }}>
+        <div data-testid="project-menu" onKeyDown={(e) => { if (e.key === 'Escape') { e.stopPropagation(); onClose(); } }}
+            style={{ position: 'absolute', right: 0, top: '100%', zIndex: 30, width: '360px', maxWidth: '90vw', backgroundColor: 'var(--surface)', color: 'var(--ink)', border: '1px solid var(--line)', borderRadius: '6px', boxShadow: '0 6px 18px rgba(0,0,0,0.2)', padding: '8px' }}>
             <input type="search" autoFocus value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Search number, title or owner" aria-label="Search projects"
                 style={{ width: '100%', padding: '6px', boxSizing: 'border-box', marginBottom: '6px' }} />
             <div style={{ maxHeight: '320px', overflow: 'auto' }}>
                 {sections.map(([title, rows]) => (
                     <div key={title}>
-                        <div style={{ fontSize: '11px', color: '#6c757d', textTransform: 'uppercase', padding: '6px 4px 2px' }}>{title}</div>
+                        <div style={{ fontSize: '11px', color: 'var(--ink-muted)', textTransform: 'uppercase', padding: '6px 4px 2px' }}>{title}</div>
                         <ul style={{ listStyle: 'none', margin: 0, padding: 0 }} aria-label={title}>
                             {rows.map((p) => (
                                 <li key={p.id}>
                                     <button type="button" onClick={() => onPick(p)} aria-current={same(p.id, selectedId) ? 'true' : undefined}
-                                        style={{ display: 'flex', gap: '6px', alignItems: 'center', width: '100%', textAlign: 'left', padding: '5px 6px', border: 'none', cursor: 'pointer', backgroundColor: same(p.id, selectedId) ? '#e7f1ff' : 'transparent' }}>
+                                        style={{ display: 'flex', gap: '6px', alignItems: 'center', width: '100%', textAlign: 'left', padding: '5px 6px', border: 'none', cursor: 'pointer', color: 'inherit', fontStyle: p.is_template ? 'italic' : 'normal', fontWeight: same(p.id, selectedId) ? 'bold' : 'normal', backgroundColor: same(p.id, selectedId) ? 'var(--surface-hover)' : 'transparent' }}>
                                         <span style={{ flex: 1 }}>{label(p)}</span>
-                                        <span style={{ fontSize: '11px', color: '#6c757d' }}>{p.owner_label}</span>
-                                        <Badges project={p} />
+                                        <span style={{ fontSize: '11px', color: 'var(--ink-muted)' }}>{p.owner_label}</span>
+                                        <Badges project={p} moduleId={moduleId} />
                                     </button>
                                 </li>
                             ))}
                         </ul>
                     </div>
                 ))}
-                {!sections.length && <div style={{ fontSize: '13px', color: '#6c757d', padding: '6px' }}>No project matches.</div>}
-                {error && <div role="alert" style={{ color: '#dc3545', fontSize: '12px' }}>{error}</div>}
+                {!sections.length && <div style={{ fontSize: '13px', color: 'var(--ink-muted)', padding: '6px' }}>No project matches.</div>}
+                {error && <div role="alert" style={{ color: 'var(--danger)', fontSize: '12px' }}>{error}</div>}
             </div>
+            {mayCreate && (
+                <button type="button" style={{ ...barButton, marginTop: '6px', width: '100%' }} onClick={onNew}>+ New project</button>
+            )}
         </div>
     );
 }
@@ -288,12 +297,14 @@ export default function ProjectTabs({ rememberAs, moduleId, value, onChange, chi
         }
     };
 
-    // keep the selected tab in view in the scrolling bar
-    const bar = useRef(null);
+    // The Focus pill and the shell name the project shown here.
+    const shell = useShell();
+    const setShellLabel = shell.setProjectLabel;
+    const shownLabel = selection.project ? label(selection.project) : '';
     useEffect(() => {
-        const el = bar.current && bar.current.querySelector('[aria-selected="true"]');
-        if (el && el.scrollIntoView) el.scrollIntoView({ block: 'nearest', inline: 'nearest' });
-    }, [selection.projectId, tabs.length]);
+        setShellLabel(shownLabel);
+        return () => setShellLabel('');
+    }, [setShellLabel, shownLabel]);
 
     const menuRef = useRef(null);
     useEffect(() => {
@@ -310,57 +321,68 @@ export default function ProjectTabs({ rememberAs, moduleId, value, onChange, chi
     if (provider === null) {
         return (
             <div style={page}>
-                <div role="status" style={{ color: '#6c757d', fontSize: '13px', margin: '0 0 10px' }}>Projects are not available here (the module that provides them is not installed).</div>
+                <div role="status" style={{ color: 'var(--ink-muted)', fontSize: '13px', margin: '0 0 10px' }}>Projects are not available here (the module that provides them is not installed).</div>
                 {content}
             </div>
         );
     }
     const form = { width: '100%', padding: '6px', boxSizing: 'border-box', marginBottom: '6px' };
 
+    // The picker: one button naming the project shown, with the list under it.
+    const pickerText = (() => {
+        if (project && ready) return label(project);
+        if (!data.projects && !failed) return 'Loading projects...';
+        if (data.projects && tabs.length === 0 && !pending) return 'No projects yet';
+        return 'Projects';
+    })();
+    const picker = (
+        <div data-testid="project-tabs" ref={menuRef} style={{ position: 'relative', flex: '0 1 auto', minWidth: 0 }}>
+            <button type="button" aria-haspopup="true" aria-expanded={menuOpen} aria-label="Project" title={pickerText}
+                disabled={!data.projects} onClick={() => setMenuOpen(!menuOpen)}
+                style={{ ...barButton, display: 'inline-flex', alignItems: 'center', gap: '6px', maxWidth: '300px', height: '22px', padding: '0 8px', fontStyle: project && project.is_template ? 'italic' : 'normal', fontWeight: 600 }}>
+                <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{pickerText}</span>
+                {project && ready && <Badges project={project} moduleId={moduleId} />}
+                <span aria-hidden="true">▾</span>
+            </button>
+            {menuOpen && data.projects && (
+                <ProjectMenu projects={data.projects} provider={provider} isAdmin={isAdmin} moduleId={moduleId} search={menuSearch} setSearch={setMenuSearch}
+                    selectedId={selection.projectId} onPick={choose} onClose={() => setMenuOpen(false)}
+                    mayCreate={mayCreate} onNew={() => { setMenuOpen(false); setCreating(true); }} />
+            )}
+        </div>
+    );
+
+    // Where the picker goes: the Dashboard's tab row (one row with the module's tabs), else a 30 px row of its own;
+    // nowhere in Focus mode.
+    let bar = null;
+    if (!shell.focus) {
+        if (shell.tabRow) bar = shell.slotEl ? createPortal(picker, shell.slotEl) : null;
+        else {
+            bar = (
+                <div data-testid="project-row" style={{ boxSizing: 'border-box', display: 'flex', alignItems: 'center', justifyContent: 'flex-end', minHeight: 'var(--tabrow-height)', padding: '0 8px', backgroundColor: 'var(--surface-alt)', borderBottom: '1px solid var(--line)' }}>
+                    {picker}
+                </div>
+            );
+        }
+    }
+
     return (
         <div style={page}>
-            <div data-testid="project-tabs" style={{ marginBottom: '10px', minWidth: 0 }}>
-                <div style={{ display: 'flex', alignItems: 'center', gap: '6px', borderBottom: '1px solid #dee2e6', paddingBottom: '2px', minWidth: 0 }}>
-                    <div ref={bar} role="tablist" aria-label="Projects" style={{ display: 'flex', overflowX: 'auto', flex: '1 1 auto', minWidth: 0 }}>
-                        {tabs.map((p) => {
-                            const on = selection.projectId !== null && same(p.id, selection.projectId);
-                            return (
-                                <button key={p.id} type="button" role="tab" aria-selected={on} onClick={() => choose(p)}
-                                    title={`${label(p)}${p.owner_label ? ` - ${p.owner_label}` : ''}`}
-                                    style={{ flex: '0 0 auto', display: 'inline-flex', alignItems: 'center', gap: '6px', padding: '8px 14px', border: 'none', borderBottom: on ? '3px solid #0066cc' : '3px solid transparent', background: on ? '#eef5ff' : 'transparent', fontWeight: on ? 'bold' : 'normal', fontStyle: p.is_template ? 'italic' : 'normal', cursor: 'pointer', whiteSpace: 'nowrap' }}>
-                                    <span style={{ maxWidth: '230px', overflow: 'hidden', textOverflow: 'ellipsis' }}>{label(p)}</span>
-                                    <Badges project={p} moduleId={moduleId} />
-                                </button>
-                            );
-                        })}
-                        {!data.projects && !failed && <span role="status" style={{ color: '#6c757d', fontSize: '13px', padding: '8px 4px' }}>Loading projects...</span>}
-                        {data.projects && tabs.length === 0 && !pending && <span style={{ color: '#6c757d', fontSize: '13px', padding: '8px 4px' }}>No projects yet.</span>}
-                    </div>
-                    {mayCreate && <button type="button" style={barButton} onClick={() => setCreating(!creating)} aria-expanded={creating}>+ New project</button>}
-                    {data.projects && (
-                        <div ref={menuRef} style={{ position: 'relative', flex: '0 0 auto' }}>
-                            <button type="button" style={barButton} onClick={() => setMenuOpen(!menuOpen)} aria-expanded={menuOpen}>All projects ▾</button>
-                            {menuOpen && (
-                                <AllProjectsMenu projects={data.projects} provider={provider} isAdmin={isAdmin} search={menuSearch} setSearch={setMenuSearch}
-                                    selectedId={selection.projectId} onPick={choose} onClose={() => setMenuOpen(false)} />
-                            )}
-                        </div>
-                    )}
-                </div>
-
+            {bar}
+            <div style={{ minWidth: 0 }}>
                 {(failed || data.error) && (
-                    <div role="alert" style={{ color: '#dc3545', fontSize: '13px', padding: '6px 0' }}>
+                    <div role="alert" style={{ color: 'var(--danger)', fontSize: '13px', padding: '6px 0' }}>
                         {failed || data.error} <button type="button" style={barButton} onClick={() => { setAgain((n) => n + 1); refresh(); }}>Try again</button>
                     </div>
                 )}
 
                 {creating && mayCreate && (
-                    <div style={{ border: '1px solid #dee2e6', borderRadius: '4px', padding: '8px', marginTop: '8px', backgroundColor: '#f8f9fa', maxWidth: '640px' }}>
+                    <div style={{ border: '1px solid var(--line)', borderRadius: '4px', padding: '8px', margin: '8px', backgroundColor: 'var(--surface-alt)', maxWidth: '640px' }}>
                         <input value={draft.title} onChange={(e) => setDraft({ ...draft, title: e.target.value })} placeholder="Title" aria-label="New project title" style={form} />
                         <textarea value={draft.description} onChange={(e) => setDraft({ ...draft, description: e.target.value })} placeholder="Description (optional)" aria-label="New project description" rows={2} style={form} />
-                        {createError && <div role="alert" style={{ color: '#dc3545', fontSize: '12px', margin: '0 0 6px' }}>{createError}</div>}
+                        {createError && <div role="alert" style={{ color: 'var(--danger)', fontSize: '12px', margin: '0 0 6px' }}>{createError}</div>}
                         <div style={{ display: 'flex', gap: '8px' }}>
-                            <button type="button" disabled={busy} onClick={create} style={{ ...barButton, backgroundColor: '#28a745', borderColor: '#28a745', color: 'white' }}>{busy ? 'Creating...' : 'Create'}</button>
+                            <button type="button" disabled={busy} onClick={create} style={{ ...barButton, backgroundColor: 'var(--brand)', borderColor: 'var(--brand)', color: 'white' }}>{busy ? 'Creating...' : 'Create'}</button>
                             <button type="button" style={barButton} onClick={() => { resetDraft(); setCreating(false); setCreateError(''); }}>Cancel</button>
                         </div>
                     </div>

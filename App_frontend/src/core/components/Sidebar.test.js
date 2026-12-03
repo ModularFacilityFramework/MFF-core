@@ -28,12 +28,12 @@ const renderAt = (url) => render(
         <Sidebar userData={{ user: {}, roles: [] }} isDeveloper={false} activeModules={activeModules} availableRoles={[]} allUsers={[]} />
     </MemoryRouter>
 );
-const blue = () => screen.getAllByRole('button').filter((b) => b.className.includes('navButtonActive')).map((b) => b.textContent);
+const blue = () => screen.getAllByRole('button').filter((b) => b.className.includes('navButtonActive')).map((b) => b.getAttribute('aria-label'));
 
 test('only the open module tab is blue, Dashboard only when no module tab is selected', async () => {
     await act(async () => { setActiveDashboardTab('setup'); });
     await act(async () => { renderAt('/dashboard'); });
-    expect(blue()).toEqual(['🏠 Dashboard']);
+    expect(blue()).toEqual(['Dashboard']);
 
     await act(async () => { setActiveDashboardTab('slurm'); });
     expect(blue()).toEqual(['SLURM Monitor']);
@@ -150,26 +150,26 @@ describe('registerMenuPage underModule', () => {
                 </MemoryRouter>
             );
         });
-        const out = Array.from(view.container.querySelectorAll('li')).map((li) => `${li.className.includes('navChild') ? '> ' : ''}${li.textContent}`);
+        const out = Array.from(view.container.querySelectorAll('li')).map((li) => `${li.className.includes('navChild') ? '> ' : ''}${li.querySelector('button').getAttribute('aria-label')}`);
         view.unmount();
         return out;
     };
 
     test('follows the host module\'s entry, indented, alphabetical among its siblings', async () => {
         expect(await menu(['zzzed', 'zzeye', 'zzmx', 'zzalpha']))
-            .toEqual(['🏠 Dashboard', 'MX', '> Alpha under MX', '> CrystalEye', 'Zed']);
+            .toEqual(['Dashboard', 'MX', '> Alpha under MX', '> CrystalEye', 'Zed']);
     });
     test('without the host entry it is an ordinary entry in alphabetical order', async () => {
-        expect(await menu(['zzzed', 'zzeye', 'zzalpha'])).toEqual(['🏠 Dashboard', 'Alpha under MX', 'CrystalEye', 'Zed']);
+        expect(await menu(['zzzed', 'zzeye', 'zzalpha'])).toEqual(['Dashboard', 'Alpha under MX', 'CrystalEye', 'Zed']);
     });
     test('access is each module\'s own: seeing the host never shows a page the user may not use', async () => {
-        expect(await menu(['zzmx', { id: 'zzeye', pages: [] }])).toEqual(['🏠 Dashboard', 'MX']);
+        expect(await menu(['zzmx', { id: 'zzeye', pages: [] }])).toEqual(['Dashboard', 'MX']);
     });
     test('a dashboard-tab shortcut can be the host', async () => {
-        expect(await menu(['zzdash', 'zzguest', 'zzzed'])).toEqual(['🏠 Dashboard', 'Tabbed host', '> Guest', 'Zed']);
+        expect(await menu(['zzdash', 'zzguest', 'zzzed'])).toEqual(['Dashboard', 'Tabbed host', '> Guest', 'Zed']);
     });
     test('one level only: a page cannot sit under a page that itself sits under another', async () => {
-        expect(await menu(['zzmx', 'zzeye', 'zzdeep'])).toEqual(['🏠 Dashboard', 'Deep', 'MX', '> CrystalEye']);
+        expect(await menu(['zzmx', 'zzeye', 'zzdeep'])).toEqual(['Dashboard', 'Deep', 'MX', '> CrystalEye']);
     });
     test('the indented entry opens its own page and only it is highlighted', async () => {
         await act(async () => {
@@ -186,15 +186,15 @@ describe('registerMenuPage underModule', () => {
     test('a module listed under another has no dashboard-tab shortcut of its own at top level', async () => {
         registerDashboardTab('zzboth', { key: 'zzboth', label: 'Both shortcut', component: C, sidebarEntry: true });
         registerMenuPage('zzboth', { key: 'zzboth', label: 'Both page', path: '/zzboth', component: C, underModule: 'zzmx' });
-        expect(await menu(['zzboth', 'zzmx'])).toEqual(['🏠 Dashboard', 'MX', '> Both page']);
+        expect(await menu(['zzboth', 'zzmx'])).toEqual(['Dashboard', 'MX', '> Both page']);
         // without the host, both are ordinary entries again
-        expect(await menu(['zzboth'])).toEqual(['🏠 Dashboard', 'Both page', 'Both shortcut']);
+        expect(await menu(['zzboth'])).toEqual(['Dashboard', 'Both page', 'Both shortcut']);
     });
     test('a module that asks to sit under another never hosts, not even by its shortcut', async () => {
         registerDashboardTab('zzask', { key: 'zzask', label: 'Asking shortcut', component: C, sidebarEntry: true });
         registerMenuPage('zzask', { key: 'zzask', label: 'Asking page', path: '/zzask', component: C, underModule: 'zzmx' });
         registerMenuPage('zzleaf', { key: 'zzleaf', label: 'Leaf', path: '/zzleaf', component: C, underModule: 'zzask' });
-        expect(await menu(['zzmx', 'zzask', 'zzleaf'])).toEqual(['🏠 Dashboard', 'Leaf', 'MX', '> Asking page']);
+        expect(await menu(['zzmx', 'zzask', 'zzleaf'])).toEqual(['Dashboard', 'Leaf', 'MX', '> Asking page']);
     });
     test('anything but a module id is refused at registration', () => {
         for (const bad of ['', 5, null]) {

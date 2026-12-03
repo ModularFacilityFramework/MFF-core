@@ -2,18 +2,155 @@
   display: flex;
   flex-direction: column;
   min-height: 100vh;
+  background: var(--surface);
+  color: var(--ink);
 }
 
+/* The header: navy, 32 px (--header-height), everything in one line. */
 .appHeader {
+  box-sizing: border-box;
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  padding: 6px 20px;
-  border-bottom: 1px solid #e5e7eb;
-  background: #ffffff;
+  gap: 10px;
+  height: var(--header-height);
+  padding: 0 10px;
+  background: var(--chrome);
+  color: var(--on-chrome);
   position: sticky;
   top: 0;
   z-index: 10;
+}
+
+.headerBrand {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: 0 0 auto;
+  min-width: 0;
+}
+
+.headerLogo {
+  height: 22px;
+  width: auto;
+  max-width: 60px;
+  object-fit: contain;
+}
+
+.headerLogoFallback {
+  height: 22px;
+  min-width: 22px;
+  padding: 0 4px;
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 4px;
+  background-color: var(--accent);
+  color: var(--on-accent);
+  font-size: 9px;
+  font-weight: 700;
+}
+
+.headerTitle {
+  margin: 0;
+  font-size: 13px;
+  font-weight: 700;
+  line-height: 1;
+  white-space: nowrap;
+  color: var(--on-chrome);
+}
+
+.headerRight {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex: 0 0 auto;
+}
+
+.headerVersion {
+  font-size: 11px;
+  color: var(--on-chrome-muted);
+  white-space: nowrap;
+}
+
+.headerButton {
+  box-sizing: border-box;
+  height: 22px;
+  padding: 0 9px;
+  border: 1px solid var(--chrome-line);
+  border-radius: 4px;
+  background: transparent;
+  color: var(--on-chrome);
+  font: inherit;
+  font-size: 12px;
+  line-height: 1;
+  cursor: pointer;
+  text-decoration: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.headerButton:hover {
+  background: var(--chrome-hover);
+}
+
+.headerButton:focus-visible {
+  outline: 2px solid var(--brand-light);
+  outline-offset: 1px;
+}
+
+.userBadge {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  max-width: 180px;
+}
+
+.userImage {
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  object-fit: cover;
+  border: 1px solid var(--accent);
+  flex: 0 0 auto;
+}
+
+.userInitials {
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  background-color: var(--info);
+  color: #ffffff;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 10px;
+  font-weight: 700;
+  flex: 0 0 auto;
+}
+
+.userName {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  font-size: 12px;
+}
+
+/* The row below the header: the left menu and the page. */
+.appBody {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+}
+
+.appPage {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  overflow-x: auto;
 }
 
 /* Accessible skip link */
@@ -37,65 +174,187 @@
   border-radius: 4px;
 }
 
-/* Header announcement banner (components/AnnouncementBanner.js): the text crosses the box from the right edge
-   to past the left edge, one pass per announcement; the component starts the next pass when this one ends. */
+/* Header announcement banner (components/AnnouncementBanner.js): a gold pill in the middle of the header. The text is
+   one line; a long one ends in an ellipsis and the box's title holds the full text. */
 .announcementBanner {
-  background-color: #e7f3ff;
-  border: 1px solid #007bff;
-  border-radius: 4px;
-  padding: 4px 10px;
+  box-sizing: border-box;
   display: flex;
   align-items: center;
-  gap: 10px;
-  min-height: 24px;
-  max-width: 600px;
-  flex: 1;
-  margin: 0 12px;
+  gap: 6px;
+  height: 20px;
+  max-width: 640px;
+  flex: 1 1 auto;
+  min-width: 0;
+  margin: 0 auto;
+  padding: 0 10px;
+  border-radius: 10px;
+  background-color: var(--accent);
+  color: var(--on-accent);
   overflow: hidden;
-  position: relative;
 }
 
 .announcementImage {
-  max-height: 18px;
-  max-width: 40px;
+  max-height: 14px;
+  max-width: 30px;
   object-fit: contain;
-  border-radius: 3px;
+  border-radius: 2px;
   flex-shrink: 0;
-}
-
-.announcementViewport {
-  flex: 1;
-  min-width: 0;
-  overflow: hidden;
-  position: relative;
-  height: 14px;
 }
 
 .announcementText {
-  font-size: 12px;
-  font-weight: bold;
-  color: #333;
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
   white-space: nowrap;
-  position: absolute;
-  top: 0;
-  left: 0;
-  will-change: transform;
-  animation-name: announcementScroll;
-  animation-timing-function: linear;
-  animation-iteration-count: 1;
-  animation-fill-mode: both;
+  text-overflow: ellipsis;
+  font-size: 12px;
+  font-weight: 700;
+  line-height: 20px;
+  text-align: center;
 }
 
 .announcementCounter {
-  font-size: 9px;
-  color: #666;
+  font-size: 10px;
   white-space: nowrap;
   flex-shrink: 0;
+  opacity: 0.8;
 }
 
-/* Starts just outside the right edge of the box (--announcement-start = the box's width, set by the component)
-   and ends fully past the left edge (-100% = the text's own width). */
-@keyframes announcementScroll {
-  from { transform: translateX(var(--announcement-start, 600px)); }
-  to { transform: translateX(-100%); }
+/* The row of the Dashboard: the module's tabs on the left, the project picker on the right - one row, 30 px. */
+.tabRow {
+  box-sizing: border-box;
+  display: flex;
+  align-items: stretch;
+  justify-content: space-between;
+  gap: 8px;
+  height: var(--tabrow-height);   /* border included: header 32 + row 30 = 62 px above a module */
+  background: var(--surface-alt);
+  border-bottom: 1px solid var(--line);
+  position: relative;
+  z-index: 5;
+}
+
+.tabs {
+  display: flex;
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.tab {
+  box-sizing: border-box;
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  height: calc(var(--tabrow-height) - 1px);
+  padding: 0 12px;
+  border: none;
+  border-bottom: 2px solid transparent;
+  background: transparent;
+  color: var(--ink);
+  font: inherit;
+  font-size: 13px;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.tab:hover {
+  background: var(--surface-hover);
+}
+
+.tabActive,
+.tabActive:hover {
+  border-bottom-color: var(--brand);
+  background: var(--surface);
+  color: var(--brand);
+  font-weight: 600;
+}
+
+.tabRowSlot {
+  display: flex;
+  align-items: center;
+  flex: 0 1 auto;
+  min-width: 0;
+  padding-right: 8px;
+}
+
+/* What is under the row: 8 px around ordinary pages, none around a viewer. */
+.pageBody {
+  box-sizing: border-box;
+  flex: 1;
+  overflow-y: auto;
+  padding: var(--page-padding);
+}
+
+.pageBodyViewer {
+  padding: 0;
+}
+
+/* Focus mode: the bars are hidden; a 3 px brand line stays at the top and a floating pill brings them back. */
+.focusLine {
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: var(--focus-line-height);
+  background: var(--brand);
+  z-index: 40;
+  pointer-events: none;
+}
+
+.focusPill {
+  position: fixed;
+  top: 8px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 40;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  max-width: 80vw;
+  height: 22px;
+  padding: 0 4px 0 10px;
+  box-sizing: border-box;
+  border-radius: 11px;
+  background: rgba(5, 54, 95, 0.9);
+  color: #ffffff;
+  font-size: 12px;
+  line-height: 1;
+  white-space: nowrap;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.35);
+}
+
+.focusPillName {
+  font-weight: 700;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.focusPillProject {
+  opacity: 0.8;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.focusPillExit {
+  height: 18px;
+  padding: 0 8px;
+  border: none;
+  border-radius: 9px;
+  background: var(--accent);
+  color: var(--on-accent);
+  font: inherit;
+  font-size: 11px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.focusPillExit:focus-visible {
+  outline: 2px solid #ffffff;
+  outline-offset: 1px;
+}
+
+.hidden {
+  display: none !important;
 }

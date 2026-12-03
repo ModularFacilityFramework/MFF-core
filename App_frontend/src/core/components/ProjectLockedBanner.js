@@ -73,7 +73,7 @@ function RequestForm({ pending, onClose }) {
                     <textarea style={input} rows={3} value={draft.description} onChange={(e) => setDraft({ ...draft, description: e.target.value })} placeholder="What is it for? (optional)" aria-label="Requested project description" />
                 </>
             )}
-            {error && <div role="alert" style={{ color: '#dc3545', fontSize: '13px', marginBottom: '6px' }}>{error}</div>}
+            {error && <div role="alert" style={{ color: 'var(--danger)', fontSize: '13px', marginBottom: '6px' }}>{error}</div>}
             <div style={{ display: 'flex', gap: '8px' }}>
                 {!waiting && <button type="button" disabled={busy} style={button('#28a745')} onClick={send}>{busy ? 'Sending...' : 'Send request'}</button>}
                 <button type="button" style={plain} onClick={onClose}>Close</button>

@@ -64,10 +64,10 @@ export default function ShareDialog({ title = 'Share', levels = DEFAULT_LEVELS, 
                     <button type="button" onClick={onClose} aria-label="Close" style={{ border: 'none', background: 'transparent', fontSize: '20px', cursor: 'pointer' }}>×</button>
                 </div>
 
-                {error && <div role="alert" style={{ color: '#dc3545', fontSize: '13px', marginBottom: '8px' }}>{error}</div>}
+                {error && <div role="alert" style={{ color: 'var(--danger)', fontSize: '13px', marginBottom: '8px' }}>{error}</div>}
 
                 <h4 style={{ margin: '8px 0 4px' }}>Shared with</h4>
-                {loadError && <div role="alert" style={{ color: '#dc3545', fontSize: '13px' }}>{loadError}</div>}
+                {loadError && <div role="alert" style={{ color: 'var(--danger)', fontSize: '13px' }}>{loadError}</div>}
                 {!loadError && grants.length === 0 && <div style={{ color: '#6c757d', fontSize: '13px' }}>Not shared with anyone yet.</div>}
                 <ul style={{ listStyle: 'none', margin: 0, padding: 0 }}>
                     {grants.map((g) => (
@@ -77,7 +77,7 @@ export default function ShareDialog({ title = 'Share', levels = DEFAULT_LEVELS, 
                             <select aria-label={`Level for ${g.label}`} value={g.level} disabled={busy} onChange={(e) => run(() => onGrant({ type: g.type, id: g.id, level: e.target.value }))}>
                                 {levels.map((l) => <option key={l.value} value={l.value}>{l.label}</option>)}
                             </select>
-                            <button type="button" disabled={busy} onClick={() => run(() => onRevoke({ type: g.type, id: g.id }))} style={{ padding: '3px 10px', border: '1px solid #dc3545', color: '#dc3545', background: 'white', borderRadius: '4px', cursor: 'pointer' }}>Remove</button>
+                            <button type="button" disabled={busy} onClick={() => run(() => onRevoke({ type: g.type, id: g.id }))} style={{ padding: '3px 10px', border: '1px solid var(--danger)', color: 'var(--danger)', background: 'white', borderRadius: '4px', cursor: 'pointer' }}>Remove</button>
                         </li>
                     ))}
                 </ul>

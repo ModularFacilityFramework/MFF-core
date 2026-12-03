@@ -414,7 +414,7 @@ function GroupsTab({ userData }) {
                                                 )}
                                                 <button
                                                     onClick={() => handleDeleteGroup(group.id, group.group_name)}
-                                                    style={{ padding: '5px 10px', backgroundColor: '#dc3545', color: 'white', border: 'none' }}
+                                                    style={{ padding: '5px 10px', backgroundColor: 'var(--danger)', color: 'white', border: 'none' }}
                                                 >
                                                     Delete
                                                 </button>

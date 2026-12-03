@@ -145,7 +145,7 @@ export default function UserPicker({ mode = 'single', value, onChange, includeNo
                         style={{ width: '100%', padding: '6px', boxSizing: 'border-box' }} />
                     {open && (
                         <ul role="listbox" style={{ listStyle: 'none', margin: '2px 0 0', padding: 0, maxHeight: '220px', overflow: 'auto', border: '1px solid #ced4da', borderRadius: '4px', backgroundColor: 'white' }}>
-                            {error && <li role="alert" style={{ padding: '6px 8px', color: '#dc3545', fontSize: '13px' }}>{error}</li>}
+                            {error && <li role="alert" style={{ padding: '6px 8px', color: 'var(--danger)', fontSize: '13px' }}>{error}</li>}
                             {!error && options.length === 0 && !(freeText && search.trim()) && <li style={{ padding: '6px 8px', color: '#6c757d', fontSize: '13px' }}>No match.</li>}
                             {options.map((u) => (
                                 <li key={u.id} role="option" aria-selected={selectedIds.includes(u.id)}>

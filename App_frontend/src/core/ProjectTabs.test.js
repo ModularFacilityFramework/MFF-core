@@ -1,7 +1,7 @@
 /* eslint-disable testing-library/no-node-access, testing-library/render-result-naming-convention */
-// The project layer of a module page: one tab per project (Project template first, read-only marked), the choice kept
-// per user across leaving, reloading and a project that disappears, "+ New project" only when allowed, and the lock for
-// someone who has no project to work in (banner, request, greyed tasks).
+// The project layer of a module page: the project is a picker (Project template first in its list, read-only marked),
+// the choice kept per user across leaving, reloading and a project that disappears, "+ New project" only when allowed,
+// and the lock for someone who has no project to work in (banner, request, greyed tasks).
 import React from 'react';
 import { render, screen, fireEvent, waitFor, within, act } from '@testing-library/react';
 import { MemoryRouter, Routes, Route, useLocation } from 'react-router-dom';
@@ -113,10 +113,16 @@ const page = (props = {}) => (
         </Routes>
     </MemoryRouter>
 );
-const tabNames = () => screen.getAllByRole('tab').map((t) => t.textContent);
-const selected = () => screen.getByRole('tab', { selected: true }).textContent;
+// The picker: a button named "Project" whose title is the project shown; its list opens under it.
+const picker = () => screen.getByRole('button', { name: 'Project' });
+const selected = () => picker().getAttribute('title');
+const menu = () => screen.getByTestId('project-menu');
+const openMenu = () => { if (!screen.queryByTestId('project-menu')) fireEvent.click(picker()); return menu(); };
+const menuLabels = () => within(within(openMenu()).getByRole('list', { name: 'Projects' })).getAllByRole('listitem').map((li) => li.querySelector('span').textContent);
 const shown = async (id) => waitFor(() => expect(screen.getByTestId('shown')).toHaveTextContent(`project:${id}`));
-const tab = (title) => screen.getByRole('tab', { name: new RegExp(title) });
+// choose a project from the picker's list (opens it first)
+const tab = (title) => ({ title });
+const pick = ({ title }) => fireEvent.click(within(openMenu()).getByText(new RegExp(title)));
 const open = async (props) => {
     const view = render(page(props));
     await waitFor(() => expect(screen.getByTestId('shown').textContent).toMatch(/^project:/));
@@ -143,13 +149,16 @@ describe('ProjectTabs', () => {
     test('a personal ALL place shows its title only, without its number', async () => {
         projects = [TEMPLATE, P(2, { title: 'ALL', is_personal: true }), P(4)];
         await open();
-        expect(tabNames()).toEqual(['Project templateread-only', 'ALL', 'P-0003 Project 3read-only', 'P-0004 Project 4']);
+        expect(menuLabels()).toEqual(['Project template', 'ALL', 'P-0003 Project 3', 'P-0004 Project 4']);
+        expect(selected()).toBe('ALL');
     });
 
-    test('a tab per project, template first, read-only marked, this module\'s count; archived projects have none', async () => {
+    test('the list has the template first, read-only marked, this module\'s count; archived projects are under Archived', async () => {
         await open();
-        expect(tabNames()).toEqual(['Project templateread-only', 'P-0002 Project 2', 'P-0003 Project 3read-only', 'P-0004 Project 43']);
-        expect(screen.queryByRole('tab', { name: /Old work/ })).toBeNull();
+        expect(menuLabels()).toEqual(['Project template', 'P-0002 Project 2', 'P-0003 Project 3', 'P-0004 Project 4']);
+        expect(within(menu()).getAllByText('read-only')).toHaveLength(2);
+        expect(within(menu()).getByTitle('3 in this module')).toHaveTextContent('3');
+        expect(within(within(menu()).getByRole('list', { name: 'Archived' })).getByText('P-0006 Old work')).toBeInTheDocument();
         expect(selected()).toBe('P-0002 Project 2');
         expect(last).toMatchObject({ ready: true, available: true, projectId: 2, canWrite: true, canCreate: true, reason: null, isTemplate: false, isArchived: false, locked: false, hasWritableProject: true });
         expect(last.project).toMatchObject({ number: 'P-0002', title: 'Project 2' });
@@ -164,20 +173,20 @@ describe('ProjectTabs', () => {
         await shown(2);
         expect(onChange).toHaveBeenCalledTimes(1);
         expect(onChange).toHaveBeenLastCalledWith(2, expect.objectContaining({ ready: true, canCreate: true }));
-        fireEvent.click(tab('Project 4'));
+        pick(tab('Project 4'));
         await shown(4);
         expect(onChange).toHaveBeenCalledTimes(2);
     });
 
-    test('read-only and template tabs show their content with creating off', async () => {
+    test('read-only and template projects show their content with creating off', async () => {
         await open();
-        fireEvent.click(tab('Project 3'));
+        pick(tab('Project 3'));
         await shown(3);
         expect(last).toMatchObject({ canWrite: false, canCreate: false });
         expect(screen.getByText('Add a job')).toBeDisabled();
         expect(screen.getByText('Own settings')).toBeEnabled();
         expect(screen.getByText('Read-only for you: you need write access')).toBeInTheDocument();
-        fireEvent.click(tab('Project template'));
+        pick(tab('Project template'));
         await shown(1);
         expect(last).toMatchObject({ isTemplate: true, canCreate: false });
         expect(screen.getByText(/Project template only holds older work/)).toBeInTheDocument();
@@ -192,12 +201,18 @@ describe('ProjectTabs', () => {
 
     test('the chosen tab survives leaving the page and a reload, per page', async () => {
         const view = await open();
-        fireEvent.click(tab('Project 4'));
+        pick(tab('Project 4'));
         await shown(4);
         expect(getPageState('abcfold.jobs.selected')).toBe(4);
         reload(view);
         await shown(4);
         expect(selected()).toMatch(/Project 4/);
+    });
+
+    test('the picker shows the project chosen, and nothing else of the list until it is opened', async () => {
+        await open();
+        expect(screen.queryByTestId('project-menu')).toBeNull();
+        expect(selected()).toBe('P-0002 Project 2');
     });
 
     test('showing a default saves nothing, and it does not move when another page uses another project', async () => {
@@ -221,7 +236,7 @@ describe('ProjectTabs', () => {
         render(page());
         expect(await screen.findByRole('alert')).toHaveTextContent('server answered 500');
         expect(screen.getByTestId('shown')).toHaveTextContent('not ready');
-        expect(screen.queryByRole('tab', { selected: true })).toBeNull();
+        expect(selected()).toBe('Projects');   // nothing chosen while the remembered project cannot be asked for
         expect(getPageState('abcfold.jobs.selected')).toBe(8);
         getFailure = null;
         fireEvent.click(screen.getByText('Try again'));
@@ -243,11 +258,11 @@ describe('ProjectTabs', () => {
         expect(screen.queryByRole('alert')).toBeNull();
     });
 
-    test('value controls the tab; a click asks the parent; null is the same as no value', async () => {
+    test('value controls the project; a choice asks the parent; null is the same as no value', async () => {
         const onChange = jest.fn();
         const view = await open({ value: 4, onChange });
         expect(selected()).toMatch(/Project 4/);
-        fireEvent.click(tab('Project 3'));
+        pick(tab('Project 3'));
         expect(onChange).toHaveBeenLastCalledWith(3, expect.objectContaining({ projectId: 3, canCreate: false }));
         expect(selected()).toMatch(/Project 4/);
         view.unmount();
@@ -259,19 +274,19 @@ describe('ProjectTabs', () => {
         expect(onChange2).toHaveBeenCalledWith(4, expect.anything());
     });
 
-    test('All projects: search, and an archived one opens as a tab that takes no new items', async () => {
+    test('the list: search, and an archived project can be opened and takes no new items', async () => {
         const view = await open();
-        fireEvent.click(screen.getByText('All projects ▾'));
-        const menu = screen.getByTestId('project-menu');
-        fireEvent.change(within(menu).getByLabelText('Search projects'), { target: { value: 'old' } });
-        expect(within(menu).queryByText('P-0002 Project 2')).toBeNull();
-        fireEvent.click(within(menu).getByText('P-0006 Old work'));
+        fireEvent.click(picker());
+        fireEvent.change(within(menu()).getByLabelText('Search projects'), { target: { value: 'old' } });
+        expect(within(menu()).queryByText('P-0002 Project 2')).toBeNull();
+        fireEvent.click(within(menu()).getByText('P-0006 Old work'));
         await shown(6);
-        expect(selected()).toMatch(/Old work.*archived/);
+        expect(selected()).toMatch(/Old work/);
+        expect(within(picker()).getByText('archived')).toBeInTheDocument();
         expect(last).toMatchObject({ isArchived: true, canCreate: false, reason: 'This project is archived' });
         reload(view);
         await shown(6);
-        fireEvent.click(screen.getByText('All projects ▾'));
+        fireEvent.click(picker());
         expect(screen.getByLabelText('Search projects')).toHaveValue('old');
         expect(api.get.mock.calls.some(([url, c]) => url === '/projects' && c.params.scope === 'all')).toBe(false);
     });
@@ -279,7 +294,7 @@ describe('ProjectTabs', () => {
     test('an administrator can open any project from the menu, and it is kept', async () => {
         mockUserData = { user: { id: 7 }, roles: [{ role: 'administrator' }] };
         const view = await open();
-        fireEvent.click(screen.getByText('All projects ▾'));
+        fireEvent.click(picker());
         fireEvent.click(await screen.findByText('P-0008 Somebody else'));
         await shown(8);
         reload(view);
@@ -293,11 +308,12 @@ describe('ProjectTabs', () => {
         projects = [P(2)];
         act(() => notifyProjectsChanged());
         await shown(2);
-        expect(screen.queryByRole('tab', { name: /Project 4/ })).toBeNull();
+        expect(menuLabels()).not.toContain('P-0004 Project 4');
     });
 
     test('+ New project creates, selects it and keeps it; the draft survives a reload', async () => {
         const view = await open();
+        fireEvent.click(picker());
         fireEvent.click(screen.getByText('+ New project'));
         fireEvent.change(screen.getByLabelText('New project title'), { target: { value: 'Brand new' } });
         reload(view);
@@ -313,6 +329,7 @@ describe('ProjectTabs', () => {
     test('no "+ New project" for someone who may not create', async () => {
         status = { ...defaults(), can_create: false };
         await open();
+        openMenu();
         expect(screen.queryByText('+ New project')).toBeNull();
     });
 
@@ -333,7 +350,7 @@ describe('ProjectTabs', () => {
                 <ProjectTabs rememberAs="abcfold.jobs"><p>first part</p><p>second part</p></ProjectTabs>
             </MemoryRouter>
         );
-        if (there) await screen.findAllByRole('tab');
+        if (there) await screen.findByRole('button', { name: 'Project' });
         else await screen.findByText(/module that provides them is not installed/);
         expect(container.childElementCount).toBe(1);
         expect(container.firstChild).toHaveStyle({ flex: '1 1 auto', minWidth: '0' });
@@ -356,7 +373,7 @@ describe('without a project to work in', () => {
         expect(screen.getByText('Own settings')).toBeDisabled();
         expect(screen.getAllByText('You need a project first').length).toBeGreaterThan(1);
         expect(last).toMatchObject({ locked: true, hasWritableProject: false, canCreate: false, projectId: 1 });
-        fireEvent.click(tab('Project 3'));
+        pick(tab('Project 3'));
         await shown(3);
         expect(screen.queryByText('+ New project')).toBeNull();
     });

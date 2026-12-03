@@ -43,7 +43,7 @@ export default function ListPicker({ items, value, onChange, label, placeholder,
                 <input type="text" value={typed} disabled={disabled} onChange={(e) => setText(e.target.value)} placeholder={textPlaceholder}
                     aria-label={`${label || placeholder || 'Name'} (typed name)`} style={{ display: 'block', marginTop: '6px', padding: '6px', minWidth: '220px', boxSizing: 'border-box' }} />
             )}
-            {error && <span role="alert" style={{ display: 'block', color: '#dc3545', fontSize: '12px' }}>{error}</span>}
+            {error && <span role="alert" style={{ display: 'block', color: 'var(--danger)', fontSize: '12px' }}>{error}</span>}
         </label>
     );
 }

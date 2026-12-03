@@ -1,14 +1,15 @@
 import React from 'react';
 import '@testing-library/jest-dom';
-import { render, screen, fireEvent, act } from '@testing-library/react';
+import { render, screen, act } from '@testing-library/react';
 import AnnouncementBanner from './AnnouncementBanner';
-import { durationSeconds, nextIndex, indexAfterRefresh, MIN_SECONDS } from './announcementCycle';
+import { durationSeconds, nextIndex, indexAfterRefresh, MIN_SECONDS, SHOW_SECONDS } from './announcementCycle';
 
 jest.mock('../api/client', () => ({ buildFileUrl: (f) => `/files/${f}` }));
 
 const ann = (id, content) => ({ id, content, weight: 5, status: 'active' });
 const textNode = () => screen.getByTestId('announcement-text');
-const endPass = () => fireEvent.animationEnd(textNode());
+// each announcement stays SHOW_SECONDS, then the next one comes
+const endPass = () => act(() => { jest.advanceTimersByTime(SHOW_SECONDS * 1000); });
 
 describe('cycle rules', () => {
     test('nextIndex wraps from the last back to the first, and stays on 0 for one announcement', () => {
@@ -34,16 +35,13 @@ describe('cycle rules', () => {
 });
 
 describe('the banner keeps cycling', () => {
+    beforeEach(() => jest.useFakeTimers());
     afterEach(() => jest.useRealTimers());
 
-    test('one announcement: every finished pass starts it again (a new element), it never stays parked', () => {
+    test('one announcement: it stays, no counter, nothing to cycle to', () => {
         render(<AnnouncementBanner announcements={[ann(1, 'Only one')]} />);
-        const seen = new Set();
         for (let i = 0; i < 5; i++) {
-            const node = textNode();
-            expect(node).toHaveTextContent('Only one');
-            expect(seen.has(node)).toBe(false);   // a fresh element each pass restarts the CSS animation
-            seen.add(node);
+            expect(textNode()).toHaveTextContent('Only one');
             endPass();
         }
         expect(screen.queryByText(/\d+\/\d+/)).toBeNull(); // no counter for a single announcement
@@ -54,7 +52,7 @@ describe('the banner keeps cycling', () => {
         const order = [];
         for (let i = 0; i < 6; i++) { order.push(textNode().textContent); endPass(); }
         expect(order).toEqual(['First', 'Second', 'First', 'Second', 'First', 'Second']);
-        expect(screen.getByText('1/2')).toBeInTheDocument();
+        expect(screen.getByText(/^[12]\/2$/)).toBeInTheDocument();
     });
 
     test('several announcements: every one is shown in order, then it starts again from the first, forever', () => {
@@ -63,14 +61,6 @@ describe('the banner keeps cycling', () => {
         const order = [];
         for (let i = 0; i < 12; i++) { order.push(textNode().textContent); endPass(); }
         expect(order).toEqual(['A', 'B', 'C', 'D', 'E', 'A', 'B', 'C', 'D', 'E', 'A', 'B']);
-    });
-
-    test('an end event from a child element does not skip an announcement', () => {
-        render(<AnnouncementBanner announcements={[ann(1, 'First'), ann(2, 'Second')]} />);
-        const child = document.createElement('span');
-        textNode().appendChild(child);
-        fireEvent.animationEnd(child);
-        expect(textNode()).toHaveTextContent('First');
     });
 
     test('new and removed announcements are picked up on a refetch without restarting or stopping the cycle', () => {
@@ -91,19 +81,10 @@ describe('the banner keeps cycling', () => {
         expect(textNode()).toHaveTextContent('Back again');
     });
 
-    test('a long text still gets a pass long enough to read inside the 600px box', () => {
-        render(<AnnouncementBanner announcements={[ann(1, 'x'.repeat(400))]} />);
-        expect(textNode().style.animationDuration).toMatch(/s$/);
-        expect(textNode().style.getPropertyValue('--announcement-start')).toMatch(/px$/);
-    });
-
-    test('safety net: if the animation never reports its end the banner moves on by itself', () => {
-        jest.useFakeTimers();
-        render(<AnnouncementBanner announcements={[ann(1, 'First'), ann(2, 'Second')]} />);
-        expect(textNode()).toHaveTextContent('First');
-        act(() => { jest.advanceTimersByTime(40 * 1000); });
-        expect(textNode()).toHaveTextContent('Second');
-        act(() => { jest.advanceTimersByTime(40 * 1000); });
-        expect(textNode()).toHaveTextContent('First');
+    test('a long text is one line: the pill\'s title holds the full text (the CSS ends it with an ellipsis)', () => {
+        const long = 'x'.repeat(400);
+        render(<AnnouncementBanner announcements={[ann(1, long)]} />);
+        expect(screen.getByTestId('announcement-banner')).toHaveAttribute('title', long);
+        expect(textNode()).toHaveTextContent(long);
     });
 });

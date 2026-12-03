@@ -32,7 +32,7 @@ const defaultTheme = {
     background: 'var(--mff-chart-bg, transparent)',
     tooltipBackground: 'var(--mff-chart-tooltip-bg, #212529)',
     tooltipText: 'var(--mff-chart-tooltip-text, #ffffff)',
-    error: 'var(--mff-chart-error, #dc3545)'
+    error: 'var(--mff-chart-error, var(--danger))'
 };
 
 function DrillDownPie({

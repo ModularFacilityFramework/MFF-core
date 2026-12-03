@@ -435,7 +435,7 @@ function FileUploadTab() {
                                                 <div style={{
                                                     width: `${uploadProgress[file.name]}%`,
                                                     height: '100%',
-                                                    backgroundColor: '#007bff',
+                                                    backgroundColor: 'var(--brand)',
                                                     transition: 'width 0.3s ease'
                                                 }}></div>
                                             </div>
@@ -452,7 +452,7 @@ function FileUploadTab() {
                                             removeFile(index);
                                         }}
                                         style={{
-                                            backgroundColor: '#dc3545',
+                                            backgroundColor: 'var(--danger)',
                                             color: 'white',
                                             border: 'none',
                                             borderRadius: '4px',
@@ -477,7 +477,7 @@ function FileUploadTab() {
                         onClick={uploadFiles}
                         disabled={uploading}
                         style={{
-                            backgroundColor: uploading ? '#6c757d' : '#007bff',
+                            backgroundColor: uploading ? '#6c757d' : 'var(--brand)',
                             color: 'white',
                             border: 'none',
                             borderRadius: '4px',
@@ -514,7 +514,7 @@ function FileUploadTab() {
                                     </div>
                                     <div style={{
                                         fontSize: '16px',
-                                        color: result.status === 'success' ? '#28a745' : '#dc3545'
+                                        color: result.status === 'success' ? '#28a745' : 'var(--danger)'
                                     }}>
                                         {result.status === 'success' ? '✅' : '❌'}
                                     </div>
@@ -597,7 +597,7 @@ function FileUploadTab() {
                                                                     padding: '2px 6px',
                                                                     borderRadius: '8px',
                                                                     fontSize: '11px',
-                                                                    backgroundColor: '#007bff',
+                                                                    backgroundColor: 'var(--brand)',
                                                                     color: 'white'
                                                                 }}
                                                             >
@@ -624,7 +624,7 @@ function FileUploadTab() {
                                                         onClick={() => handleEditFile(upload)}
                                                         style={{
                                                             padding: '6px 12px',
-                                                            backgroundColor: '#007bff',
+                                                            backgroundColor: 'var(--brand)',
                                                             color: 'white',
                                                             border: 'none',
                                                             borderRadius: '4px',
@@ -632,7 +632,7 @@ function FileUploadTab() {
                                                             fontSize: '12px'
                                                         }}
                                                         onMouseOver={(e) => e.target.style.backgroundColor = '#0056b3'}
-                                                        onMouseOut={(e) => e.target.style.backgroundColor = '#007bff'}
+                                                        onMouseOut={(e) => e.target.style.backgroundColor = 'var(--brand)'}
                                                         title="Edit category and description"
                                                     >
                                                         Edit
@@ -641,7 +641,7 @@ function FileUploadTab() {
                                                         onClick={() => handleDeleteFile(upload.id, upload.original_name)}
                                                         style={{
                                                             padding: '6px 12px',
-                                                            backgroundColor: '#dc3545',
+                                                            backgroundColor: 'var(--danger)',
                                                             color: 'white',
                                                             border: 'none',
                                                             borderRadius: '4px',
@@ -649,7 +649,7 @@ function FileUploadTab() {
                                                             fontSize: '12px'
                                                         }}
                                                         onMouseOver={(e) => e.target.style.backgroundColor = '#c82333'}
-                                                        onMouseOut={(e) => e.target.style.backgroundColor = '#dc3545'}
+                                                        onMouseOut={(e) => e.target.style.backgroundColor = 'var(--danger)'}
                                                     >
                                                         Delete
                                                     </button>
@@ -819,7 +819,7 @@ function FileUploadTab() {
                                                 alignItems: 'center',
                                                 gap: '6px',
                                                 padding: '4px 8px',
-                                                backgroundColor: '#007bff',
+                                                backgroundColor: 'var(--brand)',
                                                 color: 'white',
                                                 borderRadius: '12px',
                                                 fontSize: '12px'

@@ -148,7 +148,7 @@ export default function MergeAccounts({ state, onChange, onClose, onMerged }) {
                 <h2>Approve &amp; merge</h2>
                 <button type="button" onClick={onClose} style={{ padding: '8px 16px' }}>Back to users</button>
             </div>
-            {error && <div role="alert" style={note('#dc3545', '#fdecee')}>{error}</div>}
+            {error && <div role="alert" style={note('var(--danger)', '#fdecee')}>{error}</div>}
             {!candidates && !error && <div role="status">Loading...</div>}
 
             {candidates && (
@@ -156,7 +156,7 @@ export default function MergeAccounts({ state, onChange, onClose, onMerged }) {
                     <p>
                         Registration #{candidates.source.id}: <strong>{fullName(candidates.source)}</strong>, username <strong>{candidates.source.username}</strong>, {candidates.source.email}
                     </p>
-                    {candidates.problem && <div role="alert" style={note('#dc3545', '#fdecee')}>{candidates.problem}</div>}
+                    {candidates.problem && <div role="alert" style={note('var(--danger)', '#fdecee')}>{candidates.problem}</div>}
 
                     <h3>1. Choose the existing no-login record to keep</h3>
                     {candidates.records.length === 0 && <p>There is no no-login record to merge into.</p>}
@@ -180,7 +180,7 @@ export default function MergeAccounts({ state, onChange, onClose, onMerged }) {
                     {loadingPlan && <div role="status">Preparing the preview...</div>}
                     {plan && (
                         <div data-testid="merge-plan">
-                            {plan.blockers.map((b) => <div key={b} role="alert" style={note('#dc3545', '#fdecee')}><strong>Cannot merge:</strong> {b}</div>)}
+                            {plan.blockers.map((b) => <div key={b} role="alert" style={note('var(--danger)', '#fdecee')}><strong>Cannot merge:</strong> {b}</div>)}
                             {plan.warnings.map((w) => <div key={w} style={note('#ffc107', '#fff8e1')}>{w}</div>)}
                             {plan.blockers.length === 0 && <ul>{plan.changes.map((c) => <li key={c}>{c}</li>)}</ul>}
 

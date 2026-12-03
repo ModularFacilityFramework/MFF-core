@@ -27,14 +27,22 @@ const dashboardTabs = [];
 // actually granted that page to - see isPageAllowed() below for why this has to live here
 // rather than in the module's own register(coreApi) call: register() runs once at app
 // startup, before login, so a module has no way to know yet which pages this user can see.
-export function registerDashboardTab(moduleId, { key, label, component, position, sidebarEntry, pageKey }) {
+// `icon` is optional: one short text (a symbol or emoji) for this module's left-menu entry; without it the entry shows
+// the first letter of its label.
+// `focus` is optional (default false): the page can go into Focus mode (header, tab row and menu hidden; button, F key,
+// Esc). `viewer` is optional (default false): the page is a viewer (Moorhen, CCP4i2, cryoSPARC) - no padding around it,
+// and Focus is on too. Both are read from the tab/page that is open (focusMode.js). Feature test: coreApi.focusMode.
+export function registerDashboardTab(moduleId, { key, label, component, position, sidebarEntry, pageKey, icon, focus, viewer }) {
   if (!moduleId || !key || !label || !component) {
     throw new Error('registerDashboardTab requires moduleId, key, label, and component');
   }
   if (position !== undefined && typeof position !== 'number') {
     throw new Error('registerDashboardTab position must be a number if provided');
   }
-  dashboardTabs.push({ moduleId, key, label, component, position, sidebarEntry: !!sidebarEntry, pageKey });
+  if (icon !== undefined && typeof icon !== 'string') {
+    throw new Error('registerDashboardTab icon must be a short text if provided');
+  }
+  dashboardTabs.push({ moduleId, key, label, component, position, sidebarEntry: !!sidebarEntry, pageKey, icon, focus: !!focus, viewer: !!viewer });
 }
 
 export function getDashboardTabs() {
@@ -81,9 +89,13 @@ const menuPages = [];
 // `underModule` is optional: the id of another module whose menu entry this page's button sits under, indented. The
 // module is then listed there and nowhere at top level (no Dashboard tab of its own). No dependency, no access rule.
 // See nestMenuEntries() and menuEntries().
-export function registerMenuPage(moduleId, { key, label, path, component, fullscreen, pageKey, onSelect, underModule }) {
+// `icon`, `focus`, `viewer` - see registerDashboardTab's comment above; same meaning here.
+export function registerMenuPage(moduleId, { key, label, path, component, fullscreen, pageKey, onSelect, underModule, icon, focus, viewer }) {
   if (!moduleId || !key || !label || !path || !component) {
     throw new Error('registerMenuPage requires moduleId, key, label, path, and component');
+  }
+  if (icon !== undefined && typeof icon !== 'string') {
+    throw new Error('registerMenuPage icon must be a short text if provided');
   }
   if (onSelect !== undefined && typeof onSelect !== 'function') {
     throw new Error('registerMenuPage onSelect must be a function if provided');
@@ -91,7 +103,7 @@ export function registerMenuPage(moduleId, { key, label, path, component, fullsc
   if (underModule !== undefined && (typeof underModule !== 'string' || !underModule)) {
     throw new Error('registerMenuPage underModule must be a module id if provided');
   }
-  menuPages.push({ moduleId, key, label, path, component, fullscreen: !!fullscreen, pageKey, onSelect, underModule });
+  menuPages.push({ moduleId, key, label, path, component, fullscreen: !!fullscreen, pageKey, onSelect, underModule, icon, focus: !!focus, viewer: !!viewer });
 }
 
 export function getMenuPages() {
@@ -125,10 +137,10 @@ export function menuEntries(activeModules) {
   };
   return nestMenuEntries(sortByLabel([
     ...dashboardTabs.filter((t) => t.sidebarEntry && seen(t)).map((t) => ({
-      key: `dashboard-tab-${t.key}`, tabKey: t.key, label: t.label, path: '/dashboard', to: `/dashboard?tab=${encodeURIComponent(t.key)}`, moduleId: t.moduleId
+      key: `dashboard-tab-${t.key}`, tabKey: t.key, label: t.label, path: '/dashboard', to: `/dashboard?tab=${encodeURIComponent(t.key)}`, moduleId: t.moduleId, icon: t.icon
     })),
     ...menuPages.filter(seen).map((p) => ({
-      key: p.key, label: p.label, path: p.path, to: p.path, moduleId: p.moduleId, onSelect: p.onSelect, underModule: p.underModule
+      key: p.key, label: p.label, path: p.path, to: p.path, moduleId: p.moduleId, onSelect: p.onSelect, underModule: p.underModule, icon: p.icon
     }))
   ]));
 }

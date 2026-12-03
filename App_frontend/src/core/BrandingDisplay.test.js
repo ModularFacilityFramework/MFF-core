@@ -8,6 +8,7 @@ import '@testing-library/jest-dom';
 import api from './api/client';
 import { ACCESS_TOKEN_KEY } from './config/storageKeys';
 import Layout from './components/Layout';
+import UserBadge from './components/UserBadge';
 import LoginPage from './LoginPage';
 
 jest.mock('./api/client', () => ({
@@ -88,7 +89,7 @@ test('a header logo whose cached URL failed to load shows the fetched URL (the f
     expect(fresh).toBeVisible();
 });
 
-test('sidebar profile picture: a cached URL that fails (old cached URL with a token) is replaced by the fetched one and shown', async () => {
+test('header profile picture: a cached URL that fails (old cached URL with a token) is replaced by the fetched one and shown', async () => {
     localStorage.setItem(ACCESS_TOKEN_KEY, 'CURRENT');
     localStorage.setItem('userImage', '/api/files/pic.jpg?token=OLD');
     let release;
@@ -97,8 +98,7 @@ test('sidebar profile picture: a cached URL that fails (old cached URL with a to
         if (url === '/user-preferences') { await gate; return { data: { user_image_path: '/abs/uploads/pic.jpg' } }; }
         return { data: [] };
     });
-    const SidebarReal = jest.requireActual('./components/Sidebar.js').default;
-    render(<MemoryRouter><SidebarReal userData={user} isDeveloper={false} activeModules={[]} availableRoles={[]} allUsers={[]} /></MemoryRouter>);
+    render(<MemoryRouter><UserBadge user={user.user} /></MemoryRouter>);
     const first = await screen.findByAltText('User Profile');
     expect(first.getAttribute('src').match(/token=/g)).toHaveLength(1);   // never two tokens
     fireEvent.error(first);

@@ -134,7 +134,7 @@ function AnnouncementsTab({ userData }) {
                     onClick={() => setShowForm(true)}
                     style={{
                         padding: '10px 20px',
-                        backgroundColor: '#007bff',
+                        backgroundColor: 'var(--brand)',
                         color: 'white',
                         border: 'none',
                         borderRadius: '4px',
@@ -315,7 +315,7 @@ function AnnouncementsTab({ userData }) {
                                     type="submit"
                                     style={{
                                         padding: '10px 20px',
-                                        backgroundColor: '#007bff',
+                                        backgroundColor: 'var(--brand)',
                                         color: 'white',
                                         border: 'none',
                                         borderRadius: '4px',
@@ -409,7 +409,7 @@ function AnnouncementsTab({ userData }) {
                                         onClick={() => handleDelete(announcement.id)}
                                         style={{
                                             padding: '5px 10px',
-                                            backgroundColor: '#dc3545',
+                                            backgroundColor: 'var(--danger)',
                                             color: 'white',
                                             border: 'none',
                                             borderRadius: '4px',

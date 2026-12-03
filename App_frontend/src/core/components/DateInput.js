@@ -243,7 +243,7 @@ function DateField({
                     aria-describedby={[describedBy, flagged ? messageId : ''].filter(Boolean).join(' ') || undefined}
                     aria-invalid={flagged || undefined}
                     data-testid={testId}
-                    style={{ minWidth: 0, padding: '6px 8px', border: '1px solid #ccc', borderRadius: 4, font: 'inherit', ...style, ...(flagged ? { border: '1px solid #dc3545' } : {}) }}
+                    style={{ minWidth: 0, padding: '6px 8px', border: '1px solid #ccc', borderRadius: 4, font: 'inherit', ...style, ...(flagged ? { border: '1px solid var(--danger)' } : {}) }}
                 />
                 <button
                     type="button"
@@ -258,7 +258,7 @@ function DateField({
                 </button>
             </span>
             {name ? <input type="hidden" name={name} value={!problem && text.trim() ? k.read(text) : ''} disabled={disabled} /> : null}
-            {flagged ? <span id={messageId} role="alert" style={{ display: 'block', color: '#dc3545', fontSize: 12, marginTop: 2 }}>{problem}</span> : null}
+            {flagged ? <span id={messageId} role="alert" style={{ display: 'block', color: 'var(--danger)', fontSize: 12, marginTop: 2 }}>{problem}</span> : null}
             {open ? (
                 <div
                     ref={popup}
@@ -309,7 +309,7 @@ function DateField({
                                             aria-label={formatDateShort(day)}
                                             aria-pressed={chosen}
                                             onClick={() => { setFocusDay(day); pick(day); }}
-                                            style={{ ...button, padding: '4px 0', border: day === today() ? '1px solid #007bff' : '1px solid transparent', background: chosen ? '#007bff' : 'transparent', color: chosen ? '#fff' : (!allowed ? '#bbb' : (inMonth ? '#222' : '#888')), cursor: allowed ? 'pointer' : 'default' }}
+                                            style={{ ...button, padding: '4px 0', border: day === today() ? '1px solid var(--brand)' : '1px solid transparent', background: chosen ? 'var(--brand)' : 'transparent', color: chosen ? '#fff' : (!allowed ? '#bbb' : (inMonth ? '#222' : '#888')), cursor: allowed ? 'pointer' : 'default' }}
                                         >
                                             {Number(day.slice(8))}
                                         </button>

@@ -216,7 +216,7 @@ export default function ProjectPicker({ mode = 'single', rememberAs, value, onCh
                 <div style={{ border: '1px solid #dee2e6', borderRadius: '4px', padding: '8px', marginBottom: '8px', backgroundColor: '#f8f9fa' }}>
                     <input value={draft.title} onChange={(e) => setDraft({ ...draft, title: e.target.value })} placeholder="Title" aria-label="New project title" style={{ width: '100%', padding: '6px', marginBottom: '6px', boxSizing: 'border-box' }} />
                     <textarea value={draft.description} onChange={(e) => setDraft({ ...draft, description: e.target.value })} placeholder="Description (optional)" aria-label="New project description" rows={2} style={{ width: '100%', padding: '6px', boxSizing: 'border-box' }} />
-                    {createError && <div style={{ color: '#dc3545', fontSize: '12px', margin: '4px 0' }}>{createError}</div>}
+                    {createError && <div style={{ color: 'var(--danger)', fontSize: '12px', margin: '4px 0' }}>{createError}</div>}
                     <div style={{ display: 'flex', gap: '8px', marginTop: '6px' }}>
                         <button type="button" disabled={busyCreate} onClick={create} style={{ padding: '5px 12px', backgroundColor: '#28a745', color: 'white', border: 'none', borderRadius: '4px', cursor: 'pointer' }}>{busyCreate ? 'Creating...' : 'Create'}</button>
                         <button type="button" onClick={() => { resetDraft(); setCreating(false); setCreateError(''); }} style={{ padding: '5px 12px', border: '1px solid #ced4da', backgroundColor: 'white', borderRadius: '4px', cursor: 'pointer' }}>Cancel</button>
@@ -231,7 +231,7 @@ export default function ProjectPicker({ mode = 'single', rememberAs, value, onCh
                 ))}
             </div>
 
-            {error && <div role="alert" style={{ color: '#dc3545', fontSize: '13px', padding: '6px 0' }}>{error}</div>}
+            {error && <div role="alert" style={{ color: 'var(--danger)', fontSize: '13px', padding: '6px 0' }}>{error}</div>}
             {loading && <div style={{ color: '#6c757d', fontSize: '12px', padding: '4px 0' }}>Loading...</div>}
             {!loading && !error && rows.length === 0 && <div style={{ color: '#6c757d', fontSize: '13px', padding: '8px 0' }}>{search ? 'No project matches.' : 'No projects here yet.'}</div>}
 

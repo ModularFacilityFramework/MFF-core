@@ -29,6 +29,10 @@
   --status-warn: #b36b00;
   --status-danger: #c4261b;
 
+  /* Chart palette: ten categorical colours, fixed index per series (a program says series 3, the theme says which blue) */
+  --chart-0: #2b71a9; --chart-1: #e9ab40; --chart-2: #2e7d32; --chart-3: #c4261b; --chart-4: #00769b;
+  --chart-5: #7b4fa3; --chart-6: #d9622b; --chart-7: #6b7b8c; --chart-8: #b0508a; --chart-9: #8a9a2b;
+
   /* The shell's measurements (px), read by the layout and by coreApi.theme.sizes */
   --header-height: 32px;
   --tabrow-height: 30px;
@@ -53,6 +57,8 @@
   --brand-dark: #2b71a9;
   --status-ok: #5cb85c;
   --status-warn: #e0a030;
+  --chart-0: #4a9ad6; --chart-1: #f0bd5e; --chart-2: #5cb85c; --chart-3: #e8564a; --chart-4: #2fa7cc;
+  --chart-5: #a583cc; --chart-6: #ee8553; --chart-7: #93a3b3; --chart-8: #d27bb0; --chart-9: #b5c653;
 }
 
 body {

@@ -36,6 +36,7 @@ import UpdateNotice from './components/UpdateNotice';
 import { holdReload, onBeforeReload } from './appUpdate';
 import { useHoldReload } from './hooks/useHoldReload';
 import theme from './theme';
+import { ScreenHost, screens } from './screens';
 
 // Auto-registers every installed module's frontend entry point (see
 // moduleLoader.js) by handing each one this curated coreApi bundle — a module
@@ -64,6 +65,9 @@ loadModules({
     // what it still has to with onBeforeReload(async () => {}) -> unsubscribe.
     useHoldReload, holdReload, onBeforeReload,
     registerDashboardTab, registerMenuPage,
+    // Screens generated from a program's Qt .ui files: <coreApi.ui.ScreenHost module app screen />, and registerWidget /
+    // registerAction / formats for what a module draws or does itself. See screens/ScreenHost.js. An older core has no `screens`.
+    screens,
     // The MFF colours as CSS variables (styles/theme.css) and the shell's measurements: coreApi.theme.color.brand is
     // 'var(--brand)'; never a hard-coded hex colour in a module. See theme.js.
     theme,
@@ -80,7 +84,7 @@ loadModules({
     // for dialogs. useProjectStatus() says whether the person has a project. See components/ProjectTabs.js and
     // projectsClient.js. ShareDialog is the reusable share-with-people/groups dialog.
     registerProjectsProvider, useProjectStatus, notifyProjectsChanged,
-    ui: { ProjectTabs, ProjectTask, ProjectLockedBanner, ProjectPicker, ShareDialog, UserPicker, GroupPicker, JobPositionPicker, SortHeader, ServerFolderPicker, DateInput, DateTimeInput,
+    ui: { ScreenHost, ProjectTabs, ProjectTask, ProjectLockedBanner, ProjectPicker, ShareDialog, UserPicker, GroupPicker, JobPositionPicker, SortHeader, ServerFolderPicker, DateInput, DateTimeInput,
         // true: the two date boxes call onChange on every text change while there is no date (core v0.1.248), so a page
         // can tell an emptied box from a wrong date. v0.1.247 has the boxes without this.
         dateInputReportsText: true },

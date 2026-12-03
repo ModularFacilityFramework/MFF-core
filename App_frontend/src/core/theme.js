@@ -31,6 +31,10 @@ const color = {
     statusDanger: 'var(--status-danger)'
 };
 
+// The categorical chart palette: chart(3) is 'var(--chart-3)'. A program gives each series a fixed index, the theme chooses the colour.
+const CHART_COLORS = 10;
+const chart = (index) => `var(--chart-${((Number(index) % CHART_COLORS) + CHART_COLORS) % CHART_COLORS})`;
+
 // The shell's measurements in px (the CSS variables carry the same numbers): what a module can rely on being above it.
 const sizes = { header: 32, tabRow: 30, menu: 172, menuFolded: 48, menuRow: 26, pagePadding: 8, focusLine: 3 };
 
@@ -56,5 +60,5 @@ export function applySavedMode() {
     } catch (_) { /* nothing saved */ }
 }
 
-const theme = { color, sizes, setMode, getMode, modes: MODES };
+const theme = { color, sizes, chart, chartColors: CHART_COLORS, setMode, getMode, modes: MODES };
 export default theme;

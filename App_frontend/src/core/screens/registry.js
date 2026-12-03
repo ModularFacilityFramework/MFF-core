@@ -19,7 +19,7 @@ export const subscribeRegistry = (fn) => { listeners.add(fn); return () => { lis
  * the same name; two modules with one name: the first stays and the clash is logged.
  */
 export function registerWidget(moduleId, className, Component, options = {}) {
-  if (typeof moduleId !== 'string' || !NAME.test(className) || typeof Component !== 'function' && typeof Component !== 'object') {
+  if (typeof moduleId !== 'string' || !NAME.test(className) || (typeof Component !== 'function' && typeof Component !== 'object')) {
     // eslint-disable-next-line no-console
     console.error(`screens.registerWidget: needs a module id, a class name and a component (got ${moduleId}, ${className})`);
     return false;

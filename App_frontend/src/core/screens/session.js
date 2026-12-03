@@ -46,6 +46,7 @@ export class ScreenSession {
     this.screens = new Map();            // screen name -> { status, description, bindings, notice, message }
     this.persistedVars = new Set();
     this.persistable = new Set();
+    this.keys = new Set();
     this.queue = Promise.resolve();
     this.sequence = new Map();           // "screen/read" -> latest request number
     this.lastSignature = new Map();      // "screen/read" -> what the read was last asked with
@@ -71,10 +72,12 @@ export class ScreenSession {
 
   dispose() {
     this.disposed = true;
-    this.listeners.clear();
     this.timers.forEach((t) => clearInterval(t));
     this.timers.clear();
   }
+
+  /** After dispose(): a page that is drawn again (React may run an effect twice) goes on with the same session. */
+  start() { this.disposed = false; }
 
   // ── what is kept per user ────────────────────────────────────────────
   persist() {
@@ -94,7 +97,46 @@ export class ScreenSession {
     try { this.store.set(next); } catch (_) { /* a failed save is silent; the page keeps working */ }
   }
 
+  markPersistable(screen, name) { this.persistable.add(`${screen}.${name}`); }
+
   savedWidget(screen, name) { return (this.saved.w || {})[`${screen}.${name}`]; }
+
+  /** A picture or PDF of a file root the screen names, as a URL for <img> / <object>. */
+  fileUrl(screen, image, options = {}) {
+    if (!image || typeof image !== 'object' || !this.client.fileUrl) return '';
+    return this.client.fileUrl(this.module, this.app, { screen, root: image.root, path: image.path, max: options.max });
+  }
+
+  // ── keyboard ─────────────────────────────────────────────────────────
+  /** A key ("0", "Escape", "F5", "Ctrl+O") that runs something while the screen is open. Returns the way to forget it. */
+  registerKey(spec, enabled, run) {
+    const parts = String(spec).split('+').map((p) => p.trim());
+    const key = parts.pop();
+    const entry = {
+      key: key.length === 1 ? key.toLowerCase() : key,
+      ctrl: parts.some((p) => /^ctrl$/i.test(p)), shift: parts.some((p) => /^shift$/i.test(p)), alt: parts.some((p) => /^alt$/i.test(p)),
+      enabled, run
+    };
+    this.keys.add(entry);
+    return () => { this.keys.delete(entry); };
+  }
+
+  /** A keydown: true when a binding took it. Plain keys are ignored while a text field has focus. */
+  handleKey(event) {
+    const target = event.target;
+    const typing = !!target && (/^(INPUT|TEXTAREA|SELECT)$/.test(target.tagName) || target.isContentEditable);
+    const key = event.key && event.key.length === 1 ? event.key.toLowerCase() : event.key;
+    const ctrl = !!(event.ctrlKey || event.metaKey);
+    for (const entry of this.keys) {
+      if (entry.key !== key || entry.ctrl !== ctrl || entry.alt !== !!event.altKey) continue;
+      if (!/^F\d+$/.test(entry.key) && entry.key.length === 1 && entry.shift !== !!event.shiftKey && entry.shift) continue;
+      if (typing && !entry.ctrl && entry.key !== 'Escape') continue;
+      if (!entry.enabled()) continue;
+      entry.run();
+      return true;
+    }
+    return false;
+  }
 
   // ── screens ──────────────────────────────────────────────────────────
   /** Loads a screen (once). Included and opened screens come through here too. */
@@ -289,7 +331,7 @@ export class ScreenSession {
    */
   runSteps(screen, steps, extra = {}) {
     const list = Array.isArray(steps) ? steps : [];
-    const writes = list.some((s) => s && (s.quick !== undefined && s.writes === true || s.submit !== undefined || s.command !== undefined));
+    const writes = list.some((s) => s && ((s.quick !== undefined && s.writes === true) || s.submit !== undefined || s.command !== undefined));
     if (!writes) return this.executeSteps(screen, list, extra);
     const run = this.queue.then(() => this.executeSteps(screen, list, extra));
     this.queue = run.catch(() => {});

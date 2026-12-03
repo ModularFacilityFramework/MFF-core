@@ -320,6 +320,12 @@
 
 .pageBodyViewer {
   padding: 0;
+  display: flex;            /* a page that wants the whole area (ScreenHost) can take it with flex: 1; others keep their own size */
+  flex-direction: column;
+}
+
+.pageBodyViewer > * {
+  flex-shrink: 0;
 }
 
 /* Focus mode: the bars are hidden; a 3 px brand line stays at the top and a floating pill brings them back. */

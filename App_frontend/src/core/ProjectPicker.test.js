@@ -65,6 +65,14 @@ describe('provider registry', () => {
 describe('ProjectPicker', () => {
     beforeEach(() => registerProjectsProvider(provider));
 
+    test('a personal ALL place is listed by its title only; the other rows keep their number', async () => {
+        all = [P(1), P(2, { title: 'ALL', is_personal: true })];
+        render(<ProjectPicker />);
+        const row = (await screen.findByText('ALL')).closest('button');
+        expect(within(row).queryByText('P-0002')).toBeNull();
+        expect(within(screen.getByText('Project 1').closest('button')).getByText('P-0001')).toBeInTheDocument();
+    });
+
     test('rows show number, title, owner and a read/write badge; All tab only for administrators/developers', async () => {
         render(<ProjectPicker />);
         const row = (await screen.findByText('Project 2')).closest('button');

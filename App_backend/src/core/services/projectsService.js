@@ -78,6 +78,7 @@ function toProject(p) {
     out.can_manage = yes(p.can_manage);
     out.archived = yes(p.archived);
     out.is_template = yes(p.is_template);
+    out.is_personal = yes(p.is_personal);
     const counts = toItemCounts(p.item_counts);
     if (counts) out.item_counts = counts;
     return out;

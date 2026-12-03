@@ -23,7 +23,7 @@ function ownerModule() {
         const level = levelFor(user, p);
         if (!level) return null;
         return {
-            id: p.id, number: p.number, title: p.title, folder_path: p.folder_path, members: p.members, archived: p.archived,
+            id: p.id, number: p.number, title: p.title, is_personal: p.is_personal, folder_path: p.folder_path, members: p.members, archived: p.archived,
             owner_label: 'Olive Owner', access: level, can_write: level !== 'read', can_manage: level === 'owner' || level === 'admin'
         };
     };
@@ -87,7 +87,16 @@ describe('GET /api/projects', () => {
     test('only the documented Project fields leave core', async () => {
         const { as } = setup();
         const [row] = (await as('owner').get('/api/projects')).body;
-        expect(Object.keys(row).sort()).toEqual(['access', 'archived', 'can_manage', 'can_write', 'id', 'is_template', 'number', 'owner_label', 'title']);
+        expect(Object.keys(row).sort()).toEqual(['access', 'archived', 'can_manage', 'can_write', 'id', 'is_personal', 'is_template', 'number', 'owner_label', 'title']);
+    });
+
+    test('is_personal is passed on as a boolean (false unless the provider says true)', async () => {
+        const { as, provider } = setup();
+        provider.projects.push({ id: 3, number: 'P-0003', title: 'ALL', members: { 1: 'owner' }, archived: false, is_personal: true });
+        const rows = (await as('owner').get('/api/projects')).body;
+        expect(rows.find((p) => p.id === 3).is_personal).toBe(true);
+        expect(rows.find((p) => p.id === 1).is_personal).toBe(false);
+        expect((await as('owner').get('/api/projects/3')).body.is_personal).toBe(true);
     });
 
     test('scope all is refused to anyone who is not administrator or developer, before the provider is asked', async () => {

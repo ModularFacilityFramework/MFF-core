@@ -37,7 +37,8 @@ const CLICK_AGE = 10000;
 const same = (a, b) => String(a) === String(b);
 const isId = (v) => v === null || typeof v === 'number' || typeof v === 'string';
 const usable = (p) => !!p && p.can_write === true && !p.archived && !p.is_template;
-const label = (p) => (p.is_template ? p.title : `${p.number ? `${p.number} ` : ''}${p.title}`);
+// A template and a person's own ALL place show their title only; the number stays in the data (sorting, search).
+const label = (p) => (p.is_template || p.is_personal ? p.title : `${p.number ? `${p.number} ` : ''}${p.title}`);
 const gone = (err) => !!(err && err.response && (err.response.status === 404 || err.response.status === 403));
 const loadError = (err) => ((err && err.response && err.response.status)
     ? `Could not load projects (server answered ${err.response.status}).` : 'Could not load projects.');

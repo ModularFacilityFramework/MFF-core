@@ -140,6 +140,12 @@ describe('ordering and the default', () => {
 });
 
 describe('ProjectTabs', () => {
+    test('a personal ALL place shows its title only, without its number', async () => {
+        projects = [TEMPLATE, P(2, { title: 'ALL', is_personal: true }), P(4)];
+        await open();
+        expect(tabNames()).toEqual(['Project templateread-only', 'ALL', 'P-0003 Project 3read-only', 'P-0004 Project 4']);
+    });
+
     test('a tab per project, template first, read-only marked, this module\'s count; archived projects have none', async () => {
         await open();
         expect(tabNames()).toEqual(['Project templateread-only', 'P-0002 Project 2', 'P-0003 Project 3read-only', 'P-0004 Project 43']);

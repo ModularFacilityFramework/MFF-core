@@ -197,7 +197,7 @@ export default function ProjectPicker({ mode = 'single', rememberAs, value, onCh
                         const p = chosen[id];
                         return (
                             <span key={id} style={{ display: 'inline-flex', alignItems: 'center', gap: '6px', padding: '3px 10px', borderRadius: '14px', backgroundColor: '#e7f1ff', color: '#0b4a8f', fontSize: '12px' }}>
-                                {p ? `${p.number || p.id} ${p.title}` : `Project ${id}`}
+                                {p ? (p.is_personal ? p.title : `${p.number || p.id} ${p.title}`) : `Project ${id}`}
                                 <button type="button" onClick={() => remove(id)} aria-label={`Remove ${p ? p.title : id}`} style={{ border: 'none', background: 'transparent', cursor: 'pointer', color: '#0b4a8f', fontSize: '14px', lineHeight: 1 }}>×</button>
                             </span>
                         );
@@ -244,7 +244,7 @@ export default function ProjectPicker({ mode = 'single', rememberAs, value, onCh
                             <button type="button" disabled={disabled} aria-pressed={isSel} onClick={() => pick(p)}
                                 title={disabled ? READ_ONLY_REASON : undefined}
                                 style={{ display: 'flex', width: '100%', alignItems: 'center', gap: '10px', padding: '6px 8px', textAlign: 'left', border: 'none', borderBottom: '1px solid #f1f3f5', cursor: disabled ? 'not-allowed' : 'pointer', opacity: disabled ? 0.5 : 1, backgroundColor: isSel ? '#e7f1ff' : 'transparent' }}>
-                                <span style={{ width: '70px', color: '#6c757d', fontSize: '12px' }}>{p.number || p.id}</span>
+                                <span style={{ width: '70px', color: '#6c757d', fontSize: '12px' }}>{p.is_personal ? '' : (p.number || p.id)}</span>
                                 <span style={{ flex: 1 }}>{p.title}{p.archived ? ' (archived)' : ''}</span>
                                 <span style={{ color: '#6c757d', fontSize: '12px' }}>{p.owner_label}</span>
                                 <span style={badge(p)}>{p.can_write ? 'write' : 'read'}</span>

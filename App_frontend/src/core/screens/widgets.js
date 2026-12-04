@@ -304,16 +304,19 @@ export function ComboBox({ ctx, node, binding, scope, flags }) {
   const activated = useEvent(ctx, binding, 'activated');
   const changed = useEvent(ctx, binding, 'changed');
   const current = options.find((o) => sameValue(o.value, value));
-  // A saved choice that is not in the list any more falls back to the first item, without an error. Only once the list
-  // has arrived: until the read that gives the list has answered, the list shown is the old one (or empty), and it must
-  // not replace a saved choice or one that belongs to the new list.
+  // The first item is picked only when nothing is chosen. A value the list does not have, saved or not, is never
+  // replaced by another one: the box shows empty and keeps its value (these screens port Qt programs, whose rule is
+  // never to fill a picker with a substitute). Only once the list has arrived: until the read that gives it has
+  // answered, the list shown is the old one (or empty).
   const snap = useSnapshot(ctx.session);
   const from = typeof binding.items === 'string' ? /^reads\.([A-Za-z0-9_]+)/.exec(binding.items) : null;
   const waiting = !!from && (((snap.reads[ctx.screenId] || {})[from[1]] || {}).status !== 'ready');
+  const unset = value === undefined || value === null || value === '';
+  const pick = !current && unset;
   useEffect(() => {
-    if (!waiting && options.length && !current) setValue(first);
+    if (!waiting && options.length && pick) setValue(first);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [waiting, options.length, current === undefined]);
+  }, [waiting, options.length, pick]);
   return (
     <span className={styles.fieldWrap}>
       <select className={styles.input} value={current ? String(options.indexOf(current)) : ''} disabled={!flags.enabled} title={props.toolTip || undefined}

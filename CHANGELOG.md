@@ -5,6 +5,9 @@ All notable changes to this project will be documented in this file.
 The format is based on Keep a Changelog, and this project adheres to Semantic Versioning.
 
 ## [Unreleased]
+### Changed
+- Generated screens (development only; the CrystalEye rule, confirmed by the user through `master`): a combo box never takes a substitute. It picks the first item only while it has no value; a value the list does not have, saved or not, is kept and the box shows empty. It was replaced by the first item. This holds for generated screens only: core's and the modules' own pages still fall back to a default.
+
 ### Fixed
 - Generated screens (development only): tables, lists, trees, text areas, scroll areas, splitters and tab widgets with no size policy in the form now take the room there is, as in Qt (a view held in a splitter could be drawn with no height at all).
 

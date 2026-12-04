@@ -161,10 +161,14 @@ describe('ScreenHost: bindings at work', () => {
     expect(second.client.asked.some((r) => r.name === 'plate.wells' && r.args.plate_id === 1)).toBe(false);
   });
 
-  test('a saved plate that no longer exists falls back to the first, without an error', async () => {
+  test('a saved plate that is not in the list is kept, never replaced by another one', async () => {
     setPageState('screens.crystaleye.main', { v: { plate: 99 }, w: {} });
     const { client } = mount();
-    await waitFor(() => expect(client.asked.some((r) => r.name === 'plate.wells' && r.args.plate_id === 1)).toBe(true));
+    const combo = await screen.findByTitle('Plate');
+    await waitFor(() => expect(within(combo).getByText('P1')).toBeInTheDocument());
+    await flush();
+    expect(combo).toHaveDisplayValue('');
+    expect(client.asked.some((r) => r.name === 'plate.wells' && r.args.plate_id === 1)).toBe(false);
     expect(screen.queryByRole('alert')).toBeNull();
   });
 

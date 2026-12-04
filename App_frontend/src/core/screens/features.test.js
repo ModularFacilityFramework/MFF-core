@@ -407,3 +407,22 @@ describe('as CrystalEye\'s served screens use them', () => {
     expect(screen.getByRole('checkbox', { name: 'Drop' })).toBeChecked();
   });
 });
+
+describe('a picker never takes a substitute', () => {
+  const bindings = {
+    vars: { plate: { default: null, persist: true }, other: { default: 'gone' } }, reads: { p: { quick: 'p', args: {} } },
+    widgets: {
+      plateCombo: { items: 'reads.p.items', var: 'plate' }, otherCombo: { items: 'reads.p.items', var: 'other' },
+      shown: { shows: 'plate=${$plate} other=${$other}' }
+    }
+  };
+  test('it picks the first item only while the var is null; a value that is not listed is kept and shown empty', async () => {
+    mount(col(n('plateCombo', 'QComboBox'), n('otherCombo', 'QComboBox'), n('shown', 'QLabel')), bindings, { p: ok({ items: [{ id: 'a', label: 'Alpha' }] }) });
+    await screen.findAllByRole('option', { name: 'Alpha' });
+    await flush();
+    const [plate, other] = screen.getAllByRole('combobox');
+    expect(plate).toHaveDisplayValue('Alpha');
+    expect(other).toHaveDisplayValue('');
+    expect(screen.getByText('plate=a other=gone')).toBeInTheDocument();
+  });
+});

@@ -146,6 +146,19 @@ describe('tick lists, colours and pictures', () => {
   });
 });
 
+describe('splitter', () => {
+  const pane = (name, size) => ({ name, class: 'QWidget', size, layout: { kind: 'vbox', items: [{ node: n(`${name}Label`, 'QLabel', { text: name }) }] } });
+
+  test('with no sizes in the form, the child with a stretch gets the room and the other keeps its minimum', async () => {
+    const { container } = mount({ name: 'splitter', class: 'QSplitter', split: { orientation: 'horizontal', children: [pane('side', { min: [300, 0] }), pane('main', { stretch: [1, 0] })] } }, {});
+    await screen.findByText('side');
+    const flexOf = (name) => container.querySelector(`[data-object-name="${name}"]`).parentElement.style;
+    expect(flexOf('side').flexGrow).toBe('0');
+    expect(flexOf('side').flexBasis).toBe('300px');
+    expect(flexOf('main').flexGrow).toBe('1');
+  });
+});
+
 describe('tables: editors, filter and drafts', () => {
   const rows = [{ uid: 'u1', sample_name: 'lyso', level: 1, on: false, colour: '#112233' }, { uid: 'u2', sample_name: 'insulin', level: -1, on: true, colour: '#445566' }];
   // a new copy at every asking, as a real answer is

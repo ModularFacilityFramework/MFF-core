@@ -253,6 +253,7 @@ function ScrollArea({ node }) {
 }
 
 // A splitter: the panes start at the .ui's proportions, the divider moves them, the sizes are kept per user.
+const PANE = 300;
 function Splitter({ ctx, node, binding }) {
   const split = node.split || { orientation: 'horizontal', sizes: [], children: [] };
   const children = split.children || [];
@@ -260,6 +261,15 @@ function Splitter({ ctx, node, binding }) {
   const start = children.map((_, i) => Number((split.sizes || [])[i]) || 1);
   const [sizes, setSizes] = useInputValue(ctx, node, binding, start);
   const list = Array.isArray(sizes) && sizes.length === children.length ? sizes : start;
+  // With no sizes in the form, Qt gives the room to the children that have a stretch; the others keep their own size
+  // (their minimum, else PANE px). Once the user drags a divider the measured sizes are kept.
+  const stretchOf = (child) => Number(((child.size && child.size.stretch) || [])[horizontal ? 0 : 1]) || 0;
+  const auto = !(split.sizes || []).length && list.every((s, i) => s === start[i]) && children.some((c) => stretchOf(c) > 0) && children.some((c) => !stretchOf(c));
+  const paneFlex = (child, i) => {
+    if (!auto) return `${list[i]} 1 0`;
+    if (stretchOf(child)) return `${stretchOf(child)} 1 0`;
+    return `0 1 ${Number(((child.size && child.size.min) || [])[horizontal ? 0 : 1]) || PANE}px`;
+  };
   const box = useRef(null);
   const drag = useRef(null);
   const onMove = useCallback((e) => {
@@ -276,7 +286,8 @@ function Splitter({ ctx, node, binding }) {
   useEffect(() => stop, [stop]);
   const begin = (index) => (e) => {
     e.preventDefault();
-    drag.current = { index, at: horizontal ? e.clientX : e.clientY, a: list[index], b: list[index + 1], sum: list.reduce((x, y) => x + y, 0), list };
+    const now = auto && box.current ? Array.from(box.current.children).filter((_, i) => i % 2 === 0).map((pane) => pane.getBoundingClientRect()[horizontal ? 'width' : 'height'] || 1) : list;
+    drag.current = { index, at: horizontal ? e.clientX : e.clientY, a: now[index], b: now[index + 1], sum: now.reduce((x, y) => x + y, 0), list: now };
     window.addEventListener('mousemove', onMove);
     window.addEventListener('mouseup', stop);
   };
@@ -284,7 +295,7 @@ function Splitter({ ctx, node, binding }) {
     <div ref={box} className={cls(styles.box, horizontal ? styles.hbox : styles.vbox, styles.splitter)}>
       {children.map((child, i) => (
         <React.Fragment key={child.name + i}>
-          <div className={styles.pane} style={{ flex: `${list[i]} 1 0`, minWidth: 0, minHeight: 0 }}><NodeView node={child} /></div>
+          <div className={styles.pane} style={{ flex: paneFlex(child, i), minWidth: 0, minHeight: 0 }}><NodeView node={child} /></div>
           {i < children.length - 1 ? <div className={horizontal ? styles.dividerV : styles.dividerH} role="separator" aria-orientation={horizontal ? 'vertical' : 'horizontal'} onMouseDown={begin(i)} /> : null}
         </React.Fragment>
       ))}

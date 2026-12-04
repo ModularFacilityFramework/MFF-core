@@ -6,6 +6,9 @@ The format is based on Keep a Changelog, and this project adheres to Semantic Ve
 
 ## [Unreleased]
 ### Fixed
+- Generated screens (development only): the page shown by a stacked widget or tab fills the room there is; a splitter with no sizes in the form gives the room to the side that has a stretch (as Qt does) instead of halving it.
+
+### Fixed
 - Generated screens (development only): a row of buttons laid out inside a column was squashed to almost nothing in a low window and lay over the group under it; a list or table could likewise spill over what is under it.
 
 ### Fixed

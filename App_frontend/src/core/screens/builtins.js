@@ -83,7 +83,7 @@ export function ImageView({ props, setValue, image, emit }) {
     if (fx < 0 || fx > 1 || fy < 0 || fy > 1) return;
     const click = { x: Number(fx.toFixed(5)), y: Number(fy.toFixed(5)) };
     setValue(click);
-    emit('clicked', { click });
+    emit('clicked', { click, event: click });
   };
 
   const marks = Array.isArray(props.marks) ? props.marks : [];

@@ -293,10 +293,11 @@ function CustomWidget({ Component, ctx, node, binding, scope, flags }) {
   const props = evalValue(binding.props || {}, scope);
   const [value, setValue] = useInputValue(ctx, node, binding, undefined);
   const send = useCallback((name, args = {}) => ctx.session.client.quick(ctx.session.module, ctx.session.app, { screen: ctx.screenId, name, args }), [ctx]);
-  // emit('clicked', { click }): runs the steps the binding lists under that event, with the extra names ($click)
+  // emit('clicked', { x, y }): runs the steps the binding lists under that event. The data is $event; each of its keys is
+  // also a name of its own, and a key called "event" is what $event gives instead
   const emit = useCallback((event, extra = {}) => {
     const steps = binding.on && binding.on[event];
-    return steps ? ctx.session.runSteps(ctx.screenId, steps, { names: { ...(ctx.names || {}), ...extra }, it: ctx.it }) : Promise.resolve({ ok: true });
+    return steps ? ctx.session.runSteps(ctx.screenId, steps, { names: { ...(ctx.names || {}), ...extra, event: extra.event !== undefined ? extra.event : extra }, it: ctx.it }) : Promise.resolve({ ok: true });
   }, [ctx, binding]);
   const min = (node.size && node.size.min) || [0, 0];
   return (

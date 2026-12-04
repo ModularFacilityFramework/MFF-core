@@ -230,11 +230,15 @@ export function ComboBox({ ctx, node, binding, scope, flags }) {
   const changed = useEvent(ctx, binding, 'changed');
   const current = options.find((o) => sameValue(o.value, value));
   // A saved choice that is not in the list any more falls back to the first item, without an error. Only once the list
-  // has arrived: an empty list while it loads must not forget the choice.
+  // has arrived: while the read that gives the list is being asked, the list shown is the old one (or empty), and it
+  // must not replace a choice that belongs to the new one.
+  const snap = useSnapshot(ctx.session);
+  const from = typeof binding.items === 'string' ? /^reads\.([A-Za-z0-9_]+)/.exec(binding.items) : null;
+  const loading = !!from && (((snap.reads[ctx.screenId] || {})[from[1]] || {}).status === 'loading');
   useEffect(() => {
-    if (options.length && !current) setValue(first);
+    if (!loading && options.length && !current) setValue(first);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [options.length, current === undefined]);
+  }, [loading, options.length, current === undefined]);
   return (
     <span className={styles.fieldWrap}>
       <select className={styles.input} value={current ? String(options.indexOf(current)) : ''} disabled={!flags.enabled} title={props.toolTip || undefined}
@@ -302,8 +306,8 @@ export function Table({ ctx, node, binding, scope, flags }) {
             const on = selected !== undefined && selected !== null && sameValue(selected, key);
             return (
               <tr key={`${key}-${index}`} className={on ? styles.rowOn : undefined} aria-selected={on}
-                onClick={() => { if (binding.var) session.setVar(binding.var, key); selectedEvent({ row, value: key }); }}
-                onDoubleClick={() => doubleEvent({ row, value: key })}>
+                onClick={() => { if (binding.var) session.setVar(binding.var, key); selectedEvent({ row, value: key, item: row }); }}
+                onDoubleClick={() => doubleEvent({ row, value: key, item: row })}>
                 {columns.map((c) => {
                   const cell = isObject(row) ? row[c.key] : row;
                   return <td key={c.key}>{formatValue(cell, c.format)}</td>;

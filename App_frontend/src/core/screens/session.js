@@ -15,6 +15,14 @@ const sameJson = (a, b) => { try { return JSON.stringify(a) === JSON.stringify(b
 
 const readsOf = (bindings) => (bindings && isObject(bindings.reads) ? bindings.reads : {});
 
+// The arguments of a request. A name the binding gives is always sent: one that does not resolve is null, because core
+// refuses a request whose argument names are not the binding's.
+function argsOf(args, scope) {
+  const out = evalValue(args || {}, scope);
+  Object.keys(out).forEach((k) => { if (out[k] === undefined) out[k] = null; });
+  return out;
+}
+
 // What a read or a step gives: the "result" of the program's answer {ok, message, errors, result, events}.
 export function valueOfAnswer(answer) {
   return isObject(answer) ? answer.result : undefined;
@@ -252,15 +260,17 @@ export class ScreenSession {
         const spec = reads[name];
         const key = `${screen}/${name}`;
         const scope = this.scopeFor(screen);
+        delete scope.reads[name];                 // a read never asks again because of its own answer
         if (!evalCondition(spec.when, scope)) {
           if (this.lastSignature.get(key) !== null && this.lastSignature.get(key) !== undefined) {
             this.lastSignature.set(key, null);
             this.sequence.set(key, (this.sequence.get(key) || 0) + 1);
             this.setRead(screen, name, IDLE);
+            this.scheduleSync();                  // reads that use this one's answer
           }
           return;
         }
-        const args = evalValue(spec.args || {}, scope);
+        const args = argsOf(spec.args, scope);
         const project = spec.project !== undefined ? evalValue(spec.project, scope) : undefined;
         const signature = JSON.stringify([args, project]);
         if (this.lastSignature.get(key) === signature) return;
@@ -287,11 +297,13 @@ export class ScreenSession {
       const error = (answer && answer.message) || 'The request failed';
       this.setRead(screen, name, { status: 'error', value: undefined, error });
       this.setMessage(error, 'error', key);                 // a read that failed is said, not shown as "no data"
+      this.scheduleSync();
       return;
     }
     if (this.snapshot.message && this.snapshot.message.from === key) this.setMessage(null);
     this.setRead(screen, name, { status: 'ready', value: valueOfAnswer(answer), error: null });
     if (Array.isArray(answer.events)) this.handleEvents(answer.events);
+    this.scheduleSync();                                    // a read may use another read's answer
   }
 
   /** Ask a read again now ("*" is every read of the screen). */
@@ -375,7 +387,7 @@ export class ScreenSession {
   }
 
   async stepQuick(screen, step, scope) {
-    const args = evalValue(step.args || {}, scope);
+    const args = argsOf(step.args, scope);
     const project = step.project !== undefined ? evalValue(step.project, scope) : undefined;
     const answer = await this.client.quick(this.module, this.app, { screen, name: step.quick, args, project: project || undefined });
     if (this.disposed) return { stop: true };

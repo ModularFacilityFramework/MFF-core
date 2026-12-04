@@ -30,6 +30,50 @@ beforeEach(() => {
   registerWidget('crystaleye', 'PlateMapView', PlateMapView);
 });
 
+describe('ScreenHost: a choice set while its list is still the old one', () => {
+  test('a combo keeps the value a step gave it until the new list has arrived', async () => {
+    const description = { format: 1, screen: 'main', top: 'panel', root: { name: 'root', class: 'QWidget', layout: { kind: 'vbox', items: [
+      { node: { name: 'inspCombo', class: 'QComboBox' } },
+      { node: { name: 'pickButton', class: 'QPushButton', props: { text: 'Pick' } } }
+    ] } } };
+    const bindings = { format: 1, vars: { plate: { default: 1 }, insp: { default: null } },
+      reads: { list: { quick: 'insp.list', args: { plate: '$plate' } } },
+      widgets: { inspCombo: { items: 'reads.list.items', var: 'insp' },
+        pickButton: { on: { clicked: [{ set: 'plate', value: 2 }, { quick: 'insp.latest' }, { set: 'insp', from: 'result.id' }] } } } };
+    let arrive;
+    const answers = {
+      'insp.list': (r) => (r.args.plate === 1 ? { ok: true, result: { items: [{ id: 11, label: 'old' }] } }
+        : new Promise((resolve) => { arrive = () => resolve({ ok: true, result: { items: [{ id: 22, label: 'newer' }, { id: 21, label: 'wanted' }] } }); })),
+      'insp.latest': { ok: true, result: { id: 21 } }
+    };
+    mount(answers, { main: { description, bindings } });
+    await screen.findByRole('option', { name: 'old' });
+    fireEvent.click(screen.getByRole('button', { name: 'Pick' }));
+    await flush(); await flush(); await flush();
+    await act(async () => { arrive(); });
+    await flush(); await flush();
+    expect(screen.getByRole('combobox')).toHaveDisplayValue('wanted');
+  });
+});
+
+describe('ScreenHost: what a step can name', () => {
+  test('$item is the row of a table; $event is a custom widget\'s data', async () => {
+    registerWidget('crystaleye', 'Poker', ({ emit }) => <button type="button" onClick={() => emit('selected', { well: 'B2' })}>poke</button>);
+    const description = { format: 1, screen: 'main', top: 'panel', root: { name: 'root', class: 'QWidget', layout: { kind: 'vbox', items: [
+      { node: { name: 'rows', class: 'QTableWidget' } }, { node: { name: 'poker', class: 'Poker' } },
+      { node: { name: 'item', class: 'QLabel' } }, { node: { name: 'event', class: 'QLabel' } }
+    ] } } };
+    const bindings = { format: 1, vars: { a: { default: null }, b: { default: null } }, reads: { r: { quick: 'r', args: {} } },
+      widgets: { rows: { rows: 'reads.r.rows', columns: ['name'], on: { selected: [{ set: 'a', value: '$item.name' }] } },
+        poker: { on: { selected: [{ set: 'b', value: '$event.well' }] } }, item: { shows: 'item ${$a}' }, event: { shows: 'event ${$b}' } } };
+    mount({ r: { ok: true, result: { rows: [{ id: 1, name: 'first row' }] } } }, { main: { description, bindings } });
+    fireEvent.click(await screen.findByRole('cell', { name: 'first row' }));
+    fireEvent.click(screen.getByRole('button', { name: 'poke' }));
+    expect(await screen.findByText('item first row')).toBeInTheDocument();
+    expect(await screen.findByText('event B2')).toBeInTheDocument();
+  });
+});
+
 describe('ScreenHost: texts from data', () => {
   test('a ${…} "shows" and "tooltip" are filled per repeated item; an ISO date in them is shown day month year', async () => {
     const main = SCREENS.main;

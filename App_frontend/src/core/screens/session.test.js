@@ -172,6 +172,21 @@ describe('ScreenSession', () => {
     expect(await session.loadScreen('main')).toMatchObject({ status: 'error', message: 'Nope', httpStatus: 403 });
   });
 
+  test('a read that uses another read is asked when that answer arrives', async () => {
+    const bindings = { reads: { one: { quick: 'one', args: {} }, two: { quick: 'two', args: { id: 'reads.one.id' }, when: 'reads.one.id != null' } } };
+    const { session, calls } = make({ bindings, answers: { one: { ok: true, result: { id: 5 } } } });
+    await session.loadScreen('main');
+    for (let i = 0; i < 4; i += 1) await flush();
+    expect(calls.map((c) => [c.name, c.args])).toEqual([['one', {}], ['two', { id: 5 }]]);
+  });
+
+  test('every argument the binding names is sent: one that does not resolve is null', async () => {
+    const bindings = { vars: { a: null }, reads: { r: { quick: 'r', args: { a: '$a', b: '$nothere', c: '$a.id' } } } };
+    const { session, calls } = make({ bindings });
+    await session.loadScreen('main'); await flush();
+    expect(JSON.parse(JSON.stringify(calls[0].args))).toEqual({ a: null, b: null, c: null });
+  });
+
   test('valueOfAnswer: the result of the answer, nothing else', () => {
     expect(valueOfAnswer({ ok: true, result: { a: 1 } })).toEqual({ a: 1 });
     expect(valueOfAnswer({ ok: true, plates: [1], events: [] })).toBeUndefined();

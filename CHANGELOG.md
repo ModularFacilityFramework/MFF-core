@@ -6,6 +6,8 @@ The format is based on Keep a Changelog, and this project adheres to Semantic Ve
 
 ## [Unreleased]
 ### Changed
+- **One page per module is enforced for every module** (core v0.1.313; the user's rule). A module's menu page is the same page as its Dashboard tab when they have the same label, else the same key, else when the module registers exactly one of each (not with `underModule`, nor guarded by another `pageKey`). The tab's page is then shown whatever component the menu page was registered with, under the tab's name, with one left-menu entry; this holds for a part inside its parent too.
+- **`fullscreen` no longer leaves the app shell** (v0.1.313): the tab row always stays. It now means `viewer: true` (no padding, Focus mode available).
 - **A module is one page, from its Dashboard tab and from the left menu** (core v0.1.312). A `registerDashboardTab` and a `registerMenuPage` of the same module with the same label are the same page: one left-menu entry, the same content both ways, child modules' sub-tabs included. It shows the tab's component, or the menu page's when only that one has `hostsParts`; `focus` / `viewer` set on either count for both.
 - **The left menu no longer takes the Dashboard tab row away.** Every menu page that is not `fullscreen` is drawn under the row at its own address, with the module's tab selected; one with no Dashboard tab has a tab of its own while it is open. Such a page now receives `userData`, and its Help tab is the row's. A module needs no change.
 ### Fixed

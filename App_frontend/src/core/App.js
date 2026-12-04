@@ -44,7 +44,6 @@ import { ScreenHost, screens } from './screens';
 import { HelpIcon, HelpTip } from './userHelp/HelpIcon';
 import { openHelp, refreshHelp } from './userHelp/helpStore';
 import HelpMarkdown from './userHelp/HelpMarkdown';
-import HelpPanel from './userHelp/HelpPanel';
 
 // Auto-registers every installed module's frontend entry point (see
 // moduleLoader.js) by handing each one this curated coreApi bundle — a module
@@ -138,12 +137,9 @@ function App() {
         });
     }, []);
 
-    // Modules that register a standalone page (registerMenuPage) need their own
-    // <Route>, gated the same way Dashboard.js gates its module tabs — only when
-    // the backend reports the module as active. Split by `fullscreen`: the
-    // default (false/absent) nests inside the persistent shell (Layout) like
-    // every core page; `fullscreen: true` opts out and renders bare, same as
-    // the public routes below.
+    // Modules that register a menu page (registerMenuPage) need their own <Route>,
+    // gated the same way Dashboard.js gates its module tabs — only when the backend
+    // reports the module as active. All of them are inside the shell (Layout).
     const [activeModules, setActiveModules] = useState([]);
     // Until the list has arrived, an address with no route may be a module's own page: it is not redirected away
     // (a reload of that page would otherwise always end on the dashboard).
@@ -163,7 +159,6 @@ function App() {
         const mod = activeModules.find(m => m.id === page.moduleId);
         return !!mod && isPageAllowed(mod, page.pageKey);
     });
-    const shellMenuPageRoutes = menuPageRoutes.filter(page => !page.fullscreen);
     // A module's menu page is shown by the Dashboard, under its tab row (the left menu never takes the row away). A part
     // of a parent module is shown inside the parent's page (moduleParts.js): its own address leads there.
     const pageElement = (page) => {
@@ -171,7 +166,6 @@ function App() {
         if (part) return <PartRedirect to={partLocation(part.host, part.part.key)} />;
         return <Dashboard page={page} />;
     };
-    const fullscreenMenuPageRoutes = menuPageRoutes.filter(page => page.fullscreen);
 
     return (
         <AuthProvider>
@@ -206,14 +200,10 @@ function App() {
                                         <Route path="/search" element={<SearchPage />} />
                                         <Route path="/reports" element={<ReportsPage />} />
                                         <Route path="/collaboration" element={<CollaborationPage />} />
-                                        {shellMenuPageRoutes.map(page => (
+                                        {menuPageRoutes.map(page => (
                                             <Route key={page.key} path={page.path} element={pageElement(page)} />
                                         ))}
                                     </Route>
-                                    {/* fullscreen: true pages opt out of the shell entirely */}
-                                    {fullscreenMenuPageRoutes.map(page => (
-                                        <Route key={page.key} path={page.path} element={<><page.component /><HelpPanel overlay /></>} />
-                                    ))}
                                 </Route>
 
                                 {/* Default redirect */}

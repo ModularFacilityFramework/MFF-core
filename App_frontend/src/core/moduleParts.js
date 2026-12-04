@@ -6,9 +6,9 @@
 //    ordinary module with its own tab / menu entry, so access to a part never depends on access to its parent;
 //  - the parent's hosting page is its entry registered with `hostsParts: true` (on a menu page that is one with a
 //    dashboard tab, moduleSlots.js twinTab, that is the tab); else its first dashboard tab; else its first menu page. That page gets a row of sub-tabs: the parent's own content, then one per page or tab of its parts;
-//  - a fullscreen menu page of a part is not embedded (it asked for the whole window);
-//  - two entries of a part with the same label (a tab and a page of the same thing) are one sub-tab.
-import { getDashboardTabs, getMenuPages, isPageAllowed, menuEntries, sortByLabel, twinTab } from './moduleSlots';
+//  - a part's tab and menu page that are the same page (moduleSlots.js twinTab) are one sub-tab, showing what the part
+//    shows on its own; other entries with the same label are one sub-tab too.
+import { getDashboardTabs, getMenuPages, isPageAllowed, menuEntries, sortByLabel, twinTab, twinPages, tabComponent } from './moduleSlots';
 
 export const partKey = (entry) => `${entry.moduleId}:${entry.key}`;
 
@@ -24,7 +24,7 @@ const visibleEntries = (activeModules) => {
 
 const hostOf = (moduleId, tabs, pages) => {
   const ownTabs = tabs.filter((t) => t.moduleId === moduleId);
-  const ownPages = pages.filter((p) => p.moduleId === moduleId && !p.fullscreen);
+  const ownPages = pages.filter((p) => p.moduleId === moduleId);
   const page = ownPages.find((p) => p.hostsParts);
   const tab = ownTabs.find((t) => t.hostsParts) || twinTab(page, ownTabs);
   if (tab || (!page && ownTabs.length)) {
@@ -53,14 +53,26 @@ export function partsLayout(activeModules) {
     const host = hostOf(parent.id, tabs, pages);
     if (!host) return;
     const labels = new Set();
-    const own = [
-      ...pages.filter((p) => p.moduleId === child.id && !p.fullscreen),
-      ...tabs.filter((t) => t.moduleId === child.id)
-    ].filter((e) => (labels.has(e.label) ? false : labels.add(e.label)));
+    const childTabs = tabs.filter((t) => t.moduleId === child.id);
+    const paired = new Set();
+    // a page that is one with a tab keeps its own key and address, and shows the tab's page
+    const childPages = pages.filter((p) => p.moduleId === child.id).map((p) => {
+      const twin = twinTab(p, childTabs);
+      if (!twin) return p;
+      if (paired.has(twin)) return null;
+      paired.add(twin);
+      const all = [twin, ...twinPages(twin)];
+      return {
+        ...p, label: twin.label, component: tabComponent(twin), twinKey: partKey(twin), sidebarEntry: twin.sidebarEntry,
+        focus: all.some((e) => e.focus), viewer: all.some((e) => e.viewer)
+      };
+    }).filter(Boolean);
+    const own = [...childPages, ...childTabs.filter((t) => !paired.has(t))]
+      .filter((e) => (labels.has(e.label) ? false : labels.add(e.label)));
     if (!own.length) return;
     const found = hosts.get(parent.id) || { parentId: parent.id, label: parent.label || parent.id, host, parts: [] };
     own.forEach((e) => found.parts.push({
-      key: partKey(e), moduleId: child.id, entryKey: e.key, path: e.path, label: e.label, component: e.component,
+      key: partKey(e), twinKey: e.twinKey, moduleId: child.id, entryKey: e.key, path: e.path, label: e.label, component: e.component,
       focus: !!(e.focus || e.viewer), viewer: !!e.viewer, icon: e.icon, onSelect: e.onSelect, inMenu: e.path !== undefined || !!e.sidebarEntry
     }));
     hosts.set(parent.id, found);
@@ -87,6 +99,7 @@ export function findPart(activeModules, { path, tabKey }) {
   if (!wanted || !hosted.has(wanted.moduleId)) return null;
   const found = hosts.get(hosted.get(wanted.moduleId));
   const part = found.parts.find((p) => p.key === partKey(wanted))
+    || found.parts.find((p) => p.twinKey === partKey(wanted))
     || found.parts.find((p) => p.moduleId === wanted.moduleId && p.label === wanted.label)
     || found.parts.find((p) => p.moduleId === wanted.moduleId);
   return { parentId: found.parentId, host: found.host, part };

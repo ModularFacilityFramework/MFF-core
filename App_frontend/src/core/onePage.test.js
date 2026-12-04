@@ -23,7 +23,8 @@ jest.mock('./api/client', () => ({
 jest.mock('./config/appConfig', () => ({ getConfig: async () => ({ appName: 'App', bannerTitle: 'MFF Example' }), getConfigSync: () => ({}) }));
 const mockModules = [
     { id: 'mx', label: 'MX' }, { id: 'crystaleye', label: 'CrystalEye', parent: 'mx' }, { id: 'guidamx', label: 'guida-MX', parent: 'mx' },
-    { id: 'cryoem', label: 'cryoEM' }, { id: 'cremp', label: 'CREMP', parent: 'cryoem' }, { id: 'desk', label: 'Desk' }
+    { id: 'cryoem', label: 'cryoEM' }, { id: 'cremp', label: 'CREMP', parent: 'cryoem' }, { id: 'desk', label: 'Desk' },
+    { id: 'zzfin', label: 'Money' }, { id: 'zzbook', label: 'Bookings' }, { id: 'zzeye', label: 'Eye', parent: 'zzfin' }
 ];
 jest.mock('./config/modules', () => ({ getModules: async () => mockModules, onModulesChanged: () => () => {}, onModulesReset: () => () => {} }));
 const mockUser = { user: { id: 7, first_name: 'Ann', last_name: 'Lee', email: 'a@x' }, roles: [{ role: 'facility_user' }] };
@@ -41,6 +42,17 @@ registerDashboardTab('cryoem', { key: 'cryoem', label: 'cryoEM', component: () =
 registerDashboardTab('cremp', { key: 'cremp', label: 'CREMP', component: () => <div>CREMP CONTENT</div>, sidebarEntry: true });
 // a module with a menu page and no dashboard tab
 registerMenuPage('desk', { key: 'desk', label: 'Desk', path: '/desk', component: () => { const l = useLocation(); return <div>DESK CONTENT {l.search}</div>; } });
+
+// a module that tries to show one thing from its tab and another from the menu: other names, other components
+registerDashboardTab('zzbook', { key: 'zzbooktab', label: 'Bookings', component: () => <div>BOOKINGS FROM TAB</div> });
+registerMenuPage('zzbook', { key: 'zzbookpage', label: 'Rooms', path: '/rooms', icon: 'Rm', component: () => <div>ROOMS FROM MENU</div>, fullscreen: true });
+// two menu pages, one of them named like the tab: the other is a page of its own
+registerDashboardTab('zzfin', { key: 'zzfintab', label: 'Money', component: () => <div>MONEY</div> });
+registerMenuPage('zzfin', { key: 'zzfinmain', label: 'Money', path: '/money', component: () => <div>MONEY OTHER</div> });
+registerMenuPage('zzfin', { key: 'zzfinaudit', label: 'Audit', path: '/audit', component: () => <div>AUDIT</div>, pageKey: 'audit' });
+// a part with a tab and a page of the same thing
+registerDashboardTab('zzeye', { key: 'zzeyetab', label: 'Eye', component: () => <div>EYE FROM TAB</div> });
+registerMenuPage('zzeye', { key: 'zzeyepage', label: 'Eye', path: '/zzeye', component: () => <div>EYE FROM MENU</div> });
 
 let where; let go;
 function Where() { const l = useLocation(); go = useNavigate(); where = `${l.pathname}${l.search}`; return null; }
@@ -179,4 +191,51 @@ test('Focus mode is offered on the module page whichever way it was opened', asy
     expect(screen.queryByRole('button', { name: 'Focus mode' })).toBeNull();
     await click(rowTab('MX'));
     expect(screen.getByRole('button', { name: 'Focus mode' })).toBeInTheDocument();
+});
+
+describe('a module cannot show two different things', () => {
+    test('one tab and one menu page, whatever they are called: one entry, the tab\'s page both ways', async () => {
+        await open();
+        expect(within(menu()).queryByRole('button', { name: 'Rooms' })).toBeNull();
+        await click(entry('Bookings'));
+        expect(selected()).toEqual(['Bookings']);
+        expect(screen.getByText('BOOKINGS FROM TAB')).toBeInTheDocument();
+        expect(screen.queryByText('ROOMS FROM MENU')).toBeNull();
+        expect(blue()).toEqual(['Bookings']);
+        await click(rowTab('Setup'));
+        await click(rowTab('Bookings'));
+        expect(screen.getByText('BOOKINGS FROM TAB')).toBeInTheDocument();
+    });
+
+    test('fullscreen no longer takes the tab row away: it is a viewer with Focus mode', async () => {
+        await open('/rooms');
+        expect(row()).toBeInTheDocument();
+        expect(selected()).toEqual(['Bookings']);
+        expect(screen.getByRole('button', { name: 'Focus mode' })).toBeInTheDocument();
+    });
+
+    test('a second page with another name and its own page key stays a page of its own', async () => {
+        await open();
+        expect(within(menu()).getAllByRole('button', { name: 'Money' })).toHaveLength(1);
+        await click(entry('Audit'));
+        expect(screen.getByText('AUDIT')).toBeInTheDocument();
+        expect(selected()).toEqual(['Audit']);
+        await click(rowTab('Money'));
+        expect(screen.getByText('MONEY')).toBeInTheDocument();
+    });
+
+    test('a part with a tab and a page shows the same page inside its parent as on its own', async () => {
+        await open('/dashboard?tab=zzfintab');
+        expect(subTabs('Money')).toEqual(['Money', 'Eye']);
+        await click(subTab('Money', 'Eye'));
+        expect(screen.getByText('EYE FROM TAB')).toBeInTheDocument();
+    });
+
+    test('and its old tab link and page address both lead there', async () => {
+        for (const url of ['/zzeye', '/dashboard?tab=zzeyetab']) {
+            const view = await open(url);
+            expect(screen.getByText('EYE FROM TAB')).toBeInTheDocument();
+            view.unmount();
+        }
+    });
 });

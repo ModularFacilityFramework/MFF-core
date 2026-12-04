@@ -187,8 +187,8 @@ describe('registerMenuPage underModule', () => {
         registerDashboardTab('zzboth', { key: 'zzboth', label: 'Both shortcut', component: C, sidebarEntry: true });
         registerMenuPage('zzboth', { key: 'zzboth', label: 'Both page', path: '/zzboth', component: C, underModule: 'zzmx' });
         expect(await menu(['zzboth', 'zzmx'])).toEqual(['Dashboard', 'MX', '> Both page']);
-        // without the host, both are ordinary entries again
-        expect(await menu(['zzboth'])).toEqual(['Dashboard', 'Both page', 'Both shortcut']);
+        // without the host, its tab and its page (same key) are one entry, not two
+        expect(await menu(['zzboth'])).toEqual(['Dashboard', 'Both page']);
     });
     test('a module that asks to sit under another never hosts, not even by its shortcut', async () => {
         registerDashboardTab('zzask', { key: 'zzask', label: 'Asking shortcut', component: C, sidebarEntry: true });

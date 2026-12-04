@@ -54,12 +54,14 @@ describe('who is shown where', () => {
         expect(entries.map((e) => [e.label, !!e.child])).toEqual([['MX', false], ['CrystalEye', true], ['guida-MX', true]]);
         expect(entries[1].to).toBe('/dashboard?tab=mxtab&part=crystaleye%3Aeyetab');
     });
-    test('hostsParts on a menu page of another name wins over the parent\'s dashboard tab', () => {
+    test('hostsParts on a menu page that is a page of its own wins over the parent\'s dashboard tab', () => {
         registerDashboardTab('lab', { key: 'labtab', label: 'Lab', component: () => null });
         registerMenuPage('lab', { key: 'lab', label: 'Lab bench', path: '/lab', component: () => null, hostsParts: true });
+        // a second page: neither of the two names or keys is the tab's, so they stay separate pages
+        registerMenuPage('lab', { key: 'labstore', label: 'Lab store', path: '/labstore', component: () => null, pageKey: 'store' });
         const modules = [{ id: 'lab' }, { ...GUIDA, parent: 'lab' }];
         expect(partsLayout(modules).hosts.get('lab').host).toMatchObject({ kind: 'page', path: '/lab' });
-        expect(sidebarEntries(modules).map((e) => [e.label, !!e.child, e.to])).toEqual([['Lab bench', false, '/lab'], ['guida-MX', true, '/lab?part=guidamx%3Aguida']]);
+        expect(sidebarEntries([{ ...modules[0], pages: [] }, modules[1]]).map((e) => [e.label, !!e.child, e.to])).toEqual([['Lab bench', false, '/lab'], ['guida-MX', true, '/lab?part=guidamx%3Aguida']]);
     });
 
     test('hostsParts on a menu page that is one with the tab (same name): the tab hosts', () => {

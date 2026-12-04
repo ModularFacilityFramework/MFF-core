@@ -69,17 +69,14 @@ export function isPageAllowed(mod, pageKey) {
 }
 
 // Extension point for modules with a page of their own address, reached via the
-// left-hand menu. It is drawn by the Dashboard, under the tab row (fullscreen ones excepted): see twinTab() below for
-// when it is one with a registerDashboardTab entry. Registered the same way — a module's own entry file calls this once, no
+// left-hand menu. It is always drawn by the Dashboard, under the tab row: see twinTab() below for when it is one with a
+// registerDashboardTab entry (it then shows that tab's page, whatever component it was registered with). Registered the same way — a module's own entry file calls this once, no
 // module is ever imported by name here. App.js renders one <Route path> per entry
 // whose moduleId is present in the /api/modules response.
 const menuPages = [];
 
-// `fullscreen` is optional, default false: a page opts out of the app's
-// persistent shell (header + sidebar) only if it explicitly sets this true -
-// e.g. a module that genuinely needs a full-screen view with no chrome.
-// Every other page (the default) renders nested inside the shell, which
-// never unmounts between routes - see App.js/Layout.js.
+// `fullscreen` is no longer a way out of the shell (the tab row always stays): it now means `viewer` - no padding, and
+// Focus mode (button or F key) hides the header, the menu and the tabs.
 // `pageKey` - see registerDashboardTab's comment above; same meaning here.
 // `onSelect` is optional: Sidebar.js calls it (no arguments) inside the click on this page's menu button, before
 // navigating - so window.open() in it still counts as the user's own action - on every click, also when the page is
@@ -102,7 +99,7 @@ export function registerMenuPage(moduleId, { key, label, path, component, fullsc
   if (underModule !== undefined && (typeof underModule !== 'string' || !underModule)) {
     throw new Error('registerMenuPage underModule must be a module id if provided');
   }
-  menuPages.push({ moduleId, key, label, path, component, fullscreen: !!fullscreen, pageKey, onSelect, underModule, icon, focus: !!focus, viewer: !!viewer, hostsParts: !!hostsParts });
+  menuPages.push({ moduleId, key, label, path, component, pageKey, onSelect, underModule, icon, focus: !!(focus || fullscreen), viewer: !!(viewer || fullscreen), hostsParts: !!hostsParts });
 }
 
 export function getMenuPages() {
@@ -135,11 +132,18 @@ const sameName = (a, b) => sortKey(a).trim().toLowerCase() === sortKey(b).trim()
 // The row key of an open menu page that has no Dashboard tab.
 export const pageRowKey = (page) => `page:${page.moduleId}:${page.key}`;
 
-// The dashboard tab (of `tabs`) that is the same page as this menu page: same module and same label (the rule a part's
-// sub-tabs already follow). A fullscreen page is never one (it has no tab row).
+// The dashboard tab (of `tabs`) that is the same page as this menu page, so a module cannot show one thing from its tab
+// and another from the left menu. Of the same module: the tab with the same label; else with the same key; else, when
+// the module registers exactly one tab and one menu page, that tab - unless the page asks to sit under another module
+// or is guarded by another pageKey (then it is a page of its own).
 export function twinTab(page, tabs = dashboardTabs) {
-  if (!page || page.fullscreen) return undefined;
-  return tabs.find((t) => t.moduleId === page.moduleId && sameName(t.label, page.label));
+  if (!page) return undefined;
+  const own = tabs.filter((t) => t.moduleId === page.moduleId);
+  const match = own.find((t) => sameName(t.label, page.label)) || own.find((t) => t.key === page.key);
+  if (match) return match;
+  const only = (list) => list.filter((e) => e.moduleId === page.moduleId).length === 1;
+  if (page.underModule || !only(dashboardTabs) || !only(menuPages)) return undefined;
+  return own.find((t) => (t.pageKey || '') === (page.pageKey || ''));
 }
 
 export const twinPages = (tab) => menuPages.filter((p) => twinTab(p, [tab]) === tab);
@@ -150,9 +154,9 @@ export function tabComponent(tab) {
   return hosting ? hosting.component : tab.component;
 }
 
-// The menu page shown at this address inside the shell, if any.
+// The module menu page at this address, if any.
 export function shellPageAt(pathname, pages = menuPages) {
-  return pages.find((p) => !p.fullscreen && p.path === pathname);
+  return pages.find((p) => p.path === pathname);
 }
 
 // What this user's left menu lists after "Dashboard": the modules' dashboard-tab shortcuts and menu pages they may see,
@@ -167,18 +171,26 @@ export function menuEntries(activeModules, without = new Set()) {
   };
   const tabs = dashboardTabs.filter(seen);
   const pages = menuPages.filter(seen);
-  // a tab shortcut and a menu page that are the same page are one entry: the menu page's
+  // a tab shortcut and a menu page that are the same page are one entry (the menu page's, under the tab's name), and so
+  // are two menu pages that are the same tab
   const listed = new Set(pages.map((p) => twinTab(p, tabs)).filter(Boolean));
+  const taken = new Set();
+  const once = pages.filter((p) => {
+    const twin = twinTab(p, tabs);
+    if (!twin || p.underModule) return true;
+    return taken.has(twin) ? false : !!taken.add(twin);
+  });
   // rowKey: the tab selected in the row while this entry's page is open (Sidebar.js highlights by it)
   const entries = nestMenuEntries(sortByLabel([
     ...tabs.filter((t) => t.sidebarEntry && !listed.has(t)).map((t) => ({
       key: `dashboard-tab-${t.key}`, tabKey: t.key, rowKey: t.key, label: t.label, path: '/dashboard', to: `/dashboard?tab=${encodeURIComponent(t.key)}`, moduleId: t.moduleId, icon: t.icon
     })),
-    ...pages.map((p) => {
+    ...once.map((p) => {
       const twin = twinTab(p, tabs);
       return {
-        key: p.key, label: p.label, path: p.path, to: p.path, moduleId: p.moduleId, onSelect: p.onSelect, underModule: p.underModule, icon: p.icon,
-        ...(p.fullscreen ? {} : { rowKey: twin ? twin.key : pageRowKey(p), ownKey: pageRowKey(p) })
+        key: p.key, label: twin && !p.underModule ? twin.label : p.label, path: p.path, to: p.path, moduleId: p.moduleId,
+        onSelect: p.onSelect, underModule: p.underModule, icon: p.icon || (twin && twin.icon),
+        rowKey: twin ? twin.key : pageRowKey(p), ownKey: pageRowKey(p)
       };
     })
   ]));

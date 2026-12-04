@@ -127,17 +127,38 @@ function Item({ node, style }) {
 }
 
 // ── containers ──────────────────────────────────────────────────────────
-function TabWidget({ ctx, node, binding }) {
+// A page given as its index or as the objectName of its widget; null when there is no such page.
+function pageIndex(pages, value) {
+  if (value === undefined || value === null || value === '' || typeof value === 'boolean') return null;
+  const byName = pages.findIndex((p) => p.node && p.node.name === value);
+  if (byName >= 0) return byName;
+  const n = Number(value);
+  return Number.isInteger(n) && n >= 0 && n < pages.length ? n : null;
+}
+
+// Which page shows: the binding's "page", else what the user chose (the "var"), else the .ui's own.
+function activePage(pages, binding, scope, chosen, own) {
+  const asked = binding.page !== undefined ? pageIndex(pages, evalValue(binding.page, scope)) : null;
+  if (asked !== null) return asked;
+  const kept = pageIndex(pages, chosen);
+  if (kept !== null) return kept;
+  return pageIndex(pages, own) || 0;
+}
+
+function TabWidget({ ctx, node, binding, scope }) {
   const pages = node.pages || [];
-  const [index, setIndex] = useInputValue(ctx, node, binding, Number((node.props && node.props.currentIndex) || 0));
+  const own = Number((node.props && node.props.currentIndex) || 0);
+  const [chosen, setChosen] = useInputValue(ctx, node, binding, own);
   const changed = useCallbackEvent(ctx, binding, 'changed');
-  const active = Math.min(Math.max(Number(index) || 0, 0), Math.max(pages.length - 1, 0));
+  const active = activePage(pages, binding, scope, chosen, own);
+  // a var that holds names keeps getting names; one that holds numbers, numbers
+  const keep = (i) => (typeof chosen === 'string' && !/^\d+$/.test(chosen) && pages[i].node ? pages[i].node.name : i);
   return (
     <div className={styles.tabs}>
       <div className={styles.tabBar} role="tablist">
         {pages.map((p, i) => (
           <button key={i} type="button" role="tab" aria-selected={i === active} className={cls(styles.tab, i === active && styles.tabOn)}
-            onClick={() => { setIndex(i); changed({ index: i }); }}>{plainText(p.title)}</button>
+            onClick={() => { setChosen(keep(i)); changed({ index: i }); }}>{plainText(p.title)}</button>
         ))}
       </div>
       <div className={styles.tabBody} role="tabpanel">{pages[active] ? <NodeView node={pages[active].node} /> : null}</div>
@@ -147,8 +168,9 @@ function TabWidget({ ctx, node, binding }) {
 
 function StackedWidget({ ctx, node, binding, scope }) {
   const pages = node.pages || [];
-  const shown = binding.shows !== undefined ? Number(displayValue(binding.shows, scope)) : Number((node.props && node.props.currentIndex) || 0);
-  const active = Math.min(Math.max(Number.isFinite(shown) ? shown : 0, 0), Math.max(pages.length - 1, 0));
+  const own = Number((node.props && node.props.currentIndex) || 0);
+  const chosen = binding.shows !== undefined ? displayValue(binding.shows, scope) : (binding.var ? scope.vars[binding.var] : undefined);
+  const active = activePage(pages, binding, scope, chosen, own);
   return <div className={styles.stack}>{pages[active] ? <NodeView node={pages[active].node} /> : null}</div>;
 }
 

@@ -7,13 +7,13 @@
 //   not    := "not" not | cmp
 //   cmp    := atom (("=="|"!="|"<"|">"|"<="|">=") atom | "in" list)?
 //   atom   := "$"name ("." name)* | path | number | string | true | false | null | "(" expr ")" | func
-//   path   := ("reads"|"state"|"lease"|"vars") ("." name | "[" number "]")*
+//   path   := ("reads"|"state"|"lease"|"vars"|"program") ("." name | "[" number "]")*
 //   func   := ("isEmpty"|"count"|"len"|"first"|"last") "(" expr ("," expr)* ")"
 //   list   := "[" (expr ("," expr)*)? "]"
 //
 // A path that does not resolve is undefined: false as a condition, empty on a page, and equal to null.
 
-const ROOTS = ['reads', 'state', 'lease', 'vars'];
+const ROOTS = ['reads', 'state', 'lease', 'vars', 'program'];
 const FUNCS = ['isEmpty', 'count', 'len', 'first', 'last'];
 
 export class ExpressionError extends Error {}
@@ -224,7 +224,8 @@ export function evalCondition(text, scope, whenMissing = true) {
   return truthy(evalExpr(text, scope));
 }
 
-const LOOKS_LIKE_EXPRESSION = /^\s*(\$[A-Za-z_]|(reads|state|lease|vars)\b)/;
+// "program" only with a dot, so that a text beginning with the word stays a text
+const LOOKS_LIKE_EXPRESSION = /^\s*(\$[A-Za-z_]|(reads|state|lease|vars)\b|program\.[A-Za-z_])/;
 
 /**
  * A value in a binding: an argument, a prop, a "shows". A string that starts with $ or with reads/state/lease/vars is

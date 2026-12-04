@@ -217,6 +217,7 @@ export class ScreenSession {
       reads: this.readValues(screen),
       state: this.snapshot.state,
       lease: this.snapshot.lease,
+      program: (this.screens.get(screen) || {}).program || {},        // program.name, program.version
       widgets: this.snapshot.widgets[screen] || {},
       names: extra.names || {},
       it: extra.it

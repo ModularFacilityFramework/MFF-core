@@ -5,6 +5,9 @@ All notable changes to this project will be documented in this file.
 The format is based on Keep a Changelog, and this project adheres to Semantic Versioning.
 
 ## [Unreleased]
+### Added
+- Generated screens (development only), first of the parts CrystalEye needs: `page` (the page a stacked or tab widget shows, by index or objectName; a `var` keeps the user's tab), `none` (a combo box's empty first entry, value null), `program.name` / `program.version` in expressions, and `format: "html"` (rich text rebuilt from a short list of harmless tags; no links, pictures, styles or scripts). Also: a combo box no longer replaces a saved choice before its list has arrived.
+
 ### Removed
 - **`coreApi.screens.registerAction`** (core v0.1.288; master's decision): a screen module is UI only and adds no client actions; every action comes from the served bindings. A module that called it must drop the call.
 

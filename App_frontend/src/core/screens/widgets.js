@@ -8,6 +8,7 @@ import { useSortedRows } from '../tables/useSortedRows';
 import SortHeader from '../tables/SortHeader';
 import { DateInput, DateTimeInput } from '../components/DateInput';
 import { formatDate, formatDateTime } from '../dates';
+import richText from './richText';
 import styles from './screens.module.css';
 
 const isObject = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
@@ -61,15 +62,17 @@ function textOf(node, binding, scope) {
 
 /** Options of a list: from the binding's items (a read), else the ones declared in the .ui. { label, value, item } */
 export function optionsOf(node, binding, scope) {
+  // "none": an empty first entry with this label; its value is null
+  const none = binding.none !== undefined ? [{ label: String(binding.none), value: null, item: null, index: -1 }] : [];
   let items = binding.items !== undefined ? evalValue(binding.items, scope) : (node.props && node.props.items);
-  if (!Array.isArray(items)) return [];
+  if (!Array.isArray(items)) return none;
   if (binding.where) items = items.filter((it) => evalCondition(binding.where, { ...scope, it }, true));
-  return items.map((item, index) => {
+  return none.concat(items.map((item, index) => {
     if (!isObject(item)) return { label: plainValue(item), value: item, item, index };
     const label = item[binding.label || 'label'] ?? item.text ?? item.name ?? item.id;
     const value = item[binding.value || 'value'] ?? item.id ?? label;
     return { label: label === undefined || label === null ? '' : plainValue(label), value, item, index };
-  });
+  }));
 }
 
 const sameValue = (a, b) => a === b || (a !== undefined && a !== null && b !== undefined && b !== null && String(a) === String(b));
@@ -132,7 +135,7 @@ export function CheckBox({ ctx, node, binding, scope, flags }) {
 export function Label({ ctx, node, binding, scope, flags }) {
   const props = node.props || {};
   if (props.frameShape === 'HLine' || props.frameShape === 'VLine') return <div className={props.frameShape === 'HLine' ? styles.hline : styles.vline} role="separator" />;
-  const text = textOf(node, binding, scope);
+  const text = binding.format === 'html' && binding.shows !== undefined ? richText(displayValue(binding.shows, scope)) : textOf(node, binding, scope);
   const align = typeof props.alignment === 'string' && /right/i.test(props.alignment) ? 'right' : (/hcenter|center/i.test(String(props.alignment || '')) ? 'center' : 'left');
   return <span className={cls(styles.label, props.wordWrap && styles.wrap, roleClass(flags.role))} style={{ textAlign: align }} title={props.toolTip || undefined}>{text}</span>;
 }
@@ -159,6 +162,9 @@ export function TextArea({ ctx, node, binding, scope, flags }) {
   const props = node.props || {};
   const readOnly = !!props.readOnly || node.class === 'QTextBrowser' || binding.shows !== undefined;
   const [value, setValue] = useInputValue(ctx, node, binding, props.text || '');
+  if (binding.format === 'html' && binding.shows !== undefined) {
+    return <div className={cls(styles.input, styles.textarea, styles.rich)} title={props.toolTip || undefined}>{richText(displayValue(binding.shows, scope))}</div>;
+  }
   const shown = binding.shows !== undefined ? formatValue(displayValue(binding.shows, scope), binding.format) : (value ?? '');
   return (
     <textarea className={cls(styles.input, styles.textarea)} value={shown} readOnly={readOnly} disabled={!flags.enabled}
@@ -230,15 +236,15 @@ export function ComboBox({ ctx, node, binding, scope, flags }) {
   const changed = useEvent(ctx, binding, 'changed');
   const current = options.find((o) => sameValue(o.value, value));
   // A saved choice that is not in the list any more falls back to the first item, without an error. Only once the list
-  // has arrived: while the read that gives the list is being asked, the list shown is the old one (or empty), and it
-  // must not replace a choice that belongs to the new one.
+  // has arrived: until the read that gives the list has answered, the list shown is the old one (or empty), and it must
+  // not replace a saved choice or one that belongs to the new list.
   const snap = useSnapshot(ctx.session);
   const from = typeof binding.items === 'string' ? /^reads\.([A-Za-z0-9_]+)/.exec(binding.items) : null;
-  const loading = !!from && (((snap.reads[ctx.screenId] || {})[from[1]] || {}).status === 'loading');
+  const waiting = !!from && (((snap.reads[ctx.screenId] || {})[from[1]] || {}).status !== 'ready');
   useEffect(() => {
-    if (!loading && options.length && !current) setValue(first);
+    if (!waiting && options.length && !current) setValue(first);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [loading, options.length, current === undefined]);
+  }, [waiting, options.length, current === undefined]);
   return (
     <span className={styles.fieldWrap}>
       <select className={styles.input} value={current ? String(options.indexOf(current)) : ''} disabled={!flags.enabled} title={props.toolTip || undefined}
@@ -310,7 +316,7 @@ export function Table({ ctx, node, binding, scope, flags }) {
                 onDoubleClick={() => doubleEvent({ row, value: key, item: row })}>
                 {columns.map((c) => {
                   const cell = isObject(row) ? row[c.key] : row;
-                  return <td key={c.key}>{formatValue(cell, c.format)}</td>;
+                  return <td key={c.key}>{c.format === 'html' ? richText(cell) : formatValue(cell, c.format)}</td>;
                 })}
               </tr>
             );

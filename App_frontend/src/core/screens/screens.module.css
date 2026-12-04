@@ -48,6 +48,10 @@
 .input:disabled { background: var(--surface-alt); color: var(--ink-muted); }
 .input:focus { outline: 2px solid var(--brand-light); outline-offset: -1px; }
 .textarea { height: auto; min-height: 60px; padding: 4px 6px; resize: vertical; }
+.rich { overflow: auto; line-height: 1.35; }
+.rich p, .rich ul, .rich ol { margin: 0 0 4px; }
+.rich table { border-collapse: collapse; }
+.rich td, .rich th { padding: 0 6px; text-align: left; }
 .number { text-align: right; }
 .spin { display: flex; align-items: center; gap: 4px; }
 .affix { color: var(--ink-muted); white-space: nowrap; }

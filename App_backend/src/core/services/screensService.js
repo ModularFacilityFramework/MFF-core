@@ -128,7 +128,7 @@ function createScreensService({ nucleo, canAccess, canAccessPage, logger = conso
         const cfg = I.config();
         const behalf = await I.submitterName(user.id);
         const answer = await I.call(cfg, behalf, 'GET', `${I.appPath(app)}/screens/${encodeURIComponent(screen)}`, undefined,
-            { timeout: I.quickTimeoutMs, maxBytes: 16 * 1024 * 1024, screen: key });
+            { timeout: I.quickTimeoutMs, maxBytes: 16 * 1024 * 1024, screen: key, headers: I.roleHeaders(user.roles) });
         if (!answer || typeof answer !== 'object' || !answer.description || !answer.bindings) {
             throw new ScreenError(502, 'bad_screen', 'Nucleo gave a screen that cannot be read');
         }
@@ -167,7 +167,7 @@ function createScreensService({ nucleo, canAccess, canAccessPage, logger = conso
         let result;
         try {
             result = await I.call(cfg, behalf, 'POST', `${I.appPath(app)}/quick/${encodeURIComponent(name)}${query}`, args,
-                { timeout: I.quickTimeoutMs, maxBytes: 32 * 1024 * 1024, screen: screenTag(app, screen) });
+                { timeout: I.quickTimeoutMs, maxBytes: 32 * 1024 * 1024, screen: screenTag(app, screen), headers: I.roleHeaders(user.roles) });
         } catch (err) {
             if (err && err.reason) return { ok: false, reason: err.reason, message: clean(err.message) };
             throw err;
@@ -189,7 +189,7 @@ function createScreensService({ nucleo, canAccess, canAccessPage, logger = conso
         const cfg = I.config();
         const behalf = await I.submitterName(user.id);
         const url = `${I.appPath(app)}/files/${encodeURIComponent(root)}/${parts.map(encodeURIComponent).join('/')}${max ? `?max=${max}` : ''}`;
-        const got = await I.call(cfg, behalf, 'GET', url, undefined, { binary: true, maxBytes: MAX_FILE_BYTES, timeout: I.quickTimeoutMs, screen: screenTag(app, screen) });
+        const got = await I.call(cfg, behalf, 'GET', url, undefined, { binary: true, maxBytes: MAX_FILE_BYTES, timeout: I.quickTimeoutMs, screen: screenTag(app, screen), headers: I.roleHeaders(user.roles) });
         if (!FILE_TYPES.includes(got.type) || !got.bytes.length) throw new ScreenError(502, 'bad_file', 'Nucleo did not answer with a picture or a PDF');
         return got;
     }

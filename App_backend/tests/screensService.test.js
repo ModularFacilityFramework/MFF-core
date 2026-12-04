@@ -18,8 +18,9 @@ function setup({ pageAllowed = true, moduleAllowed = true, bindings = BINDINGS, 
             submitterName: async (id) => `user${id}`,
             appPath: (app) => `/apps/${app}`,
             quickTimeoutMs: 1000,
+            roleHeaders: (roles) => ({ 'X-Nucleo-Roles': (roles || []).join(',') }),
             call: async (cfg, behalf, method, path, body, options = {}) => {
-                calls.push({ behalf, method, path, body, screen: options.screen || null });
+                calls.push({ behalf, method, path, body, screen: options.screen || null, headers: options.headers || null });
                 if (path.includes('/screens/')) return { description: DESCRIPTION, bindings, hash: 'h1' };
                 if (path.includes('/quick/plates.list')) return { plates: [{ id: 1, barcode: 'P1' }] };
                 if (path.includes('/quick/score.add')) return { ok: false, message: 'already scored', errors: { score3: 'already' } };
@@ -103,6 +104,12 @@ describe('screens service', () => {
         const answer = await service.quick(user, 'crystaleye', 'crystaleye', 'main', 'plates.list', {});
         expect(answer).toEqual({ ok: true, result: { plates: [{ id: 1, barcode: 'P1' }] } });
         expect(calls.at(-1)).toMatchObject({ method: 'POST', path: '/apps/crystaleye/quick/plates.list', behalf: 'user7', screen: 'crystaleye/main' });
+    });
+
+    test('the asker\'s roles go with the request, taken from the session', async () => {
+        const { service, calls } = setup();
+        await service.quick({ id: 7, roles: ['developer', 'facility_manager'] }, 'crystaleye', 'crystaleye', 'main', 'plates.list', {});
+        expect(calls.at(-1).headers).toEqual({ 'X-Nucleo-Roles': 'developer,facility_manager' });
     });
 
     test('passes a program answer with ok:false on as it is (a refusal is not an error)', async () => {

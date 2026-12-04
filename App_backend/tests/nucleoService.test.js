@@ -141,6 +141,23 @@ describe('the manifest and the configuration', () => {
     });
 });
 
+describe('X-Nucleo-Roles', () => {
+    const untouched = () => { throw new Error('must not be reached'); };
+    const headers = (env, roles) => createNucleoService({ run: untouched, env, fetchImpl: untouched, logger: quiet() }).internals.roleHeaders(roles);
+    test('is not sent unless NUCLEO_SEND_ROLES is true', () => {
+        expect(headers({}, ['developer'])).toEqual({});
+        expect(headers({ NUCLEO_SEND_ROLES: 'false' }, ['developer'])).toEqual({});
+    });
+    test('sends valid role names once, at most 32, and an empty header for no roles', () => {
+        const env = { NUCLEO_SEND_ROLES: 'true' };
+        expect(headers(env, ['developer', 'facility_manager', 'developer', 'Bad Role', 'x-y'])).toEqual({ 'X-Nucleo-Roles': 'developer,facility_manager' });
+        expect(headers(env, [])).toEqual({ 'X-Nucleo-Roles': '' });
+        expect(headers(env, undefined)).toEqual({ 'X-Nucleo-Roles': '' });
+        const many = Array.from({ length: 40 }, (_, i) => `r${i}`);
+        expect(headers(env, many)['X-Nucleo-Roles'].split(',')).toHaveLength(32);
+    });
+});
+
 describe('calls refused before anything is sent (no database, no Nucleo)', () => {
     const untouched = () => { throw new Error('must not be reached'); };
     const make = (env) => {
@@ -244,6 +261,10 @@ d('jobs (real SQL, stand-in Nucleo)', () => {
             status ENUM('active','inactive') NOT NULL DEFAULT 'active', account_type ENUM('standard','no_login') NOT NULL DEFAULT 'standard') DEFAULT CHARSET=utf8mb4`);
         await run("INSERT INTO setup_users (id, username) VALUES (42, 'alice'), (43, 'bob'), (44, 'Zoë\\r\\nX-Evil: 1'), (45, 'carol'), (46, ' alice2'), (47, 'bob '), (48, 'al ice')");
         await run("INSERT INTO setup_users VALUES (49, 'dave', 'inactive', 'standard'), (50, 'erin', 'active', 'no_login')");
+        await run('CREATE TABLE setup_roles (id INT PRIMARY KEY, role VARCHAR(64) NOT NULL)');
+        await run('CREATE TABLE setup_user_roles (user_id BIGINT NOT NULL, role_id INT NOT NULL)');
+        await run("INSERT INTO setup_roles VALUES (1, 'developer'), (2, 'facility_manager')");
+        await run('INSERT INTO setup_user_roles VALUES (42, 1), (42, 2)');
     });
     afterAll(async () => {
         if (pool) await pool.end();
@@ -734,6 +755,14 @@ d('jobs (real SQL, stand-in Nucleo)', () => {
             expect(nucleo.requests[0]).toMatchObject({ method: 'POST', path: '/api/v1/apps/crystaleye/quick/formats.list', query: '', body: { plate: 5 }, headers: { authorization: `Bearer ${TOKEN}`, 'x-nucleo-on-behalf-of': 'alice', 'x-nucleo-client': 'web' } });
             expect((await api.quick(formats())).result).toMatchObject({ count: 2, args: {} });
             expect(await rows()).toHaveLength(0);
+        });
+
+        test('roles: the asker\'s stored roles go with the request only when NUCLEO_SEND_ROLES is true', async () => {
+            nucleo.quick.set('crystaleye/formats.list', () => [200, {}]);
+            await quickApi().quick(formats());
+            await quickApi({ env: { ...envFor(nucleo.url), NUCLEO_SEND_ROLES: 'true' } }).quick(formats({ requestedBy: { id: ALICE, roles: ['made_up'] } }));
+            await quickApi({ env: { ...envFor(nucleo.url), NUCLEO_SEND_ROLES: 'true' } }).quick(formats({ requestedBy: BOB }));
+            expect(nucleo.requests.map((r) => r.headers['x-nucleo-roles'])).toEqual([undefined, 'developer,facility_manager', '']);
         });
 
         test('project: sent as ?project= in the user\'s name; only a plain project name; nothing else changes', async () => {

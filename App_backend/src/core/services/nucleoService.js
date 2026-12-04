@@ -147,6 +147,18 @@ function readConfig(env) {
     return { url, token };
 }
 
+// X-Nucleo-Roles: the MFF roles of the person asking, for the program's own rules (a "staff" check, say). Sent only when
+// NUCLEO_SEND_ROLES=true in App_backend/.env (Nucleo 0.21+ with "roles": true on core's entry in its clients file; any
+// other Nucleo would refuse the header). Taken from the person's session by core, never from the browser. At most 32
+// roles, each [a-z0-9_]{1,32}; a role name that does not fit is left out. An empty list is sent as an empty header
+// ("known: no roles").
+const ROLE_NAME = /^[a-z0-9_]{1,32}$/;
+function rolesHeaders(env, roles) {
+    if (String(env.NUCLEO_SEND_ROLES || '').trim().toLowerCase() !== 'true') return {};
+    const list = (Array.isArray(roles) ? roles : []).map((r) => String(r)).filter((r) => ROLE_NAME.test(r));
+    return { 'X-Nucleo-Roles': [...new Set(list)].slice(0, 32).join(',') };
+}
+
 // Nucleo's submit key: the module's own, behind its id. Only letters, digits and "_ . - ~" are sent: Nucleo 0.9.0
 // leaves "%3A", "%2F", "%2B" and the like undecoded in "?key=", so a job whose key held ":" (as in "mx:folder:12")
 // could never be found again. Any other character is written "~xx" (its UTF-8 bytes in hex); a key that grows too
@@ -319,6 +331,14 @@ function createNucleoService({
             throw new NucleoError('refused', 'This MFF username cannot be a Unix account name, so Nucleo cannot run anything under it');
         }
         return user.username;
+    }
+
+    // X-Nucleo-Roles of the person asked for: their roles as stored (never what a caller says). Not read at all unless
+    // NUCLEO_SEND_ROLES is true.
+    async function rolesHeadersOf(userId) {
+        if (!('X-Nucleo-Roles' in rolesHeaders(env, []))) return {};
+        const rows = await run('SELECT r.role FROM setup_user_roles ur JOIN setup_roles r ON r.id = ur.role_id WHERE ur.user_id = ? ORDER BY r.id', [userId]);
+        return rolesHeaders(env, rows.map((row) => row.role));
     }
 
     // The person named in X-Nucleo-Actor: the MFF username as stored. Nucleo records it and gives it no rights, so,
@@ -691,10 +711,11 @@ function createNucleoService({
         if (userId === null) throw invalid('requestedBy is required: Nucleo is always asked in a user\'s name');
         const cfg = config();
         const behalf = await submitterName(userId);
+        const headers = await rolesHeadersOf(userId);
         let result;
         try {
             result = await call(cfg, behalf, 'POST', `${appPath(app)}/quick/${encodeURIComponent(request)}${project ? `?project=${encodeURIComponent(project)}` : ''}`, body,
-                { timeout: quickTimeoutMs, maxBytes: MAX_QUICK_ANSWER_BYTES });
+                { timeout: quickTimeoutMs, maxBytes: MAX_QUICK_ANSWER_BYTES, headers });
         } catch (err) {
             if (err instanceof NucleoError && err.status === 403) {
                 err.message = `Nucleo refused ${app}/${request}: check that the "quick" list of core's entry in Nucleo's clients file names it (${err.message})`.slice(0, MAX_ERROR);
@@ -810,7 +831,7 @@ function createNucleoService({
         },
         unregisterModule: (moduleId) => { declared.delete(moduleId); declaredQuick.delete(moduleId); declaredTraining.delete(moduleId); },
         // For core's own services only (screensService.js); never part of a module's coreApi.nucleo.
-        internals: { call, config, submitterName, appPath, quickTimeoutMs, maxAnswerBytes },
+        internals: { call, config, submitterName, appPath, quickTimeoutMs, maxAnswerBytes, roleHeaders: (roles) => rolesHeaders(env, roles) },
         // coreApi.nucleo of one module: every call is bound to its id.
         forModule: (moduleId) => Object.freeze({
             configured: () => !readConfig(env).problem,

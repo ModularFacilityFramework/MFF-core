@@ -5,6 +5,9 @@ All notable changes to this project will be documented in this file.
 The format is based on Keep a Changelog, and this project adheres to Semantic Versioning.
 
 ## [Unreleased]
+### Added
+- `coreApi.findServiceUser(req, who, { moduleAccess: false })`: names an account that may sign in even if it holds no grant to the module, for a module that answers about such people to another program (asked for by `mff-science`). Without the option nothing changes. What that person may see is then the module's own rule.
+
 ### Changed
 - Generated screens (development only; the CrystalEye rule, confirmed by the user through `master`): a combo box never takes a substitute. It picks the first item only while it has no value; a value the list does not have, saved or not, is kept and the box shows empty. It was replaced by the first item. This holds for generated screens only: core's and the modules' own pages still fall back to a default.
 

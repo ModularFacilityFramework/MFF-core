@@ -232,10 +232,11 @@ function loadModules(app, coreApi, { dir } = {}) {
         },
         // Service tokens: the manifest's "serviceRoutes" is all a module needs to receive another program's calls
         // (req.service = { name, tokenId }, no req.user). findServiceUser names an account such a call mentions, only if
-        // it may sign in and use this module. Bound to this module's id and to a request core itself accepted.
+        // it may sign in and use this module ({ moduleAccess: false } drops the second). Bound to this module's id and to
+        // a request core itself accepted.
         ...(_serviceTokens ? {
           serviceTokens: true,
-          findServiceUser: (req, who) => _serviceTokens.findUser(manifest.id, req, who)
+          findServiceUser: (req, who, options) => _serviceTokens.findUser(manifest.id, req, who, options)
         } : {})
       });
 

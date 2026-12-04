@@ -225,8 +225,11 @@ function createServiceTokenService({ run, loadActiveUser, canAccess, apiBasePath
     }
 
     // coreApi.findServiceUser: the account a service call names, only if it may sign in and may use this module.
+    // { moduleAccess: false } drops the second condition, for a module that answers about people who hold no grant to it
+    // (what they may see is then the module's own rule). Nothing else drops it, and an account that may not sign in is
+    // never returned.
     // The name is the calling service's claim: core cannot tell that this person asked for anything.
-    async function findUser(moduleId, req, who) {
+    async function findUser(moduleId, req, who, options = {}) {
         if (accepted.get(req) !== moduleId) throw new Error('findServiceUser works only inside one of this module\'s service requests');
         let id = null;
         if (who && typeof who.username === 'string' && who.username.length > 0 && who.id === undefined) {
@@ -241,7 +244,8 @@ function createServiceTokenService({ run, loadActiveUser, canAccess, apiBasePath
         }
         if (id === null) return null;
         const user = await loadActiveUser(id);
-        if (!user || !(await canAccess(user, moduleId))) return null;
+        if (!user) return null;
+        if (!(options && options.moduleAccess === false) && !(await canAccess(user, moduleId))) return null;
         return user;
     }
 

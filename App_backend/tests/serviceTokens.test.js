@@ -289,6 +289,18 @@ describe('findServiceUser', () => {
         expect((await who(app, token, 'username=')).message).toMatch(/needs/);
     });
 
+    test('moduleAccess: false names an account with no grant, but never one that cannot sign in', async () => {
+        const { app, db, service, seen } = build();
+        const token = await issue(db);
+        await request(app).get('/api/ai/internal/keep').set('Authorization', `Bearer ${token}`);
+        const { kept } = seen;
+        await expect(service.findUser('ai', kept, { username: 'bob' })).resolves.toBeNull();
+        await expect(service.findUser('ai', kept, { username: 'bob' }, { moduleAccess: false })).resolves.toMatchObject({ username: 'bob' });
+        await expect(service.findUser('ai', kept, { username: 'gone' }, { moduleAccess: false })).resolves.toBeNull();
+        await expect(service.findUser('ai', kept, { username: 'bob' }, { moduleAccess: undefined })).resolves.toBeNull();
+        await expect(service.findUser('cryoem', kept, { id: 1 }, { moduleAccess: false })).rejects.toThrow(/service requests/);
+    });
+
     test('only inside a request core itself accepted for this module', async () => {
         const { app, db, service, seen } = build();
         await expect(service.findUser('ai', { service: { name: 'nucleo', tokenId: 1 } }, { id: 1 })).rejects.toThrow(/service requests/);

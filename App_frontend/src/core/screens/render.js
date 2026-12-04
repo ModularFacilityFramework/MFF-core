@@ -5,7 +5,7 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { evalCondition, evalValue } from './expressions';
 import { ScreenContext, plainText, readBinding, useInputValue, useKeyBinding, useSnapshot } from './hooks';
 import { getWidget } from './registry';
-import { LEAF_CLASSES, Unknown, FieldError, formatValue } from './widgets';
+import { LEAF_CLASSES, Unknown, FieldError, displayValue, formatValue } from './widgets';
 import styles from './screens.module.css';
 
 const isObject = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
@@ -147,7 +147,7 @@ function TabWidget({ ctx, node, binding }) {
 
 function StackedWidget({ ctx, node, binding, scope }) {
   const pages = node.pages || [];
-  const shown = binding.shows !== undefined ? Number(evalValue(binding.shows, scope)) : Number((node.props && node.props.currentIndex) || 0);
+  const shown = binding.shows !== undefined ? Number(displayValue(binding.shows, scope)) : Number((node.props && node.props.currentIndex) || 0);
   const active = Math.min(Math.max(Number.isFinite(shown) ? shown : 0, 0), Math.max(pages.length - 1, 0));
   return <div className={styles.stack}>{pages[active] ? <NodeView node={pages[active].node} /> : null}</div>;
 }
@@ -170,7 +170,7 @@ function ToolBox({ ctx, node, binding }) {
 
 function GroupBox({ ctx, node, binding, scope }) {
   const props = node.props || {};
-  const title = binding.shows !== undefined ? formatValue(evalValue(binding.shows, scope), binding.format) : plainText(props.title);
+  const title = binding.shows !== undefined ? formatValue(displayValue(binding.shows, scope), binding.format) : plainText(props.title);
   const checkable = !!props.checkable;
   const [on, setOn] = useInputValue(ctx, node, binding, props.checked !== false);
   const open = !checkable || on;
@@ -244,15 +244,18 @@ const CONTAINERS = { QTabWidget: TabWidget, QStackedWidget: StackedWidget, QTool
 const GENERIC = new Set(['QWidget', 'QFrame', 'QMainWindow', 'QDialog', 'QStackedLayout', 'QDockWidget', 'QAbstractScrollArea']);
 
 // ── a node ──────────────────────────────────────────────────────────────
-export function NodeView({ node, style, names, it }) {
+export function NodeView({ node: drawn, style, names, it }) {
   const parent = React.useContext(ScreenContext);
   const ctx = names || it ? { ...parent, names: { ...(parent.names || {}), ...(names || {}) }, it: it !== undefined ? it : parent.it } : parent;
   const { session, bindings } = ctx;
   useSnapshot(session);
-  const binding = (bindings.widgets && bindings.widgets[node.name]) || {};
+  const binding = (bindings.widgets && bindings.widgets[drawn.name]) || {};
   const scope = session.scopeFor(ctx.screenId, { names: ctx.names, it: ctx.it });
   const flags = readBinding(binding, scope);
-  const props = node.props || {};
+  const props = drawn.props || {};
+  // a tool tip from data ("tooltip" in the binding) takes the place of the .ui's own, in the widget and around it
+  const tip = binding.tooltip !== undefined ? formatValue(displayValue(binding.tooltip, scope)) : (props.toolTip || '');
+  const node = binding.tooltip !== undefined ? { ...drawn, props: { ...props, toolTip: tip } } : drawn;
   const inScope = names || it ? <ScreenContext.Provider value={ctx}>{renderBody()}</ScreenContext.Provider> : renderBody();
 
   function renderBody() {
@@ -279,7 +282,7 @@ export function NodeView({ node, style, names, it }) {
   if (props.visible === false && !ctx.drawingTemplate) return null;
   if (!flags.visible) return null;
   return (
-    <div className={cls(styles.node, !flags.enabled && styles.disabled)} data-object-name={node.name} data-class={node.class} style={style}>
+    <div className={cls(styles.node, !flags.enabled && styles.disabled)} data-object-name={node.name} data-class={node.class} style={style} title={binding.tooltip !== undefined ? (tip || undefined) : undefined}>
       {inScope}
       <FieldError ctx={ctx} node={node} />
     </div>
@@ -422,7 +425,7 @@ function StatusBar({ description }) {
   const snap = useSnapshot(ctx.session);
   const scope = ctx.session.scopeFor(ctx.screenId, {});
   const binding = (ctx.bindings.widgets && ctx.bindings.widgets[(description.statusbar && description.statusbar.name) || 'statusbar']) || {};
-  const text = binding.shows !== undefined ? formatValue(evalValue(binding.shows, scope), binding.format) : '';
+  const text = binding.shows !== undefined ? formatValue(displayValue(binding.shows, scope), binding.format) : '';
   const message = snap.message;
   // a screen that is not a window has no status bar of its own: the line appears only when there is something to say
   if (description.top !== 'window' && !message) return null;

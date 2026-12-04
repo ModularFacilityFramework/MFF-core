@@ -5,6 +5,12 @@ All notable changes to this project will be documented in this file.
 The format is based on Keep a Changelog, and this project adheres to Semantic Versioning.
 
 ## [Unreleased]
+### Added
+- Generated screens (core v0.1.286; Nucleo 0.23.0 format; development only): a widget's `tooltip` from data (an expression or a `${...}` text), also on repeated buttons. `${...}` in `shows` already worked and now has a test.
+
+### Fixed
+- Generated screens (v0.1.286): a date a program gives without a `format` (table cell, list item, label, tool tip) was shown as stored (year first); it is now shown day month year.
+
 ### Changed
 - **Generated screens take only the answer envelope** (core v0.1.285; agreed with `nucleo`; development only). Every screen request must answer `{ok, message, errors, result, events}`: `reads.<name>.<path>` and `{"set", "from": "result..."}` look inside `result`; an answer without a boolean `ok` is shown as a program error (`reason: bad_answer`) instead of being taken as the result.
 

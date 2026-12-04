@@ -247,10 +247,10 @@ export function evalValue(value, scope) {
 }
 
 /** "P${$plate}" -> text. A part that does not resolve is empty. */
-export function interpolate(text, scope) {
+export function interpolate(text, scope, show = String) {
   return String(text).replace(/\$\{([^}]*)\}/g, (_, inner) => {
     const v = evalExpr(inner, scope);
-    return nullish(v) ? '' : String(v);
+    return nullish(v) ? '' : show(v);
   });
 }
 

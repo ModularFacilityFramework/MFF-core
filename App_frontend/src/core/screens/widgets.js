@@ -2,7 +2,7 @@
 // density, theme variables), never with Qt's styling. render.js decides where they go (layouts, containers, includes).
 // Component props: { ctx, node, binding, scope, flags: { enabled, role }, children }.
 import React, { useEffect, useMemo, useState } from 'react';
-import { evalCondition, evalValue } from './expressions';
+import { evalCondition, evalValue, interpolate } from './expressions';
 import { plainText, readBinding, useEvent, useInputValue, useKeyBinding, useSnapshot } from './hooks';
 import { useSortedRows } from '../tables/useSortedRows';
 import SortHeader from '../tables/SortHeader';
@@ -15,10 +15,27 @@ const roleClass = (role) => (role ? styles[`role_${role}`] : '');
 const cls = (...names) => names.filter(Boolean).join(' ');
 
 // ── shared helpers ──────────────────────────────────────────────────────
+const ISO_DAY = /^\d{4}-\d{2}-\d{2}$/;
+const ISO_TIME = /^\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}(:\d{2}(\.\d+)?)?(Z|[+-]\d{2}:?\d{2})?$/;
+
+/** A value shown with no format: an ISO date or time from the program is still shown day month year. */
+export function plainValue(value) {
+  if (typeof value === 'string') {
+    if (ISO_DAY.test(value)) return formatDate(value);
+    return ISO_TIME.test(value) ? formatDateTime(value) : value;
+  }
+  return value !== null && typeof value === 'object' ? JSON.stringify(value) : String(value);
+}
+
+/** A "shows" or "tooltip" of a binding: like evalValue, but the parts of a ${…} text are for the screen. */
+export function displayValue(value, scope) {
+  return typeof value === 'string' && value.includes('${') ? interpolate(value, scope, plainValue) : evalValue(value, scope);
+}
+
 /** A value for a screen: dates are dd/MM/yyyy always (the user's rule), numbers and bytes are formatted, null is empty. */
 export function formatValue(value, format) {
   if (value === undefined || value === null) return '';
-  if (!format) return typeof value === 'object' ? JSON.stringify(value) : String(value);
+  if (!format) return plainValue(value);
   const [kind, arg] = String(format).split(':');
   const number = Number(value);
   if (kind === 'date') return formatDate(value);
@@ -33,12 +50,12 @@ export function formatValue(value, format) {
     while (size >= 1024 && u < units.length - 1) { size /= 1024; u += 1; }
     return `${u === 0 ? size : size.toFixed(1)} ${units[u]}`;
   }
-  return String(value);
+  return plainValue(value);
 }
 
 /** The text a widget shows: its binding's "shows" (formatted), else the .ui's own text. */
 function textOf(node, binding, scope) {
-  if (binding.shows !== undefined) return formatValue(evalValue(binding.shows, scope), binding.format);
+  if (binding.shows !== undefined) return formatValue(displayValue(binding.shows, scope), binding.format);
   return plainText(node.props && (node.props.text !== undefined ? node.props.text : node.props.title));
 }
 
@@ -48,10 +65,10 @@ export function optionsOf(node, binding, scope) {
   if (!Array.isArray(items)) return [];
   if (binding.where) items = items.filter((it) => evalCondition(binding.where, { ...scope, it }, true));
   return items.map((item, index) => {
-    if (!isObject(item)) return { label: String(item), value: item, item, index };
+    if (!isObject(item)) return { label: plainValue(item), value: item, item, index };
     const label = item[binding.label || 'label'] ?? item.text ?? item.name ?? item.id;
     const value = item[binding.value || 'value'] ?? item.id ?? label;
-    return { label: String(label === undefined || label === null ? '' : label), value, item, index };
+    return { label: label === undefined || label === null ? '' : plainValue(label), value, item, index };
   });
 }
 
@@ -125,7 +142,7 @@ export function LineEdit({ ctx, node, binding, scope, flags }) {
   const [value, setValue] = useInputValue(ctx, node, binding, props.text || '');
   const [draft, setDraft] = useState(null);
   const changed = useEvent(ctx, binding, 'changed');
-  const shown = binding.shows !== undefined ? formatValue(evalValue(binding.shows, scope), binding.format) : (draft !== null ? draft : (value ?? ''));
+  const shown = binding.shows !== undefined ? formatValue(displayValue(binding.shows, scope), binding.format) : (draft !== null ? draft : (value ?? ''));
   const commit = () => { if (draft !== null) { setValue(draft); setDraft(null); changed({ value: draft }); } };
   return (
     <span className={styles.fieldWrap}>
@@ -142,7 +159,7 @@ export function TextArea({ ctx, node, binding, scope, flags }) {
   const props = node.props || {};
   const readOnly = !!props.readOnly || node.class === 'QTextBrowser' || binding.shows !== undefined;
   const [value, setValue] = useInputValue(ctx, node, binding, props.text || '');
-  const shown = binding.shows !== undefined ? formatValue(evalValue(binding.shows, scope), binding.format) : (value ?? '');
+  const shown = binding.shows !== undefined ? formatValue(displayValue(binding.shows, scope), binding.format) : (value ?? '');
   return (
     <textarea className={cls(styles.input, styles.textarea)} value={shown} readOnly={readOnly} disabled={!flags.enabled}
       placeholder={props.placeholderText || undefined} onChange={(e) => setValue(e.target.value)} />
@@ -191,7 +208,7 @@ export function DateField({ ctx, node, binding, scope, flags }) {
 
 export function Progress({ node, binding, scope }) {
   const props = node.props || {};
-  const raw = binding.shows !== undefined ? evalValue(binding.shows, scope) : props.value;
+  const raw = binding.shows !== undefined ? displayValue(binding.shows, scope) : props.value;
   const min = props.minimum ?? 0;
   const max = props.maximum ?? 100;
   const number = Number(raw);

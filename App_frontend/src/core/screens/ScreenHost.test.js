@@ -30,6 +30,18 @@ beforeEach(() => {
   registerWidget('crystaleye', 'PlateMapView', PlateMapView);
 });
 
+describe('ScreenHost: texts from data', () => {
+  test('a ${…} "shows" and "tooltip" are filled per repeated item; an ISO date in them is shown day month year', async () => {
+    const main = SCREENS.main;
+    const widgets = { ...MAIN_BINDINGS.widgets, scoreButtonTemplate: { ...MAIN_BINDINGS.widgets.scoreButtonTemplate, shows: 'Drop ${$level.level}', tooltip: 'Score ${$level.level} since ${$level.since}' } };
+    const answers = { ...DEFAULT_ANSWERS, 'levels.list': { ok: true, result: { levels: [{ level: 3, since: '2026-12-04' }] } } };
+    const { container } = mount(answers, { ...SCREENS, main: { ...main, bindings: { ...main.bindings, widgets } } });
+    const button = await screen.findByRole('button', { name: 'Drop 3' });
+    expect(button).toHaveAttribute('title', 'Score 3 since 04/12/2026');
+    expect(container.querySelector('[data-object-name="scoreButtonTemplate"]')).toHaveAttribute('title', 'Score 3 since 04/12/2026');
+  });
+});
+
 describe('ScreenHost: drawing a screen', () => {
   test('draws the window in the order of the .ui: menu strip, top row (label, combo, button), then the rest, then the status bar', async () => {
     const { container } = mount();

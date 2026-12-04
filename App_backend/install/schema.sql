@@ -407,6 +407,18 @@ CREATE TABLE IF NOT EXISTS core_announcements (
   CONSTRAINT fk_announcements_image FOREIGN KEY (image_file_id) REFERENCES core_file_uploads(id) ON DELETE SET NULL
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 
+-- Files attached to an announcement (services/announcementFiles.js).
+CREATE TABLE IF NOT EXISTS core_announcement_files (
+  announcement_id BIGINT NOT NULL,
+  file_id BIGINT NOT NULL,
+  sort_order INT NOT NULL DEFAULT 0,
+  created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (announcement_id, file_id),
+  KEY idx_announcement_files_file (file_id),
+  CONSTRAINT fk_announcement_files_announcement FOREIGN KEY (announcement_id) REFERENCES core_announcements(id) ON DELETE CASCADE,
+  CONSTRAINT fk_announcement_files_file FOREIGN KEY (file_id) REFERENCES core_file_uploads(id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
 -- Every call a module makes for a user with no live request (coreApi.callModuleAsUser / getUserWorkspacePathForUserId),
 -- allowed or refused. No foreign keys: the record outlives the user. Pruned after 180 days at startup.
 CREATE TABLE IF NOT EXISTS core_module_background_audit (

@@ -7,6 +7,7 @@ const config = require('../config/app');
 const pool = require('../config/database');
 const cache = require('../services/cache');
 const { getAllRoles } = require('../services/rolesService');
+const { isShownByActiveAnnouncement } = require('../services/announcementFiles');
 
 // Upload handler used by both POST /upload and POST /
 async function handleUpload(req, res) {
@@ -204,7 +205,8 @@ router.get('/available-roles', authenticateToken, async (req, res) => {
 });
 
 // GET /files/:filename - Download/serve a file
-// Access requires: file owner, an admin/developer role, or a role shared with the file's assigned roles (file_roles).
+// Access requires: file owner, an admin/developer role, or a role shared with the file's assigned roles (file_roles);
+// the picture and the attachments of an active announcement are for every signed-in user.
 // If the file has no file_uploads record (legacy/orphaned), access is allowed to any authenticated user since no
 // ownership/role data exists to check against.
 router.get('/:filename', authenticateTokenFromHeaderOrQuery, async (req, res) => {
@@ -233,6 +235,7 @@ router.get('/:filename', authenticateTokenFromHeaderOrQuery, async (req, res) =>
                 if (rows && rows.length) {
                     const fileRoleRows = await conn.query('SELECT role FROM core_file_roles WHERE file_id = ?', [rows[0].id]);
                     meta = {
+                        id: rows[0].id,
                         originalName: rows[0].original_name,
                         mimeType: rows[0].file_type,
                         uploadedBy: rows[0].uploaded_by,
@@ -279,7 +282,7 @@ router.get('/:filename', authenticateTokenFromHeaderOrQuery, async (req, res) =>
             const isAdmin = userRoles.some(role => ['administrator', 'developer'].includes(role));
             const isOwner = meta.uploadedBy === req.user.id;
             const sharesRole = meta.roles.length > 0 && userRoles.some(role => meta.roles.includes(role));
-            if (!isAdmin && !isOwner && !sharesRole) {
+            if (!isAdmin && !isOwner && !sharesRole && !(await isShownByActiveAnnouncement(pool, meta.id))) {
                 return res.status(403).json({ success: false, message: 'You do not have permission to access this file' });
             }
         }

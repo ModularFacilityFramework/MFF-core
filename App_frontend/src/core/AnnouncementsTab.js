@@ -3,6 +3,7 @@ import api, { buildFileUrl } from './api/client';
 import { announcementsChanged } from './config/announcementsEvents';
 import { usePageState } from './hooks/usePageState';
 import { HelpIcon } from './userHelp/HelpIcon';
+import AttachmentList from './components/AttachmentList';
 
 function AnnouncementsTab({ userData }) {
     const [announcements, setAnnouncements] = useState([]);
@@ -11,10 +12,12 @@ function AnnouncementsTab({ userData }) {
     const [notification, setNotification] = useState('');
     // Remembered per user (pageState.js): the form being open, which announcement it edits (just its id) and what is
     // typed in it - a draft that survives leaving the page or a reload, cleared on Create/Update/Cancel.
-    const EMPTY_FORM = { title: '', content: '', image_file_id: null, weight: 5, status: 'active' };
+    const EMPTY_FORM = { title: '', content: '', image_file_id: null, weight: 5, status: 'active', attachments: [] };
     const [editingAnnouncement, setEditingAnnouncement] = usePageState('core.announcements.editing', null);
     const [showForm, setShowForm] = usePageState('core.announcements.showForm', false);
     const [formData, setFormData, resetFormData] = usePageState('core.announcements.draft', EMPTY_FORM);
+
+    const [uploading, setUploading] = useState(false);
 
     useEffect(() => {
         fetchAnnouncements();
@@ -56,7 +59,8 @@ function AnnouncementsTab({ userData }) {
             content: announcement.content,
             image_file_id: announcement.image_file_id,
             weight: announcement.weight,
-            status: announcement.status
+            status: announcement.status,
+            attachments: announcement.attachments || []
         });
         setShowForm(true);
     };
@@ -67,6 +71,31 @@ function AnnouncementsTab({ userData }) {
         setShowForm(false);
     };
 
+    // A picked file is uploaded at once (so the draft keeps it over a reload) and attached when the form is saved.
+    const attachFiles = async (e) => {
+        const picked = Array.from(e.target.files || []);
+        e.target.value = '';
+        setUploading(true);
+        setError('');
+        for (const file of picked) {
+            try {
+                const body = new FormData();
+                body.append('file', file);
+                body.append('file_category', 'document');
+                body.append('description', 'Announcement attachment');
+                const res = await api.post('/files/upload', body, { headers: { 'Content-Type': 'multipart/form-data' } });
+                const added = { id: res.data.fileId, file_name: res.data.file.filename, original_name: res.data.file.originalName, file_size: res.data.file.size };
+                setFormData((draft) => ({ ...draft, attachments: [...(draft.attachments || []), added] }));
+            } catch (err) {
+                console.error('Error uploading attachment:', err);
+                setError(`${file.name} could not be uploaded. PDF, pictures and plain text files up to 50 MB can be attached.`);
+            }
+        }
+        setUploading(false);
+    };
+
+    const removeAttachment = (id) => setFormData((draft) => ({ ...draft, attachments: (draft.attachments || []).filter((a) => a.id !== id) }));
+
     const handleSubmit = async (e) => {
         e.preventDefault();
 
@@ -75,12 +104,14 @@ function AnnouncementsTab({ userData }) {
             return;
         }
 
+        const { attachments = [], ...fields } = formData;
+        const body = { ...fields, attachment_ids: attachments.map((a) => a.id) };
         try {
             if (editingAnnouncement) {
-                await api.put(`/announcements/${editingAnnouncement.id}`, formData);
+                await api.put(`/announcements/${editingAnnouncement.id}`, body);
                 setNotification('✅ Announcement updated successfully');
             } else {
-                await api.post('/announcements', formData);
+                await api.post('/announcements', body);
                 setNotification('✅ Announcement created successfully');
             }
             setTimeout(() => setNotification(''), 5000);
@@ -89,7 +120,15 @@ function AnnouncementsTab({ userData }) {
             announcementsChanged();
         } catch (err) {
             console.error('Error saving announcement:', err);
-            setError('Failed to save announcement');
+            const missing = err.response?.data?.missing;
+            if (missing) {
+                // a file was deleted since it was attached (or since the draft was kept): take it off and say which
+                const gone = attachments.filter((a) => missing.includes(a.id)).map((a) => a.original_name);
+                missing.forEach(removeAttachment);
+                setError(`${gone.join(', ')} no longer exists and was taken off. Save again.`);
+            } else {
+                setError(err.response?.data?.error || 'Failed to save announcement');
+            }
         }
     };
 
@@ -257,6 +296,15 @@ function AnnouncementsTab({ userData }) {
                                 </select>
                             </div>
 
+                            <div style={{ marginBottom: '15px' }}>
+                                <label htmlFor="announcement-attachments" style={{ display: 'block', marginBottom: '5px', fontWeight: 'bold' }}>
+                                    Attachments (optional)
+                                </label>
+                                <AttachmentList files={formData.attachments || []} onRemove={removeAttachment} />
+                                <input id="announcement-attachments" type="file" multiple accept=".pdf,.txt,image/*" onChange={attachFiles} disabled={uploading} />
+                                {uploading && <span style={{ marginLeft: '8px', color: 'var(--ink-muted)' }}>Uploading…</span>}
+                            </div>
+
                             <div style={{ display: 'flex', gap: '15px', marginBottom: '15px' }}>
                                 <div style={{ flex: 1 }}>
                                     <label style={{ display: 'block', marginBottom: '5px', fontWeight: 'bold' }}>
@@ -297,6 +345,7 @@ function AnnouncementsTab({ userData }) {
                                 </div>
                             </div>
 
+                            {error && <div role="alert" style={{ color: 'var(--danger)', marginBottom: '10px' }}>{error}</div>}
                             <div style={{ display: 'flex', gap: '10px', justifyContent: 'flex-end' }}>
                                 <button
                                     type="button"
@@ -314,6 +363,7 @@ function AnnouncementsTab({ userData }) {
                                 </button>
                                 <button
                                     type="submit"
+                                    disabled={uploading}
                                     style={{
                                         padding: '10px 20px',
                                         backgroundColor: 'var(--brand)',
@@ -373,6 +423,7 @@ function AnnouncementsTab({ userData }) {
                                             }}
                                         />
                                     )}
+                                    <AttachmentList files={announcement.attachments || []} />
                                     <div style={{ fontSize: '12px', color: 'var(--ink-muted)', marginTop: '10px' }}>
                                         Weight: {announcement.weight} | Status: {announcement.status}
                                     </div>

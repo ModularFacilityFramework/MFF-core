@@ -1,6 +1,7 @@
 import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { buildFileUrl } from '../api/client';
 import { durationSeconds, nextIndex, indexAfterRefresh, SHOW_SECONDS } from './announcementCycle';
+import AttachmentList from './AttachmentList';
 import styles from '../styles/AppLayout.module.css';
 
 // The header banner: a gold pill in the middle of the 32 px header. Every active announcement is shown in turn, in the order
@@ -25,6 +26,17 @@ export default function AnnouncementBanner({ announcements }) {
     const previous = useRef({ list: [], index: 0 });
     const viewRef = useRef(null);
     const textRef = useRef(null);
+    // The files of the announcement whose paperclip was pressed: kept open while the banner goes on to the next one.
+    const [files, setFiles] = useState(null);
+    const filesRef = useRef(null);
+    useEffect(() => {
+        if (!files) return undefined;
+        const outside = (e) => { if (filesRef.current && !filesRef.current.contains(e.target)) setFiles(null); };
+        const escape = (e) => { if (e.key === 'Escape') setFiles(null); };
+        document.addEventListener('mousedown', outside);
+        document.addEventListener('keydown', escape);
+        return () => { document.removeEventListener('mousedown', outside); document.removeEventListener('keydown', escape); };
+    }, [files]);
 
     // A re-fetched list keeps the announcement on screen where it is, instead of restarting the cycle.
     useEffect(() => {
@@ -77,8 +89,14 @@ export default function AnnouncementBanner({ announcements }) {
     }, [key, scrolls, seconds, count, hovered]);
 
     if (!current) return null;
+    const attached = current.attachments || [];
+    const openFiles = (e) => {
+        const box = e.currentTarget.getBoundingClientRect();
+        setFiles(files ? null : { title: current.title, list: attached, top: box.bottom + 6, left: box.left });
+    };
 
     return (
+        <>
         <div className={styles.announcementBanner} data-testid="announcement-banner" title={current.content} role="status"
             onMouseEnter={() => setHovered(true)} onMouseLeave={() => setHovered(false)}>
             {current.image_file_id && current.file_name && (
@@ -97,9 +115,23 @@ export default function AnnouncementBanner({ announcements }) {
                     {current.content}
                 </div>
             </div>
+            {attached.length > 0 && (
+                <button type="button" className={styles.announcementClip} onClick={openFiles} aria-expanded={!!files}
+                    title="Files attached to this announcement" aria-label={`Attached files (${attached.length})`}>
+                    📎 {attached.length}
+                </button>
+            )}
             {count > 1 && (
                 <div className={styles.announcementCounter}>{safeIndex + 1}/{count}</div>
             )}
         </div>
+        {files && (
+            <div ref={filesRef} className={styles.announcementFiles} role="dialog" aria-label="Attached files"
+                style={{ top: files.top, left: Math.max(8, Math.min(files.left, window.innerWidth - 328)) }}>
+                <strong>{files.title}</strong>
+                <AttachmentList files={files.list} />
+            </div>
+        )}
+        </>
     );
 }

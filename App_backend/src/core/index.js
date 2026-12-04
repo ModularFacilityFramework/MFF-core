@@ -642,6 +642,13 @@ if (require.main === module) {
             logger.warn({ err: err.message }, 'Could not ensure the page state schema');
         }
 
+        // Files attached to announcements (core_announcement_files): create on a deployment that predates it.
+        try {
+            await require('./services/announcementFiles').ensureAnnouncementFilesSchema(pool);
+        } catch (err) {
+            logger.warn({ err: err.message }, 'Could not ensure the announcement files schema');
+        }
+
         // Job positions (setup_job_positions + setup_users.job_position_id): create/seed on a deployment that predates
         // them, idempotent, so a plain pull + restart is enough. Never blocks startup.
         try {

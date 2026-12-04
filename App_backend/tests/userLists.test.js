@@ -52,6 +52,7 @@ d('sorted user lists with is_pi (real SQL)', () => {
                 "INSERT INTO setup_users (username, password_hash, first_name, last_name, email, status, account_type, job_position_id) VALUES (?, 'x', ?, ?, ?, 'active', ?, ?)",
                 [u, first, last, `${u}@x.org`, extra.type || 'standard', position ? await pos(position) : null]);
             if (extra.role) await pool.query('INSERT INTO setup_user_roles (user_id, role_id) SELECT ?, id FROM setup_roles WHERE role = ?', [r.insertId, extra.role]);
+            await pool.query('UPDATE setup_users SET totp_enabled = 1 WHERE id = ?', [r.insertId]);   // two-factor set up, as a signed-in person has
             return r.insertId;
         };
         adminId = await mk('root', 'Zed', 'Admin', null, { role: 'administrator' });

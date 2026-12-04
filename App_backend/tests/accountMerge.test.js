@@ -57,7 +57,7 @@ d('register against a no-login record, approve and merge (real SQL)', () => {
     async function addUser(username, { status = 'active', type = 'standard', pending = 0, role, first, last, mail, extra = {} } = {}) {
         const columns = { username, password_hash: type === 'no_login' ? '!no_login' : await bcrypt.hash(PW, 4),
             first_name: first || username, last_name: last || 'T', email: mail || `${username}@example.org`,
-            status, account_type: type, registration_pending: pending, ...extra };
+            status, account_type: type, registration_pending: pending, totp_enabled: type === 'standard' ? 1 : 0, ...extra };
         const r = await pool.query(`INSERT INTO setup_users (${Object.keys(columns).join(', ')}) VALUES (${Object.keys(columns).map(() => '?').join(', ')})`, Object.values(columns));
         ids[username] = r.insertId;
         if (role) await addRole(r.insertId, role);
@@ -278,7 +278,7 @@ d('register against a no-login record, approve and merge (real SQL)', () => {
 
         test('an already-created duplicate (qrs123_1) ends as the one account qrs123, with both sets of references', async () => {
             const rec = await theRecord();
-            const dup = await addUser('qrs123_1', { status: 'inactive', pending: 1, role: 'facility_user', first: 'Nina', last: 'Smith', mail: 'n.smith@uni.example' });
+            const dup = await addUser('qrs123_1', { status: 'inactive', pending: 1, role: 'facility_user', first: 'Nina', last: 'Smith', mail: 'n.smith@uni.example', extra: { totp_enabled: 0 } });
             await addRole(dup, 'facility_staff');
             const other = (await pool.query("INSERT INTO setup_groups (group_name) VALUES ('Core lab')")).insertId;
             await pool.query('INSERT INTO setup_group_pis (group_id, user_id, is_primary) VALUES (?, ?, 0), (?, ?, 1), (?, ?, 1)',

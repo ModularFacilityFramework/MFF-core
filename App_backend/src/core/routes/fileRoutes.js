@@ -5,7 +5,7 @@ const { authenticateToken, authenticateTokenFromHeaderOrQuery } = require('../mi
 const { upload, deleteFile, getFilePath, setUploadedFileHeaders, saveEncryptedUpload, readEncryptedUpload } = require('../services/fileService');
 const config = require('../config/app');
 const pool = require('../config/database');
-const cache = require('../services/cache');
+const { visibleFilesSql, seesEveryFile } = require('../services/fileVisibility');
 const { getAllRoles } = require('../services/rolesService');
 const { isShownByActiveAnnouncement } = require('../services/announcementFiles');
 
@@ -62,8 +62,6 @@ async function handleUpload(req, res) {
 
         conn.release();
 
-        // Invalidate files cache
-        try { cache.del('files:all:default'); } catch (_) {}
 
         res.json({
             success: true,
@@ -99,13 +97,6 @@ router.get('/', authenticateToken, async (req, res) => {
     const sortDir = (req.query.sortDir || 'desc').toUpperCase() === 'ASC' ? 'ASC' : 'DESC';
     const search = (req.query.search || '').trim();
 
-    // Cache only for the default unpaginated list without filters (rarely used in UI)
-    const cacheKey = !page && !search && sortBy === 'upload_timestamp' && sortDir === 'DESC' ? 'files:all:default' : null;
-    if (cacheKey) {
-        const cached = cache.get(cacheKey);
-        if (cached) return res.json(cached);
-    }
-
     // Whitelist columns for ORDER BY. core_file_uploads has no created_at column
     // (it's upload_timestamp) - don't add it here even though it's a natural-looking
     // name, or an explicit ?sortBy=created_at request will hit the same bad-column error.
@@ -115,9 +106,10 @@ router.get('/', authenticateToken, async (req, res) => {
     try {
         const conn = await pool.getConnection();
 
-        // Build WHERE
-        const whereClauses = [];
-        const params = [];
+        // Build WHERE: never more than the person may download
+        const visible = visibleFilesSql(req.user, 'f');
+        const whereClauses = [visible.sql];
+        const params = [...visible.params];
         if (search) {
             whereClauses.push(`(f.original_name LIKE ? OR f.file_name LIKE ? OR u.username LIKE ?)`);
             const q = `%${search}%`;
@@ -177,7 +169,6 @@ router.get('/', authenticateToken, async (req, res) => {
 
         // Legacy/compat: return array directly as some clients expect array response
         const payload = filesWithUrls;
-        if (cacheKey) cache.set(cacheKey, payload, 30_000);
         res.json(payload);
     } catch (err) {
         console.error('Error fetching files:', err);
@@ -249,6 +240,11 @@ router.get('/:filename', authenticateTokenFromHeaderOrQuery, async (req, res) =>
             // This answer says who may have the file, so without it nothing is served.
             console.error(`Could not check who may download ${filename}:`, e.message);
             return res.status(503).json({ success: false, message: 'Your access to this file could not be checked. Try again shortly.' });
+        }
+
+        // A file on disk that no record describes belongs to nobody who could be checked: administrators only.
+        if (!meta && !seesEveryFile(req.user)) {
+            return res.status(403).json({ success: false, message: 'You do not have permission to access this file' });
         }
 
         // Backward-compatibility: try legacy table/columns if no meta found (no ownership/role data available)
@@ -396,8 +392,6 @@ router.patch('/:id', authenticateToken, async (req, res) => {
 
         conn.release();
 
-        // Invalidate cache
-        try { cache.del('files:all:default'); } catch (_) {}
 
         res.json({
             success: true,
@@ -468,8 +462,6 @@ router.delete('/:id', authenticateToken, async (req, res) => {
             // Continue even if file deletion fails
         }
 
-        // Invalidate files cache
-        try { cache.del('files:all:default'); } catch (_) {}
 
         res.json({
             success: true,
@@ -577,8 +569,6 @@ router.post('/:id/roles', authenticateToken, async (req, res) => {
         const updatedRoles = await conn.query('SELECT role FROM core_file_roles WHERE file_id = ?', [fileId]);
         conn.release();
 
-        // Invalidate cache
-        try { cache.del('files:all:default'); } catch (_) {}
 
         res.json({
             success: true,
@@ -630,8 +620,6 @@ router.delete('/:id/roles/:role', authenticateToken, async (req, res) => {
         const remainingRoles = await conn.query('SELECT role FROM core_file_roles WHERE file_id = ?', [fileId]);
         conn.release();
 
-        // Invalidate cache
-        try { cache.del('files:all:default'); } catch (_) {}
 
         res.json({
             success: true,

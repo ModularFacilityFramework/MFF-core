@@ -228,6 +228,13 @@ export function AuthProvider({ children }) {
     return () => window.removeEventListener('app:auth:cleared', handleAuthCleared);
   }, [logout]);
 
+  // The server asked for two-factor sign-in: reading the profile again brings up its setup screen (ProtectedRoute).
+  useEffect(() => {
+    const ask = () => { refreshProfile().catch(() => {}); };
+    window.addEventListener('app:mfa:required', ask);
+    return () => window.removeEventListener('app:mfa:required', ask);
+  }, [refreshProfile]);
+
   return (
     <AuthContext.Provider value={value}>{children}</AuthContext.Provider>
   );

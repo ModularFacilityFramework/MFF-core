@@ -87,6 +87,7 @@ d('POST /users/no-login (real SQL)', () => {
         const mk = async (u, role) => {
             const r = await pool.query("INSERT INTO setup_users (username, password_hash, first_name, last_name, email, status) VALUES (?, ?, ?, 'T', ?, 'active')", [u, hash, u, `${u}@example.org`]);
             ids[u] = r.insertId;
+            await pool.query('UPDATE setup_users SET totp_enabled = 1 WHERE id = ?', [r.insertId]);   // two-factor set up, as a signed-in person has
             await pool.query('INSERT INTO setup_user_roles (user_id, role_id) SELECT ?, id FROM setup_roles WHERE role = ?', [r.insertId, role]);
         };
         await mk('adm', 'administrator');

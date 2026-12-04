@@ -42,6 +42,7 @@ d('serving uploaded files (real app)', () => {
             `INSERT INTO setup_users (username, password_hash, first_name, last_name, email, status, account_type, registration_pending)
              VALUES (?, 'x', ?, 'T', ?, 'active', 'standard', 0)`, [username, username, `${username}@example.org`]);
         ids[username] = r.insertId;
+        await pool.query('UPDATE setup_users SET totp_enabled = 1 WHERE id = ?', [r.insertId]);   // two-factor set up, as a signed-in person has
         await pool.query('INSERT INTO setup_user_roles (user_id, role_id) SELECT ?, id FROM setup_roles WHERE role = ?', [r.insertId, role]);
     }
     async function addUpload(owner, original, type, content) {

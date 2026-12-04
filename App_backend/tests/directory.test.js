@@ -47,6 +47,7 @@ d('GET /directory (real SQL)', () => {
                 'INSERT INTO setup_users (username, password_hash, first_name, last_name, email, status, account_type, registration_pending) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
                 [u, 'secret-hash', first, last, `${u}@example.org`, o.status, o.account_type, o.pending])).insertId;
             await pool.query('INSERT INTO setup_user_roles (user_id, role_id) VALUES (?, ?)', [ids[u], roleId]);
+            await pool.query('UPDATE setup_users SET totp_enabled = 1 WHERE id = ?', [ids[u]]);   // two-factor set up, as a signed-in person has
         };
         await mk('ann', 'Ann', 'Adams');
         await mk('bob', 'Bob', 'Brown');

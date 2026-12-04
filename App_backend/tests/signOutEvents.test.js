@@ -60,6 +60,7 @@ const signOutEvents = require('../src/core/services/signOutEvents');
 const { createSignOutEvents } = signOutEvents;
 const { signAccessToken, signRefreshToken } = require('../src/core/services/jwtService');
 const predetermined = require('../src/core/services/predeterminedUsers');
+const { tokenDigest } = require('../src/core/services/tokenDigest');
 
 const app = express();
 app.use(express.json());
@@ -77,7 +78,7 @@ signOutEvents.register('desk', async (event) => {
 
 const asAdmin = (req) => req.set('Authorization', `Bearer ${signAccessToken({ sub: 1, username: 'admin' })}`);
 const store = (userId, token, { expiresAt = new Date(Date.now() + 3600e3), revoked = 0 } = {}) => {
-    db.tokens.push({ id: db.tokens.length + 1, user_id: userId, token, expires_at: expiresAt, revoked });
+    db.tokens.push({ id: db.tokens.length + 1, user_id: userId, token: tokenDigest(token), expires_at: expiresAt, revoked });
     return token;
 };
 const liveToken = (userId = 5) => signRefreshToken({ sub: userId, username: 'alice' });

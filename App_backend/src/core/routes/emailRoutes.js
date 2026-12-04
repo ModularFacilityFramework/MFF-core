@@ -1,14 +1,14 @@
 const express = require('express');
 const router = express.Router();
 const { sendLocalMail } = require('../services/emailService');
-const { authenticateToken } = require('../middleware/auth');
+const { authenticateToken, checkRole } = require('../middleware/auth');
 
 /**
  * @route POST /send-local-mail
  * @desc Send email using local mail command
  * @access Private
  */
-router.post('/send-local-mail', authenticateToken, async (req, res) => {
+router.post('/send-local-mail', authenticateToken, checkRole(['developer', 'administrator']), async (req, res) => {
     const { to, subject, body } = req.body;
 
     if (!to || !subject || !body) {

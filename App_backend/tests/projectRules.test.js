@@ -616,6 +616,7 @@ d('projects at approval and the setting (real SQL)', () => {
                 "INSERT INTO setup_users (username, password_hash, first_name, last_name, email, status, registration_pending) VALUES (?, 'x', ?, 'T', ?, ?, ?)",
                 [u, u, `${u}@example.org`, extra.status || 'active', extra.pending ? 1 : 0]);
             ids[u] = r.insertId;
+            await pool.query('UPDATE setup_users SET totp_enabled = 1 WHERE id = ?', [r.insertId]);   // two-factor set up, as a signed-in person has
             await pool.query('INSERT INTO setup_user_roles (user_id, role_id) SELECT ?, id FROM setup_roles WHERE role = ?', [r.insertId, role]);
         };
         await mk('adm', 'administrator');

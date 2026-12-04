@@ -43,6 +43,7 @@ d('group PIs (real SQL)', () => {
                 "INSERT INTO setup_users (username, password_hash, first_name, last_name, email, status, account_type) VALUES (?, 'x', ?, ?, ?, 'active', ?)",
                 [u, first, last, `${u}@example.org`, extra.account_type || 'standard']);
             ids[u] = r.insertId;
+            await pool.query('UPDATE setup_users SET totp_enabled = 1 WHERE id = ?', [r.insertId]);   // two-factor set up, as a signed-in person has
             if (extra.role) await pool.query('INSERT INTO setup_user_roles (user_id, role_id) SELECT ?, id FROM setup_roles WHERE role = ?', [r.insertId, extra.role]);
         };
         await mk('adm', 'Ada', 'Admin', { role: 'administrator' });
@@ -71,7 +72,10 @@ d('group PIs (real SQL)', () => {
         const g = list.find((x) => x.group_name === 'Alpha');
         expect(g.pis.map((p) => [p.username, p.is_primary])).toEqual([['pi2', true], ['pi3', false], ['pi1', false]]);
         expect(g.pi_name).toBe('Paul Two');
-        expect(g.pi_email).toBe('pi2@example.org');
+        // e-mail addresses are for those who manage groups only
+        expect(g.pi_email ?? null).toBeNull();
+        const managed = (await request(app).get(`${API}/groups`).set(as('adm'))).body.find((x) => x.group_name === 'Alpha');
+        expect(managed.pi_email).toBe('pi2@example.org');
     });
 
     test('with no primary flagged the first PI is primary; two flagged is rejected and nothing is created', async () => {

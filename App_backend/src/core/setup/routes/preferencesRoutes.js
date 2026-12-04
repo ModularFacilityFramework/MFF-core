@@ -6,6 +6,18 @@ const pool = require('../../config/database');
 const { authenticateToken, checkRole } = require('../../middleware/auth');
 const { copyToPublicUploads, getPublicUploadsDir } = require('../../services/fileService');
 const { getBranding, setBranding, BrandingError } = require('../../services/brandingService');
+const { RECIPIENT_COLUMNS, mayManageRecipients, recipientIds, saveRecipients } = require('../../services/notificationRecipients');
+
+// The notification lists are the facility's, not the person's: shown to those who may change them, nobody else.
+async function withRecipients(conn, user, prefs) {
+  const manager = mayManageRecipients(user);
+  const out = { ...prefs };
+  for (const column of RECIPIENT_COLUMNS) {
+    const picked = manager ? await recipientIds(conn, column) : [];
+    out[column] = picked.join(',') || null;
+  }
+  return out;
+}
 
 // faculty_logo_file_id/favicon_file_id/login_logo_file_id are facility-wide branding, not personal preferences:
 // each is its own row in core_app_branding (services/brandingService.js) - see GET/PUT /app-branding below, the only
@@ -52,7 +64,7 @@ router.get('/user-preferences', authenticateToken, async (req, res) => {
 
     if (rows.length === 0) {
       // If not present, create defaults in-memory (do not insert yet)
-      return res.json({
+      const defaults = {
         user_id: req.user.id,
         faculty_logo_file_id: null,
         user_image_file_id: null,
@@ -62,12 +74,17 @@ router.get('/user-preferences', authenticateToken, async (req, res) => {
         language: 'en',
         notifications: true,
         auto_save: true,
-        default_view: 'dashboard',
-        user_management_user_ids: adminUserIds
-      });
+        default_view: 'dashboard'
+      };
+      const shared = await withRecipients(conn, req.user, defaults);
+      if (mayManageRecipients(req.user)) {
+        shared.user_management_user_ids = [...new Set([...adminUserIds.split(','), ...String(shared.user_management_user_ids || '').split(',')])].filter(Boolean).join(',');
+      }
+      return res.json(shared);
     }
 
-    const prefs = rows[0];
+    const prefs = await withRecipients(conn, req.user, rows[0]);
+    if (!mayManageRecipients(req.user)) return res.json(prefs);
 
     // Merge admin users with existing user_management_user_ids
     const existingIds = prefs.user_management_user_ids ? prefs.user_management_user_ids.split(',').filter(id => id) : [];
@@ -116,11 +133,6 @@ router.put('/user-preferences', authenticateToken, async (req, res) => {
     `);
     const adminUserIds = adminUsers.map(u => String(u.id));
 
-    // Merge admin users with provided user_management_user_ids
-    const providedIds = user_management_user_ids ? user_management_user_ids.split(',').filter(id => id) : [];
-    const mergedIds = [...new Set([...adminUserIds, ...providedIds])];
-    const finalUserManagementIds = mergedIds.join(',');
-
     const existing = await conn.query('SELECT id FROM setup_user_preferences WHERE user_id = ?', [req.user.id]);
 
     if (existing.length > 0) {
@@ -131,10 +143,7 @@ router.put('/user-preferences', authenticateToken, async (req, res) => {
           language = ?,
           notifications = ?,
           auto_save = ?,
-          default_view = ?,
-          ticket_notification_user_ids = ?,
-          project_info_user_ids = ?,
-          user_management_user_ids = ?
+          default_view = ?
         WHERE user_id = ?
       `, [
         user_image_file_id || null,
@@ -143,18 +152,14 @@ router.put('/user-preferences', authenticateToken, async (req, res) => {
         (notifications !== undefined ? !!notifications : true) ? 1 : 0,
         (auto_save !== undefined ? !!auto_save : true) ? 1 : 0,
         default_view || 'dashboard',
-        ticket_notification_user_ids || null,
-        project_info_user_ids || null,
-        finalUserManagementIds || null,
         req.user.id
       ]);
     } else {
       await conn.query(`
         INSERT INTO setup_user_preferences (
           user_id, user_image_file_id,
-          theme, language, notifications, auto_save, default_view,
-          ticket_notification_user_ids, project_info_user_ids, user_management_user_ids
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+          theme, language, notifications, auto_save, default_view
+        ) VALUES (?, ?, ?, ?, ?, ?, ?)
       `, [
         req.user.id,
         user_image_file_id || null,
@@ -162,11 +167,20 @@ router.put('/user-preferences', authenticateToken, async (req, res) => {
         language || 'en',
         (notifications !== undefined ? !!notifications : true) ? 1 : 0,
         (auto_save !== undefined ? !!auto_save : true) ? 1 : 0,
-        default_view || 'dashboard',
-        ticket_notification_user_ids || null,
-        project_info_user_ids || null,
-        finalUserManagementIds || null
+        default_view || 'dashboard'
       ]);
+    }
+
+    // The notification lists: only someone who may manage users changes them, and only the lists sent.
+    if (mayManageRecipients(req.user)) {
+      const sent = { ticket_notification_user_ids, project_info_user_ids, user_management_user_ids };
+      for (const column of RECIPIENT_COLUMNS) {
+        if (sent[column] === undefined) continue;
+        const value = column === 'user_management_user_ids'
+          ? [...adminUserIds, ...String(sent[column] || '').split(',')].filter(Boolean).join(',')
+          : sent[column];
+        await saveRecipients(conn, req.user.id, column, value);
+      }
     }
 
     // Return updated row with joins
@@ -189,7 +203,7 @@ router.put('/user-preferences', authenticateToken, async (req, res) => {
       WHERE up.user_id = ?
     `, [req.user.id]);
 
-    return res.json(out[0]);
+    return res.json(await withRecipients(conn, req.user, out[0]));
   } catch (err) {
     console.error('Error updating user preferences:', err);
     return res.status(500).json({ error: 'Failed to update user preferences' });

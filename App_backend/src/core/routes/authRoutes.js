@@ -7,7 +7,9 @@ const { sendEmail, sendLocalMail } = require('../services/emailService');
 const config = require('../config/app');
 const { signAccessToken, signRefreshToken, verifyRefreshToken } = require('../services/jwtService');
 const { authenticateToken, VIEW_AS_REAL_ROLE, rolesAllow, USER_LIST_ROLES } = require('../middleware/auth');
-const { signMfaSetupToken } = require('../setup/routes/mfaRoutes');
+const { signMfaSetupToken, signMfaSessionToken } = require('../setup/routes/mfaRoutes');
+const { tokenDigest } = require('../services/tokenDigest');
+const { recipientIds } = require('../services/notificationRecipients');
 const { canLogin, PASSWORD_RULE } = require('../services/accountsService');
 const enforceValidation = require('../middleware/enforceValidation');
 const signOutEvents = require('../services/signOutEvents');
@@ -99,12 +101,8 @@ router.post('/register-smtp',
             });
 
             // Get user management recipients from preferences
-            const prefs = await conn.query(`
-            SELECT user_management_user_ids FROM setup_user_preferences LIMIT 1
-        `);
-
-            if (prefs.length > 0 && prefs[0].user_management_user_ids) {
-                const userIds = prefs[0].user_management_user_ids.split(',').filter(id => id);
+            const userIds = await recipientIds(conn, 'user_management_user_ids');
+            {
                 if (userIds.length > 0) {
                     // Get emails of user management recipients
                     const recipients = await conn.query(`
@@ -208,14 +206,10 @@ ${linkText('Login page', loginUrl())}`;
             await sendLocalMail(email, 'Registration Received - User Management System', userEmailBody);
 
             // Get user management recipients from preferences
-            const prefs = await conn.query(`
-            SELECT user_management_user_ids FROM setup_user_preferences LIMIT 1
-        `);
-
+            const userIds = await recipientIds(conn, 'user_management_user_ids');
             let adminEmails = [config.mailAdminEmail]; // Default fallback
 
-            if (prefs.length > 0 && prefs[0].user_management_user_ids) {
-                const userIds = prefs[0].user_management_user_ids.split(',').filter(id => id);
+            {
                 if (userIds.length > 0) {
                     // Get emails of user management recipients
                     const recipients = await conn.query(`
@@ -313,12 +307,7 @@ router.post('/login', async (req, res) => {
         // If TOTP is enabled, return an MFA challenge instead of tokens
         if (user.totp_enabled) {
             conn.release();
-            const jwt = require('jsonwebtoken');
-            const mfaSessionToken = jwt.sign(
-                { sub: Number(user.id), username: user.username, mfa_pending: true },
-                config.jwtAccessSecret,
-                { algorithm: 'HS256', expiresIn: '10m' }
-            );
+            const mfaSessionToken = signMfaSessionToken(user.id, user.username);
             return res.json({ success: true, mfa_required: true, mfa_session_token: mfaSessionToken });
         }
 
@@ -331,7 +320,7 @@ router.post('/login', async (req, res) => {
         const expiresAt = new Date(decoded.exp * 1000);
         await conn.query(
             'INSERT INTO core_refresh_tokens (user_id, token, expires_at, revoked) VALUES (?, ?, ?, 0)',
-            [user.id, refreshToken, expiresAt]
+            [user.id, tokenDigest(refreshToken), expiresAt]
         );
 
         // Update last login timestamp
@@ -355,7 +344,7 @@ async function endExpiredSignIn(refreshToken) {
     let conn;
     try {
         conn = await pool.getConnection();
-        const rows = await conn.query('SELECT id, user_id, revoked FROM core_refresh_tokens WHERE token = ? LIMIT 1', [refreshToken]);
+        const rows = await conn.query('SELECT id, user_id, revoked FROM core_refresh_tokens WHERE token = ? LIMIT 1', [tokenDigest(refreshToken)]);
         if (!rows.length || rows[0].revoked) return;
         await conn.query('UPDATE core_refresh_tokens SET revoked = 1 WHERE id = ?', [rows[0].id]);
         signOutEvents.emit(rows[0].user_id, 'expired');
@@ -384,7 +373,7 @@ router.post('/refresh', async (req, res) => {
         // Ensure token exists and not revoked/expired
         const rows = await conn.query(
             'SELECT id, user_id, revoked, expires_at FROM core_refresh_tokens WHERE token = ? LIMIT 1',
-            [refreshToken]
+            [tokenDigest(refreshToken)]
         );
         if (rows.length === 0) {
             conn.release();
@@ -420,7 +409,7 @@ router.post('/refresh', async (req, res) => {
         const expiresAt = new Date(decodedNew.exp * 1000);
         await conn.query(
             'INSERT INTO core_refresh_tokens (user_id, token, expires_at, revoked) VALUES (?, ?, ?, 0)',
-            [record.user_id, newRefreshToken, expiresAt]
+            [record.user_id, tokenDigest(newRefreshToken), expiresAt]
         );
 
         conn.release();
@@ -446,8 +435,8 @@ router.post('/logout', async (req, res) => {
     try {
         const conn = await pool.getConnection();
         // Who is signing out comes from the stored refresh token itself, so it works after the access token has expired.
-        const owner = await conn.query('SELECT user_id FROM core_refresh_tokens WHERE token = ? LIMIT 1', [refreshToken]);
-        await conn.query('UPDATE core_refresh_tokens SET revoked = 1 WHERE token = ?', [refreshToken]);
+        const owner = await conn.query('SELECT user_id FROM core_refresh_tokens WHERE token = ? LIMIT 1', [tokenDigest(refreshToken)]);
+        await conn.query('UPDATE core_refresh_tokens SET revoked = 1 WHERE token = ?', [tokenDigest(refreshToken)]);
         conn.release();
         if (owner && owner.length) signOutEvents.emit(owner[0].user_id, 'logout');
         res.json({ success: true, message: 'Logged out' });

@@ -28,7 +28,11 @@ const logger = pino({
 
 // A credential may arrive in a query string - core's access token (?token=, for <img>/<a> URLs) or a module's own
 // one-time ?ticket= / ?token= on its proxy: none of them may reach the log.
-const redactUrl = (url) => (typeof url === 'string' ? url.replace(/([?&](?:token|ticket)=)[^&#]*/gi, '$1[redacted]') : url);
+const redactUrl = (url) => (typeof url === 'string'
+  ? url.replace(/([?&](?:token|ticket)=)[^&#]*/gi, '$1[redacted]').replace(/(\/verify-reset-token\/)[^/?#]+/gi, '$1[redacted]')
+      // a secret as a path segment: a password-reset token, or the long hex ticket of a module's report/download link
+      .replace(/\/[0-9a-f]{32,}(?=[/?#]|$)/gi, '/[redacted]')
+  : url);
 
 // HTTP request logger middleware factory (to match usage: requestLogger())
 function requestLogger() {

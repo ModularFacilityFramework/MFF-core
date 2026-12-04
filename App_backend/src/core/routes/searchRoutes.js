@@ -1,9 +1,10 @@
 const express = require('express');
 const router = express.Router();
 const pool = require('../config/database');
-const { authenticateToken } = require('../middleware/auth');
+const { authenticateToken, rolesAllow, USER_LIST_ROLES } = require('../middleware/auth');
+const { visibleFilesSql } = require('../services/fileVisibility');
 
-// Simple search API aggregating results from users and files
+// Search across people and files, each limited to what the person asking may see anyway.
 // Mounted at: `${config.apiBasePath}/search`
 // Usage: GET /search?q=term
 router.get('/', authenticateToken, async (req, res) => {
@@ -13,36 +14,46 @@ router.get('/', authenticateToken, async (req, res) => {
   }
 
   const like = `%${q}%`;
-
+  let conn;
   try {
-    const conn = await pool.getConnection();
+    conn = await pool.getConnection();
 
-    const [users, files] = await Promise.all([
-      conn.query(
+    // Those who may read the account list search it; everyone else searches names, as in GET /directory.
+    const users = rolesAllow(req.user.roles, USER_LIST_ROLES)
+      ? await conn.query(
         `SELECT id, username, first_name, last_name, email
          FROM setup_users
          WHERE username LIKE ? OR email LIKE ? OR first_name LIKE ? OR last_name LIKE ?
          ORDER BY first_name, last_name, username
          LIMIT 10`,
         [like, like, like, like]
-      ),
-      conn.query(
-        `SELECT id, original_name AS name, file_name, file_type, file_size, uploaded_by, upload_timestamp
-         FROM core_file_uploads
-         WHERE original_name LIKE ? OR file_name LIKE ?
-         ORDER BY upload_timestamp DESC
+      )
+      : await conn.query(
+        `SELECT id, username, first_name, last_name
+         FROM setup_users
+         WHERE status = 'active' AND account_type = 'standard' AND (username LIKE ? OR first_name LIKE ? OR last_name LIKE ?)
+         ORDER BY first_name, last_name, username
          LIMIT 10`,
-        [like, like]
-      ),
-    ]);
+        [like, like, like]
+      );
 
-    conn.release();
+    const visible = visibleFilesSql(req.user, 'f');
+    const files = await conn.query(
+      `SELECT f.id, f.original_name AS name, f.file_name, f.file_type, f.file_size, f.uploaded_by, f.upload_timestamp
+       FROM core_file_uploads f
+       WHERE (f.original_name LIKE ? OR f.file_name LIKE ?) AND ${visible.sql}
+       ORDER BY f.upload_timestamp DESC
+       LIMIT 10`,
+      [like, like, ...visible.params]
+    );
 
     res.json({ success: true, query: q, results: { users, files } });
   } catch (err) {
     // eslint-disable-next-line no-console
     console.error('Search error:', err);
-    res.status(500).json({ success: false, message: 'Search failed', error: err.message });
+    res.status(500).json({ success: false, message: 'Search failed' });
+  } finally {
+    if (conn) conn.release();
   }
 });
 

@@ -5,6 +5,13 @@ All notable changes to this project will be documented in this file.
 The format is based on Keep a Changelog, and this project adheres to Semantic Versioning.
 
 ## [Unreleased]
+### Security
+- Two-factor sign-in is required by the server as well as by the web app (not in predetermined mode). Until it is set up, a sign-in gets `403` with `code: 'MFA_SETUP_REQUIRED'` everywhere except `/auth/me`, two-factor setup and page state; module routes and WebSocket upgrades follow the same rule. Core's background tokens are not affected. Inactive, deleted and no-login accounts are refused on every request.
+- The tokens used part-way through signing in have their own keys and are only good for that step.
+- Refresh tokens are stored as digests (stored ones are converted at start-up; nobody is signed out). Recovery codes use a cryptographic random source.
+- `GET /files` and search show a person only the files they may open; a file on disk with no record is for administrators. Search gives names only, of people who can sign in, unless the searcher manages users.
+- `POST /email/send-local-mail`: developers and administrators only. `GET /groups`: PI e-mail addresses only for those who manage groups. The notification recipient lists are facility settings: read and changed only by developer, administrator, facility_manager and facility_staff.
+- The request log also hides long secrets that are part of a path (reset links, a module's report or download ticket).
 ### Added
 - Shared tags: Setup → Tags (everyone adds; the maker or facility staff rename and delete). For modules: backend `coreApi.tags` = `list()` → `[{ id, name }]`, `get(ids)`, `findOrCreate(name, userId)`; frontend `coreApi.ui.TagPicker({ value: [ids], onChange(ids, tags), label, canAdd, disabled })`. A module keeps the tag id. Routes `/tags`. New table `core_tags`.
 - Suppliers with contacts and coloured supplier tags: Setup → Suppliers (developer, administrator, facility_manager, facility_staff; delete: not facility_staff). For modules: backend `coreApi.suppliers` = `list({ includeInactive })`, `get(id)` (or null), `listTags()`; a supplier is `{ id, name, short_name, website, account_number, country, notes, is_active, tags: [{ id, name, color }], contacts: [{ id, contact_name, role, email, phone, notes, is_primary }] }`, and the module decides who of its users sees what; frontend `coreApi.ui.SupplierPicker({ value: id, onChange(id, supplier), label, allowInactive, disabled, required })`. Contact ids survive edits. Routes `/suppliers` (`/suppliers/names` for every signed-in user: no contacts). New tables `core_suppliers`, `core_supplier_contacts`, `core_supplier_tags`, `core_supplier_tag_links`.

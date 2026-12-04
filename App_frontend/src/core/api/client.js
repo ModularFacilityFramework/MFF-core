@@ -250,6 +250,11 @@ api.interceptors.response.use(
       return error.data;
     }
 
+    // The server will not carry on until two-factor sign-in is set up: have the app ask for it (AuthContext).
+    if (error.response?.status === 403 && error.response.data?.code === 'MFA_SETUP_REQUIRED') {
+      window.dispatchEvent(new Event('app:mfa:required'));
+    }
+
     if (isTransientReadFailure(error)) {
       const cfg = error.config;
       const tries = cfg.__transientTries || 0;

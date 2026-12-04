@@ -2,6 +2,7 @@
 // An anonymous message is stored with NO user: nothing in the database says who wrote it.
 // schema.sql is the source of truth for new installs; ensureFeedbackSchema() brings an older deployment up at startup.
 const { ServiceError, text } = require('./serviceError');
+const { recipientIds } = require('./notificationRecipients');
 const { isSupportStaff } = require('./supportStaff');
 
 const TYPES = { suggestion: 'Suggestion', complaint: 'Complaint', compliment: 'Compliment' };
@@ -63,8 +64,7 @@ function createFeedbackService({ db, sendMail, link = () => '', appName = 'the f
     // Who is told about new feedback: the people picked under Preferences for ticket notifications; if nobody is
     // picked, the administrators and facility managers.
     async function recipients(exceptUserId) {
-        const prefs = await db.query("SELECT ticket_notification_user_ids AS ids FROM setup_user_preferences WHERE ticket_notification_user_ids IS NOT NULL AND ticket_notification_user_ids <> ''");
-        const picked = [...new Set(prefs.flatMap((p) => String(p.ids).split(',')).map(Number).filter((n) => Number.isInteger(n) && n > 0))];
+        const picked = await recipientIds(db, 'ticket_notification_user_ids');
         const people = picked.length
             ? await db.query(`SELECT id, email, first_name FROM setup_users WHERE id IN (${picked.map(() => '?').join(',')}) AND status = 'active'`, picked)
             : await db.query(`SELECT DISTINCT u.id, u.email, u.first_name FROM setup_users u

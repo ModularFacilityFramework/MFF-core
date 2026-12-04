@@ -9,8 +9,11 @@ const { isPiPosition } = require('../../services/jobPositionsService');
 // GET /groups - Get all groups
 router.get('/', authenticateToken, async (req, res) => {
     const cacheKey = 'groups:all';
+    // E-mail addresses go only to the roles that look after users and groups.
+    const staff = (req.user.roles || []).some((role) => ['developer', 'administrator', 'facility_manager', 'facility_staff'].includes(role));
+    const shown = (list) => (staff ? list : list.map(({ pi_email: _e, pis, ...g }) => ({ ...g, pi_email: null, pis: (pis || []).map(({ email: _m, ...pi }) => pi) })));
     const cached = cache.get(cacheKey);
-    if (cached) return res.json(cached);
+    if (cached) return res.json(shown(cached));
 
     try {
         const conn = await pool.getConnection();
@@ -32,7 +35,7 @@ router.get('/', authenticateToken, async (req, res) => {
         });
 
         cache.set(cacheKey, groups, 60000);
-        res.json(groups);
+        res.json(shown(groups));
     } catch (err) {
         console.error('Error fetching groups:', err);
         res.status(500).json({ error: 'Failed to fetch groups' });

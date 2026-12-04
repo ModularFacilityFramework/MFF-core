@@ -1,6 +1,7 @@
 const express = require('express');
 const router = express.Router();
 const { authenticateToken, checkRole } = require('../middleware/auth');
+const { recipientIds } = require('../services/notificationRecipients');
 const pool = require('../config/database');
 const { sendLocalMail } = require('../services/emailService');
 const { supportUrl } = require('../utils/emailLinks');
@@ -118,13 +119,9 @@ ${facilityName}`;
                     console.error('[TICKET EMAIL] Error sending confirmation email to user:', emailErr);
                 }
 
-                // Get notification recipients from user_preferences
-                const prefsRows = await emailConn.query('SELECT ticket_notification_user_ids FROM setup_user_preferences LIMIT 1');
-
-                // Send email to staff members
-                if (prefsRows.length > 0 && prefsRows[0].ticket_notification_user_ids) {
-                    const notificationUserIds = prefsRows[0].ticket_notification_user_ids.split(',').filter(id => id);
-
+                // Send email to the staff picked under Preferences
+                const notificationUserIds = await recipientIds(emailConn, 'ticket_notification_user_ids');
+                {
                     if (notificationUserIds.length > 0) {
                         const staffRows = await emailConn.query(
                             `SELECT email, first_name, last_name FROM setup_users WHERE id IN (${notificationUserIds.map(() => '?').join(',')})`,
@@ -346,24 +343,12 @@ router.get('/notification-users', authenticateToken, checkRole(TICKET_STAFF_ROLE
     try {
         conn = await pool.getConnection();
 
-        // Get notification recipients from user_preferences
-        const prefsRows = await conn.query('SELECT ticket_notification_user_ids FROM setup_user_preferences LIMIT 1');
-
-        if (prefsRows.length > 0 && prefsRows[0].ticket_notification_user_ids) {
-            const notificationUserIds = prefsRows[0].ticket_notification_user_ids.split(',').filter(id => id);
-
-            if (notificationUserIds.length > 0) {
-                const users = await conn.query(
-                    `SELECT id, username, first_name, last_name, email FROM setup_users WHERE id IN (${notificationUserIds.map(() => '?').join(',')}) ORDER BY first_name, last_name, username`,
-                    notificationUserIds
-                );
-                res.json(users);
-            } else {
-                res.json([]);
-            }
-        } else {
-            res.json([]);
-        }
+        const notificationUserIds = await recipientIds(conn, 'ticket_notification_user_ids');
+        if (!notificationUserIds.length) return res.json([]);
+        res.json(await conn.query(
+            `SELECT id, username, first_name, last_name, email FROM setup_users WHERE id IN (${notificationUserIds.map(() => '?').join(',')}) ORDER BY first_name, last_name, username`,
+            notificationUserIds
+        ));
     } catch (err) {
         console.error('Error fetching notification users:', err);
         res.status(500).json({ error: 'Failed to fetch notification users' });

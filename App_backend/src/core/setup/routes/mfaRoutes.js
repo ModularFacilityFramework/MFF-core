@@ -3,13 +3,13 @@ const router = express.Router();
 const crypto = require('crypto');
 const speakeasy = require('speakeasy');
 const QRCode = require('qrcode');
-const jwt = require('jsonwebtoken');
 const { body, validationResult } = require('express-validator');
 const pool = require('../../config/database');
 const { authenticateToken } = require('../../middleware/auth');
 const { encrypt, safeDecrypt } = require('../../services/cryptoService');
 const { sendEmail, sendLocalMail } = require('../../services/emailService');
-const { signAccessToken, signRefreshToken, verifyRefreshToken } = require('../../services/jwtService');
+const { signAccessToken, signRefreshToken, verifyRefreshToken, signStepToken, verifyStepToken } = require('../../services/jwtService');
+const { tokenDigest } = require('../../services/tokenDigest');
 const config = require('../../config/app');
 
 // ─── helpers ─────────────────────────────────────────────────────────────────
@@ -44,36 +44,10 @@ function buildOtpauthUrl(secretBase32, username) {
   });
 }
 
-// Counterpart of verifyMfaSessionToken below. Not called today: login signs
-// its MFA session token inline in routes/authRoutes.js.
-// eslint-disable-next-line no-unused-vars
-function signMfaSessionToken(userId, username) {
-  return jwt.sign(
-    { sub: Number(userId), username, mfa_pending: true },
-    config.jwtAccessSecret,
-    { algorithm: 'HS256', expiresIn: '10m' }
-  );
-}
-
-function verifyMfaSessionToken(token) {
-  const payload = jwt.verify(token, config.jwtAccessSecret, { algorithms: ['HS256'] });
-  if (!payload.mfa_pending) throw new Error('Not an MFA session token');
-  return payload;
-}
-
-function signMfaSetupToken(userId) {
-  return jwt.sign(
-    { sub: Number(userId), mfa_setup: true },
-    config.jwtAccessSecret,
-    { algorithm: 'HS256', expiresIn: '30m' }
-  );
-}
-
-function verifyMfaSetupToken(token) {
-  const payload = jwt.verify(token, config.jwtAccessSecret, { algorithms: ['HS256'] });
-  if (!payload.mfa_setup) throw new Error('Not an MFA setup token');
-  return payload;
-}
+const signMfaSessionToken = (userId, username) => signStepToken('mfa_pending', { sub: Number(userId), username });
+const verifyMfaSessionToken = (token) => verifyStepToken('mfa_pending', token);
+const signMfaSetupToken = (userId) => signStepToken('mfa_setup', { sub: Number(userId) });
+const verifyMfaSetupToken = (token) => verifyStepToken('mfa_setup', token);
 
 function sha256(value) {
   return crypto.createHash('sha256').update(value).digest('hex');
@@ -82,7 +56,7 @@ function sha256(value) {
 function generateRecoveryCode() {
   const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
   return [0, 1, 2].map(() =>
-    Array.from({ length: 4 }, () => chars[Math.floor(Math.random() * chars.length)]).join('')
+    Array.from({ length: 4 }, () => chars[crypto.randomInt(0, chars.length)]).join('')
   ).join('-');
 }
 
@@ -93,7 +67,7 @@ async function issueTokens(conn, userId, username) {
   const expiresAt = new Date(decoded.exp * 1000);
   await conn.query(
     'INSERT INTO core_refresh_tokens (user_id, token, expires_at, revoked) VALUES (?, ?, ?, 0)',
-    [Number(userId), refreshToken, expiresAt]
+    [Number(userId), tokenDigest(refreshToken), expiresAt]
   );
   await conn.query('UPDATE setup_users SET last_login = NOW() WHERE id = ?', [Number(userId)]);
   return { accessToken, refreshToken };
@@ -480,3 +454,4 @@ router.post('/mfa/setup/register-confirm',
 
 module.exports = router;
 module.exports.signMfaSetupToken = signMfaSetupToken;
+module.exports.signMfaSessionToken = signMfaSessionToken;

@@ -67,6 +67,7 @@ d('no-login accounts (real SQL)', () => {
                 'INSERT INTO setup_users (username, password_hash, first_name, last_name, email, status, account_type, registration_pending) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
                 [u, type === 'no_login' ? accounts.NO_LOGIN_HASH : hash, u, 'T', `${u}@example.org`, status, type, extra.pending ? 1 : 0]);
             ids[u] = r.insertId;
+            if (u === 'adm') await pool.query('UPDATE setup_users SET totp_enabled = 1 WHERE id = ?', [r.insertId]);   // the caller has two-factor set up
             if (extra.role) await pool.query('INSERT INTO setup_user_roles (user_id, role_id) SELECT ?, id FROM setup_roles WHERE role = ?', [r.insertId, extra.role]);
         };
         await mk('adm', 'active', 'standard', { role: 'administrator' });
@@ -108,7 +109,7 @@ d('no-login accounts (real SQL)', () => {
     describe('refresh', () => {
         const refreshFor = async (name) => {
             const token = signRefreshToken({ sub: ids[name], username: name });
-            await pool.query('INSERT INTO core_refresh_tokens (user_id, token, expires_at, revoked) VALUES (?, ?, ?, 0)', [ids[name], token, new Date(Date.now() + 3600e3)]);
+            await pool.query('INSERT INTO core_refresh_tokens (user_id, token, expires_at, revoked) VALUES (?, ?, ?, 0)', [ids[name], require('../src/core/services/tokenDigest').tokenDigest(token), new Date(Date.now() + 3600e3)]);
             return token;
         };
         test('works for standard + active', async () => {
@@ -120,7 +121,7 @@ d('no-login accounts (real SQL)', () => {
                 const token = await refreshFor(u);
                 const r = await request(app).post(`${API}/auth/refresh`).send({ refreshToken: token });
                 expect(r.statusCode).toBe(401);
-                expect((await pool.query('SELECT revoked FROM core_refresh_tokens WHERE token = ?', [token]))[0].revoked).toBe(1);
+                expect((await pool.query('SELECT revoked FROM core_refresh_tokens WHERE token = ?', [require('../src/core/services/tokenDigest').tokenDigest(token)]))[0].revoked).toBe(1);
             }
         });
     });

@@ -23,7 +23,7 @@ const isTokenRefused = (err) => !!err && (err.tokenRefused === true || JWT_ERROR
 
 async function queryIdentity(conn, userId) {
     const rows = await conn.query(
-        `SELECT u.username, u.email, u.group_id, r.role
+        `SELECT u.username, u.email, u.group_id, u.status, u.account_type, u.totp_enabled, r.role
          FROM setup_users u
          LEFT JOIN setup_user_roles ur ON ur.user_id = u.id
          LEFT JOIN setup_roles r ON r.id = ur.role_id
@@ -43,6 +43,27 @@ const identityFrom = (id, username, rows) => ({
     roles: rows.filter(r => r.role).map(r => r.role)
 });
 
+// Two-factor sign-in is required (except in predetermined-mode deployments). Until it is set up, a sign-in can do no
+// more than say who it is, set it up, and keep the page state.
+const SETUP_REQUIRED = 'MFA_SETUP_REQUIRED';
+const OPEN_BEFORE_SETUP = ['/auth/me', '/auth/mfa/setup/', '/page-state'];
+
+const openBeforeSetup = (req) => {
+    const path = String(req.originalUrl || req.url || '').split('?')[0];
+    return OPEN_BEFORE_SETUP.some((open) => {
+        const full = `${config.apiBasePath}${open}`;
+        return open.endsWith('/') ? path.startsWith(full) : path === full || path.startsWith(`${full}/`);
+    });
+};
+
+// The account behind the token, as it is now. A column that was not read says nothing.
+function accountProblem(row) {
+    if (!row) return 'gone';
+    if ((row.status !== undefined && row.status !== 'active') || row.account_type === 'no_login') return 'closed';
+    if (config.deploymentMode !== 'predetermined' && row.totp_enabled !== undefined && !Number(row.totp_enabled)) return SETUP_REQUIRED;
+    return null;
+}
+
 /**
  * Verifies an access token and returns req.user = { id, username, email, group_id, roles }.
  * This is the single source of truth for the requesting user's identity/roles for
@@ -50,7 +71,7 @@ const identityFrom = (id, username, rows) => ({
  * for req.user.id. Every module gets this for free via coreApi.authenticateToken,
  * so a module never needs its own lookup just to know who's calling.
  */
-async function loadUserFromToken(token, req) {
+async function loadUserFromToken(token, req, { beforeSetup = false } = {}) {
     const payload = verifyAccessToken(token);
     if (payload.bg) {
         // A background token (services/moduleBackground.js: a module acting for a user with no live request) is only
@@ -64,6 +85,12 @@ async function loadUserFromToken(token, req) {
     try {
         conn = await pool.getConnection();
         const rows = await queryIdentity(conn, payload.sub);
+        const problem = accountProblem(rows[0]);
+        // A background token carries on a request that was already checked when core made it.
+        if (problem === SETUP_REQUIRED && !payload.bg && !beforeSetup) {
+            throw Object.assign(tokenRefused('two-factor sign-in is not set up'), { code: SETUP_REQUIRED });
+        }
+        if (problem && problem !== SETUP_REQUIRED) throw tokenRefused('the account can no longer sign in');
         const real = identityFrom(payload.sub, payload.username, rows);
         if (payload.bg) real.backgroundBy = payload.bg.by;
         const claim = payload.viewAs;
@@ -137,8 +164,12 @@ async function authenticateWithToken(token, req, res, next) {
 
     let user;
     try {
-        user = await loadUserFromToken(token, req);
+        user = await loadUserFromToken(token, req, { beforeSetup: openBeforeSetup(req) });
     } catch (err) {
+        if (err.code === SETUP_REQUIRED) {
+            const message = 'Set up two-factor sign-in before carrying on.';
+            return res.status(403).json({ success: false, code: SETUP_REQUIRED, message, error: message });
+        }
         return res.status(401).json({ error: 'Invalid or expired token' });
     }
     // Viewing as someone else is for looking, never for changing their data.
@@ -161,7 +192,7 @@ const authenticateTokenOptional = async (req, res, next) => {
     const [scheme, token] = String(req.headers['authorization'] || '').split(' ');
     if (!/^bearer$/i.test(scheme) || !token) return next();
     try {
-        req.user = await loadUserFromToken(token, req);
+        req.user = await loadUserFromToken(token, req, { beforeSetup: true });
     } catch (err) {
         if (isTokenRefused(err)) return res.status(401).json({ error: 'Invalid or expired token' });
         console.error('Could not check an access token:', err.message);

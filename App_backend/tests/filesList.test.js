@@ -44,6 +44,7 @@ d('GET /files (real SQL)', () => {
         for (const [u, role] of [['ann', 'facility_user'], ['adm', 'administrator']]) {
             ids[u] = (await pool.query("INSERT INTO setup_users (username, password_hash, first_name, last_name, email, status) VALUES (?, 'x', ?, 'T', ?, 'active')", [u, u, `${u}@example.org`])).insertId;
             await pool.query('INSERT INTO setup_user_roles (user_id, role_id) VALUES (?, ?)', [ids[u], await roleId(role)]);
+            await pool.query('UPDATE setup_users SET totp_enabled = 1 WHERE id = ?', [ids[u]]);   // two-factor set up, as a signed-in person has
         }
         const f = (await pool.query("INSERT INTO core_file_uploads (file_name, original_name, file_path, file_type, file_size, file_category, uploaded_by) VALUES ('a.png', 'a.png', '/x/a.png', 'image/png', 10, 'image', ?)", [ids.ann])).insertId;
         await pool.query("INSERT INTO core_file_roles (file_id, role) VALUES (?, 'facility_user')", [f]);
@@ -58,9 +59,10 @@ d('GET /files (real SQL)', () => {
         const res = await request(app).get(`${API}/files`).set(as(who));
         expect(res.statusCode).toBe(200);
         expect(Array.isArray(res.body)).toBe(true);
-        expect(res.body.map((x) => x.file_name).sort()).toEqual(['a.png', 'b.pdf']);
+        // own, shared and announcement files only; administrators see every file
+        expect(res.body.map((x) => x.file_name).sort()).toEqual(who === 'adm' ? ['a.png', 'b.pdf'] : ['a.png']);
         expect(res.body.find((x) => x.file_name === 'a.png')).toMatchObject({ url: `${API}/files/a.png`, roles: ['facility_user'], file_category: 'image' });
-        expect(res.body.find((x) => x.file_name === 'b.pdf').file_size).toBe(5000000000);
+        if (who === 'adm') expect(res.body.find((x) => x.file_name === 'b.pdf').file_size).toBe(5000000000);
     });
     test('paginated, sorted and searched variants', async () => {
         const res = await request(app).get(`${API}/files?page=1&limit=1&sortBy=file_size&sortDir=asc&search=a`).set(as('adm'));

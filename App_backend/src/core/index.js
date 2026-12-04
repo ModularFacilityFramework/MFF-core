@@ -595,6 +595,13 @@ if (require.main === module) {
             logger.warn({ err: err.message }, 'Could not update .git/info/exclude');
         }
 
+        // Refresh tokens are stored as digests: convert any stored in clear.
+        try {
+            await require('./services/tokenDigest').digestStoredTokens(pool);
+        } catch (err) {
+            logger.error({ err }, 'Could not convert the stored refresh tokens: those sign-ins will have to be made again');
+        }
+
         // Account type (standard / no_login) and registration_pending on setup_users: add them to a deployment
         // that predates them (idempotent; the one-time backfill keeps today's approval list). Never blocks startup.
         try {

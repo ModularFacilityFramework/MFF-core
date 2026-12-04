@@ -5,6 +5,8 @@ All notable changes to this project will be documented in this file.
 The format is based on Keep a Changelog, and this project adheres to Semantic Versioning.
 
 ## [Unreleased]
+### Fixed
+- Update and Update all work when a module's history was replaced on origin (a force-push), which made them fail with "divergent branches". If the folder and its branch have diverged and nothing in the folder would be overwritten, the module is reset to origin's branch, the job log says so, and the old position is kept as `refs/mff-backup/<time>-<commit>` in the module folder. With local changes (edited tracked files, or files in the way of new ones) nothing is touched and the message names them.
 ### Security
 - Two-factor sign-in is required by the server as well as by the web app (not in predetermined mode). Until it is set up, a sign-in gets `403` with `code: 'MFA_SETUP_REQUIRED'` everywhere except `/auth/me`, two-factor setup and page state; module routes and WebSocket upgrades follow the same rule. Core's background tokens are not affected. Inactive, deleted and no-login accounts are refused on every request.
 - The tokens used part-way through signing in have their own keys and are only good for that step.

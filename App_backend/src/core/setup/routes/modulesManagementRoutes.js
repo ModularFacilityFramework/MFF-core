@@ -6,7 +6,7 @@
 // Installing a module means git clone-ing its repo directly to
 // App_frontend/src/core/<id>/ - the module's one and only checkout, see
 // App_backend/src/core/services/moduleLoader.js's file header for why.
-// Install/Update/Remove run `git clone`/`git pull` (spawnSync, real argv
+// Install runs `git clone` (spawnSync, real argv; Update pulls through services/modulePull.js)
 // arrays, never a shell string), then hand off to moduleFinalizeJob.js, which
 // builds the frontend and restarts the backend as a background job so the
 // admin never needs a terminal for it - see that file for the ordering and
@@ -32,6 +32,7 @@ const { normalizeRequires, getRequirementsFor } = require('../../services/module
 const { normalizeParent, parentProblem, withParent } = require('../../services/moduleParent');
 const { discoverModules } = require('../../services/moduleDiscovery');
 const hygiene = require('../../services/moduleInstallHygiene');
+const { pullModule, describeReset } = require('../../services/modulePull');
 
 const MODULE_ID_PATTERN = /^[a-z][a-z0-9_]*$/;
 const repoRoot = path.join(__dirname, '..', '..', '..', '..', '..');
@@ -241,11 +242,9 @@ function updateAllDeps() {
             if (repair.blocking.length > 0) {
                 throw new Error(`it has local changes that were not made by Install/Update (${repair.blocking.join(', ')}); commit or discard them in App_frontend/src/core/${id}`);
             }
-            const head = async () => { const r = await git(dir, ['rev-parse', 'HEAD']); if (!r.ok) throw new Error(`git rev-parse failed: ${r.stderr.trim()}`); return r.stdout.trim(); };
-            const before = await head();
-            const pulled = await git(dir, ['pull'], 180000);
-            if (!pulled.ok) throw new Error(`git pull failed: ${pulled.stderr.trim().slice(0, 400)}`);
-            const after = await head();
+            const pulled = await pullModule(dir, { git });
+            if (!pulled.ok) throw new Error(pulled.error);
+            const { before, after } = pulled;
             // The module may now require a module that is not installed (same check as a single Update).
             const manifest = JSON.parse(fs.readFileSync(path.join(dir, 'module.manifest.json'), 'utf8'));
             const installed = new Set(getModules().map((m) => m.id));
@@ -258,7 +257,7 @@ function updateAllDeps() {
                 const diff = await git(dir, ['diff', '--name-only', before, after]);
                 depsChanged = depsChanged || !diff.ok || diff.stdout.split('\n').some((f) => ['package.json', 'package-lock.json', 'npm-shrinkwrap.json'].includes(f.trim()));
             }
-            return { before, after, depsChanged };
+            return { before, after, depsChanged, note: pulled.reset ? describeReset(pulled.reset) : null };
         },
         installDeps: async (id) => { npmInstallModule(dirOf(id)); getModuleHealth().depsInstalled(id); },
         schema: async (id) => {
@@ -514,14 +513,17 @@ router.post('/:id/update', ...staffOnly, async (req, res) => {
                 `so pulling could overwrite them. Commit or discard them in App_frontend/src/core/${id}, then retry.`
         });
     }
-    const result = spawnSync('git', ['-C', targetPath, 'pull'], { encoding: 'utf8' });
-    if (result.status !== 0) {
-        getModuleHealth().recordFailure(id, 'pull', result.stderr);
-        return res.status(500).json({ success: false, message: 'git pull failed', error: result.stderr });
+    const pulled = await pullModule(targetPath);
+    if (!pulled.ok) {
+        getModuleHealth().recordFailure(id, 'pull', pulled.error);
+        return res.status(500).json({ success: false, message: pulled.error, error: pulled.error });
     }
+    const result = { stdout: pulled.output };
+    const resetNote = pulled.reset ? ` ${describeReset(pulled.reset)}` : '';
     const repairNote = [
         folderRepair.restored.length ? ` Restored ${folderRepair.restored.join(', ')} (an earlier install had rewritten it; the discarded change is saved under backups/modules/${id}).` : '',
-        coreRepair.repaired ? ' Core\'s .gitignore was restored (the module ignore lines moved to .git/info/exclude).' : ''
+        coreRepair.repaired ? ' Core\'s .gitignore was restored (the module ignore lines moved to .git/info/exclude).' : '',
+        resetNote
     ].join('');
 
     // Re-validates against the manifest just pulled (already on disk, no

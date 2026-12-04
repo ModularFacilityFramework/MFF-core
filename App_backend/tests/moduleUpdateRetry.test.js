@@ -263,3 +263,47 @@ test('a manual `npm run build` made after the code arrived counts: no false "bui
     fs.writeFileSync(path.join(front, 'build', 'index.html'), 'manual');
     expect(await health()).toEqual([]);
 });
+
+// The module's history is replaced on origin (a force-push): `git pull` alone would answer "divergent branches".
+async function replaceHistory(version, depVersion) {
+    await sleep(1100);
+    git(work, 'checkout', '-q', '--orphan', `clean-${version}`);
+    git(work, 'add', '-A'); git(work, 'commit', '-qm', 'history replaced');
+    git(work, 'branch', '-qM', 'main');
+    git(work, 'push', '-qf', 'origin', 'main');
+    writeRelease(version, depVersion);
+}
+
+test('Update all after a force-push: the module is reset to origin, built and restarted', async () => {
+    mockEnv.job = makeJob(top);
+    mockEnv.npmFails = false; mockEnv.buildCode = 0;
+    restartBackend(top);
+    await replaceHistory('2.0.0', '2.0.0');
+    const builds = mockEnv.builds;
+    await request(app).post('/m/update-all');
+    const job = await settle();
+    expect(job.status).toBe('restarting');
+    expect(job.log.join('\n')).toMatch(/ai: The folder and origin\/main had diverged .* refs\/mff-backup\//);
+    expect(mockEnv.builds).toBe(builds + 1);
+    expect(git(path.join(core, 'ai'), 'rev-parse', 'HEAD')).toBe(git(work, 'rev-parse', 'HEAD'));
+    restartBackend(top);
+    expect(await health()).toEqual([]);
+});
+
+test('single Update after a force-push, and with a local change in the way', async () => {
+    mockEnv.job = makeJob(top);
+    mockEnv.npmFails = false; mockEnv.buildCode = 0;
+    restartBackend(top);
+    await replaceHistory('2.1.0', '2.1.0');
+    const manifest = path.join(core, 'ai', 'module.manifest.json');
+    const was = fs.readFileSync(manifest, 'utf8');
+    fs.writeFileSync(manifest, `${was}\n`);
+    const refused = await request(app).post('/m/ai/update');
+    expect(refused.status).toBe(409);
+    expect(refused.body.message).toMatch(/local changes .*module\.manifest\.json/);
+    fs.writeFileSync(manifest, was);
+    const done = await request(app).post('/m/ai/update');
+    expect(done.status).toBe(200);
+    expect(done.body.message).toMatch(/had diverged/);
+    expect((await settle()).status).toBe('restarting');
+});

@@ -41,7 +41,8 @@ import { useHoldReload } from './hooks/useHoldReload';
 import theme from './theme';
 import { ScreenHost, screens } from './screens';
 import { HelpIcon, HelpTip } from './userHelp/HelpIcon';
-import { openHelp } from './userHelp/helpStore';
+import { openHelp, refreshHelp } from './userHelp/helpStore';
+import HelpMarkdown from './userHelp/HelpMarkdown';
 import HelpPanel from './userHelp/HelpPanel';
 import { HelpTabbedPage } from './userHelp/HelpTab';
 
@@ -91,7 +92,7 @@ loadModules({
     // for dialogs. useProjectStatus() says whether the person has a project. See components/ProjectTabs.js and
     // projectsClient.js. ShareDialog is the reusable share-with-people/groups dialog.
     registerProjectsProvider, useProjectStatus, notifyProjectsChanged,
-    ui: { HelpIcon, HelpTip, ScreenHost, ProjectTabs, ProjectTask, ProjectLockedBanner, ProjectPicker, ShareDialog, UserPicker, GroupPicker, JobPositionPicker, SortHeader, ServerFolderPicker, DateInput, DateTimeInput,
+    ui: { HelpIcon, HelpTip, HelpMarkdown, ScreenHost, ProjectTabs, ProjectTask, ProjectLockedBanner, ProjectPicker, ShareDialog, UserPicker, GroupPicker, JobPositionPicker, SortHeader, ServerFolderPicker, DateInput, DateTimeInput,
         // true: the two date boxes call onChange on every text change while there is no date (core v0.1.248), so a page
         // can tell an emptied box from a wrong date. v0.1.247 has the boxes without this.
         dateInputReportsText: true },
@@ -108,6 +109,8 @@ loadModules({
     // User help (docs/help/<module id>/, written by each module): the "Help" tab appears by itself; ui.HelpIcon is the
     // "?" next to a title or heading, ui.HelpTip the hover tip of a field or column, openHelp the side panel.
     openHelp,
+    // for the module `help`: ui.HelpMarkdown previews an article; refreshHelp() after saving one, so it shows at once
+    refreshHelp,
     getAllRoles: () => apiGet('/files/available-roles').then((res) => res.data.roles),
     getAllUsers: (params) => apiGet('/users', { params }).then((res) => res.data)
 });

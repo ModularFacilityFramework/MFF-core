@@ -2,7 +2,8 @@
 // side panel: the contents fold away above the page. The caller keeps `view` ({ module, page, anchor, at }).
 import React, { useEffect, useRef } from 'react';
 import { usePageState } from '../hooks/usePageState';
-import { useHelpPage, useHelpSearch, useModuleHelp, useModuleLabel } from './helpStore';
+import { useHelpFeedback, useHelpPage, useHelpSearch, useModuleHelp, useModuleLabel } from './helpStore';
+import HelpFeedback from './HelpFeedback';
 import Markdown from './Markdown';
 import styles from './help.module.css';
 
@@ -22,6 +23,7 @@ export default function HelpViewer({ home, view, onView, fallbacks, compact, fil
   const [query, setQuery] = usePageState(`core.help.search:${moduleId}`, '', (v) => typeof v === 'string');
   const [contentsOpen, setContentsOpen] = usePageState('core.help.panelContents', false, (v) => typeof v === 'boolean');
   const { results, loading: searching } = useHelpSearch(data ? moduleId : null, query);
+  const feedback = useHelpFeedback();
   const body = useRef(null);
   const anchor = (view && view.anchor) || '';
   const at = view && view.at;
@@ -113,6 +115,7 @@ export default function HelpViewer({ home, view, onView, fallbacks, compact, fil
               {shown.staff ? <span className={styles.staffTag}>Staff only</span> : null}
             </p>
             <Markdown text={shown.markdown} here={{ module: moduleId, page }} go={go} />
+            {feedback && <HelpFeedback key={`${moduleId}/${page}`} module={moduleId} page={page} />}
           </>
         )}
         {data && !ready && (

@@ -22,6 +22,7 @@ const { createScreensService } = require('./services/screensService');
 const { createScreensRouter } = require('./routes/screensRoutes');
 const { createHelpRouter } = require('./routes/helpRoutes');
 const { createHelpService } = require('./services/helpService');
+const { createHelpProviderRegistry } = require('./services/helpProvider');
 const { createServerFolders } = require('./services/serverFoldersService');
 const { createAppVersionService } = require('./services/appVersionService');
 const { trustedOrigins, crossSiteRefusal } = require('./services/crossSite');
@@ -284,7 +285,10 @@ app.use(`${config.apiBasePath}/screens`, createScreensRouter({
     service: screensService, authenticate: authenticateToken, authenticateFromQuery: authenticateTokenFromHeaderOrQuery,
     logger: require('./services/logger').getLogger('screens')
 }));
+// The module `help` adds its staff's articles and takes what readers say (coreApi.registerHelpProvider).
+const helpProvider = createHelpProviderRegistry({ logger: require('./services/logger').getLogger('help') });
 app.use(`${config.apiBasePath}/user-help`, createHelpRouter({
+    provider: helpProvider,
     service: createHelpService({ logger: require('./services/logger').getLogger('help') }),
     authenticate: authenticateToken, getModules, canAccess: moduleAccess.canAccess, canAccessPage: moduleAccess.canAccessPage,
     getPageKeys: (id) => {
@@ -312,6 +316,7 @@ loadModules(app, {
         logger: require('./services/logger').getLogger('folders')
     }),
     _projects: projectsService,
+    _help: helpProvider,
     _notify: notifyService,
     _pages: pagesService,
     authenticateToken,

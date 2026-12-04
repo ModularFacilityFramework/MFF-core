@@ -133,26 +133,37 @@ function createHelpService({ helpDir = DEFAULT_DIR, maxBytes = MAX_BYTES, logger
         }
     }
 
-    // A page as this person may read it, or null (no such page, or a staff page and they are not staff).
-    async function load(dir, name, staff) {
-        const text = await readText(dir, name);
-        if (text === null) return null;
-        const { meta, body } = splitFrontMatter(text);
-        const staffPage = String(meta.audience || '').trim().toLowerCase() === 'staff';
+    // A page as this person may read it, or null (a staff page and they are not staff).
+    function build({ name, title, updated, staffPage, body }, staff) {
         if (staffPage && !staff) return null;
         const markdown = applyAudience(body, staff).trim();
         const parts = sections(markdown);
         const first = parts.find((s) => s.level > 0);
         return {
             page: name,
-            title: meta.title || (first && first.title) || name,
+            title: title || (first && first.title) || name,
             // only a day month year date is ever passed on
-            updated: /^\d{2}\/\d{2}\/\d{4}$/.test(meta.updated || '') ? meta.updated : null,
+            updated: /^\d{2}\/\d{2}\/\d{4}$/.test(updated || '') ? updated : null,
             ...(staffPage ? { staff: true } : {}),
             markdown,
             sections: parts
         };
     }
+
+    // The page of a file, or null (no such file, or not for this person).
+    async function load(dir, name, staff) {
+        const text = await readText(dir, name);
+        if (text === null) return null;
+        const { meta, body } = splitFrontMatter(text);
+        const staffPage = String(meta.audience || '').trim().toLowerCase() === 'staff';
+        return build({ name, title: meta.title, updated: meta.updated, staffPage, body }, staff);
+    }
+
+    // An article of the help module (services/helpProvider.js), drawn like a file page.
+    const articlePage = (a, staff) => {
+        const found = build({ name: a.page, title: a.title, updated: a.updated, staffPage: a.staffOnly, body: a.text.replace(/\r\n?/g, '\n') }, staff);
+        return found && { ...found, article: true };
+    };
 
     async function pageNames(dir) {
         try {
@@ -164,14 +175,18 @@ function createHelpService({ helpDir = DEFAULT_DIR, maxBytes = MAX_BYTES, logger
         } catch (err) { warn(`cannot list ${path.basename(dir)}`, err); return []; }
     }
 
-    // overview first, the tab pages by title, then questions and what's new
-    const rank = (page) => ({ overview: 0, faq: 2, 'whats-new': 3 }[page] ?? 1);
+    // overview first, the tab pages by title, then the help module's articles, questions and what's new
+    const rank = (p) => ({ overview: 0, faq: 3, 'whats-new': 4 }[p.page] ?? (p.article ? 2 : 1));
 
     // `closed`: the names of the module's own pages (manifest "pages") this person does not have; help named after one
     // of them is not theirs either
-    async function loadAll(dir, staff, closed) {
-        const pages = await Promise.all((await pageNames(dir)).filter((n) => !closed.has(n)).map((n) => load(dir, n, staff)));
-        return pages.filter(Boolean).sort((a, b) => rank(a.page) - rank(b.page) || a.title.localeCompare(b.title, 'en', { sensitivity: 'base' }));
+    // `articles`: those of this module; a file of the same name wins
+    async function loadAll(dir, staff, closed, articles) {
+        const names = dir ? await pageNames(dir) : [];
+        const files = await Promise.all(names.filter((n) => !closed.has(n)).map((n) => load(dir, n, staff)));
+        const added = articles.filter((a) => !names.includes(a.page)).map((a) => articlePage(a, staff));
+        return [...files, ...added].filter(Boolean)
+            .sort((a, b) => rank(a) - rank(b) || a.title.localeCompare(b.title, 'en', { sensitivity: 'base' }));
     }
 
     // The ids of the modules that have a help folder (whoever may see them is the caller's decision).
@@ -183,11 +198,12 @@ function createHelpService({ helpDir = DEFAULT_DIR, maxBytes = MAX_BYTES, logger
     }
 
     // { module, pages: [{ page, title, updated, anchors }], tips } or null when this person has no help to read there
-    async function getModule(moduleId, { staff = false, closed = new Set() } = {}) {
+    async function getModule(moduleId, { staff = false, closed = new Set(), articles = [] } = {}) {
+        if (typeof moduleId !== 'string' || !MODULE_ID.test(moduleId)) return null;
         const dir = await moduleDir(moduleId);
-        if (!dir) return null;
-        const pages = await loadAll(dir, staff, closed);
-        const tipsText = await readText(dir, 'tips');
+        if (!dir && !articles.length) return null;
+        const pages = await loadAll(dir, staff, closed, articles);
+        const tipsText = dir ? await readText(dir, 'tips') : null;
         let tips = {};
         if (tipsText !== null) {
             const { meta, body } = splitFrontMatter(tipsText);
@@ -205,23 +221,28 @@ function createHelpService({ helpDir = DEFAULT_DIR, maxBytes = MAX_BYTES, logger
         };
     }
 
-    async function getPage(moduleId, page, { staff = false, closed = new Set() } = {}) {
+    async function getPage(moduleId, page, { staff = false, closed = new Set(), articles = [] } = {}) {
+        if (typeof moduleId !== 'string' || !MODULE_ID.test(moduleId)) return null;
         const dir = await moduleDir(moduleId);
         const name = String(page || '').toLowerCase();
-        if (!dir || !PAGE.test(name) || name === 'tips' || closed.has(name)) return null;
-        const found = await load(dir, name, staff);
+        if (!PAGE.test(name) || name === 'tips' || closed.has(name)) return null;
+        const article = articles.find((a) => a.page === name);
+        // a file of the same name wins, even one this person may not read
+        const file = dir && (await pageNames(dir)).includes(name);
+        const found = file ? await load(dir, name, staff) : (article ? articlePage(article, staff) : null);
         if (!found) return null;
         const { sections: _sections, ...rest } = found;
         return { module: moduleId, ...rest };
     }
 
     // [{ page, title, anchor, heading, snippet }]: sections that hold every word asked for
-    async function search(moduleId, query, { staff = false, closed = new Set(), limit = 30 } = {}) {
+    async function search(moduleId, query, { staff = false, closed = new Set(), articles = [], limit = 30 } = {}) {
+        if (typeof moduleId !== 'string' || !MODULE_ID.test(moduleId)) return [];
         const dir = await moduleDir(moduleId);
         const words = String(query || '').toLowerCase().split(/\s+/).filter(Boolean).slice(0, 8);
-        if (!dir || !words.length) return [];
+        if ((!dir && !articles.length) || !words.length) return [];
         const out = [];
-        for (const page of await loadAll(dir, staff, closed)) {
+        for (const page of await loadAll(dir, staff, closed, articles)) {
             let anchor = '';
             for (const section of page.sections) {
                 // a heading without its own anchor opens at the nearest anchor above it

@@ -9,6 +9,7 @@ import api from '../api/client';
 import Markdown, { linkTarget } from './Markdown';
 import { HelpIcon, HelpTip } from './HelpIcon';
 import HelpPanel from './HelpPanel';
+import HelpMarkdown from './HelpMarkdown';
 import { HelpTabbedPage } from './HelpTab';
 import Dashboard from '../Dashboard';
 import { registerDashboardTab } from '../moduleSlots';
@@ -237,5 +238,55 @@ describe('HelpIcon, HelpTip and the panel', () => {
         await settle();
         expect(screen.getByTestId('help-panel')).toBeInTheDocument();
         expect(screen.getByText('No tip')).not.toHaveAttribute('tabindex');
+    });
+});
+
+describe('feedback and preview', () => {
+    const Panel = () => <div><HelpIcon module="lab" page="labtab" /><HelpPanel /></div>;
+    const open = async () => {
+        const view = render(<Panel />);
+        await settle();
+        fireEvent.click(screen.getByRole('button', { name: /^Help:/ }));
+        await settle();
+        return view;
+    };
+
+    test('nothing is asked of the reader when the help module takes no feedback', async () => {
+        await open();
+        expect(screen.queryByText('Was this useful?')).toBeNull();
+    });
+
+    test('yes / no and a problem report are sent; the report being typed survives a reload', async () => {
+        api.get.mockImplementation((url) => (url === '/user-help' ? Promise.resolve({ data: { modules: ['lab'], feedback: true } }) : answer(url)));
+        api.post.mockResolvedValue({ data: { success: true } });
+        let view = await open();
+        fireEvent.click(screen.getByRole('button', { name: 'No' }));
+        await settle();
+        expect(api.post).toHaveBeenLastCalledWith('/user-help/lab/page/labtab/feedback', { useful: false });
+        expect(screen.getByText('Thank you.')).toBeInTheDocument();
+        fireEvent.click(screen.getByRole('button', { name: 'Report a problem' }));
+        fireEvent.change(screen.getByLabelText('What is wrong or missing'), { target: { value: 'The picture is old' } });
+        view.unmount();
+        clearHelpCache();
+        view = render(<Panel />);
+        await settle();
+        expect(screen.getByLabelText('What is wrong or missing')).toHaveValue('The picture is old');
+        api.post.mockRejectedValueOnce({ response: { data: { error: 'Try again later' } } });
+        fireEvent.click(screen.getByRole('button', { name: 'Send' }));
+        await settle();
+        expect(screen.getByRole('alert')).toHaveTextContent('Try again later');
+        expect(screen.getByLabelText('What is wrong or missing')).toHaveValue('The picture is old');
+        fireEvent.click(screen.getByRole('button', { name: 'Send' }));
+        await settle();
+        expect(api.post).toHaveBeenLastCalledWith('/user-help/lab/page/labtab/feedback', { problem: 'The picture is old' });
+        expect(screen.queryByLabelText('What is wrong or missing')).toBeNull();
+    });
+
+    test('HelpMarkdown draws like the viewer, with staff blocks marked and other comments left out', () => {
+        const { container } = render(<HelpMarkdown text={'**Bold** <b>raw</b>\n<!-- note -->\n<!-- staff -->\nFor staff\n<!-- /staff -->'} />);
+        expect(container.querySelector('strong').textContent).toBe('Bold');
+        expect(container.querySelector('b')).toBeNull();
+        expect(container.textContent).not.toMatch(/note/);
+        expect(screen.getByLabelText('Staff only')).toHaveTextContent('For staff');
     });
 });

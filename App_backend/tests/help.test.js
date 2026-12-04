@@ -7,6 +7,7 @@ const express = require('express');
 const request = require('supertest');
 const { createHelpService, applyAudience } = require('../src/core/services/helpService');
 const { createHelpRouter } = require('../src/core/routes/helpRoutes');
+const { createHelpProviderRegistry } = require('../src/core/services/helpProvider');
 
 const silent = { error() {}, warn() {} };
 let root;
@@ -151,5 +152,101 @@ describe('help routes', () => {
     test('search', async () => {
         const res = await request(app(['facility_user'])).get('/api/user-help/lab/search?q=bench').expect(200);
         expect(res.body.results.length).toBeGreaterThan(0);
+    });
+});
+
+describe('the help module as provider', () => {
+    const articles = [
+        { id: 'booking-rules', title: 'Booking rules', text: '## Rules {#rules}\nCancel early. gloves\n<!-- staff -->\nThe override code.\n<!-- /staff -->', updated: '2026-12-04', audience: 'all', modules: ['lab', 'other'] },
+        { id: 'welcome', title: 'Welcome', text: 'Welcome to the facility. zebra', updated: '2026-12-04T10:00:00Z', audience: 'all', modules: [] },
+        { id: 'rota', title: 'Rota', text: 'Staff rota. zebra', audience: 'staff', modules: [] },
+        { id: 'unclear', title: 'No audience given', text: 'zebra', modules: [] },
+        { id: 'BAD ID', title: 'x', text: 'zebra', audience: 'all' },
+        { id: 'tagged-wrong', title: 'x', text: 'zebra', audience: 'all', modules: ['../x'] }
+    ];
+    const received = [];
+    const app = (roles, given = { list: async () => articles, feedback: async (user, message) => { received.push({ user, message }); } }, modules = [{ id: 'lab' }, { id: 'other' }, { id: 'quiet' }], extra = {}) => {
+        const provider = createHelpProviderRegistry({ logger: silent, timeoutMs: 50, ...extra });
+        if (given) provider.register('help', given);
+        const server = express();
+        server.use('/api/user-help', createHelpRouter({
+            service: service(), provider,
+            authenticate: (req, res, next) => { req.user = { id: 5, username: 'u', roles, secret: 'not passed on' }; next(); },
+            getModules: () => modules,
+            canAccess: async () => true,
+            logger: silent
+        }));
+        return server;
+    };
+    const get = async (server, url) => (await request(server).get(url).expect(200)).body;
+
+    test('only the module "help" can register, and needs list()', () => {
+        const provider = createHelpProviderRegistry({ logger: silent });
+        expect(() => provider.register('lab', { list: () => [] })).toThrow(/only the module/);
+        expect(() => provider.register('help', {})).toThrow(/needs list/);
+        provider.register('help', { list: () => [] });
+        expect(provider.hasFeedback()).toBe(false);
+    });
+
+    test('articles show under each tagged module and general ones under core, by audience', async () => {
+        const user = app(['facility_user']);
+        const index = await get(user, '/api/user-help');
+        expect(index).toEqual({ modules: ['core', 'lab', 'other'], feedback: true });
+        const lab = await get(user, '/api/user-help/lab');
+        expect(lab.pages.map((p) => p.page)).toEqual(['overview', 'benches', 'article-booking-rules', 'faq', 'whats-new']);
+        const core = await get(user, '/api/user-help/core');
+        expect(core.pages.map((p) => p.page)).toEqual(['overview', 'article-welcome']);
+        const page = await get(user, '/api/user-help/lab/page/article-booking-rules');
+        expect(page.updated).toBe('04/12/2026');
+        expect(page.markdown).not.toMatch(/override code/);
+        await request(user).get('/api/user-help/core/page/article-rota').expect(404);
+        await request(user).get('/api/user-help/core/page/article-unclear').expect(404);
+        const staff = app(['facility_staff']);
+        expect((await get(staff, '/api/user-help/core')).pages.map((p) => p.page)).toEqual(['overview', 'article-unclear', 'article-rota', 'article-welcome']);
+        expect((await get(staff, '/api/user-help/lab/page/article-booking-rules')).markdown).toMatch(/override code/);
+    });
+
+    test('a module that is not installed gets nothing from an article', async () => {
+        const server = app(['facility_user'], undefined, [{ id: 'lab' }]);
+        await request(server).get('/api/user-help/other').expect(404);
+        await request(server).get('/api/user-help/other/page/article-booking-rules').expect(404);
+    });
+
+    test('search across everything lists an article once', async () => {
+        const user = app(['facility_user']);
+        const found = (await get(user, '/api/user-help/_search?q=gloves')).results;
+        expect(found.map((r) => `${r.module}/${r.page}`)).toEqual(['lab/benches', 'lab/article-booking-rules']);
+        expect((await get(user, '/api/user-help/_search?q=zebra')).results.map((r) => r.page)).toEqual(['article-welcome']);
+        expect((await get(user, '/api/user-help/_search?q=override')).results).toEqual([]);
+        expect((await get(user, '/api/user-help/_search?q=')).results).toEqual([]);
+        expect((await get(user, '/api/user-help/core/search?q=zebra')).results).toHaveLength(1);
+    });
+
+    test('feedback goes to the help module, only about a page the person can read', async () => {
+        received.length = 0;
+        const user = app(['facility_user']);
+        const send = (url, body) => request(user).post(url).send(body);
+        await send('/api/user-help/lab/page/benches/feedback', { useful: false }).expect(200);
+        await send('/api/user-help/core/page/article-welcome/feedback', { problem: '  Out of date  ' }).expect(200);
+        await send('/api/user-help/core/page/article-rota/feedback', { useful: true }).expect(404);
+        await send('/api/user-help/lab/page/admin/feedback', { useful: true }).expect(404);
+        await send('/api/user-help/lab/page/benches/feedback', {}).expect(400);
+        await send('/api/user-help/lab/page/benches/feedback', { useful: true, problem: 'x' }).expect(400);
+        await send('/api/user-help/lab/page/benches/feedback', { problem: 'x'.repeat(2001) }).expect(400);
+        expect(received).toEqual([
+            { user: { id: 5, username: 'u', roles: ['facility_user'] }, message: { module: 'lab', page: 'benches', useful: false } },
+            { user: { id: 5, username: 'u', roles: ['facility_user'] }, message: { module: 'core', page: 'article-welcome', problem: 'Out of date' } }
+        ]);
+        for (let i = 0; i < 18; i += 1) await send('/api/user-help/lab/page/benches/feedback', { useful: true }).expect(200);
+        await send('/api/user-help/lab/page/benches/feedback', { useful: true }).expect(429);
+    });
+
+    test('without a provider, or with one that fails or hangs, the file help is unchanged', async () => {
+        expect(await get(app(['facility_user'], null), '/api/user-help')).toEqual({ modules: ['core', 'lab', 'other'], feedback: false });
+        await request(app(['facility_user'], null)).post('/api/user-help/lab/page/benches/feedback').send({ useful: true }).expect(404);
+        const failing = app(['facility_user'], { list: async () => { throw new Error('database away'); } });
+        expect((await get(failing, '/api/user-help/lab')).pages.map((p) => p.page)).toEqual(['overview', 'benches', 'faq', 'whats-new']);
+        const hanging = app(['facility_user'], { list: () => new Promise(() => {}) });
+        expect((await get(hanging, '/api/user-help/lab')).pages).toHaveLength(4);
     });
 });

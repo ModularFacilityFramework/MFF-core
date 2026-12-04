@@ -73,6 +73,12 @@ export function useHelpIndex() {
   return (data && Array.isArray(data.modules) && data.modules) || NONE;
 }
 
+/** true when the module `help` takes what readers say about a page. */
+export function useHelpFeedback() {
+  const { data } = useHelpResource('/user-help');
+  return !!(data && data.feedback === true);
+}
+
 /** { data: { module, pages, tips, staff } | null, loading } */
 export function useModuleHelp(moduleId) {
   const index = useHelpResource('/user-help');

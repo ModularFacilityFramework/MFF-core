@@ -260,3 +260,18 @@
 .pageFrame { flex: 1; min-width: 0; display: flex; flex-direction: column; }
 .pageHolder { min-width: 0; flex: 1; }
 .pageHolderViewer { display: flex; flex-direction: column; min-height: 0; }
+
+/* "Was this useful?" under a page */
+.feedback { margin-top: 16px; padding-top: 8px; border-top: 1px solid var(--line); font-size: 12px; color: var(--ink-muted); }
+.feedbackRow { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 4px 0; }
+.feedbackRow button:not(.link) {
+  padding: 2px 10px;
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  background: var(--surface);
+  color: var(--ink);
+  font: inherit;
+  cursor: pointer;
+}
+.feedbackRow button:disabled { opacity: 0.55; cursor: default; }
+.feedbackError { color: var(--danger); }

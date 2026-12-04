@@ -13,7 +13,7 @@ const ticketLinkLine = () => {
 };
 
 // Roles that can view and manage everyone's tickets; everyone else only sees/responds to their own
-const TICKET_STAFF_ROLES = ['developer', 'administrator', 'facility_manager', 'facility_staff', 'facility_superuser'];
+const { SUPPORT_STAFF_ROLES: TICKET_STAFF_ROLES } = require('../services/supportStaff');
 const isTicketStaff = (req) => (req.user.roles || []).some(role => TICKET_STAFF_ROLES.includes(role));
 
 // Get all tickets

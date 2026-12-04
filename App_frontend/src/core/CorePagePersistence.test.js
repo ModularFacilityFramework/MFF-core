@@ -211,7 +211,7 @@ describe('dashboard', () => {
         fireEvent.click(await screen.findByText('Support'));
         fireEvent.click(await screen.findByText('Feedback'));
         view = reload(view, ui);
-        expect((await screen.findAllByText('Submit Feedback', { exact: false })).length).toBeGreaterThan(0);
+        expect((await screen.findAllByText('Send feedback', { exact: false })).length).toBeGreaterThan(0);
         // a tab that does not exist any more
         view.unmount(); __resetPageStateForTests();
         localStorage.clear();

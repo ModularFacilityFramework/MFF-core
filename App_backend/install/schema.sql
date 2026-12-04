@@ -419,6 +419,85 @@ CREATE TABLE IF NOT EXISTS core_announcement_files (
   CONSTRAINT fk_announcement_files_file FOREIGN KEY (file_id) REFERENCES core_file_uploads(id) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 
+-- The shared tag list (services/tagsService.js).
+CREATE TABLE IF NOT EXISTS core_tags (
+  id BIGINT AUTO_INCREMENT PRIMARY KEY,
+  name VARCHAR(255) NOT NULL,
+  created_by BIGINT NULL,
+  created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+  updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  UNIQUE KEY uq_tag_name (name),
+  CONSTRAINT fk_tags_user FOREIGN KEY (created_by) REFERENCES setup_users(id) ON DELETE SET NULL
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+-- Suppliers, their contacts and supplier tags (services/suppliersService.js).
+CREATE TABLE IF NOT EXISTS core_suppliers (
+  id BIGINT AUTO_INCREMENT PRIMARY KEY,
+  name VARCHAR(255) NOT NULL,
+  short_name VARCHAR(100) NULL,
+  website VARCHAR(500) NULL,
+  account_number VARCHAR(100) NULL,
+  country VARCHAR(100) NULL,
+  notes TEXT NULL,
+  is_active TINYINT(1) NOT NULL DEFAULT 1,
+  created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+  updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  KEY idx_supplier_name (name)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+CREATE TABLE IF NOT EXISTS core_supplier_contacts (
+  id BIGINT AUTO_INCREMENT PRIMARY KEY,
+  supplier_id BIGINT NOT NULL,
+  contact_name VARCHAR(255) NULL,
+  role VARCHAR(150) NULL,
+  email VARCHAR(255) NULL,
+  phone VARCHAR(60) NULL,
+  is_primary TINYINT(1) NOT NULL DEFAULT 0,
+  notes TEXT NULL,
+  created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+  KEY idx_contact_supplier (supplier_id),
+  CONSTRAINT fk_supplier_contacts_supplier FOREIGN KEY (supplier_id) REFERENCES core_suppliers(id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+CREATE TABLE IF NOT EXISTS core_supplier_tags (
+  id BIGINT AUTO_INCREMENT PRIMARY KEY,
+  name VARCHAR(100) NOT NULL,
+  color VARCHAR(20) NOT NULL DEFAULT '#6c757d',
+  created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+  UNIQUE KEY uq_supplier_tag_name (name)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+CREATE TABLE IF NOT EXISTS core_supplier_tag_links (
+  supplier_id BIGINT NOT NULL,
+  tag_id BIGINT NOT NULL,
+  PRIMARY KEY (supplier_id, tag_id),
+  KEY idx_supplier_tag_links_tag (tag_id),
+  CONSTRAINT fk_supplier_tag_links_supplier FOREIGN KEY (supplier_id) REFERENCES core_suppliers(id) ON DELETE CASCADE,
+  CONSTRAINT fk_supplier_tag_links_tag FOREIGN KEY (tag_id) REFERENCES core_supplier_tags(id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+-- User feedback (services/feedbackService.js). user_id is NULL for an anonymous message.
+CREATE TABLE IF NOT EXISTS core_feedback (
+  id BIGINT AUTO_INCREMENT PRIMARY KEY,
+  user_id BIGINT NULL,
+  is_anonymous TINYINT(1) NOT NULL DEFAULT 0,
+  type VARCHAR(20) NOT NULL DEFAULT 'suggestion',
+  category VARCHAR(50) NOT NULL DEFAULT 'general',
+  title VARCHAR(255) NOT NULL,
+  description TEXT NOT NULL,
+  rating TINYINT NOT NULL DEFAULT 5,
+  status VARCHAR(20) NOT NULL DEFAULT 'submitted',
+  response TEXT NULL,
+  responded_by BIGINT NULL,
+  responded_at TIMESTAMP NULL DEFAULT NULL,
+  created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+  updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  KEY idx_feedback_user (user_id),
+  KEY idx_feedback_status (status),
+  CONSTRAINT fk_feedback_user FOREIGN KEY (user_id) REFERENCES setup_users(id) ON DELETE SET NULL,
+  CONSTRAINT fk_feedback_responder FOREIGN KEY (responded_by) REFERENCES setup_users(id) ON DELETE SET NULL
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
 -- Every call a module makes for a user with no live request (coreApi.callModuleAsUser / getUserWorkspacePathForUserId),
 -- allowed or refused. No foreign keys: the record outlives the user. Pruned after 180 days at startup.
 CREATE TABLE IF NOT EXISTS core_module_background_audit (
@@ -536,6 +615,8 @@ INSERT IGNORE INTO setup_page_access (page_key, page_name, parent_key, page_orde
   ('setup_preferences_appearance', 'Preferences: Appearance', 'setup_preferences', 2, NULL, 1),
   ('setup_preferences_features', 'Preferences: Page Access', 'setup_preferences', 3, 'developer,administrator,facility_manager', 1),
   ('setup_file_upload', 'File Upload', 'setup', 2, NULL, 1),
+  ('setup_suppliers', 'Suppliers', 'setup', 4, 'developer,administrator,facility_manager,facility_staff', 1),
+  ('setup_tags', 'Tags', 'setup', 5, NULL, 1),
   ('users', 'Users Management', 'setup', 3, 'developer,administrator,facility_manager', 1),
   ('support', 'Support', NULL, 2, NULL, 1),
   ('support_tickets', 'Tickets', 'support', 1, NULL, 1),

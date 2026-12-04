@@ -31,6 +31,8 @@ import { DateInput, DateTimeInput } from './components/DateInput';
 import { dates } from './dates';
 import SortHeader from './tables/SortHeader';
 import { useSortedRows } from './tables/useSortedRows';
+import TagPicker from './components/TagPicker';
+import SupplierPicker from './components/SupplierPicker';
 import { naturalCompare, sortRows } from './tables/naturalSort';
 import DrillDownPie from './components/charts/DrillDownPie';
 import { fetchSlices, normalizeSlices } from './components/charts/chartData';
@@ -92,7 +94,8 @@ loadModules({
     // for dialogs. useProjectStatus() says whether the person has a project. See components/ProjectTabs.js and
     // projectsClient.js. ShareDialog is the reusable share-with-people/groups dialog.
     registerProjectsProvider, useProjectStatus, notifyProjectsChanged,
-    ui: { HelpIcon, HelpTip, HelpMarkdown, ScreenHost, ProjectTabs, ProjectTask, ProjectLockedBanner, ProjectPicker, ShareDialog, UserPicker, GroupPicker, JobPositionPicker, SortHeader, ServerFolderPicker, DateInput, DateTimeInput,
+    // ui.TagPicker / ui.SupplierPicker: core's shared tags and suppliers (backend: coreApi.tags, coreApi.suppliers)
+    ui: { TagPicker, SupplierPicker, HelpIcon, HelpTip, HelpMarkdown, ScreenHost, ProjectTabs, ProjectTask, ProjectLockedBanner, ProjectPicker, ShareDialog, UserPicker, GroupPicker, JobPositionPicker, SortHeader, ServerFolderPicker, DateInput, DateTimeInput,
         // true: the two date boxes call onChange on every text change while there is no date (core v0.1.248), so a page
         // can tell an emptied box from a wrong date. v0.1.247 has the boxes without this.
         dateInputReportsText: true },

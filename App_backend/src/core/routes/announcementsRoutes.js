@@ -1,14 +1,11 @@
 const express = require('express');
 const router = express.Router();
-const { authenticateToken, checkRole } = require('../middleware/auth');
+const { authenticateToken, authenticateTokenOptional, checkRole } = require('../middleware/auth');
 const pool = require('../config/database');
 const { withAttachments, readAttachmentIds, setAttachments } = require('../services/announcementFiles');
 
-// The banner list needs no sign-in; the attached files are only told to someone who is signed in.
-const signedInIfSent = (req, res, next) => (req.headers.authorization ? authenticateToken(req, res, next) : next());
-
-// Get all announcements (public - for display)
-router.get('/', signedInIfSent, async (req, res) => {
+// Get all announcements (public - for display; the attached files are only told to someone who is signed in)
+router.get('/', authenticateTokenOptional, async (req, res) => {
     let conn;
     try {
         conn = await pool.getConnection();

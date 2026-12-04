@@ -179,6 +179,21 @@ app.use(`${config.apiBasePath}/page-state`, pageStateRoutes);
 // Announcements routes
 const announcementsRoutes = require('./routes/announcementsRoutes');
 app.use(`${config.apiBasePath}/announcements`, announcementsRoutes);
+// Shared tags, suppliers and user feedback
+const { createTagsService } = require('./services/tagsService');
+const { createSuppliersService } = require('./services/suppliersService');
+const { createFeedbackService } = require('./services/feedbackService');
+const tagsService = createTagsService(pool);
+const suppliersService = createSuppliersService(pool);
+const feedbackService = createFeedbackService({
+    db: pool,
+    sendMail: require('./services/emailService').sendLocalMail,
+    link: () => require('./utils/emailLinks').linkText('Support page', require('./utils/emailLinks').supportUrl()),
+    appName: config.appName
+});
+app.use(`${config.apiBasePath}/tags`, require('./routes/tagsRoutes').createTagsRouter({ service: tagsService, authenticate: authenticateToken }));
+app.use(`${config.apiBasePath}/suppliers`, require('./routes/suppliersRoutes').createSuppliersRouter({ service: suppliersService, authenticate: authenticateToken, checkRole }));
+app.use(`${config.apiBasePath}/feedback`, require('./routes/feedbackRoutes').createFeedbackRouter({ service: feedbackService, authenticate: authenticateToken, checkRole }));
 // Page Access routes
 const pageAccessRoutes = require('./setup/routes/pageAccessRoutes');
 app.use(`${config.apiBasePath}/page-access`, pageAccessRoutes);
@@ -317,6 +332,9 @@ loadModules(app, {
     }),
     _projects: projectsService,
     _help: helpProvider,
+    // The shared tag list and the suppliers (services/tagsService.js, suppliersService.js): a module keeps ids only.
+    tags: tagsService.forModules,
+    suppliers: suppliersService.forModules,
     _notify: notifyService,
     _pages: pagesService,
     authenticateToken,
@@ -647,6 +665,19 @@ if (require.main === module) {
             await require('./services/announcementFiles').ensureAnnouncementFilesSchema(pool);
         } catch (err) {
             logger.warn({ err: err.message }, 'Could not ensure the announcement files schema');
+        }
+
+        // Shared tags, suppliers and feedback: create on a deployment that predates them. Each on its own.
+        for (const [name, ensure] of [
+            ['tags', require('./services/tagsService').ensureTagsSchema],
+            ['suppliers', require('./services/suppliersService').ensureSuppliersSchema],
+            ['feedback', require('./services/feedbackService').ensureFeedbackSchema]
+        ]) {
+            try {
+                await ensure(pool);
+            } catch (err) {
+                logger.warn({ err: err.message }, `Could not ensure the ${name} schema`);
+            }
         }
 
         // Job positions (setup_job_positions + setup_users.job_position_id): create/seed on a deployment that predates

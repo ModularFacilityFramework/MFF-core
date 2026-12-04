@@ -3,6 +3,8 @@ import { useOutletContext, useSearchParams, useLocation, useNavigate } from 'rea
 import UserTab from './setup/UserTab.js';
 import PreferencesTab from './setup/PreferencesTab.js';
 import FileUploadTab from './FileUploadTab.js';
+import SuppliersTab from './setup/SuppliersTab';
+import TagsTab from './setup/TagsTab';
 import Tickets from './Tickets.js';
 import Feedback from './Feedback.js';
 import AnnouncementsTab from './AnnouncementsTab.js';
@@ -35,9 +37,11 @@ function Dashboard() {
     // Remembered per user (pageState.js): the main tab and the Setup / Support sub-tab. A tab that no longer exists
     // for this user falls back below, silently. ?tab=<key> still lands on a specific tab (effect further down).
     const [activeTab, setActiveTab] = usePageState('core.dashboard.tab', 'setup');
-    const [activeSetupTab, setActiveSetupTab] = usePageState('core.dashboard.setupTab', 'preferences', ['preferences', 'file-upload']);
+    const [activeSetupTab, setActiveSetupTab] = usePageState('core.dashboard.setupTab', 'preferences', ['preferences', 'file-upload', 'suppliers', 'tags']);
     const [activeSupportTab, setActiveSupportTab] = usePageState('core.dashboard.supportTab', 'tickets', ['tickets', 'feedback', 'announcements']);
-    const { canManageUsers } = useRoles(userData);
+    const { canManageUsers, hasAnyRole } = useRoles(userData);
+    // Suppliers are kept by the facility staff (the server refuses anyone else the details)
+    const seesSuppliers = accessiblePages['setup_suppliers'] !== false && hasAnyRole(['developer', 'administrator', 'facility_manager', 'facility_staff']);
     const shell = useShell();
     // The right end of the tab row: the project picker of the module's ProjectTabs goes here (components/ProjectTabs.js).
     const [slotEl, setSlotEl] = useState(null);
@@ -205,6 +209,36 @@ function Dashboard() {
                                     File Upload
                                 </div>
                             )}
+                            {seesSuppliers && (
+                                <div
+                                    onClick={() => setActiveSetupTab('suppliers')}
+                                    style={{
+                                        padding: '10px 20px',
+                                        cursor: 'pointer',
+                                        backgroundColor: activeSetupTab === 'suppliers' ? 'var(--surface)' : 'transparent',
+                                        borderBottom: activeSetupTab === 'suppliers' ? '2px solid var(--brand)' : 'none',
+                                        fontWeight: activeSetupTab === 'suppliers' ? 'bold' : 'normal',
+                                        border: activeSetupTab === 'suppliers' ? '1px solid var(--line)' : 'none'
+                                    }}
+                                >
+                                    Suppliers
+                                </div>
+                            )}
+                            {accessiblePages['setup_tags'] !== false && (
+                                <div
+                                    onClick={() => setActiveSetupTab('tags')}
+                                    style={{
+                                        padding: '10px 20px',
+                                        cursor: 'pointer',
+                                        backgroundColor: activeSetupTab === 'tags' ? 'var(--surface)' : 'transparent',
+                                        borderBottom: activeSetupTab === 'tags' ? '2px solid var(--brand)' : 'none',
+                                        fontWeight: activeSetupTab === 'tags' ? 'bold' : 'normal',
+                                        border: activeSetupTab === 'tags' ? '1px solid var(--line)' : 'none'
+                                    }}
+                                >
+                                    Tags
+                                </div>
+                            )}
                         </div>
                         <div style={{ backgroundColor: 'var(--surface)', padding: '20px', border: '1px solid var(--line)', borderRadius: '0 0 4px 4px' }}>
                             {activeSetupTab === 'preferences' && accessiblePages['setup_preferences'] !== false && (
@@ -212,6 +246,12 @@ function Dashboard() {
                             )}
                             {activeSetupTab === 'file-upload' && accessiblePages['setup_file_upload'] !== false && (
                                 <FileUploadTab />
+                            )}
+                            {activeSetupTab === 'suppliers' && seesSuppliers && (
+                                <SuppliersTab userData={userData} />
+                            )}
+                            {activeSetupTab === 'tags' && accessiblePages['setup_tags'] !== false && (
+                                <TagsTab />
                             )}
                         </div>
                     </div>

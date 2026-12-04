@@ -1769,7 +1769,7 @@ function PreferencesTab({ userData, accessiblePages = {} }) {
 
             {renderUserSelectionSection(
                 '🎫 Ticket Notifications',
-                'Users who will receive email notifications when new support tickets are created',
+                'Users who will receive email notifications when new support tickets or feedback are sent',
                 'ticket_notification_user_ids'
             )}
 

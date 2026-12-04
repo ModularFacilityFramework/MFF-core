@@ -198,6 +198,9 @@ async function rejectClaimedRegistration(pool, userId, admin) {
 const REFERENCES = [
     { table: 'core_file_uploads', column: 'uploaded_by', label: 'Uploaded files', how: 'move' },
     { table: 'core_tickets', column: 'user_id', label: 'Support tickets raised', how: 'move' },
+    { table: 'core_feedback', column: 'user_id', label: 'Feedback sent', how: 'move' },
+    { table: 'core_feedback', column: 'responded_by', label: 'Feedback answered', how: 'move' },
+    { table: 'core_tags', column: 'created_by', label: 'Tags made', how: 'move' },
     { table: 'core_tickets', column: 'assigned_to_id', label: 'Support tickets assigned', how: 'move' },
     { table: 'core_ticket_responses', column: 'user_id', label: 'Support ticket replies', how: 'move' },
     { table: 'core_notifications', column: 'user_id', label: 'Notifications', how: 'move' },

@@ -4,11 +4,11 @@
 // The rules (pure; components/HostWithParts.js draws them):
 //  - a part is hosted only when the user has both modules and the parent has a page to host it; otherwise it is an
 //    ordinary module with its own tab / menu entry, so access to a part never depends on access to its parent;
-//  - the parent's hosting page is its entry registered with `hostsParts: true`; else its first dashboard tab; else its
-//    first menu page. That page gets a row of sub-tabs: the parent's own content, then one per page or tab of its parts;
+//  - the parent's hosting page is its entry registered with `hostsParts: true` (on a menu page that is one with a
+//    dashboard tab, moduleSlots.js twinTab, that is the tab); else its first dashboard tab; else its first menu page. That page gets a row of sub-tabs: the parent's own content, then one per page or tab of its parts;
 //  - a fullscreen menu page of a part is not embedded (it asked for the whole window);
 //  - two entries of a part with the same label (a tab and a page of the same thing) are one sub-tab.
-import { getDashboardTabs, getMenuPages, isPageAllowed, menuEntries, sortByLabel } from './moduleSlots';
+import { getDashboardTabs, getMenuPages, isPageAllowed, menuEntries, sortByLabel, twinTab } from './moduleSlots';
 
 export const partKey = (entry) => `${entry.moduleId}:${entry.key}`;
 
@@ -25,8 +25,8 @@ const visibleEntries = (activeModules) => {
 const hostOf = (moduleId, tabs, pages) => {
   const ownTabs = tabs.filter((t) => t.moduleId === moduleId);
   const ownPages = pages.filter((p) => p.moduleId === moduleId && !p.fullscreen);
-  const tab = ownTabs.find((t) => t.hostsParts);
   const page = ownPages.find((p) => p.hostsParts);
+  const tab = ownTabs.find((t) => t.hostsParts) || twinTab(page, ownTabs);
   if (tab || (!page && ownTabs.length)) {
     const entry = tab || ownTabs[0];
     return { kind: 'tab', key: entry.key, path: '/dashboard', to: `/dashboard?tab=${encodeURIComponent(entry.key)}`, entry };
@@ -101,7 +101,7 @@ export function sidebarEntries(activeModules) {
   const { hosts, hosted } = partsLayout(activeModules);
   const out = menuEntries(activeModules, hosted);
   hosts.forEach(({ parentId, host, parts }) => {
-    let at = out.findIndex((e) => e.moduleId === parentId && (host.kind === 'tab' ? e.tabKey === host.key : e.path === host.path));
+    let at = out.findIndex((e) => e.moduleId === parentId && (host.kind === 'tab' ? e.rowKey === host.key : e.path === host.path));
     if (at < 0) at = out.findIndex((e) => e.moduleId === parentId);
     if (at < 0) return;
     out.splice(at + 1, 0, ...parts.filter((p) => p.inMenu).map((p) => ({

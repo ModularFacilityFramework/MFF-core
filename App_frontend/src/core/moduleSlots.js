@@ -18,9 +18,7 @@ const dashboardTabs = [];
 // direct left-hand button for this exact tab, navigating to `/dashboard?tab=<key>` -
 // the same URL Dashboard.js reads on mount to select this tab, tab bar and all. This
 // is NOT a second route/component - unlike registerMenuPage, there is nothing new to
-// mount; the button is just a shortcut into Dashboard's own existing tab bar. A
-// module that wants a sidebar entry without living inside Dashboard's tab bar still
-// wants registerMenuPage, not this.
+// mount; the button is just a shortcut into Dashboard's own existing tab bar.
 // `pageKey` is optional: one of the keys the module itself declared in its own
 // module.manifest.json "pages" list (see moduleAccessService.js / docs/MFF-Core_module-
 // access.md). When set, this tab/sidebar entry is only ever shown to a user the admin has
@@ -70,9 +68,9 @@ export function isPageAllowed(mod, pageKey) {
   return mod.pages.includes(pageKey);
 }
 
-// Extension point for modules with their own standalone page, reached via the
-// left-hand menu instead of being embedded as a Dashboard tab (registerDashboardTab
-// above). Registered the same way — a module's own entry file calls this once, no
+// Extension point for modules with a page of their own address, reached via the
+// left-hand menu. It is drawn by the Dashboard, under the tab row (fullscreen ones excepted): see twinTab() below for
+// when it is one with a registerDashboardTab entry. Registered the same way — a module's own entry file calls this once, no
 // module is ever imported by name here. App.js renders one <Route path> per entry
 // whose moduleId is present in the /api/modules response.
 const menuPages = [];
@@ -129,6 +127,34 @@ export function nestMenuEntries(entries) {
   ]);
 }
 
+// One page, two ways in: a module's dashboard tab and its menu page of the same name are the SAME page. The left menu
+// and the tab row both show it, under the tab row, with that tab selected (Dashboard.js). A menu page with no such tab
+// gets a tab of its own in the row while it is open.
+const sameName = (a, b) => sortKey(a).trim().toLowerCase() === sortKey(b).trim().toLowerCase();
+
+// The row key of an open menu page that has no Dashboard tab.
+export const pageRowKey = (page) => `page:${page.moduleId}:${page.key}`;
+
+// The dashboard tab (of `tabs`) that is the same page as this menu page: same module and same label (the rule a part's
+// sub-tabs already follow). A fullscreen page is never one (it has no tab row).
+export function twinTab(page, tabs = dashboardTabs) {
+  if (!page || page.fullscreen) return undefined;
+  return tabs.find((t) => t.moduleId === page.moduleId && sameName(t.label, page.label));
+}
+
+export const twinPages = (tab) => menuPages.filter((p) => twinTab(p, [tab]) === tab);
+
+// What the one page shows: the tab's component, unless only the menu page was registered with `hostsParts`.
+export function tabComponent(tab) {
+  const hosting = !tab.hostsParts && twinPages(tab).find((p) => p.hostsParts);
+  return hosting ? hosting.component : tab.component;
+}
+
+// The menu page shown at this address inside the shell, if any.
+export function shellPageAt(pathname, pages = menuPages) {
+  return pages.find((p) => !p.fullscreen && p.path === pathname);
+}
+
 // What this user's left menu lists after "Dashboard": the modules' dashboard-tab shortcuts and menu pages they may see,
 // alphabetical, nested. Sidebar.js draws it and Dashboard.js reads from it which modules sit under another one.
 // `without` (a Set or Map of module ids): modules left out here because they are listed another way (parts of a parent
@@ -139,14 +165,26 @@ export function menuEntries(activeModules, without = new Set()) {
     const mod = activeModules.find((m) => m.id === moduleId);
     return !!mod && isPageAllowed(mod, pageKey);
   };
-  return nestMenuEntries(sortByLabel([
-    ...dashboardTabs.filter((t) => t.sidebarEntry && seen(t)).map((t) => ({
-      key: `dashboard-tab-${t.key}`, tabKey: t.key, label: t.label, path: '/dashboard', to: `/dashboard?tab=${encodeURIComponent(t.key)}`, moduleId: t.moduleId, icon: t.icon
+  const tabs = dashboardTabs.filter(seen);
+  const pages = menuPages.filter(seen);
+  // a tab shortcut and a menu page that are the same page are one entry: the menu page's
+  const listed = new Set(pages.map((p) => twinTab(p, tabs)).filter(Boolean));
+  // rowKey: the tab selected in the row while this entry's page is open (Sidebar.js highlights by it)
+  const entries = nestMenuEntries(sortByLabel([
+    ...tabs.filter((t) => t.sidebarEntry && !listed.has(t)).map((t) => ({
+      key: `dashboard-tab-${t.key}`, tabKey: t.key, rowKey: t.key, label: t.label, path: '/dashboard', to: `/dashboard?tab=${encodeURIComponent(t.key)}`, moduleId: t.moduleId, icon: t.icon
     })),
-    ...menuPages.filter(seen).map((p) => ({
-      key: p.key, label: p.label, path: p.path, to: p.path, moduleId: p.moduleId, onSelect: p.onSelect, underModule: p.underModule, icon: p.icon
-    }))
+    ...pages.map((p) => {
+      const twin = twinTab(p, tabs);
+      return {
+        key: p.key, label: p.label, path: p.path, to: p.path, moduleId: p.moduleId, onSelect: p.onSelect, underModule: p.underModule, icon: p.icon,
+        ...(p.fullscreen ? {} : { rowKey: twin ? twin.key : pageRowKey(p), ownKey: pageRowKey(p) })
+      };
+    })
   ]));
+  // a module listed under another one has no Dashboard tab, so its pages are never one with a tab
+  const under = new Set(entries.filter((e) => e.child).map((e) => e.moduleId));
+  return entries.map((e) => (e.ownKey && under.has(e.moduleId) ? { ...e, rowKey: e.ownKey } : e));
 }
 
 // The modules that sit under another one for this user -> the path of the page listed there. Such a module has no

@@ -1,6 +1,7 @@
 import React from 'react';
 import { useNavigate, useLocation } from 'react-router-dom';
 import { sidebarEntries } from '../moduleParts';
+import { shellPageAt } from '../moduleSlots';
 import { useActivePart } from '../activePart';
 import { userOptionLabel, sortUsersByName } from '../userOptions';
 import { useActiveDashboardTab, effectiveDashboardTab, isNavEntryActive } from '../dashboardTabState';
@@ -40,17 +41,24 @@ function Sidebar({ userData, isDeveloper, activeModules, viewAsRole, setViewAsRo
 
     // Only the entry that is really open is highlighted: a dashboard-tab shortcut is active only while its own tab is
     // the one shown, and "Dashboard" itself only when none of those shortcut tabs is (dashboardTabState.js).
+    // The tab row is on /dashboard and on every module page inside the shell; the entry that is blue is the one whose
+    // page is the tab selected there.
     const activeDashboardTab = useActiveDashboardTab();
-    const shownTabKey = effectiveDashboardTab(location.search, activeDashboardTab);
-    const shortcutTabKeys = navEntries.filter(e => e.tabKey && !e.partKey).map(e => e.tabKey);
+    const onDashboard = location.pathname === '/dashboard';
+    const onRow = onDashboard || !!shellPageAt(location.pathname);
+    const here = navEntries.find(e => !e.partKey && e.rowKey && !onDashboard && e.path === location.pathname);
+    const shownTabKey = onDashboard ? effectiveDashboardTab(location.search, activeDashboardTab)
+        : (here ? here.rowKey : activeDashboardTab);
+    const rowKeys = navEntries.filter(e => e.rowKey && !e.partKey).map(e => e.rowKey);
     // A part of a parent module (moduleParts.js): its entry is the open one, not the parent's.
     const activePart = useActivePart();
     const isActive = (entry) => {
         if (entry.partKey) {
-            return location.pathname === entry.path && (!entry.tabKey || entry.tabKey === shownTabKey) && !!activePart && activePart.part.key === entry.partKey;
+            const there = entry.tabKey ? onRow && entry.tabKey === shownTabKey : location.pathname === entry.path;
+            return there && !!activePart && activePart.part.key === entry.partKey;
         }
         if (activePart && activePart.parentId === entry.moduleId) return false;
-        return isNavEntryActive(entry, location.pathname, shownTabKey, shortcutTabKeys);
+        return isNavEntryActive(entry, location.pathname, shownTabKey, rowKeys, onRow);
     };
 
     return (

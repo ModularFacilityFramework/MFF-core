@@ -54,12 +54,20 @@ describe('who is shown where', () => {
         expect(entries.map((e) => [e.label, !!e.child])).toEqual([['MX', false], ['CrystalEye', true], ['guida-MX', true]]);
         expect(entries[1].to).toBe('/dashboard?tab=mxtab&part=crystaleye%3Aeyetab');
     });
-    test('hostsParts on a menu page wins over the parent\'s dashboard tab, which then shows the parent alone', () => {
+    test('hostsParts on a menu page of another name wins over the parent\'s dashboard tab', () => {
         registerDashboardTab('lab', { key: 'labtab', label: 'Lab', component: () => null });
-        registerMenuPage('lab', { key: 'lab', label: 'Lab', path: '/lab', component: () => null, hostsParts: true });
+        registerMenuPage('lab', { key: 'lab', label: 'Lab bench', path: '/lab', component: () => null, hostsParts: true });
         const modules = [{ id: 'lab' }, { ...GUIDA, parent: 'lab' }];
         expect(partsLayout(modules).hosts.get('lab').host).toMatchObject({ kind: 'page', path: '/lab' });
-        expect(sidebarEntries(modules).map((e) => [e.label, !!e.child, e.to])).toEqual([['Lab', false, '/lab'], ['guida-MX', true, '/lab?part=guidamx%3Aguida']]);
+        expect(sidebarEntries(modules).map((e) => [e.label, !!e.child, e.to])).toEqual([['Lab bench', false, '/lab'], ['guida-MX', true, '/lab?part=guidamx%3Aguida']]);
+    });
+
+    test('hostsParts on a menu page that is one with the tab (same name): the tab hosts', () => {
+        registerDashboardTab('lab2', { key: 'lab2tab', label: 'Lab two', component: () => null });
+        registerMenuPage('lab2', { key: 'lab2', label: 'Lab two', path: '/lab2', component: () => null, hostsParts: true });
+        const modules = [{ id: 'lab2' }, { ...GUIDA, parent: 'lab2' }];
+        expect(partsLayout(modules).hosts.get('lab2').host).toMatchObject({ kind: 'tab', key: 'lab2tab' });
+        expect(sidebarEntries(modules).map((e) => [e.label, !!e.child, e.to])).toEqual([['Lab two', false, '/lab2'], ['guida-MX', true, '/dashboard?tab=lab2tab&part=guidamx%3Aguida']]);
     });
 
     test('an old address of a part leads to its place', () => {

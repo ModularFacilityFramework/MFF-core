@@ -43,13 +43,14 @@ export function effectiveDashboardTab(search, activeTabKey) {
   return activeTabKey || null;
 }
 
-// Sidebar highlight rule: an entry is blue only when it is the thing actually open.
-// - a dashboard-tab shortcut (entry.tabKey): only while that tab is the one shown
-// - the plain Dashboard entry: on /dashboard, unless one of the shortcuts is the selected tab
+// Sidebar highlight rule: an entry is blue only when it is the thing actually open. `onRow`: the tab row is on screen
+// (/dashboard, or a module page inside the shell).
+// - a module's entry (entry.rowKey, or a shortcut's tabKey): while its tab is the one shown in the row
+// - the plain Dashboard entry: while the row is on screen and no entry above has the tab shown
 // - any other page (own path): while on that path
-export function isNavEntryActive(entry, pathname, activeTabKey, shortcutTabKeys = []) {
-  if (pathname !== entry.path) return false;
-  if (entry.tabKey) return entry.tabKey === activeTabKey;
-  if (entry.path === '/dashboard') return !shortcutTabKeys.includes(activeTabKey);
-  return true;
+export function isNavEntryActive(entry, pathname, activeTabKey, entryTabKeys = [], onRow = pathname === '/dashboard') {
+  const key = entry.rowKey || entry.tabKey;
+  if (key) return onRow && key === activeTabKey;
+  if (entry.path === '/dashboard') return onRow && !entryTabKeys.includes(activeTabKey);
+  return pathname === entry.path;
 }

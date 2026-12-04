@@ -11,8 +11,7 @@ import ErrorBoundary from './components/ErrorBoundary';
 import { getConfig } from './config/appConfig';
 import { getModules, onModulesChanged, onModulesReset } from './config/modules';
 import { getMenuPages, registerDashboardTab, registerMenuPage, isPageAllowed } from './moduleSlots';
-import { partsLayout, findPart, partLocation } from './moduleParts';
-import HostWithParts from './components/HostWithParts';
+import { findPart, partLocation } from './moduleParts';
 import PartRedirect from './components/PartRedirect';
 import api, { apiGet, apiPost, apiPut, apiDelete, buildFileUrl, buildPublicAssetUrl } from './api/client';
 import { loadModules } from './moduleLoader';
@@ -46,7 +45,6 @@ import { HelpIcon, HelpTip } from './userHelp/HelpIcon';
 import { openHelp, refreshHelp } from './userHelp/helpStore';
 import HelpMarkdown from './userHelp/HelpMarkdown';
 import HelpPanel from './userHelp/HelpPanel';
-import { HelpTabbedPage } from './userHelp/HelpTab';
 
 // Auto-registers every installed module's frontend entry point (see
 // moduleLoader.js) by handing each one this curated coreApi bundle — a module
@@ -166,21 +164,12 @@ function App() {
         return !!mod && isPageAllowed(mod, page.pageKey);
     });
     const shellMenuPageRoutes = menuPageRoutes.filter(page => !page.fullscreen);
-    // A part of a parent module is shown inside the parent's page (moduleParts.js): its own address leads there, and
-    // the parent's hosting page gets the parts' sub-tabs.
-    const { hosts } = partsLayout(activeModules);
+    // A module's menu page is shown by the Dashboard, under its tab row (the left menu never takes the row away). A part
+    // of a parent module is shown inside the parent's page (moduleParts.js): its own address leads there.
     const pageElement = (page) => {
         const part = findPart(activeModules, { path: page.path });
         if (part) return <PartRedirect to={partLocation(part.host, part.part.key)} />;
-        const group = hosts.get(page.moduleId);
-        if (group && group.host.kind === 'page' && group.host.path === page.path) {
-            return <HostWithParts group={group} component={page.component} helpPageKey={page.key} />;
-        }
-        return (
-            <HelpTabbedPage moduleId={page.moduleId} pageKey={page.key} label={page.label}>
-                <page.component />
-            </HelpTabbedPage>
-        );
+        return <Dashboard page={page} />;
     };
     const fullscreenMenuPageRoutes = menuPageRoutes.filter(page => page.fullscreen);
 

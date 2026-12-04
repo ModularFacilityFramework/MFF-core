@@ -5,6 +5,9 @@ All notable changes to this project will be documented in this file.
 The format is based on Keep a Changelog, and this project adheres to Semantic Versioning.
 
 ## [Unreleased]
+### Changed
+- **A module is one page, from its Dashboard tab and from the left menu** (core v0.1.312). A `registerDashboardTab` and a `registerMenuPage` of the same module with the same label are the same page: one left-menu entry, the same content both ways, child modules' sub-tabs included. It shows the tab's component, or the menu page's when only that one has `hostsParts`; `focus` / `viewer` set on either count for both.
+- **The left menu no longer takes the Dashboard tab row away.** Every menu page that is not `fullscreen` is drawn under the row at its own address, with the module's tab selected; one with no Dashboard tab has a tab of its own while it is open. Such a page now receives `userData`, and its Help tab is the row's. A module needs no change.
 ### Fixed
 - Update and Update all work when a module's history was replaced on origin (a force-push), which made them fail with "divergent branches". If the folder and its branch have diverged and nothing in the folder would be overwritten, the module is reset to origin's branch, the job log says so, and the old position is kept as `refs/mff-backup/<time>-<commit>` in the module folder. With local changes (edited tracked files, or files in the way of new ones) nothing is touched and the message names them.
 ### Security

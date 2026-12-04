@@ -9,7 +9,7 @@ import Tickets from './Tickets.js';
 import Feedback from './Feedback.js';
 import AnnouncementsTab from './AnnouncementsTab.js';
 import { useRoles } from './hooks/useRoles';
-import { getDashboardTabs, isPageAllowed, sortByLabel, nestedModulePaths } from './moduleSlots';
+import { getDashboardTabs, isPageAllowed, sortByLabel, nestedModulePaths, twinTab, twinPages, tabComponent, pageRowKey } from './moduleSlots';
 import { usePageState } from './hooks/usePageState';
 import { setActiveDashboardTab } from './dashboardTabState';
 import { useShell, TabRowProvider } from './components/shellContext';
@@ -23,7 +23,9 @@ import styles from './styles/AppLayout.module.css';
 // userData/activeModules/accessiblePages come from Layout via Outlet context
 // rather than props, since Layout is this component's parent route now, not
 // its caller.
-function Dashboard() {
+// `page`: the module menu page this address is (App.js renders the Dashboard at those too), so the tab row stays when a
+// module is opened from the left menu. Its tab is the one shown, with the same content as from the row.
+function Dashboard({ page }) {
     const { userData, activeModules, modulesLoaded, accessiblePages } = useOutletContext();
 
     // All hooks must be called before any early returns
@@ -59,9 +61,19 @@ function Dashboard() {
         const mod = activeModules.find(m => m.id === tab.moduleId);
         return !!mod && isPageAllowed(mod, tab.pageKey) && !nested.has(tab.moduleId) && !hosted.has(tab.moduleId);
     });
+    // The open menu page is one with a module tab, or else has a tab of its own in the row while it is open.
+    const paired = page ? twinTab(page, moduleTabs) : undefined;
+    const loose = page && !paired
+        ? { key: pageRowKey(page), moduleId: page.moduleId, label: page.label, component: page.component, pagePath: page.path, pageName: page.key }
+        : null;
+    const routeKey = paired ? paired.key : (loose && loose.key);
+    const contentTabs = loose ? [...moduleTabs, loose] : moduleTabs;
     const groupOf = (tab) => {
         const group = hosts.get(tab.moduleId);
-        return group && group.host.kind === 'tab' && group.host.key === tab.key ? group : null;
+        if (!group) return null;
+        const is = tab.pagePath ? group.host.kind === 'page' && group.host.path === tab.pagePath
+            : group.host.kind === 'tab' && group.host.key === tab.key;
+        return is ? group : null;
     };
 
     // Core's own built-in tabs plus the module tabs, listed alphabetically by their displayed label
@@ -72,22 +84,37 @@ function Dashboard() {
         accessiblePages['support'] !== false && { key: 'support', label: 'Support' },
         canManageUsers && accessiblePages['users'] !== false && { key: 'users', label: 'Users & Groups' }
     ].filter(Boolean);
-    const allTabs = sortByLabel([...coreTabs, ...moduleTabs]);
+    const allTabs = sortByLabel([...coreTabs, ...contentTabs]);
 
     // A remembered / ?tab= module tab this user has no access to (never granted, revoked, or just not there at the
     // moment) shows the first tab they do have - no "no access" screen. The saved choice is NOT overwritten: it comes
     // back with the tab. Waits for the module list so a granted module's tab is not replaced while it is on its way.
-    const shownTab = modulesLoaded && allTabs.length > 0 && !allTabs.some(t => t.key === activeTab)
-        ? allTabs[0].key : activeTab;
+    const shownTab = routeKey || (modulesLoaded && allTabs.length > 0 && !allTabs.some(t => t.key === activeTab)
+        ? allTabs[0].key : activeTab);
+
+    // A module opened from the left menu is the tab "Dashboard" comes back to.
+    const pairedKey = paired && paired.key;
+    useEffect(() => {
+        if (pairedKey) setActiveTab(pairedKey);
+    }, [pairedKey, setActiveTab]);
 
     // The Help tab, last in the row: the help of the module whose tab is shown (core's own on core's tabs). The tab key
     // whose help is open is kept per user; choosing any tab closes it.
     const [helpFor, setHelpFor] = usePageState('core.dashboard.help', '', (v) => typeof v === 'string');
-    const shownModuleTab = moduleTabs.find(tab => tab.key === shownTab);
+    const shownModuleTab = contentTabs.find(tab => tab.key === shownTab);
     const help = useHelpModule(shownModuleTab ? shownModuleTab.moduleId : 'core');
     const showHelp = help.hasHelp && helpFor === shownTab;
-    const helpPages = shownModuleTab ? [help.entryKey, shownTab]
+    // the help page names to open first: the tab's own, then the menu page's that is the same page
+    const ownPages = shownModuleTab && (shownModuleTab.pagePath ? [shownModuleTab.pageName] : [shownTab, ...twinPages(shownModuleTab).map(p => p.key)]);
+    const helpPages = shownModuleTab ? [help.entryKey, ...ownPages]
         : [shownTab === 'setup' ? activeSetupTab : (shownTab === 'support' ? activeSupportTab : null), shownTab];
+
+    const choose = (tab) => {
+        if (helpFor) setHelpFor('');
+        if (tab.pagePath) return;      // in the row only while its page is open: already the one shown
+        setActiveTab(tab.key);
+        if (page && tab.key !== routeKey) navigate('/dashboard');
+    };
 
     // Publish the shown tab
     useEffect(() => {
@@ -115,7 +142,8 @@ function Dashboard() {
     const asPart = isModuleTab && modulesLoaded ? findPart(activeModules, { tabKey: tabParam }) : null;
     const partTo = asPart ? partLocation(asPart.host, asPart.part.key) : null;
     useEffect(() => {
-        if (!tabParam || (isModuleTab && !modulesLoaded)) return;
+        // (on a module page's own address, ?tab= is the module's own parameter)
+        if (page || !tabParam || (isModuleTab && !modulesLoaded)) return;
         const rest = new URLSearchParams(searchParams);
         rest.delete('tab');
         if (partTo) {
@@ -131,7 +159,7 @@ function Dashboard() {
         setActiveTab(tabParam);
         setHelpFor('');
         setSearchParams(rest, { replace: true });
-    }, [searchParams, setSearchParams, tabParam, isModuleTab, modulesLoaded, movedTo, partTo, navigate, location.hash, location.state, setActiveTab, setHelpFor]);
+    }, [page, searchParams, setSearchParams, tabParam, isModuleTab, modulesLoaded, movedTo, partTo, navigate, location.hash, location.state, setActiveTab, setHelpFor]);
 
     // Defensive: if userData is not yet available, show a lightweight loader.
     // Kept after all hooks above so hook call order stays constant across renders.
@@ -152,7 +180,7 @@ function Dashboard() {
                             role="tab"
                             aria-selected={shownTab === tab.key && !showHelp}
                             key={tab.key}
-                            onClick={() => { setActiveTab(tab.key); if (helpFor) setHelpFor(''); }}
+                            onClick={() => choose(tab)}
                             className={`${styles.tab} ${shownTab === tab.key ? (showHelp ? styles.tabBehind : styles.tabActive) : ''}`}
                         >
                             {tab.label}
@@ -170,11 +198,14 @@ function Dashboard() {
                     <UserTab userData={userData} />
                 )}
 
-                {moduleTabs.map(tab => shownTab === tab.key && (
-                    groupOf(tab)
-                        ? <HostWithParts key={tab.key} group={groupOf(tab)} component={tab.component} userData={userData} />
-                        : <tab.component key={tab.key} userData={userData} />
-                ))}
+                {/* a module page waits for the module list: it decides which tab the page is, and its parts */}
+                {(!page || modulesLoaded) && contentTabs.map(tab => {
+                    if (shownTab !== tab.key) return null;
+                    const Own = tab.pagePath ? tab.component : tabComponent(tab);
+                    return groupOf(tab)
+                        ? <HostWithParts key={tab.key} group={groupOf(tab)} component={Own} userData={userData} />
+                        : <Own key={tab.key} userData={userData} />;
+                })}
 
                 {shownTab === 'setup' && accessiblePages['setup'] !== false && (
                     <div>

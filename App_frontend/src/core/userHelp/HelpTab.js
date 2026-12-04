@@ -1,13 +1,12 @@
 // The "Help" tab core adds to every module that has help.
 //   HelpTabButton   the tab itself, the last one of the row
 //   HelpTabView     the module's help in place of the page
-//   HelpTabbedPage  a menu page (which has no tab row of its own) with help: the 30 px row [page | Help]
 //   useHelpModule   whose help that is: the open part's, inside a parent module's page
 // The page under it stays mounted while the help shows, so nothing typed in it is lost.
-import React, { useState } from 'react';
+import React from 'react';
 import { usePageState } from '../hooks/usePageState';
 import { useActivePart } from '../activePart';
-import ShellContext, { useShell } from '../components/shellContext';
+import { useShell } from '../components/shellContext';
 import { refreshHelp, useHelpIndex } from './helpStore';
 import HelpViewer from './HelpViewer';
 import layout from '../styles/AppLayout.module.css';
@@ -43,36 +42,6 @@ export function HelpTabView({ module, pages }) {
   return (
     <div className={`${styles.tabView} ${shell.focus ? styles.tabViewFocus : ''}`}>
       <HelpViewer home={module} view={view || { module, page: '' }} onView={setView} fallbacks={pages} fill />
-    </div>
-  );
-}
-
-export function HelpTabbedPage({ moduleId, pageKey, label, children }) {
-  const parent = useShell();
-  const [slotEl, setSlotEl] = useState(null);
-  const { module, hasHelp, entryKey } = useHelpModule(moduleId);
-  const [open, setOpen] = usePageState(`core.help.page:${moduleId}:${pageKey}`, false, (v) => typeof v === 'boolean');
-  const showing = hasHelp && open;
-  // the same tree with or without help: the page is never remounted when the help list arrives
-  const shell = React.useMemo(() => (hasHelp ? { ...parent, tabRow: true, slotEl } : parent), [parent, hasHelp, slotEl]);
-  return (
-    <div className={styles.pageFrame}>
-      {hasHelp ? (
-        <div className={`${layout.tabRow} ${parent.focus ? layout.hidden : ''}`} data-testid="page-tab-row">
-          <div className={layout.tabs} role="tablist" aria-label={label}>
-            <button type="button" role="tab" aria-selected={!showing} className={`${layout.tab} ${showing ? '' : layout.tabActive}`}
-              onClick={() => setOpen(false)}>{label}</button>
-            <HelpTabButton on={showing} onClick={() => setOpen(true)} />
-          </div>
-          <div className={layout.tabRowSlot} ref={setSlotEl} />
-        </div>
-      ) : null}
-      <ShellContext.Provider value={shell}>
-        <div className={`${styles.pageHolder} ${parent.viewer ? styles.pageHolderViewer : ''} ${showing ? layout.hidden : ''}`}>
-          {children}
-        </div>
-      </ShellContext.Provider>
-      {showing && <HelpTabView module={module} pages={[entryKey, pageKey]} />}
     </div>
   );
 }

@@ -10,7 +10,6 @@ import Markdown, { linkTarget } from './Markdown';
 import { HelpIcon, HelpTip } from './HelpIcon';
 import HelpPanel from './HelpPanel';
 import HelpMarkdown from './HelpMarkdown';
-import { HelpTabbedPage } from './HelpTab';
 import Dashboard from '../Dashboard';
 import { registerDashboardTab } from '../moduleSlots';
 import { clearHelpCache } from './helpStore';
@@ -170,26 +169,35 @@ describe('Help tab', () => {
         jest.useRealTimers();
     });
 
-    test('a menu page gets the row [page | Help] only when there is help', async () => {
-        const page = (moduleId) => <HelpTabbedPage moduleId={moduleId} pageKey="main" label="My page"><div>PAGE BODY</div></HelpTabbedPage>;
-        const view = render(page('quiet'));
+    const menuPage = (moduleId, label) => (
+        <MemoryRouter initialEntries={['/p']}>
+            <Routes>
+                <Route element={<Outlet context={{ userData: { user: { id: 7 }, roles: [] }, activeModules: [{ id: moduleId, label }], modulesLoaded: true, accessiblePages: {} }} />}>
+                    <Route path="/p" element={<Dashboard page={{ moduleId, key: 'main', label, path: '/p', component: () => <div>PAGE BODY</div> }} />} />
+                </Route>
+            </Routes>
+        </MemoryRouter>
+    );
+
+    test('a menu page has the tab row, with Help only when there is help', async () => {
+        const view = render(menuPage('quiet2', 'My page'));
         await settle();
-        expect(screen.queryByRole('tablist')).toBeNull();
+        expect(screen.getByRole('tab', { name: 'My page' })).toHaveAttribute('aria-selected', 'true');
+        expect(screen.queryByRole('tab', { name: 'Help' })).toBeNull();
         view.unmount();
-        render(page('lab'));
+        render(menuPage('lab', 'My page'));
         await settle();
         fireEvent.click(screen.getByRole('tab', { name: 'Help' }));
         await settle();
         expect(screen.getByTestId('help-viewer')).toBeInTheDocument();
-        expect(getPageState('core.help.page:lab:main')).toBe(true);
         fireEvent.click(screen.getByRole('tab', { name: 'My page' }));
         expect(screen.queryByTestId('help-viewer')).toBeNull();
     });
 
-    test('the help module gets no Help row of its own, although it has help', async () => {
-        render(<HelpTabbedPage moduleId="help" pageKey="main" label="Help centre"><div>PAGE BODY</div></HelpTabbedPage>);
+    test('the help module gets no Help tab of its own, although it has help', async () => {
+        render(menuPage('help', 'Help centre'));
         await settle();
-        expect(screen.queryByRole('tablist')).toBeNull();
+        expect(screen.queryByRole('tab', { name: 'Help' })).toBeNull();
         expect(screen.getByText('PAGE BODY')).toBeInTheDocument();
     });
 });

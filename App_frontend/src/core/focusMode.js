@@ -2,6 +2,8 @@
 // 3 px brand line and a small floating pill that brings them back. A module turns it on for its page with the
 // `focus: true` (or `viewer: true`, which also removes the padding) option of registerDashboardTab / registerMenuPage.
 //
+import { twinTab } from './moduleSlots';
+//
 // Pure rules here (tested without a browser); Layout.js draws the button, the line and the pill.
 
 // The F key toggles Focus only when the person is not typing: no modifier key, and the focus is not in a field.
@@ -33,10 +35,16 @@ export function currentPageOptions({ pathname, tabKey, dashboardTabs, menuPages,
         moduleId: entry.moduleId, label: labelOf(entry.moduleId) || entry.label,
         focus: !!(entry.focus || entry.viewer), viewer: !!entry.viewer
     });
+    // a tab and a menu page that are the same page have the same options, whichever way it was opened
+    const both = (entry, others) => wrap({
+        ...entry, focus: entry.focus || others.some((o) => o.focus), viewer: entry.viewer || others.some((o) => o.viewer)
+    });
     if (pathname === '/dashboard') {
         const tab = (dashboardTabs || []).find((t) => t.key === tabKey);
-        return tab ? wrap(tab) : null;
+        return tab ? both(tab, (menuPages || []).filter((p) => twinTab(p, [tab]) === tab)) : null;
     }
     const page = (menuPages || []).find((p) => p.path === pathname);
-    return page ? wrap(page) : null;
+    if (!page) return null;
+    const tab = twinTab(page, dashboardTabs || []);
+    return both(page, tab ? [tab] : []);
 }

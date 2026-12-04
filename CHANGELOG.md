@@ -6,6 +6,9 @@ The format is based on Keep a Changelog, and this project adheres to Semantic Ve
 
 ## [Unreleased]
 ### Fixed
+- Generated screens (development only): a row of buttons laid out inside a column was squashed to almost nothing in a low window and lay over the group under it; a list or table could likewise spill over what is under it.
+
+### Fixed
 - Generated screens (development only): a picture was asked for before its path had arrived (the address named a file "undefined"); it now shows "No picture" until there is one.
 
 ### Fixed

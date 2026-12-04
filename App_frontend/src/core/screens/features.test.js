@@ -316,6 +316,16 @@ describe('included screens', () => {
 });
 
 describe('layouts inside layouts', () => {
+  test('a row nested in a column keeps its height; one holding a table may give way', async () => {
+    const row = (...nodes) => ({ layout: { kind: 'hbox', items: nodes.map((node) => ({ node })) } });
+    const root = { name: 'root', class: 'QWidget', layout: { kind: 'vbox', items: [row(n('sortButton', 'QPushButton', { text: 'Sort' })), row(n('bigTable', 'QTableWidget')), { node: n('rowList', 'QListWidget') }] } };
+    const { container } = mount(root, {});
+    await screen.findByText('Sort');
+    const boxOf = (name) => container.querySelector(`[data-object-name="${name}"]`).parentElement;
+    expect(boxOf('sortButton').style.flexShrink).toBe('0');
+    expect(boxOf('bigTable').style.flexShrink).toBe('1');
+    expect(container.querySelector('[data-object-name="rowList"]').style.minHeight).toBe('62px');
+  });
   test('a layout nested in a layout is drawn, and a repeat finds its template there', async () => {
     const root = { name: 'root', class: 'QWidget', layout: { kind: 'vbox', items: [
       { layout: { kind: 'hbox', items: [{ node: n('a', 'QLabel', { text: 'left' }) }, { spacer: { name: 's', orientation: 'horizontal' } }, { layout: { kind: 'vbox', items: [{ node: n('tpl', 'QPushButton', { text: 'T' }) }] } }] } },

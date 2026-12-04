@@ -53,6 +53,7 @@ const pad = (margins) => (Array.isArray(margins) ? margins.map((m) => `${Math.mi
 // Widgets that scroll their own content, and the containers that give their pages the room there is: these may be
 // made lower than what they hold. Anything else keeps its height in a column, as Qt keeps a minimum size.
 const SCROLLS = /^(QTableWidget|QTableView|QListWidget|QListView|QTreeWidget|QTreeView|QPlainTextEdit|QTextEdit|QTextBrowser|QScrollArea|QSplitter|QStackedWidget|QTabWidget|QToolBox)$/;
+const ITEM_VIEWS = /^Q(Table|List|Tree)(Widget|View)$/;
 function mayShrink(node) {
   if (!node) return false;
   if (node.include || SCROLLS.test(node.class) || (!/^Q/.test(node.class || ''))) return true;
@@ -69,6 +70,8 @@ function itemStyle(kind, node, item, spacer) {
   if (kind === 'hbox' || kind === 'vbox') {
     const grow = stretch > 0 ? stretch : (EXPANDING.includes(along) ? 1 : 0);
     style.flex = `${grow} ${kind === 'vbox' && node && !mayShrink(node) ? 0 : 1} auto`;
+    // a table, list or tree gives way in a low window, but not below the few rows its own frame keeps
+    if (kind === 'vbox' && node && ITEM_VIEWS.test(node.class)) style.minHeight = 62;
     // across the box a widget fills, unless the form says Fixed
     if (!EXPANDING.includes(horizontal ? policy[1] : policy[0]) && (horizontal ? policy[1] : policy[0]) === 'Fixed') style.alignSelf = 'center';
   }
@@ -103,9 +106,12 @@ const wantsRoom = (layout, axis) => ((layout && layout.items) || []).some((i) =>
 });
 
 // the style of a layout standing as an item of a box
-const nestedStyle = (kind, item) => ({
-  flex: `${Number(item.stretch) || (wantsRoom(item.layout, kind === 'hbox' ? 0 : 1) ? 1 : 0)} 1 auto`, minWidth: 0, minHeight: 0
-});
+const nestedStyle = (kind, item) => {
+  const grow = Number(item.stretch) || (wantsRoom(item.layout, kind === 'hbox' ? 0 : 1) ? 1 : 0);
+  // in a column it keeps its height like a widget does, unless something in it may be made lower
+  const shrink = kind === 'vbox' && !layoutNodes(item.layout, []).some(mayShrink) ? 0 : 1;
+  return { flex: `${grow} ${shrink} auto`, minWidth: 0, minHeight: 0 };
+};
 
 function Layout({ node, layout, style }) {
   const kind = layout.kind;

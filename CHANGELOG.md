@@ -6,6 +6,9 @@ The format is based on Keep a Changelog, and this project adheres to Semantic Ve
 
 ## [Unreleased]
 ### Fixed
+- Generated screens (development only): tables, lists, trees, text areas, scroll areas, splitters and tab widgets with no size policy in the form now take the room there is, as in Qt (a view held in a splitter could be drawn with no height at all).
+
+### Fixed
 - Generated screens (development only): a table or list with no `var` did not give its chosen row as `$objectName`, so a button that needs one (Remove mark) stayed disabled. The choice is kept per user.
 
 ### Fixed

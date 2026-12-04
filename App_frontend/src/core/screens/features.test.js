@@ -368,7 +368,9 @@ describe('layouts inside layouts', () => {
     const boxOf = (name) => container.querySelector(`[data-object-name="${name}"]`).parentElement;
     expect(boxOf('sortButton').style.flexShrink).toBe('0');
     expect(boxOf('bigTable').style.flexShrink).toBe('1');
+    expect(boxOf('bigTable').style.flexGrow).toBe('1');                                              // a table expands by itself in Qt
     expect(container.querySelector('[data-object-name="rowList"]').style.minHeight).toBe('62px');
+    expect(container.querySelector('[data-object-name="rowList"]').style.flexGrow).toBe('1');
   });
   test('a layout nested in a layout is drawn, and a repeat finds its template there', async () => {
     const root = { name: 'root', class: 'QWidget', layout: { kind: 'vbox', items: [

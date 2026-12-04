@@ -11,6 +11,9 @@ import styles from './screens.module.css';
 const isObject = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
 const cls = (...names) => names.filter(Boolean).join(' ');
 const EXPANDING = ['Expanding', 'MinimumExpanding'];
+// A form only writes a size policy that differs from the widget's own; these Qt widgets expand by themselves.
+const EXPANDS = /^Q(Table(Widget|View)|Tree(Widget|View)|List(Widget|View)|TextEdit|PlainTextEdit|TextBrowser|ScrollArea|Splitter|TabWidget)$/;
+const policyOf = (node) => (node && node.size && node.size.policy) || (node && EXPANDS.test(node.class) ? ['Expanding', 'Expanding'] : []);
 
 // ── finding things in a description ─────────────────────────────────────
 // the widgets of a layout, those of the layouts nested in it included
@@ -62,7 +65,7 @@ function mayShrink(node) {
 
 function itemStyle(kind, node, item, spacer) {
   const size = (node && node.size) || {};
-  const policy = (spacer ? [spacer.policy, spacer.policy] : size.policy) || [];
+  const policy = (spacer ? [spacer.policy, spacer.policy] : policyOf(node)) || [];
   const stretch = Number(item && item.stretch) || (size.stretch ? Math.max(...size.stretch.map(Number)) : 0);
   const horizontal = kind === 'hbox';
   const along = horizontal ? policy[0] : policy[1];
@@ -101,8 +104,7 @@ function Spacer({ spacer, kind }) {
 const wantsRoom = (layout, axis) => ((layout && layout.items) || []).some((i) => {
   if (i.layout) return wantsRoom(i.layout, axis);
   if (i.spacer) return EXPANDING.includes(i.spacer.policy) && (i.spacer.orientation === 'vertical') === (axis === 1);
-  const policy = (i.node && i.node.size && i.node.size.policy) || [];
-  return EXPANDING.includes(policy[axis]);
+  return EXPANDING.includes(policyOf(i.node)[axis]);
 });
 
 // the style of a layout standing as an item of a box

@@ -6,17 +6,12 @@
 //   PieChart {"pie": 1, slices: [{label, value, colour}]}      MarkedProgressBar {value, marker, text} (fractions 0-1)
 // A colour is a theme role (accent, ok, warn, danger, muted) or an index 0-9 into the theme's chart palette.
 import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { colourOf } from './colours';
 import DrillDownPie from '../components/charts/DrillDownPie';
 import { formatDate } from '../dates';
 import styles from './screens.module.css';
 
-const ROLE_COLOURS = { accent: 'var(--brand)', ok: 'var(--status-ok)', warn: 'var(--status-warn)', danger: 'var(--danger)', muted: 'var(--ink-muted)', brand: 'var(--brand)' };
-export function colourOf(colour, fallbackIndex = 0) {
-  if (typeof colour === 'string' && ROLE_COLOURS[colour]) return ROLE_COLOURS[colour];
-  const n = Number(colour);
-  if (colour !== null && colour !== undefined && colour !== '' && Number.isInteger(n)) return `var(--chart-${((n % 10) + 10) % 10})`;
-  return `var(--chart-${((fallbackIndex % 10) + 10) % 10})`;
-}
+export { colourOf };
 
 // ── ImageView: zoom, pan, click as a fraction, numbered marks ───────────
 const MIN_ZOOM = 1;
@@ -25,7 +20,8 @@ const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
 
 /**
  * props: { image: {root, path} | url string, max, marks: [{x, y, label}] (x and y are fractions of the picture) }.
- * The widget's value is the last click, { x, y } as fractions; the binding's on.clicked steps run with it ($event.x, $event.y).
+ * The widget's value is the last click, { x, y } as fractions; the binding's on.clicked steps run with it ($event.x, $event.y,
+ * and $event.width / $event.height: the pixels of the picture as loaded, so the scaled size when "max" is given).
  */
 export function ImageView({ props, setValue, image, emit }) {
   const source = props.image || props.src;
@@ -83,7 +79,7 @@ export function ImageView({ props, setValue, image, emit }) {
     if (fx < 0 || fx > 1 || fy < 0 || fy > 1) return;
     const click = { x: Number(fx.toFixed(5)), y: Number(fy.toFixed(5)) };
     setValue(click);
-    emit('clicked', click);
+    emit('clicked', { ...click, width: natural.w, height: natural.h });     // the pixel size of the picture as loaded
   };
 
   const marks = Array.isArray(props.marks) ? props.marks : [];

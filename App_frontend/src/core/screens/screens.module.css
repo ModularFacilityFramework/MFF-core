@@ -66,6 +66,12 @@
 .button:disabled { color: var(--ink-muted); background: var(--surface-alt); cursor: default; }
 .button:focus-visible { outline: 2px solid var(--brand-light); outline-offset: 1px; }
 .toolButton { padding: 0 8px; }
+.button.pictureButton { height: auto; padding: 2px; display: inline-flex; flex-direction: column; align-items: center; gap: 2px; }
+.picture { display: block; max-width: 100%; max-height: 256px; object-fit: contain; }
+.button .swatch, .label .swatch, .table .swatch { margin-right: 4px; vertical-align: middle; border: 1px solid var(--line); }
+.cellInput { box-sizing: border-box; width: 100%; min-width: 60px; height: 20px; padding: 0 4px; border: 1px solid transparent; border-radius: 2px; background: transparent; color: inherit; font: inherit; }
+.cellInput:hover:not(:disabled), .cellInput:focus { border-color: var(--line); background: var(--surface); color: var(--ink); }
+.cellColour { width: 32px; height: 18px; padding: 0; border: 1px solid var(--line); border-radius: 2px; background: var(--surface); }
 .buttonOn { background: var(--brand); border-color: var(--brand-dark); color: #fff; }
 .buttonOn:hover:not(:disabled) { background: var(--brand-light); }
 

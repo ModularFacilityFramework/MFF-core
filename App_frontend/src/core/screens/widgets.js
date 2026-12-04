@@ -1,7 +1,7 @@
 // The leaf widgets of a generated screen: one React component per Qt class. Every one draws in the MFF theme (compact
 // density, theme variables), never with Qt's styling. render.js decides where they go (layouts, containers, includes).
 // Component props: { ctx, node, binding, scope, flags: { enabled, role }, children }.
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { evalCondition, evalValue, interpolate } from './expressions';
 import { plainText, readBinding, useEvent, useInputValue, useKeyBinding, useSnapshot } from './hooks';
 import { useSortedRows } from '../tables/useSortedRows';
@@ -9,6 +9,8 @@ import SortHeader from '../tables/SortHeader';
 import { DateInput, DateTimeInput } from '../components/DateInput';
 import { formatDate, formatDateTime } from '../dates';
 import richText from './richText';
+import { colourOf } from './colours';
+import CellEditor from './cells';
 import styles from './screens.module.css';
 
 const isObject = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
@@ -84,6 +86,32 @@ export function FieldError({ ctx, node }) {
   return text ? <span className={styles.fieldError} role="alert">{text}</span> : null;
 }
 
+const HEX_COLOUR = /^#([0-9a-f]{3}){1,2}$/i;
+/** A colour the program gives as data: "#rrggbb" or a theme role; null for anything else (never other CSS). */
+export function dataColour(value) {
+  if (typeof value !== 'string') return null;
+  if (HEX_COLOUR.test(value)) return value;
+  return ['accent', 'ok', 'warn', 'danger', 'muted', 'brand'].includes(value) ? colourOf(value) : null;
+}
+/** Black or white, whichever reads better on a hex colour. */
+function textOn(colour) {
+  if (!HEX_COLOUR.test(colour)) return '#fff';
+  const hex = colour.length === 4 ? [...colour.slice(1)].map((c) => c + c).join('') : colour.slice(1);
+  const [r, g, b] = [0, 2, 4].map((i) => parseInt(hex.slice(i, i + 2), 16));
+  return (0.299 * r + 0.587 * g + 0.114 * b) > 150 ? '#000' : '#fff';
+}
+export function Swatch({ colour }) {
+  return colour ? <span className={styles.swatch} style={{ background: colour }} data-colour={colour} aria-hidden="true" /> : null;
+}
+
+/** The address of a binding's "image" {root, path, max}; '' while there is none. */
+function imageUrl(ctx, binding, scope) {
+  const image = binding.image;
+  if (!image || !image.root) return '';
+  const path = evalValue(image.path, scope);
+  return path ? ctx.session.fileUrl(ctx.screenId, { root: image.root, path: String(path) }, { max: image.max || 256 }) : '';
+}
+
 // ── buttons ─────────────────────────────────────────────────────────────
 function useClick(ctx, node, binding, scope, enabled) {
   const click = useEvent(ctx, binding, 'clicked');
@@ -98,26 +126,54 @@ export function Button({ ctx, node, binding, scope, flags }) {
   const toggled = useEvent(ctx, binding, 'toggled');
   const isChecked = binding.checked !== undefined ? flags.checked : !!checked;
   const text = textOf(node, binding, scope);
+  const picture = imageUrl(ctx, binding, scope);
+  const fill = binding.colour !== undefined ? dataColour(evalValue(binding.colour, scope)) : null;
+  const swatch = binding.colour_swatch !== undefined ? dataColour(evalValue(binding.colour_swatch, scope)) : null;
   const onClick = () => {
     if (checkable) { const next = !isChecked; setChecked(next); toggled({ checked: next }); }
     click();
   };
   return (
-    <button type="button" className={cls(styles.button, node.class === 'QToolButton' && styles.toolButton, isChecked && styles.buttonOn, roleClass(flags.role))}
-      disabled={!flags.enabled} aria-pressed={checkable ? isChecked : undefined} title={(node.props && node.props.toolTip) || undefined} onClick={onClick}>
+    <button type="button" className={cls(styles.button, node.class === 'QToolButton' && styles.toolButton, binding.image && styles.pictureButton, isChecked && styles.buttonOn, roleClass(flags.role))}
+      disabled={!flags.enabled} aria-pressed={checkable ? isChecked : undefined} style={fill ? { background: fill, color: textOn(fill) } : undefined} title={(node.props && node.props.toolTip) || undefined} onClick={onClick}>
+      {picture ? <img className={styles.picture} src={picture} alt={text || plainText(node.props && node.props.toolTip) || node.name} /> : null}
+      {swatch ? <Swatch colour={swatch} /> : null}
       {text}
     </button>
   );
 }
 
+// A repeated check box: "var" holds the keys of the ticked items, "var_key" is this item's key. With "default_item"
+// an item never seen before starts ticked; which items were seen is kept for as long as the var itself is.
+function useTickList(ctx, node, binding, scope, enabled) {
+  const { session, screenId } = ctx;
+  const listed = binding.var_key !== undefined && !!binding.var;
+  const key = listed ? evalValue(binding.var_key, scope) : undefined;
+  const ready = listed && key !== undefined && key !== null;
+  useEffect(() => {
+    if (!ready || !enabled) return;
+    const store = `${node.name}.seen`;
+    const drawn = (session.snapshot.widgets[screenId] || {})[store];
+    const seen = drawn || session.savedWidget(screenId, store) || [];
+    if (seen.some((k) => sameValue(k, key))) return;
+    session.setWidget(screenId, store, [...seen, key], { persist: session.persistedVars.has(binding.var) });
+    if (binding.default_item === true) session.toggleVar(binding.var, key, true);
+  }, [ready, enabled, String(key)]);   // eslint-disable-line react-hooks/exhaustive-deps
+  if (!ready) return null;
+  const list = Array.isArray(scope.vars[binding.var]) ? scope.vars[binding.var] : [];
+  return { on: list.some((k) => sameValue(k, key)), set: (next) => session.toggleVar(binding.var, key, next) };
+}
+
 export function CheckBox({ ctx, node, binding, scope, flags }) {
-  const [checked, setChecked] = useInputValue(ctx, node, binding, !!(node.props && node.props.checked));
+  const ticks = useTickList(ctx, node, binding, scope, flags.enabled);
+  const [checked, setChecked] = useInputValue(ctx, node, ticks ? { persist: false } : binding, !!(node.props && node.props.checked));
   const toggled = useEvent(ctx, binding, 'toggled');
   const isRadio = node.class === 'QRadioButton';
   const own = binding.checked !== undefined ? flags.checked : !!checked;
   const choice = binding.value !== undefined ? evalValue(binding.value, scope) : undefined;
-  const on = isRadio && binding.var && choice !== undefined ? sameValue(scope.vars[binding.var], choice) : own;
+  const on = ticks ? ticks.on : (isRadio && binding.var && choice !== undefined ? sameValue(scope.vars[binding.var], choice) : own);
   const change = () => {
+    if (ticks) { ticks.set(!on); toggled({ checked: !on }); return; }
     if (isRadio && binding.var && choice !== undefined) { ctx.session.setVar(binding.var, choice); toggled({ checked: true }); return; }
     const next = isRadio ? true : !on;
     setChecked(next);
@@ -136,8 +192,16 @@ export function Label({ ctx, node, binding, scope, flags }) {
   const props = node.props || {};
   if (props.frameShape === 'HLine' || props.frameShape === 'VLine') return <div className={props.frameShape === 'HLine' ? styles.hline : styles.vline} role="separator" />;
   const text = binding.format === 'html' && binding.shows !== undefined ? richText(displayValue(binding.shows, scope)) : textOf(node, binding, scope);
+  const picture = imageUrl(ctx, binding, scope);
+  if (picture) return <img className={styles.picture} src={picture} alt={plainText(props.toolTip) || node.name} title={props.toolTip || undefined} />;
   const align = typeof props.alignment === 'string' && /right/i.test(props.alignment) ? 'right' : (/hcenter|center/i.test(String(props.alignment || '')) ? 'center' : 'left');
-  return <span className={cls(styles.label, props.wordWrap && styles.wrap, roleClass(flags.role))} style={{ textAlign: align }} title={props.toolTip || undefined}>{text}</span>;
+  const fill = binding.colour !== undefined ? dataColour(evalValue(binding.colour, scope)) : null;
+  const swatch = binding.colour_swatch !== undefined ? dataColour(evalValue(binding.colour_swatch, scope)) : null;
+  return (
+    <span className={cls(styles.label, props.wordWrap && styles.wrap, roleClass(flags.role))} style={{ textAlign: align, ...(fill ? { background: fill, color: textOn(fill) } : {}) }} title={props.toolTip || undefined}>
+      <Swatch colour={swatch} />{text}
+    </span>
+  );
 }
 
 export function LineEdit({ ctx, node, binding, scope, flags }) {
@@ -152,7 +216,7 @@ export function LineEdit({ ctx, node, binding, scope, flags }) {
       <input className={styles.input} type={props.echoMode === 'Password' ? 'password' : 'text'} value={shown} placeholder={props.placeholderText || undefined}
         maxLength={props.maxLength > 0 && props.maxLength < 32767 ? props.maxLength : undefined} readOnly={!!props.readOnly || binding.shows !== undefined}
         disabled={!flags.enabled} title={props.toolTip || undefined}
-        onChange={(e) => { setDraft(e.target.value); if (binding.var) setValue(e.target.value); }}
+        onChange={(e) => { setDraft(e.target.value); if (binding.var || binding.local) setValue(e.target.value); }}
         onBlur={commit} onKeyDown={(e) => { if (e.key === 'Enter') commit(); }} />
     </span>
   );
@@ -276,12 +340,32 @@ export function Table({ ctx, node, binding, scope, flags }) {
   const { session, screenId } = ctx;
   const columns = useMemo(() => columnsOf(node, binding), [node, binding]);
   const isList = /List|Tree/.test(node.class) && !(binding.columns && binding.columns.length);
-  const rowsRaw = evalValue(binding.rows !== undefined ? binding.rows : binding.items, scope);
+  const valueKey = binding.value || 'id';
+  const given = evalValue(binding.rows !== undefined ? binding.rows : binding.items, scope);
+  const snap = useSnapshot(session);
+
+  // "edit_var": the table draws the var, which holds the rows with the user's unsaved edits. The program's rows are
+  // copied into it while it is empty or has no unsaved edit, so that a refresh never overwrites one.
+  const draftVar = binding.edit_var;
+  const draft = draftVar ? snap.vars[draftVar] : undefined;
+  const copied = useRef(undefined);
+  const empty = draft === undefined || draft === null;
+  useEffect(() => {
+    if (!draftVar || !Array.isArray(given)) return;
+    if (!empty && (session.isDirty(draftVar) || copied.current === given)) return;
+    copied.current = given;
+    session.setVar(draftVar, given);
+  }, [session, draftVar, given, empty]);
+  const rowsRaw = draftVar && Array.isArray(draft) ? draft : given;
+
+  const filter = binding.filter !== undefined ? String(displayValue(binding.filter, scope) ?? '').trim().toLowerCase() : '';
   const rows = useMemo(() => {
     let list = Array.isArray(rowsRaw) ? rowsRaw : [];
     if (binding.where) list = list.filter((it) => evalCondition(binding.where, { ...scope, it }, true));
+    // "filter": the rows with the text in any column, as the column shows it
+    if (filter) list = list.filter((row) => columns.some((c) => formatValue(isObject(row) ? row[c.key] : row, c.format).toLowerCase().includes(filter)));
     return list;
-  }, [rowsRaw, binding.where, scope]);   // eslint-disable-line react-hooks/exhaustive-deps
+  }, [rowsRaw, binding.where, scope, filter, columns]);   // eslint-disable-line react-hooks/exhaustive-deps
   const sortColumns = useMemo(() => {
     const out = {};
     columns.forEach((c) => {
@@ -291,11 +375,27 @@ export function Table({ ctx, node, binding, scope, flags }) {
     return out;
   }, [columns]);
   const table = useSortedRows(rows, sortColumns, { rememberAs: `screens.${ctx.app}.${screenId}.${node.name}` });
-  const valueKey = binding.value || 'id';
-  const snap = useSnapshot(session);
   const selected = binding.var ? snap.vars[binding.var] : undefined;
   const selectedEvent = useEvent(ctx, binding, 'selected');
   const doubleEvent = useEvent(ctx, binding, 'double_clicked');
+  // a committed cell: into the draft (edit_var), then the column's own steps with $row and $value
+  const commitCell = async (column, row, value) => {
+    const updated = { ...row, [column.key]: value };
+    if (draftVar) {
+      const list = Array.isArray(session.snapshot.vars[draftVar]) ? session.snapshot.vars[draftVar] : [];
+      session.editVar(draftVar, list.map((r) => (r === row || (r && r[valueKey] !== undefined && sameValue(r[valueKey], row[valueKey])) ? updated : r)));
+    }
+    const steps = column.editor.on && column.editor.on.changed;
+    if (!steps) return true;
+    const done = await session.runSteps(screenId, steps, { names: { ...(ctx.names || {}), row: updated, value, item: updated }, it: ctx.it });
+    return done.ok;
+  };
+  const seen = new Set();
+  const rowKey = (key, index) => {       // by the row's own key, so a refresh keeps a cell being typed in
+    const own = key === undefined || key === null || typeof key === 'object' || seen.has(String(key)) ? `#${index}` : String(key);
+    seen.add(own);
+    return own;
+  };
   const big = rows.length > 2000;
   const shown = big ? table.rows.slice(0, 2000) : table.rows;
   return (
@@ -311,12 +411,21 @@ export function Table({ ctx, node, binding, scope, flags }) {
             const key = isObject(row) ? row[valueKey] : row;
             const on = selected !== undefined && selected !== null && sameValue(selected, key);
             return (
-              <tr key={`${key}-${index}`} className={on ? styles.rowOn : undefined} aria-selected={on}
+              <tr key={rowKey(key, index)} className={on ? styles.rowOn : undefined} aria-selected={on}
                 onClick={() => { if (binding.var) session.setVar(binding.var, key); selectedEvent({ row, value: key, item: row }); }}
                 onDoubleClick={() => doubleEvent({ row, value: key, item: row })}>
                 {columns.map((c) => {
                   const cell = isObject(row) ? row[c.key] : row;
-                  return <td key={c.key}>{c.format === 'html' ? richText(cell) : formatValue(cell, c.format)}</td>;
+                  if (c.editor && isObject(row)) {
+                    return (
+                      <td key={c.key}>
+                        <CellEditor editor={c.editor} column={c} row={row} scope={scope} disabled={!flags.enabled}
+                          optionsFor={(editor, rowScope) => optionsOf({}, editor, rowScope)} onCommit={(value) => commitCell(c, row, value)} />
+                      </td>
+                    );
+                  }
+                  const mark = binding.colour && c === columns[0] && isObject(row) ? dataColour(row[binding.colour]) : null;
+                  return <td key={c.key}><Swatch colour={mark} />{c.format === 'html' ? richText(cell) : formatValue(cell, c.format)}</td>;
                 })}
               </tr>
             );

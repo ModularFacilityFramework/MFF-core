@@ -6,6 +6,9 @@ The format is based on Keep a Changelog, and this project adheres to Semantic Ve
 
 ## [Unreleased]
 ### Added
+- Generated screens (development only), more of what CrystalEye needs: `var_key` + `default_item` (a repeated check box keeps the list of ticked keys), `colour_swatch` and `colour` (a `#rrggbb` or theme role from the program; on a list or table `colour` names the row's field), `image` on a label or button, column `editor` (text, number, colour, choice, check) with `edit_var` drafts, `filter` on tables, the `toggle` step and client `play` / `stop`; a `local` line edit gives its value as it is typed in; ImageView's click also carries `$event.width` / `$event.height` (pixels of the picture as loaded).
+
+### Added
 - Generated screens (development only), first of the parts CrystalEye needs: `page` (the page a stacked or tab widget shows, by index or objectName; a `var` keeps the user's tab), `none` (a combo box's empty first entry, value null), `program.name` / `program.version` in expressions, and `format: "html"` (rich text rebuilt from a short list of harmless tags; no links, pictures, styles or scripts). Also: a combo box no longer replaces a saved choice before its list has arrived.
 
 ### Removed

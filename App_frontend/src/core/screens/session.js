@@ -23,6 +23,15 @@ function argsOf(args, scope) {
   return out;
 }
 
+// The variables a request's arguments take as a whole, at any depth.
+function varsIn(value, out = []) {
+  if (typeof value === 'string') {
+    const m = /^(?:\$|vars\.)([A-Za-z0-9_]+)$/.exec(value.trim());
+    if (m) out.push(m[1]);
+  } else if (value && typeof value === 'object') Object.values(value).forEach((v) => varsIn(v, out));
+  return out;
+}
+
 // What a read or a step gives: the "result" of the program's answer {ok, message, errors, result, events}.
 export function valueOfAnswer(answer) {
   return isObject(answer) ? answer.result : undefined;
@@ -50,6 +59,8 @@ export class ScreenSession {
     this.listeners = new Set();
     this.screens = new Map();            // screen name -> { status, description, bindings, notice, message }
     this.persistedVars = new Set();
+    this.dirty = new Set();              // edit_var drafts with edits not yet saved
+    this.players = new Map();            // "running" var -> the timer of a play
     this.persistable = new Set();
     this.keys = new Set();
     this.queue = Promise.resolve();
@@ -79,6 +90,8 @@ export class ScreenSession {
     this.disposed = true;
     this.timers.forEach((t) => clearInterval(t));
     this.timers.clear();
+    this.players.forEach((t) => clearInterval(t));
+    this.players.clear();
   }
 
   /** After dispose(): a page that is drawn again (React may run an effect twice) goes on with the same session. */
@@ -96,7 +109,8 @@ export class ScreenSession {
         if (this.persistable.has(key)) w[key] = this.snapshot.widgets[screen][name];
       });
     });
-    const next = { v, w };
+    const d = [...this.dirty].filter((name) => this.persistedVars.has(name));
+    const next = d.length ? { v, w, d } : { v, w };
     if (sameJson(next, this.saved)) return;
     this.saved = next;
     try { this.store.set(next); } catch (_) { /* a failed save is silent; the page keeps working */ }
@@ -179,6 +193,7 @@ export class ScreenSession {
       if (vars[v] === undefined) {
         const kept = spec.persist && this.saved.v ? this.saved.v[v] : undefined;
         vars[v] = kept !== undefined ? kept : (spec.default === undefined ? null : spec.default);
+        if (kept !== undefined && kept !== null && Array.isArray(this.saved.d) && this.saved.d.includes(v)) this.dirty.add(v);
       }
     });
     const widgets = { ...this.snapshot.widgets, [name]: { ...(this.snapshot.widgets[name] || {}) } };
@@ -226,10 +241,26 @@ export class ScreenSession {
 
   // ── variables and widget values ──────────────────────────────────────
   setVar(name, value) {
+    if (value === null && this.dirty.delete(name) && sameJson(this.snapshot.vars[name], null)) this.persist();
     if (sameJson(this.snapshot.vars[name], value)) return;
     this.update({ vars: { ...this.snapshot.vars, [name]: value } });
     if (this.persistedVars.has(name)) this.persist();
     this.scheduleSync();
+  }
+
+  /** An edit the user made to a draft ("edit_var"): kept until it is saved or thrown away. */
+  editVar(name, value) { this.dirty.add(name); this.setVar(name, value); }
+  isDirty(name) { return this.dirty.has(name); }
+
+  /** A true / false var flips; with a value, that value is put into a list var or taken out of it (`on` forces which). */
+  toggleVar(name, value, on) {
+    const current = this.snapshot.vars[name];
+    if (value === undefined) { this.setVar(name, on === undefined ? !current : on); return; }
+    const list = Array.isArray(current) ? current : [];
+    const has = list.some((v) => String(v) === String(value));
+    const want = on === undefined ? !has : on;
+    if (want !== has) this.setVar(name, want ? [...list, value] : list.filter((v) => String(v) !== String(value)));
+    else if (!Array.isArray(current)) this.setVar(name, list);
   }
 
   setWidget(screen, name, value, { persist = false } = {}) {
@@ -372,7 +403,13 @@ export class ScreenSession {
     const scope = this.scopeFor(screen, extra);
     if (step.quick !== undefined) return this.stepQuick(screen, step, scope);
     if (step.set !== undefined) return this.stepSet(step, scope, last);
+    if (step.client === 'play') return this.stepPlay(screen, step, extra);
+    if (step.client === 'stop') { this.stopPlay(step.running); return null; }
     if (step.step !== undefined) return this.stepMove(step, scope);
+    if (step.toggle !== undefined) {
+      this.toggleVar(step.toggle, step.value === undefined ? undefined : evalValue(step.value, scope));
+      return null;
+    }
     if (step.refresh !== undefined) { this.refresh(screen, step.refresh); return null; }
     if (step.confirm !== undefined) {
       const text = evalValue(step.confirm, scope);
@@ -389,6 +426,8 @@ export class ScreenSession {
 
   async stepQuick(screen, step, scope) {
     const args = argsOf(step.args, scope);
+    // the drafts this write sends: clean once it is accepted, unless they were edited again meanwhile
+    const sent = step.writes === true ? varsIn(step.args).filter((name) => this.dirty.has(name)).map((name) => [name, this.snapshot.vars[name]]) : [];
     const project = step.project !== undefined ? evalValue(step.project, scope) : undefined;
     const answer = await this.client.quick(this.module, this.app, { screen, name: step.quick, args, project: project || undefined });
     if (this.disposed) return { stop: true };
@@ -399,6 +438,8 @@ export class ScreenSession {
       if (answer && Array.isArray(answer.events)) this.handleEvents(answer.events);
       return { stop: true, answer };
     }
+    sent.forEach(([name, value]) => { if (this.snapshot.vars[name] === value) this.dirty.delete(name); });
+    if (sent.length) this.persist();
     if (this.snapshot.message && this.snapshot.message.kind === 'error') this.setMessage(null);
     if (this.snapshot.errors[screen] && Object.keys(this.snapshot.errors[screen]).length) this.update({ errors: { ...this.snapshot.errors, [screen]: {} } });
     if (answer.message) this.setMessage(answer.message, 'info');
@@ -429,6 +470,47 @@ export class ScreenSession {
     if (next >= list.length) next = step.wrap ? 0 : list.length - 1;
     this.setVar(step.step, field(list[next]));
     return null;
+  }
+
+  /**
+   * {"client": "play", "step": var, "in": list, "key": field, "every_ms": 800, "running": var}: the var moves through
+   * the list on a timer while "running" is true; the step does not set it (a button toggles it first, so that a second
+   * click stops). At the last item it stops and clears "running" ("wrap": true goes round); started on the last item,
+   * it begins again at the first.
+   */
+  stepPlay(screen, step, extra) {
+    const { running } = step;
+    if (!running || !step.step) return null;
+    this.stopPlay(running, false);
+    const list = () => {
+      const found = evalValue(step.in, this.scopeFor(screen, extra));
+      return Array.isArray(found) ? found : [];
+    };
+    const field = (item) => (step.key && isObject(item) ? item[step.key] : item);
+    const at = (items) => items.findIndex((item) => String(field(item)) === String(this.snapshot.vars[step.step]));
+    if (!this.snapshot.vars[running]) return null;
+    const first = list();
+    if (!first.length) { this.setVar(running, false); return null; }
+    if (!step.wrap && at(first) === first.length - 1) this.setVar(step.step, field(first[0]));
+    const timer = setInterval(() => {
+      if (!this.snapshot.vars[running]) { this.stopPlay(running, false); return; }
+      const items = list();
+      const next = at(items) + 1;
+      if (!items.length || (next >= items.length && !step.wrap)) { this.stopPlay(running); return; }
+      this.setVar(step.step, field(items[next % items.length]));
+    }, Math.max(100, Number(step.every_ms) || 800));
+    this.players.set(running, timer);
+    return null;
+  }
+
+  /** Stops the play that "running" names, or every play. */
+  stopPlay(running, tell = true) {
+    const names = running ? [running] : [...this.players.keys()];
+    names.forEach((name) => {
+      if (this.players.has(name)) clearInterval(this.players.get(name));
+      this.players.delete(name);
+      if (tell) this.setVar(name, false);
+    });
   }
 
   async stepClient(screen, step, scope, extra) {

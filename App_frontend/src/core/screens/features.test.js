@@ -75,3 +75,160 @@ describe('none, program and html', () => {
     expect(window.bad).toBeUndefined();
   });
 });
+
+const ok = (result) => ({ ok: true, result });
+const asked = (client, name) => client.asked.filter((a) => a.name === name);
+
+describe('tick lists, colours and pictures', () => {
+  const models = [{ id: 'a', label: 'Alpha', available: true }, { id: 'b', label: 'Beta', available: true }, { id: 'c', label: 'Gamma', available: false }];
+  const root = col({ name: 'box', class: 'QWidget', layout: { kind: 'vbox', items: [] } }, n('modelCheckTemplate', 'QCheckBox'), n('shown', 'QLabel'));
+  const bindings = {
+    vars: { ticked: { default: null, persist: true } }, reads: { heat: { quick: 'heat', args: { models: '$ticked' } } },
+    widgets: {
+      box: { repeat: { items: 'reads.heat.models', as: 'model', template: 'modelCheckTemplate' } },
+      modelCheckTemplate: { shows: '$model.label', var: 'ticked', var_key: '$model.id', default_item: true, enabled: '$model.available' },
+      shown: { shows: 'count($ticked) = ${count($ticked)}' }
+    }
+  };
+
+  test('a repeated check box keeps the list of ticked keys; new items start ticked, once', async () => {
+    const answers = { heat: ok({ models }) };
+    const first = mount(root, bindings, answers);
+    await screen.findByRole('checkbox', { name: 'Alpha' });
+    await flush();
+    expect(screen.getByRole('checkbox', { name: 'Alpha' })).toBeChecked();
+    expect(screen.getByRole('checkbox', { name: 'Gamma' })).not.toBeChecked();
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Beta' }));
+    await flush();
+    expect(asked(first.client, 'heat').pop().args).toEqual({ models: ['a'] });
+    first.unmount();
+    mount(root, bindings, answers);
+    await screen.findByRole('checkbox', { name: 'Alpha' });
+    await flush();
+    expect(screen.getByRole('checkbox', { name: 'Alpha' })).toBeChecked();
+    expect(screen.getByRole('checkbox', { name: 'Beta' })).not.toBeChecked();
+  });
+
+  test('colour_swatch and colour take only a colour, never other CSS', async () => {
+    const { container } = mount(col(n('a', 'QPushButton', { text: 'One' }), n('b', 'QPushButton', { text: 'Two' }), n('c', 'QPushButton', { text: 'Three' })),
+      { widgets: { a: { colour_swatch: '#ff0000' }, b: { colour: '#ffffff' }, c: { colour: 'url(x)', colour_swatch: '' } } });
+    await screen.findByRole('button', { name: 'One' });
+    expect(container.querySelector('[data-colour]')).toHaveAttribute('data-colour', '#ff0000');
+    expect(container.querySelectorAll('[data-colour]')).toHaveLength(1);
+    expect(screen.getByRole('button', { name: 'Two' })).toHaveStyle({ background: '#ffffff', color: '#000' });
+    expect(screen.getByRole('button', { name: 'Three' })).not.toHaveAttribute('style');
+  });
+
+  test('a list takes its colour from the named field; a button shows the picture of its path', async () => {
+    const { container, client } = mount(col(n('historyList', 'QListWidget'), n('first', 'QPushButton', { text: 'First' })), {
+      roots: ['wellimages'], reads: { r: { quick: 'r', args: {} } },
+      widgets: {
+        historyList: { items: 'reads.r.history', label: 'label', value: 'id', colour: 'colour' },
+        first: { shows: 'reads.r.first.label', image: { root: 'wellimages', path: 'reads.r.first.path' } }
+      }
+    }, { r: ok({ history: [{ id: 1, label: 'Day 1', colour: '#00ff00' }, { id: 2, label: 'Day 2', colour: '' }], first: { label: 'First: day 1', path: 'p/1.jpg' } }) });
+    await screen.findByText('Day 1');
+    expect(container.querySelectorAll('[data-colour]')).toHaveLength(1);
+    const picture = screen.getByRole('img');
+    expect(picture.getAttribute('src')).toContain('wellimages');
+    expect(picture.getAttribute('src')).toContain('p/1.jpg');
+    expect(screen.getByRole('button', { name: /First: day 1/ })).toBeInTheDocument();
+    expect(client).toBeTruthy();
+  });
+});
+
+describe('tables: editors, filter and drafts', () => {
+  const rows = [{ uid: 'u1', sample_name: 'lyso', level: 1, on: false, colour: '#112233' }, { uid: 'u2', sample_name: 'insulin', level: -1, on: true, colour: '#445566' }];
+  // a new copy at every asking, as a real answer is
+  const answers = { list: () => ok({ rows: rows.map((r) => ({ ...r })), choices: [{ label: 'Low', level: 1 }, { label: 'High', level: 2 }] }), save: ok({}) };
+  const reads = { r: { quick: 'list', args: {} } };
+
+  test('a text cell commits on Enter and runs its steps with $row and $value; a click in it does not lose it', async () => {
+    const { client } = mount(col(n('t', 'QTableWidget')), { reads, widgets: { t: { rows: 'reads.r.rows', value: 'uid',
+      columns: [{ key: 'sample_name', title: 'Sample', editor: { kind: 'text', on: { changed: [{ quick: 'save', writes: true, args: { uid: '$row.uid', sample_name: '$value' } }, { refresh: 'r' }] } } }] } } }, answers);
+    const cell = (await screen.findAllByRole('textbox', { name: 'Sample' })).find((e) => e.value === 'lyso');
+    fireEvent.change(cell, { target: { value: 'lysozyme' } });
+    expect(asked(client, 'save')).toHaveLength(0);
+    fireEvent.keyDown(cell, { key: 'Enter' });
+    fireEvent.blur(cell);
+    await flush();
+    expect(asked(client, 'save').map((a) => a.args)).toEqual([{ uid: 'u1', sample_name: 'lysozyme' }]);
+    expect(asked(client, 'list').length).toBeGreaterThan(1);
+  });
+
+  test('a filter box narrows the rows as it is typed in', async () => {
+    mount(col(n('filterEdit', 'QLineEdit'), n('plateTable', 'QTableView')), { reads, widgets: { filterEdit: { local: true }, plateTable: { rows: 'reads.r.rows', filter: '$filterEdit', value: 'uid', columns: [{ key: 'sample_name', title: 'Sample' }] } } }, answers);
+    await screen.findByText('insulin');
+    fireEvent.change(screen.getByRole('textbox'), { target: { value: 'LYS' } });
+    await flush();
+    expect(screen.queryByText('insulin')).toBeNull();
+    expect(screen.getByText('lyso')).toBeInTheDocument();
+  });
+
+  const editing = {
+    vars: { levelRows: { default: null, persist: true } }, reads,
+    widgets: {
+      t: { rows: 'reads.r.rows', value: 'uid', edit_var: 'levelRows', columns: [
+        { key: 'sample_name', title: 'Name', editor: { kind: 'text' } },
+        { key: 'level', title: 'Level', editor: { kind: 'choice', items: 'reads.r.choices', label: 'label', value: 'level', enabled: '$row.level != -1' } },
+        { key: 'on', title: 'On', editor: { kind: 'check' } },
+        { key: 'colour', title: 'Colour', editor: { kind: 'colour' } }] },
+      save: { on: { clicked: [{ quick: 'save', writes: true, args: { document: { levels: '$levelRows' } } }, { refresh: 'r' }] } },
+      discard: { on: { clicked: [{ set: 'levelRows', value: null }] } }
+    }
+  };
+  const editRoot = col(n('t', 'QTableWidget'), n('save', 'QPushButton', { text: 'Save' }), n('discard', 'QPushButton', { text: 'Discard' }), n('again', 'QPushButton', { text: 'x' }));
+
+  test('edit_var keeps unsaved edits over a reload, sends them whole, and can throw them away', async () => {
+    const first = mount(editRoot, editing, answers);
+    await screen.findAllByRole('textbox', { name: 'Name' });
+    const [choice1, choice2] = screen.getAllByRole('combobox', { name: 'Level' });
+    expect(choice2).toBeDisabled();
+    fireEvent.change(choice1, { target: { value: '1' } });
+    fireEvent.click(screen.getAllByRole('checkbox', { name: 'On' })[0]);
+    fireEvent.change(screen.getAllByLabelText('Colour')[0], { target: { value: '#aabbcc' } });
+    await flush();
+    first.unmount();
+    const second = mount(editRoot, editing, answers);
+    await screen.findAllByRole('textbox', { name: 'Name' });
+    await flush();
+    expect(screen.getAllByRole('checkbox', { name: 'On' })[0]).toBeChecked();
+    expect(screen.getAllByLabelText('Colour')[0]).toHaveValue('#aabbcc');
+    fireEvent.click(screen.getByRole('button', { name: 'Discard' }));
+    await flush();
+    expect(screen.getAllByRole('checkbox', { name: 'On' })[0]).not.toBeChecked();
+    fireEvent.click(screen.getAllByRole('checkbox', { name: 'On' })[0]);
+    await flush();
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    await flush();
+    expect(asked(second.client, 'save').pop().args.document.levels[0]).toMatchObject({ uid: 'u1', on: true });
+    // saved: the program's rows are copied in again
+    expect(screen.getAllByRole('checkbox', { name: 'On' })[0]).not.toBeChecked();
+  });
+});
+
+describe('toggle, play and stop', () => {
+  test('play steps through the list while "running" is true; a second click stops it', async () => {
+    jest.useFakeTimers();
+    const tick = async (ms) => { await act(async () => { jest.advanceTimersByTime(ms); for (let i = 0; i < 10; i += 1) await Promise.resolve(); }); };
+    mount(col(n('playButton', 'QPushButton', { text: 'Play' }), n('at', 'QLabel')), {
+      vars: { playing: { default: false }, inspection: { default: 1 } }, reads: { h: { quick: 'h', args: {} } },
+      widgets: {
+        playButton: { checked: '$playing', on: { clicked: [{ toggle: 'playing' }, { client: 'play', step: 'inspection', in: 'reads.h.history', key: 'inspection', every_ms: 800, running: 'playing' }] } },
+        at: { shows: 'at ${$inspection} ${$playing}' }
+      }
+    }, { h: ok({ history: [{ inspection: 1 }, { inspection: 2 }, { inspection: 3 }] }) });
+    await tick(0); await tick(0);
+    const play = () => screen.getByRole('button', { name: 'Play' });
+    fireEvent.click(play()); await tick(0);
+    await tick(800);
+    expect(screen.getByText('at 2 true')).toBeInTheDocument();
+    fireEvent.click(play()); await tick(0);
+    await tick(2000);
+    expect(screen.getByText('at 2 false')).toBeInTheDocument();
+    fireEvent.click(play()); await tick(0);
+    await tick(800); await tick(800);
+    expect(screen.getByText('at 3 false')).toBeInTheDocument();
+    jest.useRealTimers();
+  });
+});

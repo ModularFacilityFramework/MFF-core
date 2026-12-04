@@ -135,6 +135,15 @@ describe('tick lists, colours and pictures', () => {
     expect(screen.getByRole('button', { name: /First: day 1/ })).toBeInTheDocument();
     expect(client).toBeTruthy();
   });
+  test('a picture whose path has not arrived is not asked for', async () => {
+    mount(col({ name: 'wholePicture', class: 'ImageView' }), {
+      roots: ['wellimages'], reads: { composite: { quick: 'r', args: {} } },
+      widgets: { wholePicture: { custom: 'ImageView', props: { image: { root: 'wellimages', path: 'reads.composite.path' } } } }
+    }, { r: ok({ message: 'No composite yet' }) });
+    await flush();
+    expect(screen.getByText('No picture')).toBeInTheDocument();
+    expect(screen.queryByRole('img')).not.toBeInTheDocument();
+  });
 });
 
 describe('tables: editors, filter and drafts', () => {

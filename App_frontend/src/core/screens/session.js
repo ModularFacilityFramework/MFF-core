@@ -122,7 +122,8 @@ export class ScreenSession {
 
   /** A picture or PDF of a file root the screen names, as a URL for <img> / <object>. */
   fileUrl(screen, image, options = {}) {
-    if (!image || typeof image !== 'object' || !this.client.fileUrl) return '';
+    // a picture whose path has not arrived yet (its read is still on the way) has no address
+    if (!image || typeof image !== 'object' || !image.root || !image.path || !this.client.fileUrl) return '';
     return this.client.fileUrl(this.module, this.app, { screen, top: this.topOf(screen), root: image.root, path: image.path, max: options.max });
   }
 

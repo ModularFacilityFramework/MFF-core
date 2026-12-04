@@ -442,7 +442,7 @@ export function ScreenProblem({ entry, name }) {
       </div>
     );
   }
-  return <div className={styles.problem} role="alert"><strong>{name}</strong>: {entry.message || 'This screen could not be loaded.'}</div>;
+  return <div className={styles.problem} role="alert"><strong>{name}</strong><span>{entry.message || 'This screen could not be loaded.'}</span></div>;
 }
 
 // ── the window: menu and tool bar in one strip, the status bar ──────────

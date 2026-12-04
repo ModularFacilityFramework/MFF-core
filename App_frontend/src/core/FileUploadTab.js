@@ -6,6 +6,7 @@ import { usePageState } from './hooks/usePageState';
 import SortHeader from './tables/SortHeader';
 import { useSortedRows } from './tables/useSortedRows';
 import { useHoldReload } from './hooks/useHoldReload';
+import { HelpIcon, HelpTip } from './userHelp/HelpIcon';
 
 // What each sortable column of the file list sorts by: the raw size and time, not the formatted text.
 const FILE_COLUMNS = {
@@ -306,11 +307,11 @@ function FileUploadTab() {
                 borderRadius: '4px',
                 backgroundColor: 'var(--surface-alt)'
             }}>
-                <h4>Upload Configuration</h4>
+                <h4>Upload Configuration<HelpIcon module="core" page="file-upload" /></h4>
                 <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '15px', marginBottom: '15px' }}>
                     <div>
                         <label style={{ display: 'block', marginBottom: '5px', fontWeight: 'bold' }}>
-                            File Category:
+                            <HelpTip module="core" tab="file-upload" tipKey="category">File Category:</HelpTip>
                         </label>
                         <select
                             value={fileCategory}
@@ -329,7 +330,7 @@ function FileUploadTab() {
                     </div>
                     <div>
                         <label style={{ display: 'block', marginBottom: '5px', fontWeight: 'bold' }}>
-                            Description:
+                            <HelpTip module="core" tab="file-upload" tipKey="description">Description:</HelpTip>
                         </label>
                         <input
                             type="text"
@@ -538,7 +539,7 @@ function FileUploadTab() {
                                     <SortHeader table={table} column="name" style={{ padding: '12px', textAlign: 'left', borderBottom: '1px solid var(--line)' }}>File Name</SortHeader>
                                     <SortHeader table={table} column="description" style={{ padding: '12px', textAlign: 'left', borderBottom: '1px solid var(--line)' }}>Description</SortHeader>
                                     <SortHeader table={table} column="category" style={{ padding: '12px', textAlign: 'left', borderBottom: '1px solid var(--line)' }}>Category</SortHeader>
-                                    <SortHeader table={table} column="roles" style={{ padding: '12px', textAlign: 'left', borderBottom: '1px solid var(--line)' }}>Roles</SortHeader>
+                                    <SortHeader table={table} column="roles" label="Roles" style={{ padding: '12px', textAlign: 'left', borderBottom: '1px solid var(--line)' }}><HelpTip module="core" tab="file-upload" tipKey="roles" anchor="who-can-see">Roles</HelpTip></SortHeader>
                                     <SortHeader table={table} column="size" style={{ padding: '12px', textAlign: 'left', borderBottom: '1px solid var(--line)' }}>Size</SortHeader>
                                     <SortHeader table={table} column="uploadedBy" style={{ padding: '12px', textAlign: 'left', borderBottom: '1px solid var(--line)' }}>Uploaded By</SortHeader>
                                     <SortHeader table={table} column="uploaded" style={{ padding: '12px', textAlign: 'left', borderBottom: '1px solid var(--line)' }}>Upload Date</SortHeader>

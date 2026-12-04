@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { userOptionLabel } from './userOptions';
 import api from './api/client';
 import { usePageState } from './hooks/usePageState';
+import { HelpIcon } from './userHelp/HelpIcon';
 
 function SearchPage() {
   // Remembered per user (pageState.js): the search text and what is searched; the search is run again on return
@@ -48,7 +49,7 @@ function SearchPage() {
 
   return (
     <div style={{ padding: 20 }}>
-      <h2>Advanced Search</h2>
+      <h2>Advanced Search<HelpIcon module="core" page="search" /></h2>
       <form onSubmit={runSearch} style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
         <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search keywords" style={{ flex: 1 }}/>
         <select value={entity} onChange={(e) => setEntity(e.target.value)}>

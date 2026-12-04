@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { formatDateTime } from './dates';
 import { usePageState } from './hooks/usePageState';
+import { HelpIcon } from './userHelp/HelpIcon';
 
 function Feedback({ userData }) {
     // Remembered per user (pageState.js): the tab and the feedback being written (a draft, cleared on submit)
@@ -95,7 +96,7 @@ function Feedback({ userData }) {
 
     return (
         <div style={{ padding: '20px' }}>
-            <h2 style={{ marginBottom: '20px', color: 'var(--ink)' }}>User Feedback</h2>
+            <h2 style={{ marginBottom: '20px', color: 'var(--ink)' }}>User Feedback<HelpIcon module="core" page="feedback" /></h2>
 
             {error && (
                 <div style={{

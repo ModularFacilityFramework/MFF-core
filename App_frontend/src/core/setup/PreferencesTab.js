@@ -13,6 +13,7 @@ import SortHeader from '../tables/SortHeader';
 import { useSortedRows } from '../tables/useSortedRows';
 import { nsKey } from '../config/storageKeys';
 import { useHoldReload } from '../hooks/useHoldReload';
+import { HelpIcon } from '../userHelp/HelpIcon';
 
 // What a module with no grants means: closed to everyone but developer/administrator until an admin opens it.
 const MODULE_LOCKED_LABEL = '🔒 Developer/administrator only - grant roles or users to open it';
@@ -2423,7 +2424,7 @@ function PreferencesTab({ userData, accessiblePages = {} }) {
 
     const renderSecuritySection = () => (
         <div>
-            <h3 style={{ marginTop: 0 }}>Two-Factor Authentication (2FA)</h3>
+            <h3 style={{ marginTop: 0 }}>Two-Factor Authentication (2FA)<HelpIcon module="core" page="preferences" anchor="two-factor" /></h3>
 
             {mfaError && <div style={{ color: 'red', marginBottom: '12px', fontSize: '14px' }}>{mfaError}</div>}
 

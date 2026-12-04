@@ -7,10 +7,12 @@ import { usePageState } from '../hooks/usePageState';
 import { setActivePart } from '../activePart';
 import { useShell } from './shellContext';
 import styles from '../styles/AppLayout.module.css';
+import { HelpTabButton, HelpTabView, useHelpModule } from '../userHelp/HelpTab';
 
 const OWN = 'own';
 
-export default function HostWithParts({ group, component: Own, userData }) {
+// helpPageKey: on a menu page (no Dashboard row above) the sub-tab row ends with the Help tab.
+export default function HostWithParts({ group, component: Own, userData, helpPageKey }) {
     // a menu page gets no props: the signed-in user then comes from the shell
     const outlet = useOutletContext();
     const who = userData || (outlet && outlet.userData);
@@ -22,14 +24,18 @@ export default function HostWithParts({ group, component: Own, userData }) {
     const asked = searchParams.get('part');
     const wanted = asked || saved;
     const part = parts.find((p) => p.key === wanted) || null;
+    const help = useHelpModule(parentId);
+    const [helpOpen, setHelpOpen] = usePageState(`core.help.page:${parentId}:${helpPageKey || ''}`, false, (v) => typeof v === 'boolean');
+    const showHelp = !!helpPageKey && help.hasHelp && helpOpen;
 
     useEffect(() => {
         if (!asked || searchParams.get('tab')) return;      // Dashboard consumes ?tab= first
         setSaved(asked);
+        setHelpOpen(false);
         const rest = new URLSearchParams(searchParams);
         rest.delete('part');
         setSearchParams(rest, { replace: true });
-    }, [asked, searchParams, setSearchParams, setSaved]);
+    }, [asked, searchParams, setSearchParams, setSaved, setHelpOpen]);
 
     useEffect(() => {
         setActivePart(part ? { parentId, hostKey: host.key, part } : null);
@@ -44,16 +50,18 @@ export default function HostWithParts({ group, component: Own, userData }) {
                 {[{ key: OWN, label }, ...parts].map((p) => {
                     const on = p.key === (part ? part.key : OWN);
                     return (
-                        <button type="button" role="tab" aria-selected={on} key={p.key} className={`${styles.partTab} ${on ? styles.partTabOn : ''}`}
-                            onClick={() => setSaved(p.key)}>
+                        <button type="button" role="tab" aria-selected={on && !showHelp} key={p.key} className={`${styles.partTab} ${on ? styles.partTabOn : ''}`}
+                            onClick={() => { setSaved(p.key); if (helpOpen) setHelpOpen(false); }}>
                             {p.label}
                         </button>
                     );
                 })}
+                {helpPageKey && help.hasHelp && <HelpTabButton on={showHelp} onClick={() => setHelpOpen(true)} />}
             </div>
-            <div className={`${styles.partBody} ${fill ? styles.hostFill : ''}`}>
+            <div className={`${styles.partBody} ${fill ? styles.hostFill : ''} ${showHelp ? styles.hidden : ''}`}>
                 <Shown key={part ? part.key : OWN} userData={who} />
             </div>
+            {showHelp && <HelpTabView key={help.module} module={help.module} pages={[help.entryKey, helpPageKey]} />}
         </div>
     );
 }

@@ -12,6 +12,7 @@ import { usePageState } from './hooks/usePageState';
 import { setActiveDashboardTab } from './dashboardTabState';
 import { useShell, TabRowProvider } from './components/shellContext';
 import HostWithParts from './components/HostWithParts';
+import { HelpTabButton, HelpTabView, useHelpModule } from './userHelp/HelpTab';
 import { partsLayout, findPart, partLocation } from './moduleParts';
 import styles from './styles/AppLayout.module.css';
 
@@ -75,6 +76,15 @@ function Dashboard() {
     const shownTab = modulesLoaded && allTabs.length > 0 && !allTabs.some(t => t.key === activeTab)
         ? allTabs[0].key : activeTab;
 
+    // The Help tab, last in the row: the help of the module whose tab is shown (core's own on core's tabs). The tab key
+    // whose help is open is kept per user; choosing any tab closes it.
+    const [helpFor, setHelpFor] = usePageState('core.dashboard.help', '', (v) => typeof v === 'string');
+    const shownModuleTab = moduleTabs.find(tab => tab.key === shownTab);
+    const help = useHelpModule(shownModuleTab ? shownModuleTab.moduleId : 'core');
+    const showHelp = help.hasHelp && helpFor === shownTab;
+    const helpPages = shownModuleTab ? [help.entryKey, shownTab]
+        : [shownTab === 'setup' ? activeSetupTab : (shownTab === 'support' ? activeSupportTab : null), shownTab];
+
     // Publish the shown tab
     useEffect(() => {
         // The Sidebar highlights only the dashboard-tab shortcut whose tab is the one shown.
@@ -115,8 +125,9 @@ function Dashboard() {
             return;
         }
         setActiveTab(tabParam);
+        setHelpFor('');
         setSearchParams(rest, { replace: true });
-    }, [searchParams, setSearchParams, tabParam, isModuleTab, modulesLoaded, movedTo, partTo, navigate, location.hash, location.state, setActiveTab]);
+    }, [searchParams, setSearchParams, tabParam, isModuleTab, modulesLoaded, movedTo, partTo, navigate, location.hash, location.state, setActiveTab, setHelpFor]);
 
     // Defensive: if userData is not yet available, show a lightweight loader.
     // Kept after all hooks above so hook call order stays constant across renders.
@@ -135,21 +146,22 @@ function Dashboard() {
                         <button
                             type="button"
                             role="tab"
-                            aria-selected={shownTab === tab.key}
+                            aria-selected={shownTab === tab.key && !showHelp}
                             key={tab.key}
-                            onClick={() => setActiveTab(tab.key)}
-                            className={`${styles.tab} ${shownTab === tab.key ? styles.tabActive : ''}`}
+                            onClick={() => { setActiveTab(tab.key); if (helpFor) setHelpFor(''); }}
+                            className={`${styles.tab} ${shownTab === tab.key ? (showHelp ? styles.tabBehind : styles.tabActive) : ''}`}
                         >
                             {tab.label}
                         </button>
                     ))}
+                    {help.hasHelp && <HelpTabButton on={showHelp} onClick={() => setHelpFor(shownTab)} />}
                 </div>
                 <div className={styles.tabRowSlot} ref={setSlotEl} data-testid="tab-row-slot" />
             </div>
 
             {/* Tab Content: 8 px around ordinary pages, none around a viewer (a tab registered with viewer: true) */}
             <TabRowProvider slotEl={slotEl}>
-            <div className={`${styles.pageBody} ${shell.viewer ? styles.pageBodyViewer : ''}`} style={{ flex: 1 }}>
+            <div className={`${styles.pageBody} ${shell.viewer ? styles.pageBodyViewer : ''} ${showHelp ? styles.hidden : ''}`} style={{ flex: 1 }}>
                 {shownTab === 'users' && canManageUsers && (
                     <UserTab userData={userData} />
                 )}
@@ -268,6 +280,7 @@ function Dashboard() {
                     </div>
                 )}
             </div>
+            {showHelp && <HelpTabView key={help.module} module={help.module} pages={helpPages} />}
             </TabRowProvider>
         </div>
     );

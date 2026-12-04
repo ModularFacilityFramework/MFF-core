@@ -3,6 +3,7 @@ import { formatDateTime } from './dates';
 import { userOptionLabel, sortUsersByName } from './userOptions';
 import api from './api/client';
 import { usePageState } from './hooks/usePageState';
+import { HelpIcon, HelpTip } from './userHelp/HelpIcon';
 
 function Tickets({ userData }) {
     // Remembered per user (pageState.js): the list tab, the new-ticket form being open and what is typed in it.
@@ -175,7 +176,7 @@ function Tickets({ userData }) {
     return (
         <div style={{ padding: '20px' }}>
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '20px' }}>
-                <h2 style={{ margin: 0, color: 'var(--ink)' }}>Support Tickets</h2>
+                <h2 style={{ margin: 0, color: 'var(--ink)' }}>Support Tickets<HelpIcon module="core" page="tickets" /></h2>
                 <button
                     onClick={() => setShowNewTicketForm(true)}
                     style={{
@@ -317,7 +318,7 @@ function Tickets({ userData }) {
 
                                 <div style={{ flex: 1 }}>
                                     <label style={{ display: 'block', marginBottom: '5px', fontWeight: 'bold' }}>
-                                        Priority
+                                        <HelpTip module="core" tab="tickets" tipKey="priority">Priority</HelpTip>
                                     </label>
                                     <select
                                         value={newTicket.priority}

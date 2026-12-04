@@ -302,6 +302,13 @@
   font-weight: 600;
 }
 
+/* the tab whose help is open (help/HelpTab.js): still marked, but Help is the active one */
+.tabBehind,
+.tabBehind:hover {
+  border-bottom-color: var(--line);
+  font-weight: 600;
+}
+
 .tabRowSlot {
   display: flex;
   align-items: center;

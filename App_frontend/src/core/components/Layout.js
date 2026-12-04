@@ -17,6 +17,7 @@ import { useActiveDashboardTab } from '../dashboardTabState';
 import { currentPageOptions, focusKeyAction } from '../focusMode';
 import { useActivePart } from '../activePart';
 import { useShell } from './shellContext';
+import HelpPanel from '../userHelp/HelpPanel';
 import styles from '../styles/AppLayout.module.css';
 
 // Guard against 'undefined'/'null' string values stored in localStorage
@@ -382,6 +383,9 @@ function Layout({ userData, onLogout }) {
                     <div className={styles.appPage}>
                         <Outlet context={{ userData, isDeveloper, activeModules, modulesLoaded, accessiblePages }} />
                     </div>
+
+                    {/* The help side panel (coreApi.ui.HelpIcon / HelpTip): stays open across pages */}
+                    <HelpPanel />
                 </div>
             </ShellProvider>
         </div>

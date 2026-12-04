@@ -5,6 +5,7 @@ import api from '../api/client';
 import { usePageState } from '../hooks/usePageState';
 import SortHeader from '../tables/SortHeader';
 import { useSortedRows } from '../tables/useSortedRows';
+import { HelpIcon } from '../userHelp/HelpIcon';
 
 // What the cells of the groups table show, as raw values for sorting.
 const pisText = (group) => ((group.pis || []).length === 0
@@ -246,7 +247,7 @@ function GroupsTab({ userData }) {
     return (
         <div style={{ padding: '20px' }}>
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '20px' }}>
-                <h2>Group Management</h2>
+                <h2>Group Management<HelpIcon module="core" page="groups" /></h2>
                 <div style={{ display: 'flex', gap: '10px' }}>
                     <button 
                         onClick={() => setShowArchived(!showArchived)}

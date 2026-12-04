@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import api from './api/client';
+import { HelpIcon } from './userHelp/HelpIcon';
 
 function Bar({ label, value, max }) {
   const width = max ? Math.max(5, Math.round((value / max) * 100)) : 0;
@@ -55,7 +56,7 @@ function ReportsPage() {
 
   return (
     <div style={{ padding: 20 }}>
-      <h2>Reports</h2>
+      <h2>Reports<HelpIcon module="core" page="reports" /></h2>
       {error && <div style={{ color: 'red' }}>{error}</div>}
       {loading && <div>Loading...</div>}
 

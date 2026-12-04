@@ -40,6 +40,10 @@ import { holdReload, onBeforeReload } from './appUpdate';
 import { useHoldReload } from './hooks/useHoldReload';
 import theme from './theme';
 import { ScreenHost, screens } from './screens';
+import { HelpIcon, HelpTip } from './userHelp/HelpIcon';
+import { openHelp } from './userHelp/helpStore';
+import HelpPanel from './userHelp/HelpPanel';
+import { HelpTabbedPage } from './userHelp/HelpTab';
 
 // Auto-registers every installed module's frontend entry point (see
 // moduleLoader.js) by handing each one this curated coreApi bundle — a module
@@ -87,7 +91,7 @@ loadModules({
     // for dialogs. useProjectStatus() says whether the person has a project. See components/ProjectTabs.js and
     // projectsClient.js. ShareDialog is the reusable share-with-people/groups dialog.
     registerProjectsProvider, useProjectStatus, notifyProjectsChanged,
-    ui: { ScreenHost, ProjectTabs, ProjectTask, ProjectLockedBanner, ProjectPicker, ShareDialog, UserPicker, GroupPicker, JobPositionPicker, SortHeader, ServerFolderPicker, DateInput, DateTimeInput,
+    ui: { HelpIcon, HelpTip, ScreenHost, ProjectTabs, ProjectTask, ProjectLockedBanner, ProjectPicker, ShareDialog, UserPicker, GroupPicker, JobPositionPicker, SortHeader, ServerFolderPicker, DateInput, DateTimeInput,
         // true: the two date boxes call onChange on every text change while there is no date (core v0.1.248), so a page
         // can tell an emptied box from a wrong date. v0.1.247 has the boxes without this.
         dateInputReportsText: true },
@@ -101,6 +105,9 @@ loadModules({
     useSortedRows, sortRows, naturalCompare,
     // The one shared drill-down pie + its data helpers (a module uses these, never its own copy)
     DrillDownPie, fetchSlices, normalizeSlices,
+    // User help (docs/help/<module id>/, written by each module): the "Help" tab appears by itself; ui.HelpIcon is the
+    // "?" next to a title or heading, ui.HelpTip the hover tip of a field or column, openHelp the side panel.
+    openHelp,
     getAllRoles: () => apiGet('/files/available-roles').then((res) => res.data.roles),
     getAllUsers: (params) => apiGet('/users', { params }).then((res) => res.data)
 });
@@ -161,9 +168,13 @@ function App() {
         if (part) return <PartRedirect to={partLocation(part.host, part.part.key)} />;
         const group = hosts.get(page.moduleId);
         if (group && group.host.kind === 'page' && group.host.path === page.path) {
-            return <HostWithParts group={group} component={page.component} />;
+            return <HostWithParts group={group} component={page.component} helpPageKey={page.key} />;
         }
-        return <page.component />;
+        return (
+            <HelpTabbedPage moduleId={page.moduleId} pageKey={page.key} label={page.label}>
+                <page.component />
+            </HelpTabbedPage>
+        );
     };
     const fullscreenMenuPageRoutes = menuPageRoutes.filter(page => page.fullscreen);
 
@@ -206,7 +217,7 @@ function App() {
                                     </Route>
                                     {/* fullscreen: true pages opt out of the shell entirely */}
                                     {fullscreenMenuPageRoutes.map(page => (
-                                        <Route key={page.key} path={page.path} element={<page.component />} />
+                                        <Route key={page.key} path={page.path} element={<><page.component /><HelpPanel overlay /></>} />
                                     ))}
                                 </Route>
 

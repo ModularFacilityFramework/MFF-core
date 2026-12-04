@@ -9,6 +9,7 @@ import { sortUsersByName } from '../userOptions';
 import { usePageState } from '../hooks/usePageState';
 import { canListUsers } from '../hooks/useRoles';
 import { ApprovalPanel, ProjectCreationSetting } from './ApprovalProject';
+import { HelpIcon, HelpTip } from '../userHelp/HelpIcon';
 
 // Three lists, from two independent facts: a registration awaiting a decision (registration_pending) is its own
 // state; every other account is Active or Inactive by status - whether or not it can log in (account_type).
@@ -381,7 +382,7 @@ function UsersManagement({ userData }) {
     if (!mayList) {
         return (
             <div style={{ padding: '20px' }}>
-                <h2>User Management</h2>
+                <h2>User Management<HelpIcon module="core" page="users" /></h2>
                 <p>Only developers and administrators can see the list of users.</p>
             </div>
         );
@@ -709,7 +710,7 @@ function UsersManagement({ userData }) {
     return (
         <div style={{ padding: '20px' }}>
             <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '10px' }}>
-                <h2>User Management</h2>
+                <h2>User Management<HelpIcon module="core" page="users" /></h2>
                 {hasRole(['developer', 'administrator']) && <button
                     type="button"
                     onClick={() => setCreatingNoLogin(true)}
@@ -736,7 +737,7 @@ function UsersManagement({ userData }) {
                             <SortHeader table={pendingTable} column="jobPosition" style={{ textAlign: 'left', padding: '8px', borderBottom: '1px solid var(--line)' }}>Job position</SortHeader>
                             <SortHeader table={pendingTable} column="role" style={{ textAlign: 'left', padding: '8px', borderBottom: '1px solid var(--line)' }}>Requested Role</SortHeader>
                             <SortHeader table={pendingTable} column="registered" style={{ textAlign: 'left', padding: '8px', borderBottom: '1px solid var(--line)' }}>Date Registered</SortHeader>
-                            <SortHeader table={pendingTable} column="storage" style={{ textAlign: 'center', padding: '8px', borderBottom: '1px solid var(--line)' }}>Server Storage</SortHeader>
+                            <SortHeader table={pendingTable} column="storage" label="Server Storage" style={{ textAlign: 'center', padding: '8px', borderBottom: '1px solid var(--line)' }}><HelpTip module="core" tab="users" tipKey="server-storage">Server Storage</HelpTip></SortHeader>
                             <th style={{ textAlign: 'left', padding: '8px', borderBottom: '1px solid var(--line)' }}>Actions</th>
                         </tr>
                     </thead>
@@ -830,7 +831,7 @@ function UsersManagement({ userData }) {
                             <SortHeader table={activeTable} column="jobPosition" style={{ textAlign: 'left', padding: '8px', borderBottom: '1px solid var(--line)' }}>Job position</SortHeader>
                             <SortHeader table={activeTable} column="role" style={{ textAlign: 'left', padding: '8px', borderBottom: '1px solid var(--line)' }}>Role</SortHeader>
                             <SortHeader table={activeTable} column="lastLogin" style={{ textAlign: 'left', padding: '8px', borderBottom: '1px solid var(--line)' }}>Last Login</SortHeader>
-                            <SortHeader table={activeTable} column="storage" style={{ textAlign: 'center', padding: '8px', borderBottom: '1px solid var(--line)' }}>Server Storage</SortHeader>
+                            <SortHeader table={activeTable} column="storage" label="Server Storage" style={{ textAlign: 'center', padding: '8px', borderBottom: '1px solid var(--line)' }}><HelpTip module="core" tab="users" tipKey="server-storage">Server Storage</HelpTip></SortHeader>
                             <th style={{ textAlign: 'left', padding: '8px', borderBottom: '1px solid var(--line)' }}>Actions</th>
                         </tr>
                     </thead>
@@ -904,7 +905,7 @@ function UsersManagement({ userData }) {
                             <SortHeader table={inactiveTable} column="jobPosition" style={{ textAlign: 'left', padding: '8px', borderBottom: '1px solid var(--line)' }}>Job position</SortHeader>
                             <SortHeader table={inactiveTable} column="role" style={{ textAlign: 'left', padding: '8px', borderBottom: '1px solid var(--line)' }}>Role</SortHeader>
                             <SortHeader table={inactiveTable} column="lastLogin" style={{ textAlign: 'left', padding: '8px', borderBottom: '1px solid var(--line)' }}>Last Login</SortHeader>
-                            <SortHeader table={inactiveTable} column="storage" style={{ textAlign: 'center', padding: '8px', borderBottom: '1px solid var(--line)' }}>Server Storage</SortHeader>
+                            <SortHeader table={inactiveTable} column="storage" label="Server Storage" style={{ textAlign: 'center', padding: '8px', borderBottom: '1px solid var(--line)' }}><HelpTip module="core" tab="users" tipKey="server-storage">Server Storage</HelpTip></SortHeader>
                             <th style={{ textAlign: 'left', padding: '8px', borderBottom: '1px solid var(--line)' }}>Actions</th>
                         </tr>
                     </thead>

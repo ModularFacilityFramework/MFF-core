@@ -6,6 +6,7 @@ The format is based on Keep a Changelog, and this project adheres to Semantic Ve
 
 ## [Unreleased]
 ### Added
+- User help for core and every module, read from the MFF-docs checkout (`docs/help/<module id>/*.md`, format in `docs/help/README.md`). A module with help gets a **Help** tab (last in the row; on its own 30 px row for a menu page, in the sub-tab row for a hosting menu page): contents, page, search. New in `coreApi`: `ui.HelpIcon` (`module`, `page`, `anchor`), `ui.HelpTip` (`module`, `tab`, `tipKey`, `anchor`) and `openHelp(module, page, anchor)`; the help panel stays open across pages and reloads. Staff-only text (`audience: staff`, `<!-- staff -->` blocks, `(staff)` tips) is removed by the server for everyone but developer, administrator, facility_manager and facility_staff. A page or tips group named after one of a module's manifest `pages` is shown only to people with that page. Routes: `GET /api/user-help[...]`. Test for the feature with `!!coreApi.ui.HelpIcon`. Production needs the MFF-docs checkout beside MFF-core, or no help is shown.
 - `coreApi.findServiceUser(req, who, { moduleAccess: false })`: names an account that may sign in even if it holds no grant to the module, for a module that answers about such people to another program (asked for by `mff-science`). Without the option nothing changes. What that person may see is then the module's own rule.
 
 ### Changed

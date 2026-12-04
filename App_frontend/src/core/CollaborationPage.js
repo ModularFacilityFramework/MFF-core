@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { formatDateTime } from './dates';
 import api from './api/client';
 import { usePageState } from './hooks/usePageState';
+import { HelpIcon } from './userHelp/HelpIcon';
 
 function CollaborationPage() {
   // Remembered per user (pageState.js): the chosen item, the comment being typed and the share form
@@ -81,7 +82,7 @@ function CollaborationPage() {
 
   return (
     <div style={{ padding: 20 }}>
-      <h2>Collaboration</h2>
+      <h2>Collaboration<HelpIcon module="core" page="collaboration" /></h2>
       {error && <div style={{ color: 'red' }}>{error}</div>}
       <form onSubmit={onLoad} style={{ display: 'flex', gap: 8, marginBottom: 12 }}>
         <select value={entity} onChange={(e) => setEntity(e.target.value)}>

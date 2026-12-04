@@ -2,6 +2,7 @@ import React, { useState, useEffect } from 'react';
 import api, { buildFileUrl } from './api/client';
 import { announcementsChanged } from './config/announcementsEvents';
 import { usePageState } from './hooks/usePageState';
+import { HelpIcon } from './userHelp/HelpIcon';
 
 function AnnouncementsTab({ userData }) {
     const [announcements, setAnnouncements] = useState([]);
@@ -129,7 +130,7 @@ function AnnouncementsTab({ userData }) {
     return (
         <div style={{ padding: '20px' }}>
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '20px' }}>
-                <h3 style={{ margin: 0 }}>Announcements Management</h3>
+                <h3 style={{ margin: 0 }}>Announcements Management<HelpIcon module="core" page="announcements" /></h3>
                 <button
                     onClick={() => setShowForm(true)}
                     style={{

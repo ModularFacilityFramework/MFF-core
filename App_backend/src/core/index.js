@@ -20,6 +20,8 @@ const { createServiceTokenService, ensureServiceTokenSchema } = require('./servi
 const { createNucleoService, ensureNucleoSchema } = require('./services/nucleoService');
 const { createScreensService } = require('./services/screensService');
 const { createScreensRouter } = require('./routes/screensRoutes');
+const { createHelpRouter } = require('./routes/helpRoutes');
+const { createHelpService } = require('./services/helpService');
 const { createServerFolders } = require('./services/serverFoldersService');
 const { createAppVersionService } = require('./services/appVersionService');
 const { trustedOrigins, crossSiteRefusal } = require('./services/crossSite');
@@ -281,6 +283,15 @@ const screensService = createScreensService({
 app.use(`${config.apiBasePath}/screens`, createScreensRouter({
     service: screensService, authenticate: authenticateToken, authenticateFromQuery: authenticateTokenFromHeaderOrQuery,
     logger: require('./services/logger').getLogger('screens')
+}));
+app.use(`${config.apiBasePath}/user-help`, createHelpRouter({
+    service: createHelpService({ logger: require('./services/logger').getLogger('help') }),
+    authenticate: authenticateToken, getModules, canAccess: moduleAccess.canAccess, canAccessPage: moduleAccess.canAccessPage,
+    getPageKeys: (id) => {
+        const m = getModules().find((x) => x.id === id);
+        return m ? getDeclaredPagesLive(id, m.declaredPages).map((p) => p.key) : [];
+    },
+    logger: require('./services/logger').getLogger('help')
 }));
 loadModules(app, {
     _upgrade: upgradeService,

@@ -15,12 +15,9 @@ const sameJson = (a, b) => { try { return JSON.stringify(a) === JSON.stringify(b
 
 const readsOf = (bindings) => (bindings && isObject(bindings.reads) ? bindings.reads : {});
 
-// The value a read gives: the answer's "result", or the answer without its envelope when the program sent none.
+// What a read or a step gives: the "result" of the program's answer {ok, message, errors, result, events}.
 export function valueOfAnswer(answer) {
-  if (!isObject(answer)) return answer;
-  if (answer.result !== undefined) return answer.result;
-  const { ok, message, errors, events, ...rest } = answer;
-  return rest;
+  return isObject(answer) ? answer.result : undefined;
 }
 
 export class ScreenSession {
@@ -238,7 +235,7 @@ export class ScreenSession {
 
   setState(state) { this.update({ state: state || {} }); this.scheduleSync(); }
   setLease(lease) { this.update({ lease: lease || {} }); }
-  setMessage(text, kind = 'error') { this.update({ message: text ? { text: String(text), kind, at: Date.now() } : null }); }
+  setMessage(text, kind = 'error', from = null) { this.update({ message: text ? { text: String(text), kind, from, at: Date.now() } : null }); }
 
   // ── reads ────────────────────────────────────────────────────────────
   scheduleSync() {
@@ -287,9 +284,12 @@ export class ScreenSession {
     const answer = await this.client.quick(this.module, this.app, { screen, name: spec.quick, args, project: project || undefined });
     if (this.disposed || this.sequence.get(key) !== mine) return;   // a newer request was made: this answer is old
     if (!answer || answer.ok === false) {
-      this.setRead(screen, name, { status: 'error', value: undefined, error: (answer && answer.message) || 'The request failed' });
+      const error = (answer && answer.message) || 'The request failed';
+      this.setRead(screen, name, { status: 'error', value: undefined, error });
+      this.setMessage(error, 'error', key);                 // a read that failed is said, not shown as "no data"
       return;
     }
+    if (this.snapshot.message && this.snapshot.message.from === key) this.setMessage(null);
     this.setRead(screen, name, { status: 'ready', value: valueOfAnswer(answer), error: null });
     if (Array.isArray(answer.events)) this.handleEvents(answer.events);
   }

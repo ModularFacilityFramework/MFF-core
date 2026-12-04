@@ -5,6 +5,12 @@ All notable changes to this project will be documented in this file.
 The format is based on Keep a Changelog, and this project adheres to Semantic Versioning.
 
 ## [Unreleased]
+### Changed
+- **Generated screens take only the answer envelope** (core v0.1.285; agreed with `nucleo`; development only). Every screen request must answer `{ok, message, errors, result, events}`: `reads.<name>.<path>` and `{"set", "from": "result..."}` look inside `result`; an answer without a boolean `ok` is shown as a program error (`reason: bad_answer`) instead of being taken as the result.
+
+### Fixed
+- Generated screens (v0.1.285): a read that fails now shows its message (it looked like "no data"); a screen that is not a window shows messages too; a program's `errors` entry appears under its widget whatever the widget's class, not only under line edits, check boxes, spin and combo boxes.
+
 ### Added
 - **A module can install into a parent module: manifest `"parent"`** (core v0.1.283; the user's decision of 03/12, brief from master; development only, not deployed). CrystalEye, guida-MX and Scouteum into `mx`; CREMP and TemControl into `cryoem`. Feature test in a module: none needed, the manifest key is enough (older cores ignore it and show the module on its own).
   - **Manifest:** `"parent": "mx"`. Everything else stays the child's own: repo, version, database, Install, Update, Update all, Remove, Access-page grants. The parent needs no code and works without its children. `parent` is not `requires`: it gives no right to call the parent for a user (add `requires` for that).

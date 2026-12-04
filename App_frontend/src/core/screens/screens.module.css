@@ -53,6 +53,7 @@
 .affix { color: var(--ink-muted); white-space: nowrap; }
 .slider { width: 100%; accent-color: var(--brand); }
 .fieldError { color: var(--danger); font-size: 11px; }
+.node > .fieldError { flex: 0 0 auto; }
 .check { display: inline-flex; align-items: center; gap: 5px; min-height: 24px; cursor: pointer; flex-wrap: wrap; }
 .check input { accent-color: var(--brand); margin: 0; }
 

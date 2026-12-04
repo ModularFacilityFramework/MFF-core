@@ -5,7 +5,7 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { evalCondition, evalValue } from './expressions';
 import { ScreenContext, plainText, readBinding, useInputValue, useKeyBinding, useSnapshot } from './hooks';
 import { getWidget } from './registry';
-import { LEAF_CLASSES, Unknown, formatValue } from './widgets';
+import { LEAF_CLASSES, Unknown, FieldError, formatValue } from './widgets';
 import styles from './screens.module.css';
 
 const isObject = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
@@ -281,6 +281,7 @@ export function NodeView({ node, style, names, it }) {
   return (
     <div className={cls(styles.node, !flags.enabled && styles.disabled)} data-object-name={node.name} data-class={node.class} style={style}>
       {inScope}
+      <FieldError ctx={ctx} node={node} />
     </div>
   );
 }
@@ -423,6 +424,8 @@ function StatusBar({ description }) {
   const binding = (ctx.bindings.widgets && ctx.bindings.widgets[(description.statusbar && description.statusbar.name) || 'statusbar']) || {};
   const text = binding.shows !== undefined ? formatValue(evalValue(binding.shows, scope), binding.format) : '';
   const message = snap.message;
+  // a screen that is not a window has no status bar of its own: the line appears only when there is something to say
+  if (description.top !== 'window' && !message) return null;
   return (
     <div className={styles.status} data-object-name={(description.statusbar && description.statusbar.name) || 'statusbar'}>
       <span>{text}</span>
@@ -442,7 +445,7 @@ export function ScreenView({ session, screenId, entry, app, host, names, embedde
       <div className={cls(styles.screen, embedded && styles.embedded)} data-screen={screenId}>
         {top === 'window' && !embedded ? <MenuStrip description={description} /> : null}
         <div className={styles.central}><NodeView node={description.root} /></div>
-        {top === 'window' && !embedded ? <StatusBar description={description} /> : null}
+        {!embedded ? <StatusBar description={description} /> : null}
       </div>
     </ScreenContext.Provider>
   );

@@ -172,8 +172,18 @@ describe('ScreenSession', () => {
     expect(await session.loadScreen('main')).toMatchObject({ status: 'error', message: 'Nope', httpStatus: 403 });
   });
 
-  test('valueOfAnswer: the result, or the answer without its envelope', () => {
+  test('valueOfAnswer: the result of the answer, nothing else', () => {
     expect(valueOfAnswer({ ok: true, result: { a: 1 } })).toEqual({ a: 1 });
-    expect(valueOfAnswer({ ok: true, plates: [1], events: [] })).toEqual({ plates: [1] });
+    expect(valueOfAnswer({ ok: true, plates: [1], events: [] })).toBeUndefined();
+  });
+
+  test('a read that fails says so, and the message goes when the same read works again', async () => {
+    let fail = true;
+    const { session } = make({ answers: { 'plates.list': () => (fail ? { ok: false, message: 'No database' } : { ok: true, result: { plates: [] } }) } });
+    await session.loadScreen('main'); await flush(); await flush();
+    expect(session.getSnapshot().message).toMatchObject({ text: 'No database', kind: 'error' });
+    fail = false;
+    session.refresh('main', 'plates'); await flush(); await flush();
+    expect(session.getSnapshot().message).toBeNull();
   });
 });

@@ -146,7 +146,7 @@ function createScreensService({ nucleo, canAccess, canAccessPage, logger = conso
     }
 
     // One quick request of a screen: a read, or a step that asks the program to do something. The answer is the
-    // program's {ok, message, errors, result, events}; an answer without that shape is the result itself.
+    // program's {ok, message, errors, result, events}.
     async function quick(user, moduleId, app, screen, name, args, project) {
         await authorize(user, moduleId, app, screen);
         if (typeof name !== 'string' || !NAME.test(name.replace(/\./g, '_'))) throw new ScreenError(400, 'bad_request', 'A request has a name');
@@ -172,9 +172,10 @@ function createScreensService({ nucleo, canAccess, canAccessPage, logger = conso
             if (err && err.reason) return { ok: false, reason: err.reason, message: clean(err.message) };
             throw err;
         }
-        if (Array.isArray(result)) return { ok: false, reason: 'error', message: 'Nucleo gave an answer that cannot be read' };
-        if (typeof result.ok === 'boolean') return result;
-        return { ok: true, result };
+        // Every screen request answers {ok, message, errors, result, events}; anything else is the program's mistake, and
+        // is said so rather than guessed at.
+        if (!Array.isArray(result) && typeof result.ok === 'boolean') return result;
+        return { ok: false, reason: 'bad_answer', message: clean(`The program's answer to "${name}" has no "ok": it cannot be used`) };
     }
 
     // A picture or PDF of one of the screen's file roots, read in the user's name.

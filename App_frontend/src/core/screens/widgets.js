@@ -57,7 +57,8 @@ export function optionsOf(node, binding, scope) {
 
 const sameValue = (a, b) => a === b || (a !== undefined && a !== null && b !== undefined && b !== null && String(a) === String(b));
 
-function FieldError({ ctx, node }) {
+// A program's refusal for one widget ("errors" in its answer), shown under that widget, whatever its class (render.js)
+export function FieldError({ ctx, node }) {
   const snap = useSnapshot(ctx.session);
   const text = ((snap.errors[ctx.screenId] || {})[node.name]) || '';
   return text ? <span className={styles.fieldError} role="alert">{text}</span> : null;
@@ -106,7 +107,6 @@ export function CheckBox({ ctx, node, binding, scope, flags }) {
     <label className={cls(styles.check, roleClass(flags.role))} title={(node.props && node.props.toolTip) || undefined}>
       <input type={isRadio ? 'radio' : 'checkbox'} checked={!!on} disabled={!flags.enabled} onChange={change} />
       <span>{textOf(node, binding, scope)}</span>
-      <FieldError ctx={ctx} node={node} />
     </label>
   );
 }
@@ -134,7 +134,6 @@ export function LineEdit({ ctx, node, binding, scope, flags }) {
         disabled={!flags.enabled} title={props.toolTip || undefined}
         onChange={(e) => { setDraft(e.target.value); if (binding.var) setValue(e.target.value); }}
         onBlur={commit} onKeyDown={(e) => { if (e.key === 'Enter') commit(); }} />
-      <FieldError ctx={ctx} node={node} />
     </span>
   );
 }
@@ -164,7 +163,6 @@ export function SpinBox({ ctx, node, binding, scope, flags }) {
           onChange={(e) => { const n = e.target.value === '' ? null : Number(e.target.value); setValue(n); changed({ value: n }); }} />
         {props.suffix ? <span className={styles.affix}>{props.suffix}</span> : null}
       </span>
-      <FieldError ctx={ctx} node={node} />
     </span>
   );
 }
@@ -233,7 +231,6 @@ export function ComboBox({ ctx, node, binding, scope, flags }) {
         {!current ? <option value="" /> : null}
         {options.map((o, i) => <option key={`${o.value}-${i}`} value={String(i)}>{o.label}</option>)}
       </select>
-      <FieldError ctx={ctx} node={node} />
     </span>
   );
 }

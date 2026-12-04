@@ -22,7 +22,7 @@ function setup({ pageAllowed = true, moduleAllowed = true, bindings = BINDINGS, 
             call: async (cfg, behalf, method, path, body, options = {}) => {
                 calls.push({ behalf, method, path, body, screen: options.screen || null, headers: options.headers || null });
                 if (path.includes('/screens/')) return { description: DESCRIPTION, bindings, hash: 'h1' };
-                if (path.includes('/quick/plates.list')) return { plates: [{ id: 1, barcode: 'P1' }] };
+                if (path.includes('/quick/plates.list')) return { ok: true, result: { plates: [{ id: 1, barcode: 'P1' }] } };
                 if (path.includes('/quick/score.add')) return { ok: false, message: 'already scored', errors: { score3: 'already' } };
                 if (path.includes('/files/')) return { bytes: Buffer.from('JPEG'), type: 'image/jpeg' };
                 if (path.includes('/events')) { const e = new Error('no'); e.reason = 'not_found'; throw e; }
@@ -99,7 +99,7 @@ describe('screens service', () => {
         await expect(service.quick(user, 'crystaleye', 'crystaleye', 'main', 'plates.list', {})).rejects.toMatchObject({ status: 409 });
     });
 
-    test('asks a quick request the bindings offer, wrapping a plain answer', async () => {
+    test('asks a quick request the bindings offer, passing the program\'s answer on', async () => {
         const { service, calls } = setup();
         const answer = await service.quick(user, 'crystaleye', 'crystaleye', 'main', 'plates.list', {});
         expect(answer).toEqual({ ok: true, result: { plates: [{ id: 1, barcode: 'P1' }] } });
@@ -110,6 +110,13 @@ describe('screens service', () => {
         const { service, calls } = setup();
         await service.quick({ id: 7, roles: ['developer', 'facility_manager'] }, 'crystaleye', 'crystaleye', 'main', 'plates.list', {});
         expect(calls.at(-1).headers).toEqual({ 'X-Nucleo-Roles': 'developer,facility_manager' });
+    });
+
+    test('an answer without "ok" is a program error, never guessed at', async () => {
+        const { service } = setup();                       // the mock answers {} to plate.wells
+        const answer = await service.quick(user, 'crystaleye', 'crystaleye', 'main', 'plate.wells', { plate_id: 1 });
+        expect(answer).toMatchObject({ ok: false, reason: 'bad_answer' });
+        expect(answer.result).toBeUndefined();
     });
 
     test('passes a program answer with ok:false on as it is (a refusal is not an error)', async () => {

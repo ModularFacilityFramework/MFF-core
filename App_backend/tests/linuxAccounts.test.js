@@ -13,12 +13,12 @@ const answering = (stdout, code = 0) => async () => ({ code, stdout });
 describe('looking up a Linux account', () => {
     test('an account with a full name: the first part of the GECOS field', async () => {
         expect(await lookupLinuxAccount('jdoe', answering('jdoe:x:1001:1001:Jane Doe,Room 1,,:/home/jdoe:/bin/bash\n')))
-            .toEqual({ status: 'found', account: 'jdoe', full_name: 'Jane Doe' });
+            .toEqual({ status: 'found', account: 'jdoe', full_name: 'Jane Doe', system: false });
     });
 
     test('an account with an empty GECOS field has no full name', async () => {
         expect(await lookupLinuxAccount('svc', answering('svc:x:1002:1002::/home/svc:/bin/sh\n')))
-            .toEqual({ status: 'found', account: 'svc', full_name: '' });
+            .toEqual({ status: 'found', account: 'svc', full_name: '', system: false });
     });
 
     test('"not found" is no account; any other failure is not reported as one', async () => {
@@ -30,8 +30,17 @@ describe('looking up a Linux account', () => {
 
     test('a number is not read as a user id, and the directory\'s own spelling is returned', async () => {
         expect(await lookupLinuxAccount('0', answering('root:x:0:0:root:/root:/bin/bash\n'))).toEqual({ status: 'none' });
-        expect(await lookupLinuxAccount('JDoe', answering('jdoe:x:1:1:Jane Doe:/h:/s\n')))
-            .toEqual({ status: 'found', account: 'jdoe', full_name: 'Jane Doe' });
+        expect(await lookupLinuxAccount('JDoe', answering('jdoe:x:2001:1:Jane Doe:/h:/s\n')))
+            .toEqual({ status: 'found', account: 'jdoe', full_name: 'Jane Doe', system: false });
+    });
+
+    test('a system or service account: a uid below 1000, or a shell that refuses to sign in', async () => {
+        const system = async (line) => (await lookupLinuxAccount(line.split(':')[0], answering(line))).system;
+        expect(await system('web:x:33:33::/var/www:/bin/bash\n')).toBe(true);
+        expect(await system('svc:x:34000:1::/h:/usr/sbin/nologin\n')).toBe(true);
+        expect(await system('svc:x:34000:1::/h:/bin/false\n')).toBe(true);
+        expect(await system('jdoe:x:1000:1::/h:\n')).toBe(false);
+        expect(await system('jdoe:x:65000:1::/h:/bin/zsh\n')).toBe(false);
     });
 
     test('a name no account can have is never asked for', async () => {
@@ -105,7 +114,7 @@ d('GET /users/linux-accounts (real app)', () => {
     test('an administrator gets an answer per person, under the user name they asked for', async () => {
         const res = await get('boss', `?ids=${ids.root},${ids['mff-no-such-account-x']},${ids['~reg-placeholder']},999999`);
         expect(res.status).toBe(200);
-        expect(res.body.accounts[ids.root]).toMatchObject({ username: 'root', status: 'found', account: 'root' });
+        expect(res.body.accounts[ids.root]).toMatchObject({ username: 'root', status: 'found', account: 'root', refused: 'system' });
         expect(res.body.accounts[ids['mff-no-such-account-x']]).toEqual({ username: 'mff-no-such-account-x', status: 'none' });
         expect(res.body.accounts[ids['~reg-placeholder']]).toMatchObject({ username: 'daemon', status: 'found' });
         expect(Object.keys(res.body.accounts)).toHaveLength(3);

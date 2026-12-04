@@ -5,6 +5,8 @@ All notable changes to this project will be documented in this file.
 The format is based on Keep a Changelog, and this project adheres to Semantic Versioning.
 
 ## [Unreleased]
+### Changed
+- **System accounts and blocked names are refused as user names** (v0.1.315): at registration, when an account is created (Create No-Login User, `create-admin-user.js`), and when one is approved, activated, merged or given sign-in. A system account is one with a uid below 1000 or a `nologin` / `false` shell, plus a short list of well-known ones (root, daemon, mysql, slurm, beegfs and the like) even where the server has none. The message says "This name is a system account". Administrators add further names under Users → **Blocked user names**. A name the server cannot check is refused until it can. Accounts that already sign in are not changed. New table `setup_blocked_usernames` (in `schema.sql`, also created at backend start); routes `GET`/`POST /users/blocked-names`, `DELETE /users/blocked-names/:name` (developer and administrator); `/users/linux-accounts` answers also carry `system` and `refused`. No change for modules.
 ### Added
 - Approving a registration shows whether the server has a Linux account of that user name (v0.1.314): a **Linux account** column in Users → Pending Approval, and a line on the approval and "Approve & merge" screens. It shows the account's full name (GECOS), "no Linux account", or "could not check". Read only (`getent passwd`, so local, LDAP and SSSD accounts count); nothing about approval changes. New route `GET /users/linux-accounts?ids=` (developer and administrator). No change for modules.
 ### Changed

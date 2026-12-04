@@ -12,6 +12,7 @@
 const crypto = require('crypto');
 const { ensureDefaultRole, DEFAULT_ROLE } = require('./rolesService');
 const { normalizePrimaries } = require('./groupPisService');
+const { refusedName } = require('./reservedNames');
 
 const PLACEHOLDER = '~reg-';                       // "~" cannot start a self-registered username
 const USERNAME_TAKEN = 'Username already exists';
@@ -93,6 +94,8 @@ async function createRegistration(pool, data, passwordHash) {
     if (username.startsWith('~')) throw new MergeError(400, 'A username cannot start with "~"');
     try {
         return await inTransaction(pool, async (conn) => {
+            const refused = await refusedName(conn, username);
+            if (refused) throw new MergeError(refused.status, refused.message);
             const find = async (column, value) => (await conn.query(
                 `SELECT id, username, account_type FROM setup_users WHERE ${column} = ? FOR UPDATE`, [value]))[0] || null;
             const byName = await find('username', username);
@@ -400,6 +403,10 @@ async function buildPlan(conn, { sourceId, targetId, choices = {}, admin, worksp
         if (clash.length) blockers.push(`The ${label} ${values[column]} belongs to another account (#${clash[0].id}).`);
         if (String(values[column]).startsWith('~')) blockers.push(`Choose a real ${label}.`);
     }
+
+    // The merged account is a login account: its user name must be one a person may have.
+    const refused = await refusedName(conn, values.username);
+    if (refused) blockers.push(`${values.username}: ${refused.message}`);
 
     const sourceRoles = await roleNames(conn, sourceId);
     const targetRoles = await roleNames(conn, targetId);

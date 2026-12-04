@@ -60,6 +60,8 @@ test('the wording of each answer', () => {
     expect(linuxAccountText(undefined)).toBe('Checking…');
     expect(linuxAccountText({ status: 'none' })).toBe('no Linux account');
     expect(linuxAccountText({ status: 'unknown' })).toBe('could not check');
+    expect(linuxAccountText({ status: 'found', username: 'root', account: 'root', full_name: 'root', refused: 'system' })).toBe('this name is a system account');
+    expect(linuxAccountText({ status: 'none', refused: 'blocked' })).toBe('no Linux account - this name is blocked');
     expect(linuxAccountText({ status: 'found', username: 'a', account: 'a', full_name: '' })).toBe('account exists, no full name');
     expect(linuxAccountText({ status: 'found', username: 'JDoe', account: 'jdoe', full_name: 'Jane Doe' })).toBe('Jane Doe (account jdoe)');
 });
@@ -100,4 +102,37 @@ test('Approve & merge shows it for the registration and for the record\'s own us
     fireEvent.click(within(rowOf('jane@x')).getByRole('button', { name: /Approve & merge/ }));
     expect(await screen.findByText('Jane Doe')).toBeInTheDocument();
     expect(await screen.findByText('Rec Ord')).toBeInTheDocument();
+});
+
+test('Blocked user names: open, add, remove, with the server\'s refusal shown; open state and typed name are kept', async () => {
+    let names = [{ username: 'frontdesk', added_by_username: 'boss', added_at: '2026-03-05T10:00:00Z' }];
+    const original = api.get.getMockImplementation();
+    api.get.mockImplementation(async (url) => (url === '/users/blocked-names' ? { data: { names } } : original(url)));
+    api.post.mockImplementation(async (url, body) => {
+        if (body.username === 'taken') throw Object.assign(new Error('409'), { response: { data: { message: 'That name is already on the list' } } });
+        names = [...names, { username: body.username, added_by_username: 'boss', added_at: '2026-03-06T10:00:00Z' }];
+        return { data: {} };
+    });
+    api.delete.mockImplementation(async () => { names = names.filter((n) => n.username !== 'frontdesk'); return { data: {} }; });
+
+    const view = await open();
+    fireEvent.click(screen.getByRole('button', { name: /Blocked user names/ }));
+    expect(await screen.findByText('frontdesk')).toBeInTheDocument();
+    expect(screen.getByText('05/03/2026')).toBeInTheDocument();
+    const type = (value) => fireEvent.change(screen.getByLabelText('Name to block'), { target: { value } });
+    type('taken');
+    fireEvent.click(screen.getByText('Block this name'));
+    expect(await screen.findByText('That name is already on the list')).toBeInTheDocument();
+    type('kiosk');
+    fireEvent.click(screen.getByText('Block this name'));
+    expect(await screen.findByText('kiosk')).toBeInTheDocument();
+    expect(api.post).toHaveBeenCalledWith('/users/blocked-names', { username: 'kiosk' });
+    fireEvent.click(screen.getByRole('button', { name: 'Remove frontdesk' }));
+    await waitFor(() => expect(screen.queryByText('frontdesk')).not.toBeInTheDocument());
+    expect(api.delete).toHaveBeenCalledWith('/users/blocked-names/frontdesk');
+
+    type('half-typed');
+    view.unmount();
+    await open();
+    expect(await screen.findByLabelText('Name to block')).toHaveValue('half-typed');
 });

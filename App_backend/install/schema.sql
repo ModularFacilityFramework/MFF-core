@@ -90,6 +90,13 @@ CREATE TABLE IF NOT EXISTS setup_registration_claims (
   CONSTRAINT fk_claim_target FOREIGN KEY (target_user_id) REFERENCES setup_users(id) ON DELETE SET NULL
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 
+-- User names the facility refuses, on top of the server's system accounts (services/reservedNames.js).
+CREATE TABLE IF NOT EXISTS setup_blocked_usernames (
+  username VARCHAR(50) NOT NULL PRIMARY KEY,
+  added_by_username VARCHAR(50) NULL,
+  added_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
 -- Every merge of a registration into a no-login record, and every rejected matched registration: who, when, which
 -- records, and in details a snapshot of both (never a password hash or MFA secret). No foreign keys: it outlives users.
 CREATE TABLE IF NOT EXISTS core_user_merge_log (

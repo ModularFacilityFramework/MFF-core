@@ -3,6 +3,7 @@ import { formatDate } from '../dates';
 import api from '../api/client';
 import CreateNoLoginUser from './CreateNoLoginUser';
 import MergeAccounts, { MergeLog } from './MergeAccounts';
+import BlockedUserNames from './BlockedUserNames';
 import SortHeader from '../tables/SortHeader';
 import { useSortedRows } from '../tables/useSortedRows';
 import { sortUsersByName } from '../userOptions';
@@ -97,7 +98,8 @@ function UsersManagement({ userData }) {
     // Each table has its own remembered sort; with none chosen the rows stay in name order (classifyUsers).
     // Whoever approves also sees, for each waiting registration, the server's Linux account of that user name.
     const mayApprove = !!userData?.roles?.some(r => r.role === 'developer' || r.role === 'administrator');
-    const linuxAccounts = useLinuxAccounts(pendingUsers.map((u) => u.id), mayApprove);
+    const [blockedVersion, setBlockedVersion] = useState(0);
+    const linuxAccounts = useLinuxAccounts(pendingUsers.map((u) => u.id), mayApprove, blockedVersion);
     const pendingColumns = { ...USER_COLUMNS, linuxAccount: text((u) => (linuxAccounts[u.id] ? linuxAccountText(linuxAccounts[u.id]) : null)) };
     const pendingTable = useSortedRows(pendingUsers, pendingColumns, { rememberAs: 'core.users.pendingTable' });
     const activeTable = useSortedRows(activeUsers, USER_COLUMNS, { rememberAs: 'core.users.activeTable' });
@@ -979,6 +981,7 @@ function UsersManagement({ userData }) {
                 </table>
             </div>
 
+            {canMergeUsers && <BlockedUserNames onChanged={() => setBlockedVersion((v) => v + 1)} />}
             {canMergeUsers && <MergeLog open={mergeLogOpen === true} onToggle={setMergeLogOpen} version={logVersion} />}
         </div>
     );

@@ -16,6 +16,7 @@ const accountMerge = require('../../services/accountMergeService');
 const signOutEvents = require('../../services/signOutEvents');
 const { guardDeveloperAccount } = require('../../services/developerAccounts');
 const { lookupLinuxAccount } = require('../../services/linuxAccountService');
+const reservedNames = require('../../services/reservedNames');
 
 // Every route here that changes the account named by ":id". Only a developer passes for a developer's account.
 // (Approve & merge makes the same refusal in accountMergeService, where it knows both accounts.)
@@ -140,9 +141,31 @@ router.get('/job-positions', authenticateToken, async (req, res) => {
 // fingerprint), then apply with that fingerprint. See services/accountMergeService.js.
 const mergeAdmins = [authenticateToken, checkRole(['developer', 'administrator'])];
 
+// The facility's own list of user names to refuse, on top of the server's system accounts (services/reservedNames.js).
+const blockedNames = (what, fn) => async (req, res) => {
+    try {
+        await fn(req, res);
+    } catch (err) {
+        console.error(`Blocked user names: ${what} failed:`, err);
+        res.status(500).json({ message: `Could not ${what}` });
+    }
+};
+router.get('/blocked-names', ...mergeAdmins, blockedNames('load the blocked names', async (req, res) => {
+    res.json({ names: await reservedNames.listBlocked(pool) });
+}));
+router.post('/blocked-names', ...mergeAdmins, blockedNames('block the name', async (req, res) => {
+    const result = await reservedNames.addBlocked(pool, req.body && req.body.username, req.user.username);
+    if (result.error) return res.status(result.status).json({ message: result.error });
+    res.status(201).json({ username: result.username });
+}));
+router.delete('/blocked-names/:name', ...mergeAdmins, blockedNames('remove the name', async (req, res) => {
+    if (!await reservedNames.removeBlocked(pool, req.params.name)) return res.status(404).json({ message: 'That name is not on the list' });
+    res.json({ success: true });
+}));
+
 // For whoever approves registrations: does the server have a Linux account with each of these people's user names?
 // Asked by MFF user id only (?ids=3,4), never by a name of the caller's choosing. A registration that matched a record
-// is looked up under the user name it asked for. -> { accounts: { <id>: { username, status, account?, full_name? } } }
+// is looked up under the user name it asked for. -> { accounts: { <id>: { username, status, account?, full_name?, system?, refused? } } }
 const MAX_LINUX_LOOKUPS = 500;
 router.get('/linux-accounts', ...mergeAdmins, async (req, res) => {
     const ids = [...new Set(String(req.query.ids || '').split(',').map(Number).filter((n) => Number.isInteger(n) && n > 0))]
@@ -156,7 +179,11 @@ router.get('/linux-accounts', ...mergeAdmins, async (req, res) => {
         const accounts = {};
         for (let i = 0; i < rows.length; i += 8) {   // a few at a time
             await Promise.all(rows.slice(i, i + 8).map(async (row) => {
-                accounts[row.id] = { username: row.username, ...await lookupLinuxAccount(row.username) };
+                const entry = { username: row.username, ...await lookupLinuxAccount(row.username) };
+                // why this name would be refused, if it would ('unchecked' is what status 'unknown' already says)
+                const refused = await reservedNames.refusedName(pool, row.username);
+                if (refused && refused.reason !== 'unchecked') entry.refused = refused.reason;
+                accounts[row.id] = entry;
             }));
         }
         res.json({ accounts });
@@ -308,6 +335,8 @@ router.post('/no-login', authenticateToken, checkRole(['developer', 'administrat
 
     let conn;
     try {
+        const refused = await reservedNames.refusedName(pool, value.username);
+        if (refused) return res.status(refused.status).json({ success: false, message: refused.message });
         conn = await pool.getConnection();
         if ((await conn.query('SELECT id FROM setup_users WHERE username = ?', [value.username])).length > 0) {
             return res.status(409).json({ success: false, message: 'Username already exists' });
@@ -359,6 +388,16 @@ router.put('/:id', changesAccount, async (req, res) => {
     let conn;
     try {
         conn = await pool.getConnection();
+
+        // A system or blocked name never becomes a usable login account. Other changes to such an account still save.
+        if (status === 'active' || account_type === 'standard') {
+            const now = (await conn.query('SELECT account_type, status, registration_pending FROM setup_users WHERE id = ?', [userId]))[0];
+            const type = account_type || (now && now.account_type);
+            const becomesLogin = !!now && type === 'standard'
+                && (now.account_type !== 'standard' || (status === 'active' && (now.status !== 'active' || !!now.registration_pending)));
+            const refused = becomesLogin && await reservedNames.refusedAccount(conn, userId);
+            if (refused) return res.status(refused.status).json({ success: false, message: refused.message });
+        }
 
         // A registration matched to a record cannot become an account of its own (see POST /:id/merge).
         if (status === 'active' || account_type === 'no_login') await accountMerge.releaseClaim(conn, userId);
@@ -518,6 +557,10 @@ async function updateUserStatus(userId, status, res, opts = {}) {
         }
 
         if (status === 'active') {
+            if (user.account_type !== 'no_login') {
+                const refused = await reservedNames.refusedAccount(conn, userId);
+                if (refused) return res.status(refused.status).json({ success: false, message: refused.message });
+            }
             if (await accountMerge.releaseClaim(conn, userId)) {
                 user = (await conn.query('SELECT email, first_name, last_name, account_type, registration_pending FROM setup_users WHERE id = ?', [userId]))[0];
             }

@@ -3,6 +3,7 @@ const path = require('path');
 require('dotenv').config({ path: path.join(__dirname, '..', '.env') });
 const bcrypt = require('bcrypt');
 const mariadb = require('mariadb');
+const { refusedName } = require('../src/core/services/reservedNames');
 
 const ROLES = ['developer', 'administrator', 'facility_manager', 'facility_staff', 'facility_superuser', 'facility_user'];
 
@@ -19,6 +20,9 @@ async function insertAdminUser(pool, { username, firstName, lastName, email, pas
         if (!roleRows.length) {
             throw new Error(`Role '${role}' does not exist in the setup_roles table — was schema.sql imported?`);
         }
+
+        const refused = await refusedName(conn, username);
+        if (refused) throw new Error(`${username}: ${refused.message}`);
 
         const hashedPassword = await bcrypt.hash(password, 10);
 

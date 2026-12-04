@@ -678,7 +678,8 @@ if (require.main === module) {
         for (const [name, ensure] of [
             ['tags', require('./services/tagsService').ensureTagsSchema],
             ['suppliers', require('./services/suppliersService').ensureSuppliersSchema],
-            ['feedback', require('./services/feedbackService').ensureFeedbackSchema]
+            ['feedback', require('./services/feedbackService').ensureFeedbackSchema],
+            ['blocked user names', require('./services/reservedNames').ensureReservedNamesSchema]
         ]) {
             try {
                 await ensure(pool);

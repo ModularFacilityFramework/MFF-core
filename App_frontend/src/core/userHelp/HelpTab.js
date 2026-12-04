@@ -13,6 +13,9 @@ import HelpViewer from './HelpViewer';
 import layout from '../styles/AppLayout.module.css';
 import styles from './help.module.css';
 
+// Modules whose whole page is help: they get no Help tab of their own. HelpIcon, HelpTip and the panel still work.
+const NO_HELP_TAB = ['help'];
+
 const isView = (v) => !!v && typeof v === 'object' && !Array.isArray(v);
 
 /** { module, hasHelp, entryKey } for the page of `moduleId` shown now. */
@@ -21,7 +24,7 @@ export function useHelpModule(moduleId) {
   const index = useHelpIndex();
   const mine = part && part.parentId === moduleId ? part.part : null;
   const module = mine ? mine.moduleId : moduleId;
-  return { module, hasHelp: index.includes(module), entryKey: mine ? mine.entryKey : null };
+  return { module, hasHelp: index.includes(module) && !NO_HELP_TAB.includes(module), entryKey: mine ? mine.entryKey : null };
 }
 
 export function HelpTabButton({ on, onClick }) {

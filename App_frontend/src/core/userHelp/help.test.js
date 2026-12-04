@@ -41,7 +41,7 @@ const PAGES = {
     labtab: { module: 'lab', page: 'labtab', title: 'Benches', updated: null, markdown: '## Booking {#booking}\nPick a **bench**.\n\n| Bench | Booked |\n|---|---|\n| 10 | 02/01/2026 |\n| 9 | 01/02/2025 |' }
 };
 function answer(url) {
-    if (url === '/user-help') return Promise.resolve({ data: { modules: ['lab'] } });
+    if (url === '/user-help') return Promise.resolve({ data: { modules: ['help', 'lab'] } });
     if (url === '/user-help/lab') return Promise.resolve({ data: LAB });
     const page = /^\/user-help\/lab\/page\/(.+)$/.exec(url);
     if (page && PAGES[page[1]]) return Promise.resolve({ data: PAGES[page[1]] });
@@ -183,6 +183,13 @@ describe('Help tab', () => {
         expect(getPageState('core.help.page:lab:main')).toBe(true);
         fireEvent.click(screen.getByRole('tab', { name: 'My page' }));
         expect(screen.queryByTestId('help-viewer')).toBeNull();
+    });
+
+    test('the help module gets no Help row of its own, although it has help', async () => {
+        render(<HelpTabbedPage moduleId="help" pageKey="main" label="Help centre"><div>PAGE BODY</div></HelpTabbedPage>);
+        await settle();
+        expect(screen.queryByRole('tablist')).toBeNull();
+        expect(screen.getByText('PAGE BODY')).toBeInTheDocument();
     });
 });
 

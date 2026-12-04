@@ -6,6 +6,9 @@ The format is based on Keep a Changelog, and this project adheres to Semantic Ve
 
 ## [Unreleased]
 ### Fixed
+- Generated screens (development only), found on CrystalEye's served screens: a widget that repeats itself (`repeat.template` is its own name: score buttons, model check boxes, drop buttons) was hidden as a template and never drawn; a check box or radio button did not run its `clicked` steps (the view switches did nothing); a widget's `key` now works on check boxes; a column of widgets no longer squashes groups to nothing when the window is low.
+
+### Fixed
 - Generated screens (development only), found drawing CrystalEye's served screens: a layout nested inside a layout (which Qt forms use everywhere) was not handled and the whole page went blank.
 
 ### Changed

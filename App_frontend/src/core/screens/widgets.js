@@ -170,17 +170,20 @@ export function CheckBox({ ctx, node, binding, scope, flags }) {
   const ticks = useTickList(ctx, node, binding, scope, flags.enabled);
   const [checked, setChecked] = useInputValue(ctx, node, ticks ? { persist: false } : binding, !!(node.props && node.props.checked));
   const toggled = useEvent(ctx, binding, 'toggled');
+  const clicked = useEvent(ctx, binding, 'clicked');
   const isRadio = node.class === 'QRadioButton';
   const own = binding.checked !== undefined ? flags.checked : !!checked;
   const choice = binding.value !== undefined ? evalValue(binding.value, scope) : undefined;
   const on = ticks ? ticks.on : (isRadio && binding.var && choice !== undefined ? sameValue(scope.vars[binding.var], choice) : own);
   const change = () => {
-    if (ticks) { ticks.set(!on); toggled({ checked: !on }); return; }
-    if (isRadio && binding.var && choice !== undefined) { ctx.session.setVar(binding.var, choice); toggled({ checked: true }); return; }
     const next = isRadio ? true : !on;
-    setChecked(next);
+    if (ticks) ticks.set(next);
+    else if (isRadio && binding.var && choice !== undefined) ctx.session.setVar(binding.var, choice);
+    else setChecked(next);
     toggled({ checked: next });
+    clicked({ checked: next });
   };
+  useKeyBinding(ctx.session, binding.key !== undefined ? evalValue(binding.key, scope) : undefined, () => change(), flags.enabled);
   return (
     <label className={cls(styles.check, roleClass(flags.role))} title={(node.props && node.props.toolTip) || undefined}>
       <input type={isRadio ? 'radio' : 'checkbox'} checked={!!on} disabled={!flags.enabled} onChange={change} />

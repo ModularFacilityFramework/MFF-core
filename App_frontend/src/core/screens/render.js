@@ -50,6 +50,15 @@ export function templateNames(bindings) {
 const gap = (spacing) => Math.min(Array.isArray(spacing) ? Number(spacing[0]) || 0 : Number(spacing) || 0, 8);
 const pad = (margins) => (Array.isArray(margins) ? margins.map((m) => `${Math.min(Number(m) || 0, 8)}px`).join(' ') : undefined);
 
+// Widgets that scroll their own content, and the containers that give their pages the room there is: these may be
+// made lower than what they hold. Anything else keeps its height in a column, as Qt keeps a minimum size.
+const SCROLLS = /^(QTableWidget|QTableView|QListWidget|QListView|QTreeWidget|QTreeView|QPlainTextEdit|QTextEdit|QTextBrowser|QScrollArea|QSplitter|QStackedWidget|QTabWidget|QToolBox)$/;
+function mayShrink(node) {
+  if (!node) return false;
+  if (node.include || SCROLLS.test(node.class) || (!/^Q/.test(node.class || ''))) return true;
+  return childNodes(node).some(mayShrink);
+}
+
 function itemStyle(kind, node, item, spacer) {
   const size = (node && node.size) || {};
   const policy = (spacer ? [spacer.policy, spacer.policy] : size.policy) || [];
@@ -59,7 +68,7 @@ function itemStyle(kind, node, item, spacer) {
   const style = { minWidth: 0, minHeight: 0 };
   if (kind === 'hbox' || kind === 'vbox') {
     const grow = stretch > 0 ? stretch : (EXPANDING.includes(along) ? 1 : 0);
-    style.flex = `${grow} 1 auto`;
+    style.flex = `${grow} ${kind === 'vbox' && node && !mayShrink(node) ? 0 : 1} auto`;
     // across the box a widget fills, unless the form says Fixed
     if (!EXPANDING.includes(horizontal ? policy[1] : policy[0]) && (horizontal ? policy[1] : policy[0]) === 'Fixed') style.alignSelf = 'center';
   }
@@ -305,7 +314,7 @@ export function NodeView({ node: drawn, style, names, it }) {
 
   function renderBody() {
     if (binding.unsupported) return null;
-    if (binding.repeat) return <Repeat node={node} binding={binding} scope={scope} />;
+    if (binding.repeat && binding.repeat.template !== node.name) return <Repeat node={node} binding={binding} scope={scope} />;
     if (node.include) return <IncludedScreen name={node.include} names={ctx.names} />;
     const known = !!(LEAF_CLASSES[node.class] || CONTAINERS[node.class] || GENERIC.has(node.class));
     const customName = binding.custom || (!known && getWidget(node.class) ? node.class : null);
@@ -320,6 +329,16 @@ export function NodeView({ node: drawn, style, names, it }) {
     if (Leaf) return <Leaf ctx={ctx} node={node} binding={binding} scope={scope} flags={flags} />;
     if (GENERIC.has(node.class) || node.layout) return node.layout ? <Layout node={node} layout={node.layout} /> : null;
     return <Unknown node={node}>{childNodes(node).map((c) => <NodeView key={c.name} node={c} />)}</Unknown>;
+  }
+
+  // A widget that repeats itself ("repeat" with its own name as the template): its copies stand where it stands, each
+  // with its own item for "enabled", "visible" and the rest.
+  if (binding.repeat && binding.repeat.template === drawn.name && ctx.drawingTemplate !== drawn.name) {
+    return (
+      <ScreenContext.Provider value={ctx}>
+        <Repeat node={drawn} binding={binding} scope={scope} style={style} bare />
+      </ScreenContext.Provider>
+    );
   }
 
   // a hidden template widget is only drawn by its repeat; a widget the .ui or the binding hides is not drawn
@@ -353,28 +372,31 @@ function CustomWidget({ Component, ctx, node, binding, scope, flags }) {
 }
 
 // Several copies of a widget (or an included screen), one per item of a list
-function Repeat({ node, binding, scope }) {
+function Repeat({ node, binding, scope, style, bare = false }) {
   const ctx = React.useContext(ScreenContext);
   const spec = binding.repeat;
   let items = evalValue(spec.items, scope);
   if (!Array.isArray(items)) items = [];
   if (spec.where) items = items.filter((it) => evalCondition(spec.where, { ...scope, it }, true));
   const as = spec.as || 'item';
-  const template = spec.template ? findNode(ctx.description.root, spec.template) : null;
-  return (
-    <div className={cls(styles.repeat, spec.flow === 'wrap' && styles.wrap)}>
+  const template = bare ? node : (spec.template ? findNode(ctx.description.root, spec.template) : null);
+  const copies = (
+    <>
       {items.map((item, index) => {
         const names = { ...(ctx.names || {}), [as]: item };
         if (spec.screen) return <IncludedScreen key={index} name={spec.screen} names={names} />;
         if (!template) return <Unknown key={index} node={{ name: spec.template, class: 'template' }} />;
         return (
-          <ScreenContext.Provider key={index} value={{ ...ctx, names, drawingTemplate: true }}>
-            <NodeView node={template} />
+          <ScreenContext.Provider key={index} value={{ ...ctx, names, drawingTemplate: template.name }}>
+            <NodeView node={template} style={bare ? style : undefined} />
           </ScreenContext.Provider>
         );
       })}
-    </div>
+    </>
   );
+  // without a box of their own the copies are items of the layout the template stands in
+  if (bare && spec.flow !== 'wrap') return copies;
+  return <div className={cls(styles.repeat, spec.flow === 'wrap' && styles.wrap)}>{copies}</div>;
 }
 
 // A promoted widget with its own .ui, drawn in place with its own bindings. It shares the variables of the screen.

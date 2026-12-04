@@ -318,3 +318,27 @@ describe('layouts inside layouts', () => {
     expect(screen.queryByRole('button', { name: 'T' })).toBeNull();
   });
 });
+
+describe('as CrystalEye\'s served screens use them', () => {
+  test('a widget that repeats itself is drawn once per item where it stands; hidden in the .ui or not', async () => {
+    const root = { name: 'root', class: 'QWidget', layout: { kind: 'vbox', items: [{ layout: { kind: 'hbox', items: [{ node: n('scoreButtonTemplate', 'QPushButton', { text: 'T', visible: false }) }] } }, { node: n('modelCheck', 'QCheckBox') }] } };
+    mount(root, { reads: { r: { quick: 'r', args: {} } }, widgets: {
+      scoreButtonTemplate: { repeat: { items: 'reads.r.levels', as: 'level', template: 'scoreButtonTemplate' }, shows: 'score ${$level.level}', enabled: '$level.level > 0' },
+      modelCheck: { repeat: { items: 'reads.r.models', as: 'model', template: 'modelCheck' }, shows: '$model.label', var: 'ticked', var_key: '$model.id', default_item: true }
+    }, vars: { ticked: { default: null } } }, { r: ok({ levels: [{ level: 0 }, { level: 9 }], models: [{ id: 'a', label: 'Alpha' }] }) });
+    expect(await screen.findByRole('button', { name: 'score 9' })).toBeEnabled();
+    expect(screen.getByRole('button', { name: 'score 0' })).toBeDisabled();
+    expect(screen.getByRole('checkbox', { name: 'Alpha' })).toBeChecked();
+    expect(screen.queryByRole('button', { name: 'T' })).toBeNull();
+  });
+
+  test('a check box runs its "clicked" steps (CrystalEye\'s view switches)', async () => {
+    mount(col(n('viewDropCheck', 'QCheckBox', { text: 'Drop' }), n('shown', 'QLabel')), {
+      vars: { view: { default: 'map' } },
+      widgets: { viewDropCheck: { checked: "$view == 'drop'", on: { clicked: [{ set: 'view', value: 'drop' }] } }, shown: { shows: 'view ${$view}' } }
+    });
+    fireEvent.click(await screen.findByRole('checkbox', { name: 'Drop' }));
+    expect(await screen.findByText('view drop')).toBeInTheDocument();
+    expect(screen.getByRole('checkbox', { name: 'Drop' })).toBeChecked();
+  });
+});

@@ -393,7 +393,21 @@ export function Table({ ctx, node, binding, scope, flags }) {
       toggle: (column, direction) => session.setVar(binding.sort_var, sort && sort.column === column && sort.direction === direction ? null : { column, direction })
     };
   }
-  const selected = binding.var ? snap.vars[binding.var] : undefined;
+  // Without a "var" the chosen row is the widget's own value, which "$objectName" gives; it is kept per user.
+  const keepPick = binding.persist !== false && binding.local !== false;
+  const ownPick = (snap.widgets[screenId] || {})[node.name];
+  const savedPick = !binding.var && keepPick && ownPick === undefined ? session.savedWidget(screenId, node.name) : undefined;
+  const picked = ownPick !== undefined ? ownPick : savedPick;
+  const selected = binding.var ? snap.vars[binding.var] : picked;
+  const setPick = (value) => session.setWidget(screenId, node.name, value, { persist: keepPick });
+  useEffect(() => {
+    if (binding.var || picked === undefined || picked === null) return;
+    if (!Array.isArray(rowsRaw)) { if (ownPick === undefined) setPick(picked); return; }
+    // a row that is no longer there is no longer chosen
+    const there = (v) => rowsRaw.some((r) => sameValue(isObject(r) ? r[valueKey] : r, v) && (!binding.where || evalCondition(binding.where, { ...scope, it: r }, true)));
+    const next = Array.isArray(picked) ? picked.filter(there) : (there(picked) ? picked : null);
+    if (ownPick === undefined || (Array.isArray(picked) ? next.length !== picked.length : next !== picked)) setPick(next);
+  });
   const selectedEvent = useEvent(ctx, binding, 'selected');
   const doubleEvent = useEvent(ctx, binding, 'double_clicked');
   // a committed cell: into the draft (edit_var), then the column's own steps with $row and $value
@@ -441,7 +455,7 @@ export function Table({ ctx, node, binding, scope, flags }) {
   const anchor = useRef(null);
   const choose = (event, key, index, row) => {
     if (!binding.multi) {
-      if (binding.var) session.setVar(binding.var, key);
+      if (binding.var) session.setVar(binding.var, key); else setPick(key);
       selectedEvent({ row, value: key, item: row });
       return;
     }
@@ -453,7 +467,7 @@ export function Table({ ctx, node, binding, scope, flags }) {
       next = chosen.some((v) => sameValue(v, key)) ? chosen.filter((v) => !sameValue(v, key)) : [...chosen, key];
       anchor.current = key;
     } else anchor.current = key;
-    if (binding.var) session.setVar(binding.var, next);
+    if (binding.var) session.setVar(binding.var, next); else setPick(next);
     selectedEvent({ row, value: next, item: row });
   };
   return (

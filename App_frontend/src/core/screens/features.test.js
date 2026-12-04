@@ -146,6 +146,37 @@ describe('tick lists, colours and pictures', () => {
   });
 });
 
+describe('a table with no var', () => {
+  const bindings = {
+    reads: { r: { quick: 'r', args: {} } },
+    widgets: {
+      marksTable: { rows: 'reads.r.rows', value: 'uid', columns: [{ key: 'name', title: 'Name' }] },
+      removeButton: { enabled: '$marksTable != null' }
+    }
+  };
+  const root = col(n('marksTable', 'QTableWidget'), n('removeButton', 'QPushButton', { text: 'Remove' }));
+
+  test('$objectName gives the chosen row; it is kept, and dropped when the row has gone', async () => {
+    const rows = { r: ok({ rows: [{ uid: 'a', name: 'First' }, { uid: 'b', name: 'Second' }] }) };
+    const one = mount(root, bindings, rows);
+    await screen.findByText('First');
+    expect(screen.getByRole('button', { name: 'Remove' })).toBeDisabled();
+    fireEvent.click(screen.getByText('Second'));
+    await flush();
+    expect(screen.getByRole('button', { name: 'Remove' })).toBeEnabled();
+    one.unmount();
+    const two = mount(root, bindings, rows);
+    await screen.findByText('Second');
+    await flush();
+    expect(screen.getByRole('button', { name: 'Remove' })).toBeEnabled();
+    two.unmount();
+    mount(root, bindings, { r: ok({ rows: [{ uid: 'a', name: 'First' }] }) });
+    await screen.findByText('First');
+    await flush();
+    expect(screen.getByRole('button', { name: 'Remove' })).toBeDisabled();
+  });
+});
+
 describe('splitter', () => {
   const pane = (name, size) => ({ name, class: 'QWidget', size, layout: { kind: 'vbox', items: [{ node: n(`${name}Label`, 'QLabel', { text: name }) }] } });
 

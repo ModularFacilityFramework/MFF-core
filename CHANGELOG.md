@@ -5,6 +5,8 @@ All notable changes to this project will be documented in this file.
 The format is based on Keep a Changelog, and this project adheres to Semantic Versioning.
 
 ## [Unreleased]
+### Added
+- Approving a registration shows whether the server has a Linux account of that user name (v0.1.314): a **Linux account** column in Users → Pending Approval, and a line on the approval and "Approve & merge" screens. It shows the account's full name (GECOS), "no Linux account", or "could not check". Read only (`getent passwd`, so local, LDAP and SSSD accounts count); nothing about approval changes. New route `GET /users/linux-accounts?ids=` (developer and administrator). No change for modules.
 ### Changed
 - **One page per module is enforced for every module** (core v0.1.313; the user's rule). A module's menu page is the same page as its Dashboard tab when they have the same label, else the same key, else when the module registers exactly one of each (not with `underModule`, nor guarded by another `pageKey`). The tab's page is then shown whatever component the menu page was registered with, under the tab's name, with one left-menu entry; this holds for a part inside its parent too.
 - **`fullscreen` no longer leaves the app shell** (v0.1.313): the tab row always stays. It now means `viewer: true` (no padding, Focus mode available).

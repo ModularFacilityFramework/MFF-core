@@ -9,6 +9,7 @@ import { sortUsersByName } from '../userOptions';
 import { usePageState } from '../hooks/usePageState';
 import { canListUsers } from '../hooks/useRoles';
 import { ApprovalPanel, ProjectCreationSetting } from './ApprovalProject';
+import LinuxAccountText, { linuxAccountText, useLinuxAccounts } from './LinuxAccount';
 import { HelpIcon, HelpTip } from '../userHelp/HelpIcon';
 
 // Three lists, from two independent facts: a registration awaiting a decision (registration_pending) is its own
@@ -94,7 +95,11 @@ function UsersManagement({ userData }) {
     const [checkingApproval, setCheckingApproval] = useState(null);
     const [logVersion, setLogVersion] = useState(0);
     // Each table has its own remembered sort; with none chosen the rows stay in name order (classifyUsers).
-    const pendingTable = useSortedRows(pendingUsers, USER_COLUMNS, { rememberAs: 'core.users.pendingTable' });
+    // Whoever approves also sees, for each waiting registration, the server's Linux account of that user name.
+    const mayApprove = !!userData?.roles?.some(r => r.role === 'developer' || r.role === 'administrator');
+    const linuxAccounts = useLinuxAccounts(pendingUsers.map((u) => u.id), mayApprove);
+    const pendingColumns = { ...USER_COLUMNS, linuxAccount: text((u) => (linuxAccounts[u.id] ? linuxAccountText(linuxAccounts[u.id]) : null)) };
+    const pendingTable = useSortedRows(pendingUsers, pendingColumns, { rememberAs: 'core.users.pendingTable' });
     const activeTable = useSortedRows(activeUsers, USER_COLUMNS, { rememberAs: 'core.users.activeTable' });
     const inactiveTable = useSortedRows(archivedUsers, USER_COLUMNS, { rememberAs: 'core.users.inactiveTable' });
 
@@ -733,6 +738,7 @@ function UsersManagement({ userData }) {
                             <SortHeader table={pendingTable} column="username" style={{ textAlign: 'left', padding: '8px', borderBottom: '1px solid var(--line)' }}>Username</SortHeader>
                             <SortHeader table={pendingTable} column="name" style={{ textAlign: 'left', padding: '8px', borderBottom: '1px solid var(--line)' }}>Name</SortHeader>
                             <SortHeader table={pendingTable} column="email" style={{ textAlign: 'left', padding: '8px', borderBottom: '1px solid var(--line)' }}>Email</SortHeader>
+                            {mayApprove && <SortHeader table={pendingTable} column="linuxAccount" label="Linux account" style={{ textAlign: 'left', padding: '8px', borderBottom: '1px solid var(--line)' }}><HelpTip module="core" tab="users" tipKey="linux-account">Linux account</HelpTip></SortHeader>}
                             <SortHeader table={pendingTable} column="group" style={{ textAlign: 'left', padding: '8px', borderBottom: '1px solid var(--line)' }}>Group</SortHeader>
                             <SortHeader table={pendingTable} column="jobPosition" style={{ textAlign: 'left', padding: '8px', borderBottom: '1px solid var(--line)' }}>Job position</SortHeader>
                             <SortHeader table={pendingTable} column="role" style={{ textAlign: 'left', padding: '8px', borderBottom: '1px solid var(--line)' }}>Requested Role</SortHeader>
@@ -744,7 +750,7 @@ function UsersManagement({ userData }) {
                     <tbody>
                         {pendingUsers.length === 0 ? (
                             <tr>
-                                <td colSpan="10" style={{ textAlign: 'center', padding: '8px' }}>No pending users</td>
+                                <td colSpan={mayApprove ? 11 : 10} style={{ textAlign: 'center', padding: '8px' }}>No pending users</td>
                             </tr>
                         ) : (
                             pendingTable.rows.map(user => (
@@ -760,6 +766,7 @@ function UsersManagement({ userData }) {
                                     </td>
                                     <td style={{ padding: '8px', borderBottom: '1px solid var(--line)' }}>{user.first_name} {user.last_name}</td>
                                     <td style={{ padding: '8px', borderBottom: '1px solid var(--line)' }}>{shownEmail(user)}</td>
+                                    {mayApprove && <td style={{ padding: '8px', borderBottom: '1px solid var(--line)' }}><LinuxAccountText entry={linuxAccounts[user.id]} /></td>}
                                     <td style={{ padding: '8px', borderBottom: '1px solid var(--line)' }}>{user.group_name || 'N/A'}</td>
                                     {jobPositionCell(user)}
                                     <td style={{ padding: '8px', borderBottom: '1px solid var(--line)' }}>{rolesLabel(user)}</td>

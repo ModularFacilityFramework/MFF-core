@@ -15,6 +15,7 @@ const appConfig = require('../../config/app');
 const accountMerge = require('../../services/accountMergeService');
 const signOutEvents = require('../../services/signOutEvents');
 const { guardDeveloperAccount } = require('../../services/developerAccounts');
+const { lookupLinuxAccount } = require('../../services/linuxAccountService');
 
 // Every route here that changes the account named by ":id". Only a developer passes for a developer's account.
 // (Approve & merge makes the same refusal in accountMergeService, where it knows both accounts.)
@@ -138,6 +139,32 @@ router.get('/job-positions', authenticateToken, async (req, res) => {
 // A registration is merged INTO an existing no-login record: preview first (everything that will change, plus a
 // fingerprint), then apply with that fingerprint. See services/accountMergeService.js.
 const mergeAdmins = [authenticateToken, checkRole(['developer', 'administrator'])];
+
+// For whoever approves registrations: does the server have a Linux account with each of these people's user names?
+// Asked by MFF user id only (?ids=3,4), never by a name of the caller's choosing. A registration that matched a record
+// is looked up under the user name it asked for. -> { accounts: { <id>: { username, status, account?, full_name? } } }
+const MAX_LINUX_LOOKUPS = 500;
+router.get('/linux-accounts', ...mergeAdmins, async (req, res) => {
+    const ids = [...new Set(String(req.query.ids || '').split(',').map(Number).filter((n) => Number.isInteger(n) && n > 0))]
+        .slice(0, MAX_LINUX_LOOKUPS);
+    if (!ids.length) return res.json({ accounts: {} });
+    try {
+        const rows = await pool.query(
+            `SELECT u.id, COALESCE(c.requested_username, u.username) AS username
+               FROM setup_users u LEFT JOIN setup_registration_claims c ON c.user_id = u.id
+              WHERE u.id IN (${ids.map(() => '?').join(',')})`, ids);
+        const accounts = {};
+        for (let i = 0; i < rows.length; i += 8) {   // a few at a time
+            await Promise.all(rows.slice(i, i + 8).map(async (row) => {
+                accounts[row.id] = { username: row.username, ...await lookupLinuxAccount(row.username) };
+            }));
+        }
+        res.json({ accounts });
+    } catch (err) {
+        console.error('Linux account lookup failed:', err);
+        res.status(500).json({ message: 'Could not check the Linux accounts' });
+    }
+});
 
 async function workspaceHasFiles(userId) {
     if (!process.env.WORKSPACE_BASE_DIR) return false;

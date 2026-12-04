@@ -7,6 +7,8 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import api from '../api/client';
 import SortHeader from '../tables/SortHeader';
 import { useSortedRows } from '../tables/useSortedRows';
+import LinuxAccountText, { useLinuxAccounts } from './LinuxAccount';
+import { HelpTip } from '../userHelp/HelpIcon';
 import { ProjectAssignmentFields, applyProject, assignmentBody, projectDoneText, useProjectOptions } from './ApprovalProject';
 
 const cell = { textAlign: 'left', padding: '6px 8px', borderBottom: '1px solid var(--line)', verticalAlign: 'top' };
@@ -89,6 +91,10 @@ export default function MergeAccounts({ state, onChange, onClose, onMerged }) {
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [sourceId]);
 
+    // The registration's user name, and the chosen record's (the merged account may keep either).
+    const linuxAccounts = useLinuxAccounts([sourceId, targetId]);
+    const record = candidates && candidates.records.find((r) => r.id === targetId);
+
     const choiceKey = JSON.stringify(choices);
     const ready = !!candidates && !!targetId && candidates.records.some((r) => r.id === targetId);
     useEffect(() => {
@@ -155,6 +161,12 @@ export default function MergeAccounts({ state, onChange, onClose, onMerged }) {
                 <>
                     <p>
                         Registration #{candidates.source.id}: <strong>{fullName(candidates.source)}</strong>, username <strong>{candidates.source.username}</strong>, {candidates.source.email}
+                    </p>
+                    <p>
+                        <HelpTip module="core" tab="users" tipKey="linux-account">Linux account</HelpTip> for <strong>{candidates.source.username}</strong>: <LinuxAccountText entry={linuxAccounts[sourceId]} />
+                        {record && record.username !== candidates.source.username && (
+                            <><br />Linux account for the record's user name <strong>{record.username}</strong>: <LinuxAccountText entry={linuxAccounts[targetId]} /></>
+                        )}
                     </p>
                     {candidates.problem && <div role="alert" style={note('var(--danger)', '#fdecee')}>{candidates.problem}</div>}
 

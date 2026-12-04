@@ -8,6 +8,8 @@ import api from '../api/client';
 import SortHeader from '../tables/SortHeader';
 import { useSortedRows } from '../tables/useSortedRows';
 import { notifyProjectsChanged } from '../projectsClient';
+import LinuxAccountText, { useLinuxAccounts } from './LinuxAccount';
+import { HelpTip } from '../userHelp/HelpIcon';
 
 const cell = { textAlign: 'left', padding: '6px 8px', borderBottom: '1px solid var(--line)', verticalAlign: 'top' };
 const input = { width: '100%', padding: '8px', boxSizing: 'border-box', marginBottom: '8px' };
@@ -144,6 +146,7 @@ export function ProjectAssignmentFields({ projects, value, onChange }) {
 export function ApprovalPanel({ user, state, onChange, onClose, onDone }) {
     const { userId, approved } = state;
     const options = useProjectOptions(userId);
+    const linuxAccounts = useLinuxAccounts([userId], !approved);
     const [error, setError] = useState('');
     const [busy, setBusy] = useState(false);
     const choice = choiceOf(state.project);
@@ -183,7 +186,10 @@ export function ApprovalPanel({ user, state, onChange, onClose, onDone }) {
     return (
         <div style={{ padding: '20px' }}>
             <h2>{approved ? `Give ${name} a project` : `Approve ${name}`}</h2>
-            {user && !approved && <p>{user.username}, {user.email}</p>}
+            {user && !approved && <p>{user.requested_username || user.username}, {user.requested_email || user.email}</p>}
+            {!approved && (
+                <p><HelpTip module="core" tab="users" tipKey="linux-account">Linux account</HelpTip>: <LinuxAccountText entry={linuxAccounts[userId]} /></p>
+            )}
             {failure && <div role="alert" style={errorBox}>{failure}</div>}
             {options.state === 'loading' && <div role="status">Loading projects...</div>}
             {options.state === 'error' && (

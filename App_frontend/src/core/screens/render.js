@@ -314,7 +314,7 @@ export function NodeView({ node: drawn, style, names, it }) {
 function CustomWidget({ Component, ctx, node, binding, scope, flags }) {
   const props = evalValue(binding.props || {}, scope);
   const [value, setValue] = useInputValue(ctx, node, binding, undefined);
-  const send = useCallback((name, args = {}) => ctx.session.client.quick(ctx.session.module, ctx.session.app, { screen: ctx.screenId, name, args }), [ctx]);
+  const send = useCallback((name, args = {}) => ctx.session.quick(ctx.screenId, { name, args }), [ctx]);
   // emit('clicked', { x, y }): runs the steps the binding lists under that event. The data is $event (ui-screens.md §4.1)
   const emit = useCallback((event, data = null) => {
     const steps = binding.on && binding.on[event];
@@ -359,7 +359,8 @@ export function IncludedScreen({ name, names }) {
   const ctx = React.useContext(ScreenContext);
   const { session } = ctx;
   const snap = useSnapshot(session);
-  useEffect(() => { session.loadScreen(name); }, [session, name]);
+  const within = (session.screens.get(ctx.screenId) || {}).window || ctx.screenId;
+  useEffect(() => { session.loadScreen(name, within); }, [session, name, within]);
   const entry = session.screens.get(name);
   if (!entry || entry.status === 'loading') return <div className={styles.note}>Loading…</div>;
   void snap;

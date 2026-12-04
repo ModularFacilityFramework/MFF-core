@@ -123,7 +123,18 @@ export class ScreenSession {
   /** A picture or PDF of a file root the screen names, as a URL for <img> / <object>. */
   fileUrl(screen, image, options = {}) {
     if (!image || typeof image !== 'object' || !this.client.fileUrl) return '';
-    return this.client.fileUrl(this.module, this.app, { screen, root: image.root, path: image.path, max: options.max });
+    return this.client.fileUrl(this.module, this.app, { screen, top: this.topOf(screen), root: image.root, path: image.path, max: options.max });
+  }
+
+  /** The window that includes a screen, or undefined when the screen is a window itself. */
+  topOf(screen) {
+    const top = (this.screens.get(screen) || {}).window;
+    return top && top !== screen ? top : undefined;
+  }
+
+  /** One quick request of a screen, made in the name of its window. */
+  quick(screen, { name, args, project }) {
+    return this.client.quick(this.module, this.app, { screen, top: this.topOf(screen), name, args, project });
   }
 
   // ── keyboard ─────────────────────────────────────────────────────────
@@ -159,21 +170,23 @@ export class ScreenSession {
 
   // ── screens ──────────────────────────────────────────────────────────
   /** Loads a screen (once). Included and opened screens come through here too. */
-  async loadScreen(name) {
+  async loadScreen(name, within = name) {
     const have = this.screens.get(name);
     if (have && (have.status === 'ready' || have.status === 'loading')) return have;
-    this.screens.set(name, { status: 'loading' });
+    const shownIn = within || name;           // the window: the including screen's own window for an included one
+    this.screens.set(name, { status: 'loading', window: shownIn });
     this.update({});
-    const answer = await this.client.getScreen(this.module, this.app, name);
+    const answer = await this.client.getScreen(this.module, this.app, name, shownIn !== name ? shownIn : undefined);
     if (this.disposed) return null;
     if (!answer || answer.ok === false || !answer.description) {
-      const entry = { status: 'error', message: (answer && answer.message) || 'The screen could not be loaded', httpStatus: answer && answer.status };
+      const entry = { window: shownIn, status: 'error', message: (answer && answer.message) || 'The screen could not be loaded', httpStatus: answer && answer.status };
       this.screens.set(name, entry);
       this.update({});
       return entry;
     }
     const bindings = answer.bindings || {};
     const entry = {
+      window: shownIn,
       status: answer.notice ? 'unsupported' : 'ready', description: answer.description, bindings, notice: answer.notice || null,
       formats: answer.formats || null, hash: answer.hash || null, program: answer.program || (answer.description && answer.description.program) || null
     };
@@ -323,7 +336,7 @@ export class ScreenSession {
     this.sequence.set(key, mine);
     const previous = (this.snapshot.reads[screen] || {})[name] || IDLE;
     this.setRead(screen, name, { status: 'loading', value: previous.value, error: null });
-    const answer = await this.client.quick(this.module, this.app, { screen, name: spec.quick, args, project: project || undefined });
+    const answer = await this.quick(screen, { name: spec.quick, args, project: project || undefined });
     if (this.disposed || this.sequence.get(key) !== mine) return;   // a newer request was made: this answer is old
     if (!answer || answer.ok === false) {
       const error = (answer && answer.message) || 'The request failed';
@@ -429,7 +442,7 @@ export class ScreenSession {
     // the drafts this write sends: clean once it is accepted, unless they were edited again meanwhile
     const sent = step.writes === true ? varsIn(step.args).filter((name) => this.dirty.has(name)).map((name) => [name, this.snapshot.vars[name]]) : [];
     const project = step.project !== undefined ? evalValue(step.project, scope) : undefined;
-    const answer = await this.client.quick(this.module, this.app, { screen, name: step.quick, args, project: project || undefined });
+    const answer = await this.quick(screen, { name: step.quick, args, project: project || undefined });
     if (this.disposed) return { stop: true };
     if (!answer || answer.ok === false) {
       const errors = isObject(answer && answer.errors) ? answer.errors : {};

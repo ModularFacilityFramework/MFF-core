@@ -14,24 +14,25 @@ function failure(err) {
 }
 
 export const screensClient = {
-  /** { ok, description, bindings, hash, formats, notice } or { ok: false, message, status } */
-  async getScreen(module, app, screen) {
+  /** { ok, description, bindings, hash, formats, notice } or { ok: false, message, status }.
+   *  "top" (here and below): the window that includes the screen, when it is not the window itself. */
+  async getScreen(module, app, screen, top) {
     try {
-      const res = await api.get(`/screens/${seg(module)}/${seg(app)}/screen/${seg(screen)}`);
+      const res = await api.get(`/screens/${seg(module)}/${seg(app)}/screen/${seg(screen)}${top ? `?top=${seg(top)}` : ''}`);
       return res.data;
     } catch (err) { return failure(err); }
   },
   /** The program's answer { ok, message, errors, result, events }; a refusal by core is ok: false with a message. */
-  async quick(module, app, { screen, name, args = {}, project }) {
+  async quick(module, app, { screen, top, name, args = {}, project }) {
     try {
-      const res = await api.post(`/screens/${seg(module)}/${seg(app)}/quick`, { screen, name, args, ...(project ? { project } : {}) });
+      const res = await api.post(`/screens/${seg(module)}/${seg(app)}/quick`, { screen, name, args, ...(top ? { top } : {}), ...(project ? { project } : {}) });
       return res.data;
     } catch (err) { return failure(err); }
   },
   /** A picture or PDF of one of the screen's file roots, as a URL for <img>/<object> (the token goes in the query). */
-  fileUrl(module, app, { screen, root, path, max }) {
+  fileUrl(module, app, { screen, top, root, path, max }) {
     const token = getEffectiveToken();
-    const query = new URLSearchParams({ screen, root, path, ...(max ? { max: String(max) } : {}), ...(token ? { token } : {}) });
+    const query = new URLSearchParams({ screen, root, path, ...(top ? { top } : {}), ...(max ? { max: String(max) } : {}), ...(token ? { token } : {}) });
     return `${getBaseURL()}/screens/${seg(module)}/${seg(app)}/file?${query.toString()}`;
   },
   /** Server-Sent Events of one open screen. Returns close(). onMessage({type, events?}). */

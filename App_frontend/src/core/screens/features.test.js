@@ -285,3 +285,23 @@ describe('tables: tree, several rows, sort_var', () => {
     expect(names()).toEqual(['P2', 'P3', 'P10']);
   });
 });
+
+describe('included screens', () => {
+  test('every request of an included screen names the window', async () => {
+    const part = (screenName, root, bindings) => ({ description: { format: 1, screen: screenName, top: 'panel', root }, bindings: { format: 1, ...bindings } });
+    const client = fakeClient({}, {
+      main: part('main', col({ name: 'panel', class: 'Panel', include: 'panel' }), {}),
+      panel: part('panel', col(n('go', 'QPushButton', { text: 'Go' }), { name: 'inner', class: 'Inner', include: 'inner' }), { reads: { r: { quick: 'panel.read', args: {} } }, widgets: { go: { on: { clicked: [{ quick: 'panel.go', args: {} }] } } } }),
+      inner: part('inner', col(n('x', 'QLabel', { text: 'inside' })), { reads: { r: { quick: 'inner.read', args: {} } } })
+    });
+    const tops = [];
+    const getScreen = client.getScreen;
+    client.getScreen = (m, a, name, top) => { tops.push([name, top]); return getScreen(m, a, name); };
+    render(<ScreenHost module="m" app="crystaleye" screen="main" client={client} />);
+    await screen.findByText('inside');
+    fireEvent.click(screen.getByRole('button', { name: 'Go' }));
+    await flush();
+    expect(tops).toEqual([['main', undefined], ['panel', 'main'], ['inner', 'main']]);
+    expect(client.asked.map((q) => [q.name, q.screen, q.top]).sort()).toEqual([['inner.read', 'inner', 'main'], ['panel.go', 'panel', 'main'], ['panel.read', 'panel', 'main']]);
+  });
+});

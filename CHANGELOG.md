@@ -5,6 +5,9 @@ All notable changes to this project will be documented in this file.
 The format is based on Keep a Changelog, and this project adheres to Semantic Versioning.
 
 ## [Unreleased]
+### Changed
+- Generated screens (development only; Nucleo 0.24.0): every request of a window, including the ones of the screens it includes, names the window to Nucleo (`X-Nucleo-Screen`); core's routes take it as `top`, and the module must list both. It named the included screen, which Nucleo refuses.
+
 ### Added
 - Generated screens (development only): `tree` (a QTreeWidget from flat rows; open branches kept per user), `multi` (several rows; Ctrl and Shift as in Qt), `sort_var`, and a column's `sort: "text"|"number"|"date"`.
 

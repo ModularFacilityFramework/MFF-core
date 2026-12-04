@@ -147,6 +147,17 @@ describe('screens service', () => {
         await expect(service.file(user, 'crystaleye', 'crystaleye', 'main', 'wellimages', 'a.jpg', '99')).rejects.toMatchObject({ status: 400 });
     });
 
+    test('an included screen is asked in the name of the window that includes it, which must be listed too', async () => {
+        const { service, calls } = setup();
+        await service.getScreen(user, 'crystaleye', 'crystaleye', 'setup', 'main');
+        await service.quick(user, 'crystaleye', 'crystaleye', 'setup', 'plates.list', {}, undefined, 'main');
+        await service.file(user, 'crystaleye', 'crystaleye', 'setup', 'wellimages', 'a.jpg', undefined, 'main');
+        expect(calls.map((c) => c.screen)).toEqual(Array(calls.length).fill('crystaleye/main'));
+        expect(calls[0].path).toBe('/apps/crystaleye/screens/setup');
+        await expect(service.quick(user, 'crystaleye', 'crystaleye', 'main', 'plates.list', {}, undefined, 'unlisted')).rejects.toMatchObject({ status: 404 });
+        await expect(service.getScreen(user, 'crystaleye', 'crystaleye', 'unlisted', 'main')).rejects.toMatchObject({ status: 404 });
+    });
+
     test('the screen is cached for a short time and fetched again after it', async () => {
         const { service, calls, advance } = setup();
         await service.getScreen(user, 'crystaleye', 'crystaleye', 'main');

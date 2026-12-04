@@ -25,7 +25,7 @@ const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
 
 /**
  * props: { image: {root, path} | url string, max, marks: [{x, y, label}] (x and y are fractions of the picture) }.
- * The widget's value is the last click, { x, y } as fractions; the binding's on.clicked steps run with it ($click).
+ * The widget's value is the last click, { x, y } as fractions; the binding's on.clicked steps run with it ($event.x, $event.y).
  */
 export function ImageView({ props, setValue, image, emit }) {
   const source = props.image || props.src;
@@ -83,7 +83,7 @@ export function ImageView({ props, setValue, image, emit }) {
     if (fx < 0 || fx > 1 || fy < 0 || fy > 1) return;
     const click = { x: Number(fx.toFixed(5)), y: Number(fy.toFixed(5)) };
     setValue(click);
-    emit('clicked', { click, event: click });
+    emit('clicked', click);
   };
 
   const marks = Array.isArray(props.marks) ? props.marks : [];

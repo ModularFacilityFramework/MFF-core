@@ -5,6 +5,12 @@ All notable changes to this project will be documented in this file.
 The format is based on Keep a Changelog, and this project adheres to Semantic Versioning.
 
 ## [Unreleased]
+### Removed
+- **`coreApi.screens.registerAction`** (core v0.1.288; master's decision): a screen module is UI only and adds no client actions; every action comes from the served bindings. A module that called it must drop the call.
+
+### Changed
+- Generated screens (v0.1.288): a custom widget's event data is `$event` only (`ui-screens.md` §4.1); its keys are no longer names of their own (`$click` is gone: ImageView's click is `$event.x`, `$event.y`).
+
 ### Fixed
 - Generated screens (core v0.1.287; development only), found while answering `crystaleye`: a read that uses another read's answer in its arguments or `when` was never asked; an argument that did not resolve was left out of the request, so core refused it (it is now sent as null); a combo box could replace a value a step had just set while its list was still the old one; `$item` is now set for table and list rows, and `$event` for a custom widget's data (ImageView: `$event.x`, `$event.y`; `$click` still works).
 

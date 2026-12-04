@@ -69,7 +69,7 @@ loadModules({
     useHoldReload, holdReload, onBeforeReload,
     registerDashboardTab, registerMenuPage,
     // Screens generated from a program's Qt .ui files: <coreApi.ui.ScreenHost module app screen />, and registerWidget /
-    // registerAction / formats for what a module draws or does itself. See screens/ScreenHost.js. An older core has no `screens`.
+    // formats for what a module draws itself. See screens/ScreenHost.js. An older core has no `screens`.
     screens,
     // The MFF colours as CSS variables (styles/theme.css) and the shell's measurements: coreApi.theme.color.brand is
     // 'var(--brand)'; never a hard-coded hex colour in a module. See theme.js.

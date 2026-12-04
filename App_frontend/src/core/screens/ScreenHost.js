@@ -13,7 +13,6 @@ import theme from '../theme';
 import { ScreenSession } from './session';
 import screensClient from './screensClient';
 import { ScreenProblem, ScreenView } from './render';
-import { getAction } from './registry';
 import { plainText, useSnapshot } from './hooks';
 import styles from './screens.module.css';
 
@@ -47,7 +46,7 @@ export default function ScreenHost({ module, app, screen, client = screensClient
     return s;
   }, [moduleId, app, screen, client]);
 
-  // The actions only the host can do, and the ones a module registered
+  // The actions only the host can do. There are no others: a module adds none.
   useEffect(() => {
     session.onClientAction = async (name, step, ctx) => {
       if (name === 'openScreen') {
@@ -66,10 +65,6 @@ export default function ScreenHost({ module, app, screen, client = screensClient
       }
       if (name === 'copy') {
         try { await navigator.clipboard.writeText(String(step.text !== undefined ? step.text : '')); return true; } catch (_) { session.setMessage('Copy failed: the browser did not allow it'); return false; }
-      }
-      const registered = getAction(name);
-      if (registered) {
-        try { return (await registered(step, { session, screen: ctx.screen })) !== false; } catch (err) { session.setMessage(String((err && err.message) || err)); return false; }
       }
       session.setMessage(`This screen asks for an action (${name}) that this MFF does not have.`);
       return false;

@@ -1,15 +1,15 @@
 // coreApi.screens and coreApi.ui.ScreenHost: generated screens of the programs run through Nucleo (see ScreenHost.js).
 import ScreenHost from './ScreenHost';
-import { registerWidget, registerAction } from './registry';
+import { registerWidget } from './registry';
 import { registerBuiltins } from './builtins';
 import { FORMATS } from './formats';
 
 registerBuiltins(registerWidget);
 
 /**
- * coreApi.screens: registerWidget(moduleId, className, Component) for a promoted widget the module draws itself,
- * registerAction(moduleId, name, fn) for a client-only action a binding may name, and formats: the screen formats this
- * core draws. A module checks `coreApi.screens === true`-style with `!!coreApi.screens` (an older core has none).
+ * coreApi.screens: registerWidget(moduleId, className, Component) for a promoted widget the module draws itself, and
+ * formats: the screen formats this core draws. A screen module is UI only: it adds no actions of its own. A module
+ * checks for the feature with `!!coreApi.screens` (an older core has none).
  */
-export const screens = Object.freeze({ registerWidget, registerAction, formats: FORMATS, contract: 1 });
+export const screens = Object.freeze({ registerWidget, formats: FORMATS, contract: 1 });
 export { ScreenHost };

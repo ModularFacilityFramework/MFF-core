@@ -305,3 +305,16 @@ describe('included screens', () => {
     expect(client.asked.map((q) => [q.name, q.screen, q.top]).sort()).toEqual([['inner.read', 'inner', 'main'], ['panel.go', 'panel', 'main'], ['panel.read', 'panel', 'main']]);
   });
 });
+
+describe('layouts inside layouts', () => {
+  test('a layout nested in a layout is drawn, and a repeat finds its template there', async () => {
+    const root = { name: 'root', class: 'QWidget', layout: { kind: 'vbox', items: [
+      { layout: { kind: 'hbox', items: [{ node: n('a', 'QLabel', { text: 'left' }) }, { spacer: { name: 's', orientation: 'horizontal' } }, { layout: { kind: 'vbox', items: [{ node: n('tpl', 'QPushButton', { text: 'T' }) }] } }] } },
+      { node: { name: 'row', class: 'QWidget', layout: { kind: 'hbox', items: [] } } }
+    ] } };
+    mount(root, { reads: { r: { quick: 'r', args: {} } }, widgets: { row: { repeat: { items: 'reads.r.levels', template: 'tpl', as: 'level' } }, tpl: { shows: 'level ${$level.n}' } } }, { r: ok({ levels: [{ n: 1 }, { n: 2 }] }) });
+    expect(await screen.findByRole('button', { name: 'level 2' })).toBeInTheDocument();
+    expect(screen.getByText('left')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'T' })).toBeNull();
+  });
+});

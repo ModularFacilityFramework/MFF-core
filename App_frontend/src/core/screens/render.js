@@ -13,9 +13,14 @@ const cls = (...names) => names.filter(Boolean).join(' ');
 const EXPANDING = ['Expanding', 'MinimumExpanding'];
 
 // ── finding things in a description ─────────────────────────────────────
+// the widgets of a layout, those of the layouts nested in it included
+const layoutNodes = (layout, out) => {
+  ((layout && layout.items) || []).forEach((i) => { if (i.node) out.push(i.node); else if (i.layout) layoutNodes(i.layout, out); });
+  return out;
+};
+
 export function childNodes(node) {
-  const out = [];
-  if (node.layout && Array.isArray(node.layout.items)) node.layout.items.forEach((i) => { if (i.node) out.push(i.node); });
+  const out = layoutNodes(node.layout, []);
   if (Array.isArray(node.pages)) node.pages.forEach((p) => { if (p.node) out.push(p.node); });
   if (node.split && Array.isArray(node.split.children)) out.push(...node.split.children);
   if (node.child) out.push(node.child);
@@ -80,25 +85,42 @@ function Spacer({ spacer, kind }) {
   return <div aria-hidden="true" style={{ flex: grow ? '1 1 0' : '0 0 auto', width: grow ? undefined : (spacer.size && spacer.size[0]) || 0, height: grow ? undefined : (spacer.size && spacer.size[1]) || 0, minWidth: 0, minHeight: 0 }} data-kind={kind} />;
 }
 
-function Layout({ node, layout }) {
+// does anything in a nested layout want to grow that way (0 across, 1 down)? Then the layout does, as in Qt.
+const wantsRoom = (layout, axis) => ((layout && layout.items) || []).some((i) => {
+  if (i.layout) return wantsRoom(i.layout, axis);
+  if (i.spacer) return EXPANDING.includes(i.spacer.policy) && (i.spacer.orientation === 'vertical') === (axis === 1);
+  const policy = (i.node && i.node.size && i.node.size.policy) || [];
+  return EXPANDING.includes(policy[axis]);
+});
+
+// the style of a layout standing as an item of a box
+const nestedStyle = (kind, item) => ({
+  flex: `${Number(item.stretch) || (wantsRoom(item.layout, kind === 'hbox' ? 0 : 1) ? 1 : 0)} 1 auto`, minWidth: 0, minHeight: 0
+});
+
+function Layout({ node, layout, style }) {
   const kind = layout.kind;
   const items = layout.items || [];
   if (kind === 'vbox' || kind === 'hbox') {
     return (
-      <div className={cls(styles.box, kind === 'hbox' ? styles.hbox : styles.vbox)} style={{ gap: gap(layout.spacing), padding: pad(layout.margins) }}>
-        {items.map((item, index) => (item.spacer
-          ? <Spacer key={`s${index}`} spacer={item.spacer} kind={kind} />
-          : <Item key={item.node.name + index} node={item.node} style={itemStyle(kind, item.node, item)} />))}
+      <div className={cls(styles.box, kind === 'hbox' ? styles.hbox : styles.vbox)} style={{ ...style, gap: gap(layout.spacing), padding: pad(layout.margins) }}>
+        {items.map((item, index) => {
+          if (item.spacer) return <Spacer key={`s${index}`} spacer={item.spacer} kind={kind} />;
+          if (item.layout) return <Layout key={`l${index}`} node={node} layout={item.layout} style={nestedStyle(kind, item)} />;
+          return item.node ? <Item key={item.node.name + index} node={item.node} style={itemStyle(kind, item.node, item)} /> : null;
+        })}
       </div>
     );
   }
   if (kind === 'form') {
     // a form's rows are label | field, in the order the items come; a spanning item takes the whole row
     return (
-      <div className={styles.form} style={{ gap: gap(layout.spacing), padding: pad(layout.margins) }}>
-        {items.map((item, index) => (item.spacer ? null : (
-          <Item key={item.node.name + index} node={item.node} style={{ gridColumn: item.role === 'spanning' ? '1 / span 2' : (item.role === 'field' ? 2 : 1), minWidth: 0 }} />
-        )))}
+      <div className={styles.form} style={{ ...style, gap: gap(layout.spacing), padding: pad(layout.margins) }}>
+        {items.map((item, index) => {
+          const place = { gridColumn: item.role === 'spanning' ? '1 / span 2' : (item.role === 'field' ? 2 : 1), minWidth: 0 };
+          if (item.layout) return <Layout key={`l${index}`} node={node} layout={item.layout} style={place} />;
+          return item.node ? <Item key={item.node.name + index} node={item.node} style={place} /> : null;
+        })}
       </div>
     );
   }
@@ -109,16 +131,17 @@ function Layout({ node, layout }) {
     const maxCol = Math.max(0, ...items.map((i) => (i.col || 0) + (i.col_span || 1)));
     const maxRow = Math.max(0, ...items.map((i) => (i.row || 0) + (i.row_span || 1)));
     return (
-      <div className={styles.grid} style={{ gap: gap(layout.spacing), padding: pad(layout.margins), gridTemplateColumns: track(cols, maxCol), gridTemplateRows: track(rows, maxRow) }}>
+      <div className={styles.grid} style={{ ...style, gap: gap(layout.spacing), padding: pad(layout.margins), gridTemplateColumns: track(cols, maxCol), gridTemplateRows: track(rows, maxRow) }}>
         {items.map((item, index) => {
           const place = { gridRow: `${(item.row || 0) + 1} / span ${item.row_span || 1}`, gridColumn: `${(item.col || 0) + 1} / span ${item.col_span || 1}`, minWidth: 0, minHeight: 0, ...alignStyle(item.align) };
           if (item.spacer) return <div key={`s${index}`} style={place} aria-hidden="true" />;
-          return <Item key={item.node.name + index} node={item.node} style={place} />;
+          if (item.layout) return <Layout key={`l${index}`} node={node} layout={item.layout} style={place} />;
+          return item.node ? <Item key={item.node.name + index} node={item.node} style={place} /> : null;
         })}
       </div>
     );
   }
-  return <div className={styles.box} data-unknown-layout={kind}>{items.map((item, i) => (item.node ? <Item key={i} node={item.node} /> : null))}</div>;
+  return <div className={styles.box} style={style} data-unknown-layout={kind}>{layoutNodes(layout, []).map((child, i) => <Item key={i} node={child} />)}</div>;
 }
 
 // A node in a place: the wrapper that carries the layout style and the object name the tests and the comparison read.

@@ -232,3 +232,56 @@ describe('toggle, play and stop', () => {
     jest.useRealTimers();
   });
 });
+
+describe('tables: tree, several rows, sort_var', () => {
+  const folders = [{ id: 1, parent_id: null, name: 'Projects' }, { id: 2, parent_id: 1, name: 'Lysozyme' }, { id: 3, parent_id: 2, name: 'Batch 2' }, { id: 4, parent_id: null, name: 'Archive' }];
+  const names = () => screen.queryAllByRole('row').slice(1).map((r) => r.textContent.replace(/[▸▾]/g, ''));
+
+  test('a tree shows branches that open and close, kept per user; a filter shows the way to a match', async () => {
+    const bindings = {
+      vars: { link_folder: { default: null, persist: true } }, reads: { r: { quick: 'r', args: {} } },
+      widgets: { folder_search: { local: true }, folderTree: { tree: { key: 'id', parent: 'parent_id' }, rows: 'reads.r.folders', filter: '$folder_search', var: 'link_folder', value: 'id', columns: [{ key: 'name', title: 'Folder' }] } }
+    };
+    const root = col(n('folder_search', 'QLineEdit'), n('folderTree', 'QTreeWidget'));
+    const answers = { r: ok({ folders }) };
+    const first = mount(root, bindings, answers);
+    await screen.findByText('Projects');
+    expect(names()).toEqual(['Projects', 'Archive']);
+    fireEvent.click(screen.getByRole('button', { name: 'Open branch' }));
+    await flush();
+    expect(names()).toEqual(['Projects', 'Lysozyme', 'Archive']);
+    first.unmount();
+    mount(root, bindings, answers);
+    await screen.findByText('Lysozyme');
+    expect(names()).toEqual(['Projects', 'Lysozyme', 'Archive']);
+    fireEvent.change(screen.getByRole('textbox'), { target: { value: 'batch' } });
+    await flush();
+    expect(names()).toEqual(['Projects', 'Lysozyme', 'Batch 2']);
+  });
+
+  test('multi keeps a list of values; sort_var keeps the sort in a var', async () => {
+    const plates = [{ plate_id: 10, barcode: 'P10' }, { plate_id: 2, barcode: 'P2' }, { plate_id: 3, barcode: 'P3' }];
+    const bindings = {
+      vars: { link_plates: { default: [] }, plate_sort: { default: null, persist: true } }, reads: { r: { quick: 'r', args: {} } },
+      widgets: {
+        plateTable: { rows: 'reads.r.plates', multi: true, var: 'link_plates', value: 'plate_id', sort_var: 'plate_sort', columns: [{ key: 'barcode', title: 'Barcode', sort: 'text' }] },
+        picked: { shows: 'picked ${count($link_plates)}' }
+      }
+    };
+    const root = col(n('plateTable', 'QTableView'), n('picked', 'QLabel'));
+    const first = mount(root, bindings, { r: ok({ plates }) });
+    fireEvent.click(await screen.findByText('P10'));
+    fireEvent.click(screen.getByText('P2'), { ctrlKey: true });
+    expect(screen.getByText('picked 2')).toBeInTheDocument();
+    fireEvent.click(screen.getByText('P2'), { ctrlKey: true });
+    expect(screen.getByText('picked 1')).toBeInTheDocument();
+    fireEvent.click(screen.getByText('P3'), { shiftKey: true });
+    expect(screen.getByText('picked 2')).toBeInTheDocument();          // from P2, the last one ctrl-clicked
+    fireEvent.click(screen.getByRole('button', { name: 'Sort by Barcode, ascending' }));
+    expect(names()).toEqual(['P2', 'P3', 'P10']);
+    first.unmount();
+    mount(root, bindings, { r: ok({ plates }) });
+    await screen.findByText('P10');
+    expect(names()).toEqual(['P2', 'P3', 'P10']);
+  });
+});

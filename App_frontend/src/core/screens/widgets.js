@@ -6,6 +6,8 @@ import { evalCondition, evalValue, interpolate } from './expressions';
 import { plainText, readBinding, useEvent, useInputValue, useKeyBinding, useSnapshot } from './hooks';
 import { useSortedRows } from '../tables/useSortedRows';
 import SortHeader from '../tables/SortHeader';
+import { sortRows } from '../tables/naturalSort';
+import { ancestorsOf, visibleTree, withAncestors } from './treeRows';
 import { DateInput, DateTimeInput } from '../components/DateInput';
 import { formatDate, formatDateTime } from '../dates';
 import richText from './richText';
@@ -363,18 +365,31 @@ export function Table({ ctx, node, binding, scope, flags }) {
     let list = Array.isArray(rowsRaw) ? rowsRaw : [];
     if (binding.where) list = list.filter((it) => evalCondition(binding.where, { ...scope, it }, true));
     // "filter": the rows with the text in any column, as the column shows it
-    if (filter) list = list.filter((row) => columns.some((c) => formatValue(isObject(row) ? row[c.key] : row, c.format).toLowerCase().includes(filter)));
+    if (filter) {
+      const matches = (row) => columns.some((c) => formatValue(isObject(row) ? row[c.key] : row, c.format).toLowerCase().includes(filter));
+      list = binding.tree ? withAncestors(list.filter(isObject), binding.tree, matches) : list.filter(matches);
+    }
     return list;
-  }, [rowsRaw, binding.where, scope, filter, columns]);   // eslint-disable-line react-hooks/exhaustive-deps
+  }, [rowsRaw, binding.where, binding.tree, scope, filter, columns]);   // eslint-disable-line react-hooks/exhaustive-deps
   const sortColumns = useMemo(() => {
     const out = {};
     columns.forEach((c) => {
       if (c.sort === false) return;
-      out[c.key] = { value: (row) => (isObject(row) ? row[c.key] : row), type: sortType(c.format) };
+      out[c.key] = { value: (row) => (isObject(row) ? row[c.key] : row), type: ['text', 'number', 'date'].includes(c.sort) ? c.sort : sortType(c.format) };
     });
     return out;
   }, [columns]);
-  const table = useSortedRows(rows, sortColumns, { rememberAs: `screens.${ctx.app}.${screenId}.${node.name}` });
+  const remembered = useSortedRows(rows, sortColumns, { rememberAs: `screens.${ctx.app}.${screenId}.${node.name}` });
+  // "sort_var": the column and direction are kept in that var (persisted when the var says so)
+  let table = remembered;
+  if (binding.sort_var) {
+    const kept = snap.vars[binding.sort_var];
+    const sort = kept && sortColumns[kept.column] && (kept.direction === 'asc' || kept.direction === 'desc') ? kept : null;
+    table = {
+      rows: sortRows(rows, sortColumns, sort), sort, columns: sortColumns,
+      toggle: (column, direction) => session.setVar(binding.sort_var, sort && sort.column === column && sort.direction === direction ? null : { column, direction })
+    };
+  }
   const selected = binding.var ? snap.vars[binding.var] : undefined;
   const selectedEvent = useEvent(ctx, binding, 'selected');
   const doubleEvent = useEvent(ctx, binding, 'double_clicked');
@@ -397,35 +412,86 @@ export function Table({ ctx, node, binding, scope, flags }) {
     return own;
   };
   const big = rows.length > 2000;
-  const shown = big ? table.rows.slice(0, 2000) : table.rows;
+  const sorted = big ? table.rows.slice(0, 2000) : table.rows;
+
+  // "tree": which branches are open is kept per user; the one holding the selection is shown, and all while filtering
+  const openStore = `${node.name}.open`;
+  const opened = (snap.widgets[screenId] || {})[openStore] || session.savedWidget(screenId, openStore) || [];
+  const setOpen = (key, open) => session.setWidget(screenId, openStore, open ? [...opened, key] : opened.filter((k) => k !== key), { persist: true });
+  const chosen = binding.multi ? (Array.isArray(selected) ? selected : []) : null;
+  const first = binding.multi ? chosen[0] : selected;
+  const above = binding.tree && first !== undefined && first !== null ? ancestorsOf(sorted.filter(isObject), binding.tree, first) : [];
+  const aboveKey = above.join('\u0000');
+  const revealed = useRef(null);
+  useEffect(() => {
+    if (!aboveKey || revealed.current === String(first)) return;
+    revealed.current = String(first);
+    const missing = above.filter((k) => !opened.includes(k));
+    if (missing.length) session.setWidget(screenId, openStore, [...opened, ...missing], { persist: true });
+  }, [aboveKey]);   // eslint-disable-line react-hooks/exhaustive-deps
+  const lines = binding.tree
+    ? visibleTree(sorted.filter(isObject), binding.tree, (k) => !!filter || opened.includes(k))
+    : sorted.map((row) => ({ row }));
+  const shown = lines.map((l) => l.row);
+
+  // "multi": the var holds the list of selected values; Ctrl adds or removes one, Shift takes the rows up to it
+  const anchor = useRef(null);
+  const choose = (event, key, index, row) => {
+    if (!binding.multi) {
+      if (binding.var) session.setVar(binding.var, key);
+      selectedEvent({ row, value: key, item: row });
+      return;
+    }
+    let next = [key];
+    const from = anchor.current === null ? -1 : shown.findIndex((r) => sameValue(isObject(r) ? r[valueKey] : r, anchor.current));
+    if (event.shiftKey && from >= 0) {
+      next = shown.slice(Math.min(from, index), Math.max(from, index) + 1).map((r) => (isObject(r) ? r[valueKey] : r));
+    } else if (event.ctrlKey || event.metaKey) {
+      next = chosen.some((v) => sameValue(v, key)) ? chosen.filter((v) => !sameValue(v, key)) : [...chosen, key];
+      anchor.current = key;
+    } else anchor.current = key;
+    if (binding.var) session.setVar(binding.var, next);
+    selectedEvent({ row, value: next, item: row });
+  };
   return (
     <div className={styles.tableWrap} role="region" aria-label={node.name}>
-      <table className={styles.table}>
+      <table className={cls(styles.table, binding.multi && styles.multi)} aria-multiselectable={binding.multi ? true : undefined}>
         {!isList ? (
           <thead><tr>
             {columns.map((c) => <SortHeader key={c.key} table={table} column={c.key}>{c.title}</SortHeader>)}
           </tr></thead>
         ) : null}
         <tbody>
-          {shown.map((row, index) => {
+          {lines.map((line, index) => {
+            const { row } = line;
             const key = isObject(row) ? row[valueKey] : row;
-            const on = selected !== undefined && selected !== null && sameValue(selected, key);
+            const on = chosen ? chosen.some((v) => sameValue(v, key)) : selected !== undefined && selected !== null && sameValue(selected, key);
             return (
               <tr key={rowKey(key, index)} className={on ? styles.rowOn : undefined} aria-selected={on}
-                onClick={() => { if (binding.var) session.setVar(binding.var, key); selectedEvent({ row, value: key, item: row }); }}
+                aria-level={binding.tree ? line.depth + 1 : undefined} aria-expanded={line.children ? line.open : undefined}
+                onClick={(event) => choose(event, key, index, row)}
                 onDoubleClick={() => doubleEvent({ row, value: key, item: row })}>
                 {columns.map((c) => {
                   const cell = isObject(row) ? row[c.key] : row;
+                  const branch = binding.tree && c === columns[0] ? (
+                    <span className={styles.branch} style={{ marginLeft: line.depth * 14 }}>
+                      {line.children ? (
+                        <button type="button" className={styles.arrow} aria-label={line.open ? 'Close branch' : 'Open branch'}
+                          onClick={(e) => { e.stopPropagation(); setOpen(line.key, !line.open); }}>{line.open ? '▾' : '▸'}</button>
+                      ) : null}
+                    </span>
+                  ) : null;
                   if (c.editor && isObject(row)) {
                     return (
                       <td key={c.key}>
+                        {branch}
                         <CellEditor editor={c.editor} column={c} row={row} scope={scope} disabled={!flags.enabled}
                           optionsFor={(editor, rowScope) => optionsOf({}, editor, rowScope)} onCommit={(value) => commitCell(c, row, value)} />
                       </td>
                     );
                   }
                   const mark = binding.colour && c === columns[0] && isObject(row) ? dataColour(row[binding.colour]) : null;
-                  return <td key={c.key}><Swatch colour={mark} />{c.format === 'html' ? richText(cell) : formatValue(cell, c.format)}</td>;
+                  return <td key={c.key}>{branch}<Swatch colour={mark} />{c.format === 'html' ? richText(cell) : formatValue(cell, c.format)}</td>;
                 })}
               </tr>
             );

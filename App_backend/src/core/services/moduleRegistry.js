@@ -6,7 +6,7 @@
 // registry stays empty and /api/modules returns [].
 const modules = new Map();
 
-function registerModule({ id, label, version, requires, mountPath, dashboardPosition, declaredPages, actsAsUsers }) {
+function registerModule({ id, label, version, requires, mountPath, dashboardPosition, declaredPages, actsAsUsers, parent }) {
   if (!id || typeof id !== 'string') {
     throw new Error('registerModule requires a string "id"');
   }
@@ -15,6 +15,8 @@ function registerModule({ id, label, version, requires, mountPath, dashboardPosi
     label: label || id,
     version: version || '0.0.0',
     requires: requires || [],
+    // manifest "parent": the module this one is shown inside (moduleParent.js), or null
+    parent: parent || null,
     mountPath: mountPath || null,
     // manifest "actsAsUsers": true - the module may use coreApi.callModuleAsUser (see moduleBackground.js).
     actsAsUsers: actsAsUsers === true,

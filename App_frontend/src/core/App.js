@@ -11,6 +11,9 @@ import ErrorBoundary from './components/ErrorBoundary';
 import { getConfig } from './config/appConfig';
 import { getModules, onModulesChanged, onModulesReset } from './config/modules';
 import { getMenuPages, registerDashboardTab, registerMenuPage, isPageAllowed } from './moduleSlots';
+import { partsLayout, findPart, partLocation } from './moduleParts';
+import HostWithParts from './components/HostWithParts';
+import PartRedirect from './components/PartRedirect';
 import api, { apiGet, apiPost, apiPut, apiDelete, buildFileUrl, buildPublicAssetUrl } from './api/client';
 import { loadModules } from './moduleLoader';
 import { registerProjectsProvider } from './projectsProvider';
@@ -150,6 +153,18 @@ function App() {
         return !!mod && isPageAllowed(mod, page.pageKey);
     });
     const shellMenuPageRoutes = menuPageRoutes.filter(page => !page.fullscreen);
+    // A part of a parent module is shown inside the parent's page (moduleParts.js): its own address leads there, and
+    // the parent's hosting page gets the parts' sub-tabs.
+    const { hosts } = partsLayout(activeModules);
+    const pageElement = (page) => {
+        const part = findPart(activeModules, { path: page.path });
+        if (part) return <PartRedirect to={partLocation(part.host, part.part.key)} />;
+        const group = hosts.get(page.moduleId);
+        if (group && group.host.kind === 'page' && group.host.path === page.path) {
+            return <HostWithParts group={group} component={page.component} />;
+        }
+        return <page.component />;
+    };
     const fullscreenMenuPageRoutes = menuPageRoutes.filter(page => page.fullscreen);
 
     return (
@@ -186,7 +201,7 @@ function App() {
                                         <Route path="/reports" element={<ReportsPage />} />
                                         <Route path="/collaboration" element={<CollaborationPage />} />
                                         {shellMenuPageRoutes.map(page => (
-                                            <Route key={page.key} path={page.path} element={<page.component />} />
+                                            <Route key={page.key} path={page.path} element={pageElement(page)} />
                                         ))}
                                     </Route>
                                     {/* fullscreen: true pages opt out of the shell entirely */}

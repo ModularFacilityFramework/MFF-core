@@ -32,7 +32,7 @@ const dashboardTabs = [];
 // `focus` is optional (default false): the page can go into Focus mode (header, tab row and menu hidden; button, F key,
 // Esc). `viewer` is optional (default false): the page is a viewer (Moorhen, CCP4i2, cryoSPARC) - no padding around it,
 // and Focus is on too. Both are read from the tab/page that is open (focusMode.js). Feature test: coreApi.focusMode.
-export function registerDashboardTab(moduleId, { key, label, component, position, sidebarEntry, pageKey, icon, focus, viewer }) {
+export function registerDashboardTab(moduleId, { key, label, component, position, sidebarEntry, pageKey, icon, focus, viewer, hostsParts }) {
   if (!moduleId || !key || !label || !component) {
     throw new Error('registerDashboardTab requires moduleId, key, label, and component');
   }
@@ -42,7 +42,7 @@ export function registerDashboardTab(moduleId, { key, label, component, position
   if (icon !== undefined && typeof icon !== 'string') {
     throw new Error('registerDashboardTab icon must be a short text if provided');
   }
-  dashboardTabs.push({ moduleId, key, label, component, position, sidebarEntry: !!sidebarEntry, pageKey, icon, focus: !!focus, viewer: !!viewer });
+  dashboardTabs.push({ moduleId, key, label, component, position, sidebarEntry: !!sidebarEntry, pageKey, icon, focus: !!focus, viewer: !!viewer, hostsParts: !!hostsParts });
 }
 
 export function getDashboardTabs() {
@@ -90,7 +90,8 @@ const menuPages = [];
 // module is then listed there and nowhere at top level (no Dashboard tab of its own). No dependency, no access rule.
 // See nestMenuEntries() and menuEntries().
 // `icon`, `focus`, `viewer` - see registerDashboardTab's comment above; same meaning here.
-export function registerMenuPage(moduleId, { key, label, path, component, fullscreen, pageKey, onSelect, underModule, icon, focus, viewer }) {
+// `hostsParts` (either function): of a parent module's entries, the one that shows its parts (moduleParts.js).
+export function registerMenuPage(moduleId, { key, label, path, component, fullscreen, pageKey, onSelect, underModule, icon, focus, viewer, hostsParts }) {
   if (!moduleId || !key || !label || !path || !component) {
     throw new Error('registerMenuPage requires moduleId, key, label, path, and component');
   }
@@ -103,7 +104,7 @@ export function registerMenuPage(moduleId, { key, label, path, component, fullsc
   if (underModule !== undefined && (typeof underModule !== 'string' || !underModule)) {
     throw new Error('registerMenuPage underModule must be a module id if provided');
   }
-  menuPages.push({ moduleId, key, label, path, component, fullscreen: !!fullscreen, pageKey, onSelect, underModule, icon, focus: !!focus, viewer: !!viewer });
+  menuPages.push({ moduleId, key, label, path, component, fullscreen: !!fullscreen, pageKey, onSelect, underModule, icon, focus: !!focus, viewer: !!viewer, hostsParts: !!hostsParts });
 }
 
 export function getMenuPages() {
@@ -130,8 +131,11 @@ export function nestMenuEntries(entries) {
 
 // What this user's left menu lists after "Dashboard": the modules' dashboard-tab shortcuts and menu pages they may see,
 // alphabetical, nested. Sidebar.js draws it and Dashboard.js reads from it which modules sit under another one.
-export function menuEntries(activeModules) {
+// `without` (a Set or Map of module ids): modules left out here because they are listed another way (parts of a parent
+// module, moduleParts.js).
+export function menuEntries(activeModules, without = new Set()) {
   const seen = ({ moduleId, pageKey }) => {
+    if (without.has(moduleId)) return false;
     const mod = activeModules.find((m) => m.id === moduleId);
     return !!mod && isPageAllowed(mod, pageKey);
   };
@@ -147,8 +151,8 @@ export function menuEntries(activeModules) {
 
 // The modules that sit under another one for this user -> the path of the page listed there. Such a module has no
 // Dashboard tab: this page is how it is reached.
-export function nestedModulePaths(activeModules) {
+export function nestedModulePaths(activeModules, without) {
   const paths = new Map();
-  menuEntries(activeModules).filter((e) => e.child && !paths.has(e.moduleId)).forEach((e) => paths.set(e.moduleId, e.path));
+  menuEntries(activeModules, without).filter((e) => e.child && !paths.has(e.moduleId)).forEach((e) => paths.set(e.moduleId, e.path));
   return paths;
 }

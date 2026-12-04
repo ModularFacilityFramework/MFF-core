@@ -395,3 +395,52 @@
 .hidden {
   display: none !important;
 }
+
+/* A parent module's page with its parts (components/HostWithParts.js): a thin row of sub-tabs, then the chosen one. */
+.host {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.hostFill {
+  flex: 1 1 0 !important;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.partRow {
+  display: flex;
+  flex-shrink: 0;
+  height: 26px;
+  overflow-x: auto;
+  background: var(--surface-alt);
+  border-bottom: 1px solid var(--line);
+}
+
+.partRow.hidden {
+  display: none;
+}
+
+.partTab {
+  padding: 0 12px;
+  border: 0;
+  border-bottom: 2px solid transparent;
+  background: transparent;
+  color: var(--ink);
+  font: inherit;
+  font-size: 12.5px;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.partTabOn {
+  border-bottom-color: var(--brand);
+  color: var(--brand);
+  font-weight: 600;
+}
+
+.partBody {
+  min-width: 0;
+}

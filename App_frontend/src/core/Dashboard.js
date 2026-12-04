@@ -11,6 +11,8 @@ import { getDashboardTabs, isPageAllowed, sortByLabel, nestedModulePaths } from 
 import { usePageState } from './hooks/usePageState';
 import { setActiveDashboardTab } from './dashboardTabState';
 import { useShell, TabRowProvider } from './components/shellContext';
+import HostWithParts from './components/HostWithParts';
+import { partsLayout, findPart, partLocation } from './moduleParts';
 import styles from './styles/AppLayout.module.css';
 
 // Tab bar + tab content only - the persistent shell (header, sidebar) lives in
@@ -45,11 +47,17 @@ function Dashboard() {
     // bar entries, no crash) when no modules are installed.
     // A module listed under another one in the left menu (registerMenuPage underModule) has no tab here: it is reached
     // through that entry only. When this user does not see the other module, it keeps its tab like any module.
-    const nested = nestedModulePaths(activeModules);
+    // A part of another module (manifest "parent", moduleParts.js) has no tab either: it is inside its parent's page.
+    const { hosts, hosted } = partsLayout(activeModules);
+    const nested = nestedModulePaths(activeModules, hosted);
     const moduleTabs = getDashboardTabs().filter(tab => {
         const mod = activeModules.find(m => m.id === tab.moduleId);
-        return !!mod && isPageAllowed(mod, tab.pageKey) && !nested.has(tab.moduleId);
+        return !!mod && isPageAllowed(mod, tab.pageKey) && !nested.has(tab.moduleId) && !hosted.has(tab.moduleId);
     });
+    const groupOf = (tab) => {
+        const group = hosts.get(tab.moduleId);
+        return group && group.host.kind === 'tab' && group.host.key === tab.key ? group : null;
+    };
 
     // Core's own built-in tabs plus the module tabs, listed alphabetically by their displayed label
     // (moduleSlots.js sortByLabel). A module's `position` / MODULE_<ID>_DASHBOARD_POSITION no longer
@@ -89,17 +97,26 @@ function Dashboard() {
     const movedTo = isModuleTab
         ? getDashboardTabs().filter(t => t.key === tabParam).map(t => nested.get(t.moduleId)).find(Boolean)
         : undefined;
+    // a link to the tab of a part opens it inside its parent's page
+    const asPart = isModuleTab && modulesLoaded ? findPart(activeModules, { tabKey: tabParam }) : null;
+    const partTo = asPart ? partLocation(asPart.host, asPart.part.key) : null;
     useEffect(() => {
         if (!tabParam || (isModuleTab && !modulesLoaded)) return;
         const rest = new URLSearchParams(searchParams);
         rest.delete('tab');
+        if (partTo) {
+            const [pathname, query] = partTo.split('?');
+            new URLSearchParams(query).forEach((value, name) => rest.set(name, value));
+            navigate({ pathname, search: rest.toString(), hash: location.hash }, { replace: true, state: location.state });
+            return;
+        }
         if (movedTo) {
             navigate({ pathname: movedTo, search: rest.toString(), hash: location.hash }, { replace: true, state: location.state });
             return;
         }
         setActiveTab(tabParam);
         setSearchParams(rest, { replace: true });
-    }, [searchParams, setSearchParams, tabParam, isModuleTab, modulesLoaded, movedTo, navigate, location.hash, location.state, setActiveTab]);
+    }, [searchParams, setSearchParams, tabParam, isModuleTab, modulesLoaded, movedTo, partTo, navigate, location.hash, location.state, setActiveTab]);
 
     // Defensive: if userData is not yet available, show a lightweight loader.
     // Kept after all hooks above so hook call order stays constant across renders.
@@ -138,7 +155,9 @@ function Dashboard() {
                 )}
 
                 {moduleTabs.map(tab => shownTab === tab.key && (
-                    <tab.component key={tab.key} userData={userData} />
+                    groupOf(tab)
+                        ? <HostWithParts key={tab.key} group={groupOf(tab)} component={tab.component} userData={userData} />
+                        : <tab.component key={tab.key} userData={userData} />
                 ))}
 
                 {shownTab === 'setup' && accessiblePages['setup'] !== false && (

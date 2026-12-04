@@ -15,6 +15,7 @@ import { usePageState } from '../hooks/usePageState';
 import { getDashboardTabs, getMenuPages } from '../moduleSlots';
 import { useActiveDashboardTab } from '../dashboardTabState';
 import { currentPageOptions, focusKeyAction } from '../focusMode';
+import { useActivePart } from '../activePart';
 import { useShell } from './shellContext';
 import styles from '../styles/AppLayout.module.css';
 
@@ -234,10 +235,15 @@ function Layout({ userData, onLogout }) {
     const location = useLocation();
     const shownTabKey = useActiveDashboardTab();
     // The page open now, when it is a module's: its label, whether it can go into Focus mode, whether it is a viewer.
-    const page = currentPageOptions({
+    const openPage = currentPageOptions({
         pathname: location.pathname, tabKey: shownTabKey,
         dashboardTabs: getDashboardTabs(), menuPages: getMenuPages(), activeModules
     });
+    // Inside a parent module's page a part may be open (moduleParts.js): its own Focus / viewer choices apply.
+    const activePart = useActivePart();
+    const page = openPage && activePart && openPage.moduleId === activePart.parentId
+        ? { moduleId: activePart.part.moduleId, label: activePart.part.label, focus: activePart.part.focus, viewer: activePart.part.viewer }
+        : openPage;
     const focusable = !!(page && page.focus);
     const focused = focusable && focusMap[page.moduleId] === true;
     const setFocused = (on) => {

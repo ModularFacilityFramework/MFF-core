@@ -1,6 +1,7 @@
 import React from 'react';
 import { useNavigate, useLocation } from 'react-router-dom';
-import { menuEntries } from '../moduleSlots';
+import { sidebarEntries } from '../moduleParts';
+import { useActivePart } from '../activePart';
 import { userOptionLabel, sortUsersByName } from '../userOptions';
 import { useActiveDashboardTab, effectiveDashboardTab, isNavEntryActive } from '../dashboardTabState';
 import styles from '../styles/Sidebar.module.css';
@@ -34,20 +35,29 @@ function Sidebar({ userData, isDeveloper, activeModules, viewAsRole, setViewAsRo
     // consumes that parameter on landing, so `to` (where the button goes) and `path` differ.
     const navEntries = [
         { key: 'dashboard', label: 'Dashboard', icon: '⌂', path: '/dashboard', to: '/dashboard' },
-        ...menuEntries(activeModules),
+        ...sidebarEntries(activeModules),
     ];
 
     // Only the entry that is really open is highlighted: a dashboard-tab shortcut is active only while its own tab is
     // the one shown, and "Dashboard" itself only when none of those shortcut tabs is (dashboardTabState.js).
     const activeDashboardTab = useActiveDashboardTab();
     const shownTabKey = effectiveDashboardTab(location.search, activeDashboardTab);
-    const shortcutTabKeys = navEntries.filter(e => e.tabKey).map(e => e.tabKey);
+    const shortcutTabKeys = navEntries.filter(e => e.tabKey && !e.partKey).map(e => e.tabKey);
+    // A part of a parent module (moduleParts.js): its entry is the open one, not the parent's.
+    const activePart = useActivePart();
+    const isActive = (entry) => {
+        if (entry.partKey) {
+            return location.pathname === entry.path && (!entry.tabKey || entry.tabKey === shownTabKey) && !!activePart && activePart.part.key === entry.partKey;
+        }
+        if (activePart && activePart.parentId === entry.moduleId) return false;
+        return isNavEntryActive(entry, location.pathname, shownTabKey, shortcutTabKeys);
+    };
 
     return (
         <nav className={`${styles.menu} ${folded ? styles.menuFolded : ''}`} aria-label="Main menu" data-testid="main-menu" data-folded={folded ? 'true' : 'false'}>
             <ul className={styles.navList}>
                 {navEntries.map(entry => {
-                    const active = isNavEntryActive(entry, location.pathname, shownTabKey, shortcutTabKeys);
+                    const active = isActive(entry);
                     return (
                         <li key={entry.key} className={entry.child ? styles.navChild : undefined}>
                             <button

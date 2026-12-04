@@ -29,6 +29,7 @@ const { ensureModuleConfig } = require('../../services/moduleConfigService');
 const { getFinalizeJob, sourceNewerThanBuild } = require('../../services/moduleFinalizeJob');
 const moduleAccess = require('../../services/moduleAccessService');
 const { normalizeRequires, getRequirementsFor } = require('../../services/moduleManifestFetcher');
+const { normalizeParent, parentProblem, withParent } = require('../../services/moduleParent');
 const { discoverModules } = require('../../services/moduleDiscovery');
 const hygiene = require('../../services/moduleInstallHygiene');
 
@@ -131,9 +132,13 @@ router.get('/available', ...staffOnly, async (req, res) => {
                 // pending, which is an acceptable cosmetic false positive since
                 // both Update and Reset stay available either way.
                 const pendingRestart = alreadyCloned && !!readModuleDbCredentials(m.id);
-                const { requires, error: requirementsError } = getRequirementsFor(m);
+                const found = getRequirementsFor(m);
+                const parent = found.parent || null;
+                // the module it installs into counts as something that must be there first
+                const requires = found.requires ? withParent(found.requires, parent) : found.requires;
+                const requirementsError = found.error;
                 const missingRequirements = requires ? requires.filter((r) => !installedIds.has(r)) : [];
-                return { ...m, alreadyCloned, pendingRestart, requires, requirementsError, missingRequirements };
+                return { ...m, alreadyCloned, pendingRestart, parent, requires, requirementsError, missingRequirements };
             });
         // discoveryError means the org-level GitHub listing itself failed (e.g.
         // no GITHUB_TOKEN) - the list served is whatever was last cached (maybe
@@ -184,7 +189,7 @@ router.get('/job', ...staffOnly, (req, res) => {
 function installedModulesForUpdate() {
     const out = getModules()
         .filter((m) => MODULE_ID_PATTERN.test(m.id) && fs.existsSync(path.join(modulesDir(), m.id, '.git')))
-        .map((m) => ({ id: m.id, label: m.label, version: m.version, requires: m.requires || [], registered: true }));
+        .map((m) => ({ id: m.id, label: m.label, version: m.version, requires: m.requires || [], parent: m.parent || null, registered: true }));
     const known = new Set(out.map((m) => m.id));
     let folders = [];
     try { folders = fs.readdirSync(modulesDir(), { withFileTypes: true }); } catch (_) { /* no frontend folder */ }
@@ -197,7 +202,9 @@ function installedModulesForUpdate() {
         if (!readModuleDbCredentials(id) && !getModuleHealth().hasRecordedFailure(id)) continue;
         let requires = [];
         try { requires = normalizeRequires(manifest.requires, { selfId: id }); } catch (_) { /* reported by the update itself */ }
-        out.push({ id, label: manifest.label || id, version: manifest.version || null, requires, registered: false });
+        let parent = null;
+        try { parent = normalizeParent(manifest, id); } catch (_) { /* reported by the update itself */ }
+        out.push({ id, label: manifest.label || id, version: manifest.version || null, requires, parent, registered: false });
     }
     return out;
 }
@@ -244,6 +251,8 @@ function updateAllDeps() {
             const installed = new Set(getModules().map((m) => m.id));
             const missing = normalizeRequires(manifest.requires, { selfId: id }).filter((r) => !installed.has(r));
             if (missing.length > 0) throw new Error(`it now requires module(s) that are not installed: ${missing.join(', ')}`);
+            const misplaced = parentProblem(id, normalizeParent(manifest, id), getModules());
+            if (misplaced) throw new Error(misplaced);
             let depsChanged = !fs.existsSync(path.join(dir, 'node_modules'));
             if (before !== after) {
                 const diff = await git(dir, ['diff', '--name-only', before, after]);
@@ -300,7 +309,7 @@ router.post('/update-all', ...staffOnly, async (req, res) => {
             const message = unchecked.length ? 'Nothing to update among the modules that could be checked.' : 'Every installed module is already up to date.';
             return res.json({ success: true, job: null, updates: [], unchecked, message });
         }
-        const requiresById = new Map(mods.map((m) => [m.id, m.requires]));
+        const requiresById = new Map(mods.map((m) => [m.id, withParent(m.requires, m.parent)]));   // parents first
         const deps = updateAllDeps();
         const job = getFinalizeJob().startBatch({
             action: 'update-all',
@@ -374,7 +383,7 @@ router.post('/:id/install', ...staffOnly, async (req, res) => {
     // that could be up to 10 minutes stale to gate it is a worse trade-off
     // than one extra fresh shallow clone. Runs before anything touches disk,
     // so a refusal here leaves nothing to clean up.
-    const { requires, error: requirementsError } = getRequirementsFor(entry, { forceRefresh: true });
+    const { requires, parent, error: requirementsError } = getRequirementsFor(entry, { forceRefresh: true });
     if (requirementsError) {
         return res.status(409).json({
             success: false,
@@ -383,6 +392,9 @@ router.post('/:id/install', ...staffOnly, async (req, res) => {
         });
     }
     const installedIds = new Set(getModules().map((m) => m.id));
+    // A part of another module is refused first, by name, when that module is not there
+    const misplaced = parentProblem(id, parent, getModules());
+    if (misplaced) return res.status(409).json({ success: false, message: misplaced });
     const missing = requires.filter((r) => !installedIds.has(r));
     if (missing.length > 0) {
         return res.status(409).json({
@@ -531,6 +543,11 @@ router.post('/:id/update', ...staffOnly, async (req, res) => {
                     `currently installed: ${missing.join(', ')}. Install those first, then retry via Update.`,
                 output: result.stdout
             });
+        }
+        const misplaced = parentProblem(id, normalizeParent(manifest, id), getModules());
+        if (misplaced) {
+            getModuleHealth().recordFailure(id, 'requirements', misplaced);
+            return res.status(409).json({ success: false, message: `Pulled '${id}', but ${misplaced}`, output: result.stdout });
         }
     } catch (err) {
         getModuleHealth().recordFailure(id, 'requirements', err.message);
@@ -694,7 +711,7 @@ router.post('/:id/remove', ...staffOnly, async (req, res) => {
     // A pure scan over each installed module's own declared "requires" -
     // core never stores or hardcodes which module needs which, it only ever
     // asks each module what it itself declared, edge by edge, on demand.
-    const dependents = active.filter((m) => m.id !== id && Array.isArray(m.requires) && m.requires.includes(id));
+    const dependents = active.filter((m) => m.id !== id && (m.parent === id || (Array.isArray(m.requires) && m.requires.includes(id))));
     if (dependents.length > 0) {
         return res.status(409).json({
             success: false,

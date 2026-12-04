@@ -3,6 +3,7 @@
 // not-yet-installed module needs, and lets POST /:id/install refuse before
 // touching disk if those needs aren't met.
 const os = require('os');
+const { normalizeParent } = require('./moduleParent');
 const fs = require('fs');
 const path = require('path');
 const { spawnSync } = require('child_process');
@@ -76,12 +77,12 @@ function getRequirementsFor({ id, repo }, { forceRefresh = false } = {}) {
     let entry;
     try {
         const manifest = fetchRemoteManifest(repoUrl);
-        entry = { fetchedAt: Date.now(), requires: normalizeRequires(manifest.requires, { selfId: id }), error: null };
+        entry = { fetchedAt: Date.now(), requires: normalizeRequires(manifest.requires, { selfId: id }), parent: normalizeParent(manifest, id), error: null };
     } catch (err) {
         // Fail closed, not open: absence of information is not evidence of
         // no requirements. requires: null (not []) is what tells the caller
         // this couldn't be verified, distinct from a real, confirmed [].
-        entry = { fetchedAt: Date.now(), requires: null, error: err.message };
+        entry = { fetchedAt: Date.now(), requires: null, parent: null, error: err.message };
     }
     cache.set(repo, entry);
     return entry;

@@ -47,24 +47,15 @@ function routeListed(routes, req) {
     });
 }
 
-// The same for the app as a whole, before any module router: is this a read of some mounted module's route in one of
-// these lists? Here req.path is the whole path.
-function isListedModuleRead(req, apiBasePath, modules, routesOf) {
+// The same for the app as a whole, before any module router: is this a read of some mounted module's public route?
+// (index.js asks this for CORS.) Here req.path is the whole path.
+function isPublicModuleRead(req, apiBasePath, modules) {
     return modules.some((m) => {
         if (!m.mountPath) return false;
         const mount = `${apiBasePath}${m.mountPath}`;
         return req.path.startsWith(`${mount}/`)
-            && routeListed(routesOf(m.id), { method: req.method, path: req.path.slice(mount.length), url: req.url });
+            && routeListed(require('./moduleRegistry').getPublicRoutes(m.id), { method: req.method, path: req.path.slice(mount.length), url: req.url });
     });
-}
-// A "publicRoutes" read (index.js asks this for CORS).
-function isPublicModuleRead(req, apiBasePath, modules) {
-    return isListedModuleRead(req, apiBasePath, modules, (id) => require('./moduleRegistry').getPublicRoutes(id));
-}
-// A read whose URL carries its own credential: a "publicRoutes" ticket or a "queryTokenRoutes" token.
-function isSecretUrlModuleRead(req, apiBasePath, modules) {
-    return isPublicModuleRead(req, apiBasePath, modules)
-        || isListedModuleRead(req, apiBasePath, modules, (id) => require('./moduleRegistry').getQueryTokenRoutes(id));
 }
 
 function createModuleAccessService(deps = {}) {
@@ -630,4 +621,4 @@ function createModuleAccessService(deps = {}) {
     };
 }
 
-module.exports = { createModuleAccessService, isPublicModuleRead, isSecretUrlModuleRead, ...createModuleAccessService() };
+module.exports = { createModuleAccessService, isPublicModuleRead, ...createModuleAccessService() };

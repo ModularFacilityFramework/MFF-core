@@ -84,10 +84,6 @@ app.use(cors((req, done) => {
 app.use(helmet({
     contentSecurityPolicy: false // can be fine-tuned per app pages
 }));
-// A module's sandboxed report keeps its own frames and new tabs (services/sandboxedPages.js).
-app.use(require('./services/sandboxedPages').sandboxedPageHeaders({
-    hasSecretUrl: (req) => require('./services/moduleAccessService').isSecretUrlModuleRead(req, config.apiBasePath, getModules())
-}));
 // Another program's calls to a module's internal routes (services/serviceTokens.js). Their bodies are left unread here:
 // they may be large, and are parsed only after the service token has been checked.
 const serviceTokenService = createServiceTokenService({

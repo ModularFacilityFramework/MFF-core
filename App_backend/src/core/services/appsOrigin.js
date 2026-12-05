@@ -22,7 +22,6 @@ const http = require('http');
 const express = require('express');
 const helmet = require('helmet');
 const { trustedOrigins, crossSiteRefusal } = require('./crossSite');
-const { beforeHeadersSent } = require('../utils/beforeHeadersSent');
 
 const HOST = '127.0.0.1';
 
@@ -74,10 +73,22 @@ function appsCrossSiteRefusal(req, appsOrigin, options) {
 // Every answer of the apps port carries core's frame-ancestors policy, whatever the module or the application behind
 // its proxy sets: a second Content-Security-Policy can only restrict further, so theirs is kept and this one added.
 function keepFrameAncestors(res, policy) {
-    beforeHeadersSent(res, () => {
-        const current = [].concat(res.getHeader('content-security-policy') || []);
-        if (!current.includes(policy)) res.setHeader('Content-Security-Policy', [...current, policy]);
-    });
+    const writeHead = res.writeHead;
+    res.writeHead = function writeHeadWithFrameAncestors(status, reason, headers) {
+        const message = typeof reason === 'string' ? reason : undefined;
+        const given = message === undefined ? reason : headers;
+        if (Array.isArray(given)) {
+            // [name, value, name, value ...] or [[name, value] ...]; a repeated name keeps every value
+            const pairs = Array.isArray(given[0]) ? given : given.reduce((all, v, i) => (i % 2 ? all : [...all, [v, given[i + 1]]]), []);
+            for (const [name] of pairs) this.removeHeader(name);
+            for (const [name, value] of pairs) this.appendHeader(name, value);
+        } else if (given) {
+            for (const [name, value] of Object.entries(given)) if (value !== undefined) this.setHeader(name, value);
+        }
+        const current = [].concat(this.getHeader('content-security-policy') || []);
+        if (!current.includes(policy)) this.setHeader('Content-Security-Policy', [...current, policy]);
+        return message === undefined ? writeHead.call(this, status) : writeHead.call(this, status, message);
+    };
 }
 
 // The second Express app and its server. moduleLoader.js mounts each module that has "origin": "apps" routes here, behind

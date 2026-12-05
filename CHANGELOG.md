@@ -5,9 +5,6 @@ All notable changes to this project will be documented in this file.
 The format is based on Keep a Changelog, and this project adheres to Semantic Versioning.
 
 ## [Unreleased]
-### Fixed
-- **A module's sandboxed report keeps its inner frames and its new tabs** (v0.1.317). A page sent with CSP `sandbox` (without `allow-same-origin`) has no origin, so core's `X-Frame-Options: SAMEORIGIN` refused every frame inside it and `Cross-Origin-Opener-Policy` every new tab it opened ("refused to connect", `ERR_BLOCKED_BY_RESPONSE`). Core now leaves both headers off such a page, only on a `publicRoutes` or `queryTokenRoutes` read. Nothing to change in a module. Not covered: a sandboxed page whose frame or link carries the `sandbox` attribute only (the header must be on the response), and pages on the apps address.
-
 ### Added
 - **`"optionalCalls"` in `module.manifest.json`** (v0.1.316): modules this one may call on a user's behalf with the same delegation as `"requires"`, without needing them installed. Each entry is a module id, or `{ "module": "<id>", "page": "<one of this module's own page keys>" }`, which delegates only for users who hold that page of the calling module. Live (`callModule`) and background (`callModuleAsUser`) calls follow it, and the target's own requirements serve the same user down the chain. The target's own `requirePage` stands aside as for a requirement; its `checkRole`, ownership checks and `registerAccessRestriction` rules still apply. A target that is not installed answers `{ ok: false, status: 0, notInstalled: true, error }`. A module may not be in both lists; a malformed list or an unknown page stops that module loading. A core older than this ignores the key (calls are made as the user only).
 ### Changed

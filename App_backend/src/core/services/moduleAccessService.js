@@ -82,26 +82,38 @@ function createModuleAccessService(deps = {}) {
         const mod = getModuleList().find((m) => m.id === moduleId);
         return mod ? (mod.requires || []) : [];
     });
+    const optionalCallsOf = (moduleId) => {
+        const mod = getModuleList().find((m) => m.id === moduleId);
+        return (mod && mod.optionalCalls) || [];
+    };
+    // Why `caller` may call `target` for a user: "requires" or "optionalCalls" (whose entry may name a page of the
+    // caller the user must hold). -> { page: key | null } | null
+    const callLink = (caller, target) => (getRequires(caller).includes(target)
+        ? { page: null }
+        : optionalCallsOf(caller).find((o) => o.module === target) || null);
+    const linkOpen = async (user, caller, link) => !link.page || (await canAccessPage(user, caller, link.page)) === true;
+
     // May the module `caller` act on this user's behalf? Yes when the user may use it directly, or may use a module
     // that (transitively) declares it in "requires" - alphapulldown requires abcfold, abcfold requires slurm: a
     // user of alphapulldown alone is served by abcfold and, through abcfold, by slurm.
+    // An "optionalCalls" link counts like a "requires" one, for users who hold the page it names (if it names one).
     async function canActFor(user, caller) {
         // A caller that refuses this user serves them in no way, not even through a module that requires it.
         if (!(await restrictions.passes(user, caller))) return false;
         if (await canAccess(user, caller)) return true;
         for (const m of getModuleList()) {
-            if (m.id === caller) continue;
+            if (m.id === caller || !(await canAccess(user, m.id))) continue;
             const seen = new Set([m.id]);
-            const queue = [...(m.requires || [])];
-            let reaches = false;
+            const queue = [m.id];
             while (queue.length) {
-                const id = queue.shift();
-                if (id === caller) { reaches = true; break; }
-                if (seen.has(id)) continue;
-                seen.add(id);
-                queue.push(...getRequires(id));
+                const from = queue.shift();
+                for (const to of [...getRequires(from), ...optionalCallsOf(from).map((o) => o.module)]) {
+                    if (seen.has(to) || !(await linkOpen(user, from, callLink(from, to)))) continue;
+                    if (to === caller) return true;
+                    seen.add(to);
+                    queue.push(to);
+                }
             }
-            if (reaches && await canAccess(user, m.id)) return true;
         }
         return false;
     }
@@ -449,12 +461,13 @@ function createModuleAccessService(deps = {}) {
             if (ownSignInOnly && !own) return res.status(404).json({ error: 'Not found' });
             return (own ? own.authenticate : loginFor(req))(req, res, async () => {
             try {
-                // On behalf of a user by a module that DECLARES this one in "requires" (signed by core, see
-                // moduleDelegation.js): allowed when the user may use that calling module, whatever the user's
-                // own grant on this one. The user still cannot open this module directly.
+                // On behalf of a user by a module that DECLARES this one in "requires" or "optionalCalls" (signed by
+                // core, see moduleDelegation.js): allowed when the user may use that calling module (and holds its page,
+                // where the entry names one), whatever the user's own grant on this one. The user still cannot open this module directly.
                 const delegation = own ? null : verifyDelegation((req.headers || {})[DELEGATION_HEADER], { target: moduleId, authorization: (req.headers || {}).authorization });
-                if (delegation && getRequires(delegation.caller).includes(moduleId)
-                    && await restrictions.passes(req.user, moduleId) && await canActFor(req.user, delegation.caller)) {
+                const link = delegation && callLink(delegation.caller, moduleId);
+                if (link && await restrictions.passes(req.user, moduleId) && await canActFor(req.user, delegation.caller)
+                    && await linkOpen(req.user, delegation.caller, link)) {
                     req.delegatedFrom = delegation.caller;
                     return next();
                 }

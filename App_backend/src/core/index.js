@@ -371,6 +371,7 @@ loadModules(app, {
         run: runSql,
         getModuleList: () => getModules(),
         canActFor,
+        canAccessPage: moduleAccess.canAccessPage,
         callModule,
         signToken: signAccessToken,
         getWorkspacePath: (user) => getUserWorkspacePath(pool, user)

@@ -6,7 +6,7 @@
 // registry stays empty and /api/modules returns [].
 const modules = new Map();
 
-function registerModule({ id, label, version, requires, mountPath, dashboardPosition, declaredPages, actsAsUsers, parent }) {
+function registerModule({ id, label, version, requires, optionalCalls, mountPath, dashboardPosition, declaredPages, actsAsUsers, parent }) {
   if (!id || typeof id !== 'string') {
     throw new Error('registerModule requires a string "id"');
   }
@@ -15,6 +15,8 @@ function registerModule({ id, label, version, requires, mountPath, dashboardPosi
     label: label || id,
     version: version || '0.0.0',
     requires: requires || [],
+    // manifest "optionalCalls": [{ module, page }] - may be called on a user's behalf, need not be installed
+    optionalCalls: optionalCalls || [],
     // manifest "parent": the module this one is shown inside (moduleParent.js), or null
     parent: parent || null,
     mountPath: mountPath || null,

@@ -88,4 +88,26 @@ function getRequirementsFor({ id, repo }, { forceRefresh = false } = {}) {
     return entry;
 }
 
-module.exports = { fetchRemoteManifest, normalizeRequires, getRequirementsFor };
+// manifest "optionalCalls": modules this one may call on a user's behalf like a requirement, without needing them
+// installed. Each entry is a module id, or { module, page } to do it only for users who hold that page of the CALLING
+// module. -> [{ module, page: id | null }]. Throws on anything else, so that a typing mistake never widens access.
+function normalizeOptionalCalls(raw, { selfId, requires = [], pageKeys = [] } = {}) {
+    if (raw === undefined || raw === null) return [];
+    if (!Array.isArray(raw)) throw new Error(`"optionalCalls" must be an array, got ${typeof raw}`);
+    const seen = new Set();
+    return raw.map((entry) => {
+        const given = typeof entry === 'string' ? { module: entry } : entry;
+        const { module: target, page = null, ...rest } = given && typeof given === 'object' ? given : {};
+        if (typeof target !== 'string' || !target || Object.keys(rest).length) {
+            throw new Error('"optionalCalls" entries are a module id or { "module": "<id>", "page": "<page key>" }');
+        }
+        if (target === 'core' || target === selfId) throw new Error(`"optionalCalls" cannot name '${target}'`);
+        if (requires.includes(target)) throw new Error(`'${target}' is in both "requires" and "optionalCalls": list it once`);
+        if (seen.has(target)) throw new Error(`'${target}' is listed twice in "optionalCalls"`);
+        seen.add(target);
+        if (page !== null && !pageKeys.includes(page)) throw new Error(`"optionalCalls" page '${page}' is not one of this module's own "pages"`);
+        return { module: target, page };
+    });
+}
+
+module.exports = { fetchRemoteManifest, normalizeRequires, normalizeOptionalCalls, getRequirementsFor };

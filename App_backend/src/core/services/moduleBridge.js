@@ -54,11 +54,14 @@ async function callModule(token, moduleId, method, path, options = {}) {
         }
         log.warn({ caller, moduleId, method, path }, `callModule ignored unknown option(s): ${names}`);
     }
+    const callerEntry = caller ? getModules().find((m) => m.id === caller) : null;
+    const optional = !!callerEntry && (callerEntry.optionalCalls || []).some((o) => o.module === moduleId);
     const target = getModules().find((m) => m.id === moduleId);
     if (!target || !target.mountPath) {
         const error = `Module '${moduleId}' is not installed/active`;
-        log.warn({ moduleId, method, path }, `callModule failed: ${error}`);
-        return { ok: false, status: 0, data: null, error };
+        // expected for an "optionalCalls" target: not worth a warning
+        if (!optional) log.warn({ moduleId, method, path }, `callModule failed: ${error}`);
+        return { ok: false, status: 0, data: null, error, notInstalled: true };
     }
     if (!token) {
         log.warn({ moduleId, method, path }, 'callModule failed: no token provided to forward');
@@ -80,11 +83,10 @@ async function callModule(token, moduleId, method, path, options = {}) {
     const headers = { Authorization: token.startsWith('Bearer ') ? token : `Bearer ${token}` };
     if (caller) {
         headers[CALLER_HEADER] = String(caller);   // for the log only: it opens nothing
-        const callerEntry = getModules().find((m) => m.id === caller);
-        if (callerEntry && (callerEntry.requires || []).includes(moduleId)) {
+        if (optional || (callerEntry && (callerEntry.requires || []).includes(moduleId))) {
             headers[HEADER] = createDelegation({ caller, target: moduleId, authorization: headers.Authorization });
         } else {
-            log.warn({ caller, moduleId, path }, `module '${caller}' calls '${moduleId}' but does not list it in manifest "requires" - the call is made as the user only (a user without access to '${moduleId}' is refused)`);
+            log.warn({ caller, moduleId, path }, `module '${caller}' calls '${moduleId}' but lists it in neither manifest "requires" nor "optionalCalls" - the call is made as the user only (a user without access to '${moduleId}' is refused)`);
         }
     }
 

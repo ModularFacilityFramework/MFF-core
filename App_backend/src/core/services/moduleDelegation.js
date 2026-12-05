@@ -1,4 +1,5 @@
-// A module may call a module it DECLARES in module.manifest.json "requires" on behalf of the user it is serving,
+// A module may call a module it DECLARES in module.manifest.json "requires" (or "optionalCalls": same, without
+// needing it installed) on behalf of the user it is serving,
 // even when that user has no grant on the called module. The user's access to a module decides what the user can
 // OPEN; it never decides what another module may use. Example: a user allowed to use abcfold must still get
 // abcfold's calls to slurm answered, while that user cannot open slurm's own pages.

@@ -6,10 +6,10 @@
 //   getUserWorkspacePathForUserId(userId)                                               -> { active, path, reason }
 // Every call is refused (ok:false, status:0, refused:true, reason) unless ALL of these hold:
 //   1. the module's manifest says "actsAsUsers": true                     (reason 'not_declared')
-//   2. the target is in the module's manifest "requires"                   (reason 'not_required')
+//   2. the target is in the module's manifest "requires" or "optionalCalls" (reason 'not_required')
 //   3. the user exists, is active, standard (can log in), not pending      (reason 'user_unavailable')
 //   4. the user may use the calling module right now (same rule as live delegation: directly, or through a
-//      module that requires it)                                            (reason 'no_access')
+//      module that requires it); and holds the page an "optionalCalls" entry names  (reason 'no_access')
 // Core then mints a 60 s access token for that user (claim bg:{by,target}), used only on a loopback request to the
 // target module; the token is valid only on that module's own routes (middleware/auth.js) and the module never sees
 // it. The target runs it as that user: its own per-user gate still applies, req.user.backgroundBy names the caller.
@@ -47,7 +47,7 @@ async function ensureBackgroundAuditSchema(pool) {
 }
 
 function createModuleBackgroundService(deps) {
-    const { run, getModuleList, canActFor, callModule, signToken, getWorkspacePath } = deps;
+    const { run, getModuleList, canActFor, canAccessPage, callModule, signToken, getWorkspacePath } = deps;
     const sign = signToken;
 
     const refusal = (reason, error) => ({ ok: false, status: 0, data: null, error, refused: true, reason });
@@ -87,8 +87,9 @@ function createModuleBackgroundService(deps) {
         if (!mod || mod.actsAsUsers !== true) {
             return { refused: { reason: 'not_declared', error: `Module '${caller}' does not declare "actsAsUsers": true in its manifest` } };
         }
-        if (target !== undefined && !(mod.requires || []).includes(target)) {
-            return { refused: { reason: 'not_required', error: `Module '${caller}' does not list '${target}' in its manifest "requires"` } };
+        const optional = (mod.optionalCalls || []).find((o) => o.module === target) || null;
+        if (target !== undefined && !(mod.requires || []).includes(target) && !optional) {
+            return { refused: { reason: 'not_required', error: `Module '${caller}' does not list '${target}' in its manifest "requires" or "optionalCalls"` } };
         }
         const id = Number(userId);
         if (!Number.isInteger(id) || id <= 0) return { refused: { reason: 'user_unavailable', error: 'Invalid user id' } };
@@ -98,6 +99,9 @@ function createModuleBackgroundService(deps) {
         }
         if (!(await canActFor(user, caller))) {
             return { refused: { reason: 'no_access', error: `The user may no longer use module '${caller}'` } };
+        }
+        if (optional && optional.page && !(await canAccessPage(user, caller, optional.page))) {
+            return { refused: { reason: 'no_access', error: `The user does not hold page '${optional.page}' of module '${caller}'` } };
         }
         return { user };
     }

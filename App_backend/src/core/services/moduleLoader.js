@@ -21,7 +21,7 @@
 const fs = require('fs');
 const path = require('path');
 const { registerModule } = require('./moduleRegistry');
-const { normalizeRequires } = require('./moduleManifestFetcher');
+const { normalizeRequires, normalizeOptionalCalls } = require('./moduleManifestFetcher');
 const { getModuleConfig } = require('./moduleConfigService');
 const { normalizeParent } = require('./moduleParent');
 const { moduleAccessGate, requirePage } = require('./moduleAccessService');
@@ -203,7 +203,7 @@ function loadModules(app, coreApi, { dir } = {}) {
           listPageUsers: (pageKey) => _pages.listPageUsers(manifest.id, pageKey)
         } : {}),
         // Bound to this module's own id: core, not the module, says who is calling, so only a module that lists the
-        // target in its manifest "requires" can act on behalf of its user there (see moduleDelegation.js).
+        // target in its manifest "requires" or "optionalCalls" can act on behalf of its user there (see moduleDelegation.js).
         callModule: (token, targetId, method, callPath, opts = {}) => coreApi.callModule(token, targetId, method, callPath, { ...opts, caller: manifest.id }),
         // Background identity (no live request): bound to this module's own id, so a module can only ever act as
         // itself. Refused unless its manifest says "actsAsUsers": true - see moduleBackground.js.
@@ -254,6 +254,7 @@ function loadModules(app, coreApi, { dir } = {}) {
       // below) if "requires" is present but not an array - a single bad
       // module still can't take down the whole backend or the others.
       const requires = normalizeRequires(manifest.requires, { selfId: moduleId });
+      const optionalCalls = normalizeOptionalCalls(manifest.optionalCalls, { selfId: moduleId, requires, pageKeys: declaredPages.map((p) => p.key) });
       const parent = normalizeParent(manifest, moduleId);
       // Admin-set MODULE_<ID>_DASHBOARD_POSITION (App_backend/.env, same
       // mechanism as any other module config value) overrides wherever the
@@ -269,7 +270,7 @@ function loadModules(app, coreApi, { dir } = {}) {
       const dashboardPosition = rawPosition !== '' && !Number.isNaN(Number(rawPosition))
         ? Number(rawPosition)
         : null;
-      registerModule({ id: moduleId, label, version, requires, mountPath: manifest.mountPath, dashboardPosition, declaredPages, actsAsUsers: manifest.actsAsUsers === true, parent });
+      registerModule({ id: moduleId, label, version, requires, optionalCalls, mountPath: manifest.mountPath, dashboardPosition, declaredPages, actsAsUsers: manifest.actsAsUsers === true, parent });
       setPublicRoutes(moduleId, normalizePublicRoutes(manifest.publicRoutes, moduleId));
       setQueryTokenRoutes(moduleId, normalizeQueryTokenRoutes(manifest.queryTokenRoutes, moduleId));
       // Per-user/group access (setup_module_access, managed on Setup -> Preferences -> Modules):

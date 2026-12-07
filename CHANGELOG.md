@@ -5,6 +5,9 @@ All notable changes to this project will be documented in this file.
 The format is based on Keep a Changelog, and this project adheres to Semantic Versioning.
 
 ## [Unreleased]
+### Added
+- **A search box on the Users page** (v0.1.320): typing narrows the Pending Approval, Active and Inactive tables at once, by user name, first or last name, e-mail, group or role, and shows "N of M users". The text is kept per user; the column sort buttons work as before. Web only, no change for modules.
+
 ### Fixed
 - **A module's sandboxed report keeps its inner frames and its new tabs** (v0.1.317). A page sent with CSP `sandbox` (without `allow-same-origin`) has no origin, so core's `X-Frame-Options: SAMEORIGIN` refused every frame inside it and `Cross-Origin-Opener-Policy` every new tab it opened ("refused to connect", `ERR_BLOCKED_BY_RESPONSE`). Core now leaves both headers off such a page, only on a `publicRoutes` or `queryTokenRoutes` read. Nothing to change in a module. Not covered: a sandboxed page whose frame or link carries the `sandbox` attribute only (the header must be on the response), and pages on the apps address.
 

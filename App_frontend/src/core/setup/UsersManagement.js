@@ -65,6 +65,18 @@ const storedRoleOf = (user) => (user.roles && user.roles[0] && user.roles[0].rol
 // For the lists: every stored role, or an honest "(no role)" - never a guess.
 const rolesLabel = (user) => ((user.roles || []).map(r => r.role).join(', ')) || '(no role)';
 
+// The search box: the typed letters anywhere in the user name, first or last name (or both together), e-mail, group or
+// role, whatever the capitals. A role is found as stored ("facility_staff") or in words ("facility staff").
+export function matchesUserSearch(user, search) {
+    const needle = String(search || '').trim().toLowerCase();
+    if (!needle) return true;
+    const roles = (user.roles || []).map((r) => String(r.role || ''));
+    return [
+        shownUsername(user), user.first_name, user.last_name, `${user.first_name || ''} ${user.last_name || ''}`,
+        shownEmail(user), user.group_name, ...roles, ...roles.map((role) => role.replace(/_/g, ' '))
+    ].some((value) => String(value || '').toLowerCase().includes(needle));
+}
+
 function UsersManagement({ userData }) {
     const [pendingUsers, setPendingUsers] = useState([]);
     const [activeUsers, setActiveUsers] = useState([]);
@@ -101,9 +113,18 @@ function UsersManagement({ userData }) {
     const [blockedVersion, setBlockedVersion] = useState(0);
     const linuxAccounts = useLinuxAccounts(pendingUsers.map((u) => u.id), mayApprove, blockedVersion);
     const pendingColumns = { ...USER_COLUMNS, linuxAccount: text((u) => (linuxAccounts[u.id] ? linuxAccountText(linuxAccounts[u.id]) : null)) };
-    const pendingTable = useSortedRows(pendingUsers, pendingColumns, { rememberAs: 'core.users.pendingTable' });
-    const activeTable = useSortedRows(activeUsers, USER_COLUMNS, { rememberAs: 'core.users.activeTable' });
-    const inactiveTable = useSortedRows(archivedUsers, USER_COLUMNS, { rememberAs: 'core.users.inactiveTable' });
+    // One search box narrows all three tables; only what is shown changes.
+    const [search, setSearch] = usePageState('core.users.search', '', (saved) => typeof saved === 'string');
+    const found = (list) => list.filter((user) => matchesUserSearch(user, search));
+    const foundPending = found(pendingUsers);
+    const foundActive = found(activeUsers);
+    const foundInactive = found(archivedUsers);
+    const totalUsers = pendingUsers.length + activeUsers.length + archivedUsers.length;
+    const shownUsers = foundPending.length + foundActive.length + foundInactive.length;
+    const searching = search.trim() !== '';
+    const pendingTable = useSortedRows(foundPending, pendingColumns, { rememberAs: 'core.users.pendingTable' });
+    const activeTable = useSortedRows(foundActive, USER_COLUMNS, { rememberAs: 'core.users.activeTable' });
+    const inactiveTable = useSortedRows(foundInactive, USER_COLUMNS, { rememberAs: 'core.users.inactiveTable' });
 
     // The list of accounts is for developers and administrators; others see a note instead (and nothing is asked).
     const mayList = canListUsers(userData);
@@ -731,6 +752,19 @@ function UsersManagement({ userData }) {
             {mergedMessage && <div role="status" style={{ color: 'green', marginBottom: '15px' }}>{mergedMessage}</div>}
             {canMergeUsers && <ProjectCreationSetting />}
 
+            <div style={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: '8px', marginBottom: '10px' }}>
+                <HelpTip module="core" tab="users" tipKey="user-search">Search</HelpTip>
+                <input
+                    type="search"
+                    value={search}
+                    onChange={(e) => setSearch(e.target.value)}
+                    aria-label="Search users"
+                    placeholder="Name, user name, e-mail, group or role…"
+                    style={{ width: '320px', maxWidth: '100%', padding: '6px' }}
+                />
+                <span role="status" style={{ color: 'var(--ink-muted)' }}>{shownUsers} of {totalUsers} users</span>
+            </div>
+
             <div style={{ marginBottom: '30px' }}>
                 <h3>Pending Approval</h3>
                 <table style={{ width: '100%', borderCollapse: 'collapse' }}>
@@ -750,9 +784,9 @@ function UsersManagement({ userData }) {
                         </tr>
                     </thead>
                     <tbody>
-                        {pendingUsers.length === 0 ? (
+                        {foundPending.length === 0 ? (
                             <tr>
-                                <td colSpan={mayApprove ? 11 : 10} style={{ textAlign: 'center', padding: '8px' }}>No pending users</td>
+                                <td colSpan={mayApprove ? 11 : 10} style={{ textAlign: 'center', padding: '8px' }}>{searching && pendingUsers.length > 0 ? 'No pending users match the search' : 'No pending users'}</td>
                             </tr>
                         ) : (
                             pendingTable.rows.map(user => (
@@ -845,9 +879,9 @@ function UsersManagement({ userData }) {
                         </tr>
                     </thead>
                     <tbody>
-                        {activeUsers.length === 0 ? (
+                        {foundActive.length === 0 ? (
                             <tr>
-                                <td colSpan="10" style={{ textAlign: 'center', padding: '8px' }}>No active users</td>
+                                <td colSpan="10" style={{ textAlign: 'center', padding: '8px' }}>{searching && activeUsers.length > 0 ? 'No active users match the search' : 'No active users'}</td>
                             </tr>
                         ) : (
                             activeTable.rows.map(user => (
@@ -919,9 +953,9 @@ function UsersManagement({ userData }) {
                         </tr>
                     </thead>
                     <tbody>
-                        {archivedUsers.length === 0 ? (
+                        {foundInactive.length === 0 ? (
                             <tr>
-                                <td colSpan="10" style={{ textAlign: 'center', padding: '8px' }}>No inactive users</td>
+                                <td colSpan="10" style={{ textAlign: 'center', padding: '8px' }}>{searching && archivedUsers.length > 0 ? 'No inactive users match the search' : 'No inactive users'}</td>
                             </tr>
                         ) : (
                             inactiveTable.rows.map(user => (

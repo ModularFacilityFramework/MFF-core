@@ -5,6 +5,11 @@ All notable changes to this project will be documented in this file.
 The format is based on Keep a Changelog, and this project adheres to Semantic Versioning.
 
 ## [Unreleased]
+### Changed
+- **The help panel docks beside the app and never covers it** (v0.1.321). While it is open the whole page is narrowed by the panel's width, dialogs and full-page viewers included; drag its left edge to resize it (kept per user, `core.help.panelWidth`). A narrow window is shared half and half. **For modules:** nothing to change, but while the panel is open `body` is the box `position: fixed` is measured from and the app scrolls inside `#root`, not the window: size a viewer from its container (a `resize` event is sent when the room changes), not from `window.innerWidth`, and listen for scrolling with capture.
+- **A "?" shows only its own section** (v0.1.321; no section: its page), as do a tip's **More**, a help link and `coreApi.openHelp`. **Open the full documentation** goes to `/help?doc=<module>/<page>#<anchor>` for users who have the module `help` with a menu page at `/help`; for others it shows all of that module's help in the panel.
+- `coreApi.ui.HelpMarkdown` takes `module`, `page` and `onLink(module, page, anchor)` (v0.1.321; test with `!!coreApi.ui.helpMarkdownOnLink`).
+
 ### Added
 - **A search box on the Users page** (v0.1.320): typing narrows the Pending Approval, Active and Inactive tables at once, by user name, first or last name, e-mail, group or role, and shows "N of M users". The text is kept per user; the column sort buttons work as before. Web only, no change for modules.
 

@@ -117,8 +117,8 @@
 }
 .staff > .staffTag { margin: 0 0 4px; }
 
-/* the side panel: beside the page; over it on a narrow screen and on a fullscreen page */
-.compact { flex: 1; flex-direction: column; gap: 0; overflow: hidden; }
+/* the side panel: docked beside the app (helpDock.css places it and gives it its width) */
+.compact { flex: 1; min-height: 0; flex-direction: column; gap: 0; overflow: hidden; }
 .compact .side {
   flex: 0 0 auto;
   max-height: 45%;
@@ -128,28 +128,28 @@
 .compact .page { padding: 8px 12px 40px; }
 
 .panel {
-  flex: 0 0 360px;
   display: flex;
   flex-direction: column;
   min-width: 0;
-  height: calc(100vh - var(--header-height));
-  position: sticky;
-  top: var(--header-height);
   background: var(--surface);
   color: var(--ink);
   border-left: 1px solid var(--line);
   box-sizing: border-box;
-  z-index: 1100;            /* above a dialog's backdrop: help stays readable while a form is open */
 }
-.panelFocus { height: 100vh; top: 0; }
-.overlay {
-  position: fixed;
+/* the edge that is dragged to resize it */
+.resize {
+  position: absolute;
   top: 0;
-  right: 0;
-  height: 100vh;
-  width: min(360px, 100vw);
-  box-shadow: -4px 0 16px rgba(0, 0, 0, 0.2);
+  bottom: 0;
+  left: -1px;
+  width: 6px;
+  cursor: col-resize;
+  touch-action: none;
+  z-index: 1;
 }
+.resize:hover, .resize:focus-visible, .resizing { background: var(--brand-light); }
+.sectionPage { font-size: 13px; padding: 8px 12px 24px; }
+.panelFoot { flex: 0 0 auto; padding: 8px 12px; border-top: 1px solid var(--line); background: var(--surface-alt); font-size: 13px; }
 .panelHead {
   display: flex;
   align-items: center;
@@ -166,14 +166,6 @@
 .close { border: 0; background: transparent; color: var(--ink); font-size: 18px; line-height: 1; cursor: pointer; }
 
 @media (max-width: 900px) {
-  .panel {
-    position: fixed;
-    top: 0;
-    right: 0;
-    height: 100vh;
-    width: min(360px, 100vw);
-      box-shadow: -4px 0 16px rgba(0, 0, 0, 0.2);
-  }
   .viewer:not(.compact) { flex-direction: column; }
   .viewer:not(.compact) .side { flex: 0 0 auto; max-height: 40%; border-right: 0; border-bottom: 1px solid var(--line); }
   .viewer:not(.compact) .page { padding: 8px 12px 40px; }

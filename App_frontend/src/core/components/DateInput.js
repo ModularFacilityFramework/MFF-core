@@ -16,6 +16,7 @@
 // Also: id, title, disabled, readOnly, required, autoFocus, placeholder, className and style (both of the text box, not
 // of the calendar button or what is around them), onBlur, aria-label, aria-labelledby, aria-describedby, data-testid.
 import React, { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
+import { appWidth } from '../userHelp/helpDock';
 import {
     MONTHS_SHORT, formatDate, formatDateShort, formatDateTime, parseDisplayDate, parseDisplayDateTime, toIsoDate, toIsoDateTime
 } from '../dates';
@@ -178,7 +179,7 @@ function DateField({
             const below = box.bottom + 4;
             const top = below + height <= window.innerHeight || box.top - height - 4 < 0
                 ? Math.max(4, Math.min(below, window.innerHeight - height - 4)) : box.top - height - 4;
-            setPlace({ top, left: Math.max(4, Math.min(box.left, window.innerWidth - width - 4)) });
+            setPlace({ top, left: Math.max(4, Math.min(box.left, appWidth() - width - 4)) });
         };
         position();
         window.addEventListener('resize', position);

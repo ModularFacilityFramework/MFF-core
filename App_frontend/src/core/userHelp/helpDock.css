@@ -1,0 +1,34 @@
+/* The help panel docked beside the app (helpDock.js). Global on purpose: it resizes the page itself. */
+html.mff-help-docked {
+  height: 100%;
+  overflow: hidden;
+}
+html.mff-help-docked body {
+  position: fixed;
+  top: 0;
+  bottom: 0;
+  left: 0;
+  right: var(--help-dock-width);
+  margin: 0;
+  overflow: visible;          /* the panel stands just outside it */
+  transform: translateZ(0);   /* position:fixed in the app is now measured from the app's box, not the window */
+}
+html.mff-help-docked #root {
+  height: 100%;
+  overflow: auto;
+}
+.mff-help-panel {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 100%;
+  width: var(--help-dock-width);
+  z-index: 2147480000;        /* anything wider than the app's box goes under the help, not over it */
+}
+
+@media print {
+  html.mff-help-docked { height: auto; overflow: visible; }
+  html.mff-help-docked body { position: static; transform: none; }
+  html.mff-help-docked #root { height: auto; overflow: visible; }
+  .mff-help-panel { display: none !important; }
+}

@@ -5,6 +5,7 @@
 import React, { useEffect, useId, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { openHelp, useModuleHelp } from './helpStore';
+import { appWidth } from './helpDock';
 import styles from './help.module.css';
 
 const lower = (v) => String(v || '').toLowerCase();
@@ -42,7 +43,7 @@ export function HelpTip({ module, tab, tipKey, anchor, children }) {
     if (!el) return;
     const box = el.getBoundingClientRect();
     const width = 260;
-    const left = Math.max(8, Math.min(box.left, window.innerWidth - width - 8));
+    const left = Math.max(8, Math.min(box.left, appWidth() - width - 8));
     // below, or above when there is no room below
     const below = box.bottom + 120 < window.innerHeight;
     setPlace({ left, width, ...(below ? { top: box.bottom + 4 } : { bottom: window.innerHeight - box.top + 4 }) });

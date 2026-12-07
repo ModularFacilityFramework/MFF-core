@@ -122,7 +122,7 @@ const CLOSED = { open: false };
 
 export const usePanelState = () => usePageState(PANEL_KEY, CLOSED, isPanel);
 
-/** Open the help panel at a page (and a section of it), beside the page the user is on. */
+/** Open the help panel, docked beside the page the user is on, at a section of the help (no anchor: the page). */
 export function openHelp(moduleId, page, anchor) {
   // `at` makes asking for the same section again scroll back to it
   setPageState(PANEL_KEY, { open: true, module: moduleId, page: String(page || '').toLowerCase(), anchor: anchor || '', at: Date.now() });

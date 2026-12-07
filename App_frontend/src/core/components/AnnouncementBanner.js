@@ -2,6 +2,7 @@ import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { buildFileUrl } from '../api/client';
 import { durationSeconds, nextIndex, indexAfterRefresh, SHOW_SECONDS } from './announcementCycle';
 import AttachmentList from './AttachmentList';
+import { appWidth } from '../userHelp/helpDock';
 import styles from '../styles/AppLayout.module.css';
 
 // The header banner: a gold pill in the middle of the 32 px header. Every active announcement is shown in turn, in the order
@@ -127,7 +128,7 @@ export default function AnnouncementBanner({ announcements }) {
         </div>
         {files && (
             <div ref={filesRef} className={styles.announcementFiles} role="dialog" aria-label="Attached files"
-                style={{ top: files.top, left: Math.max(8, Math.min(files.left, window.innerWidth - 328)) }}>
+                style={{ top: files.top, left: Math.max(8, Math.min(files.left, appWidth() - 328)) }}>
                 <strong>{files.title}</strong>
                 <AttachmentList files={files.list} />
             </div>

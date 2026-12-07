@@ -157,7 +157,7 @@ function loadModules(app, coreApi, { dir } = {}) {
       const register = require(path.join(moduleDir, manifest.backendEntry));
       // `_background` is core's internal service (takes the caller as a parameter): never handed to a module, which
       // only gets the versions bound to its own id below.
-      const { _background, _upgrade, _projects, _notify, _pages, _identify, _serviceTokens, _nucleo, _screens, _serverFolders, _apps, _help, ...publicApi } = coreApi;
+      const { _background, _upgrade, _projects, _notify, _pages, _identify, _serviceTokens, _nucleo, _screens, _serverFolders, _apps, _help, _updateSteps, ...publicApi } = coreApi;
       // Paths this module may sign in itself (moduleIdentify.js). Read before register(), which registers them.
       const identifiedRoutes = normalizeIdentifiedRoutes(manifest.identifiedRoutes, manifest.id);
       // Those of them flagged "origin": "apps" are served on the apps origin only (appsOrigin.js).
@@ -193,6 +193,9 @@ function loadModules(app, coreApi, { dir } = {}) {
         // User help (services/helpProvider.js): only the module `help` gives core its staff's articles and takes what
         // readers say about a help page.
         ...(_help && manifest.id === 'help' ? { registerHelpProvider: (provider) => _help.register(manifest.id, provider) } : {}),
+        // Work of the module's own once its new code runs, after an Install / Update / Update all that touched it
+        // (moduleUpdateSteps.js). The job waits for it and shows what failed.
+        ...(_updateSteps ? { registerUpdateStep: (step) => _updateSteps.register(manifest.id, step) } : {}),
         // Tell people something happened (e-mail + core_notifications), recorded as coming from this module.
         // notifyCc: true says notify() takes `cc` (one e-mail for everyone); an older core would ignore it and send separate mails.
         // notifyExtraTo: true says it takes `extraTo` (plain e-mail addresses of people with no account, into To of that one e-mail).
@@ -318,6 +321,7 @@ function loadModules(app, coreApi, { dir } = {}) {
       signOutEvents.unregisterModule(entry.name);
       if (coreApi._projects) coreApi._projects.unregisterModule(entry.name);   // ... and no projects provider
       if (coreApi._help) coreApi._help.unregisterModule(entry.name);           // ... and no help provider
+      if (coreApi._updateSteps) coreApi._updateSteps.unregisterModule(entry.name);   // ... and no update step
       loadState.set(entry.name, { head: loadedHead, error: String(err.message || err).split('\n')[0].slice(0, 300) });
       console.error(`Skipped module at App_frontend/src/core/${entry.name}: ${err.message}`);
     }

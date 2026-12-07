@@ -24,7 +24,7 @@ const { getModules } = require('../../services/moduleRegistry');
 const { ensureModuleDatabase, backupModuleDatabase, resetModuleDatabase, backupsDir, readModuleDbCredentials } = require('../../services/moduleDatabaseProvisioner');
 const updateAll = require('../../services/moduleUpdateAll');
 const { logError } = require('../../services/logError');
-const { getModuleHealth } = require('../../services/moduleHealth');
+const { getModuleHealth, headOf } = require('../../services/moduleHealth');
 const { ensureModuleConfig } = require('../../services/moduleConfigService');
 const { getFinalizeJob, sourceNewerThanBuild } = require('../../services/moduleFinalizeJob');
 const moduleAccess = require('../../services/moduleAccessService');
@@ -473,7 +473,7 @@ router.post('/:id/install', ...staffOnly, async (req, res) => {
 
     getModuleHealth().clearFailure(id);
     const gitCheck = gitCheckFor(id);
-    const job = getFinalizeJob().start({ action: 'install', moduleId: id });
+    const job = getFinalizeJob().start({ action: 'install', moduleId: id, commits: { to: headOf(targetPath) } });
     res.json({
         success: true,
         message: `Installed '${id}', its dependencies, and provisioned its database.${missingNote}${npmWarning(npmResult)}${gitNote(gitCheck)}${finalizeMessage()}`,
@@ -639,7 +639,7 @@ router.post('/:id/update', ...staffOnly, async (req, res) => {
         });
     }
 
-    const job = getFinalizeJob().start({ action: 'update', moduleId: id });
+    const job = getFinalizeJob().start({ action: 'update', moduleId: id, commits: { from: pulled.before, to: pulled.after } });
     res.json({
         success: true,
         message: `Updated '${id}'. ${dbMessage}${missingNote}${repairNote}${npmWarning(npmResult)}${gitNote(gitCheck)}${finalizeMessage()}`,

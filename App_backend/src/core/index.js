@@ -304,11 +304,11 @@ app.use(`${config.apiBasePath}/screens`, createScreensRouter({
     service: screensService, authenticate: authenticateToken, authenticateFromQuery: authenticateTokenFromHeaderOrQuery,
     logger: require('./services/logger').getLogger('screens')
 }));
-// The module `help` adds its staff's articles and takes what readers say (coreApi.registerHelpProvider).
+// The module `help` holds the help (and its staff's articles) and takes what readers say (coreApi.registerHelpProvider).
 const helpProvider = createHelpProviderRegistry({ logger: require('./services/logger').getLogger('help') });
 app.use(`${config.apiBasePath}/user-help`, createHelpRouter({
     provider: helpProvider,
-    service: createHelpService({ logger: require('./services/logger').getLogger('help') }),
+    service: createHelpService({ source: helpProvider.source, logger: require('./services/logger').getLogger('help') }),
     authenticate: authenticateToken, getModules, canAccess: moduleAccess.canAccess, canAccessPage: moduleAccess.canAccessPage,
     getPageKeys: (id) => {
         const m = getModules().find((x) => x.id === id);
@@ -336,6 +336,7 @@ loadModules(app, {
     }),
     _projects: projectsService,
     _help: helpProvider,
+    _updateSteps: require('./services/moduleUpdateSteps').getUpdateSteps(),
     // The shared tag list and the suppliers (services/tagsService.js, suppliersService.js): a module keeps ids only.
     tags: tagsService.forModules,
     suppliers: suppliersService.forModules,
@@ -738,6 +739,9 @@ if (require.main === module) {
 
         const server = app.listen(PORT, () => {
             logger.info({ port: PORT, basePath: config.apiBasePath }, 'Server started');
+            // the update steps of the modules the last job touched, now that their new code is loaded and served
+            require('./services/moduleFinalizeJob').getFinalizeJob().runUpdateSteps()
+                .catch((err) => logger.warn({ err: err.message }, 'Could not run the modules\' update steps'));
         });
         upgradeService.attach(server);   // every WebSocket upgrade goes through core's checks (services/moduleUpgrade.js)
     })();

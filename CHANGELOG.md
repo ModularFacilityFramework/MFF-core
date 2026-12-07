@@ -6,6 +6,13 @@ The format is based on Keep a Changelog, and this project adheres to Semantic Ve
 
 ## [Unreleased]
 ### Changed
+- **Core no longer reads `<core>/docs/help`: the help comes from the module `help`** (v0.1.322). The module gives it as `coreApi.registerHelpProvider({ source: { modules(), pages(moduleId), tips(moduleId) }, list, feedback })` (`list` now optional): a page is Markdown in the file format, or html parts from the facility wiki (`{ page, title, updated, audience, parts: [{ anchor, level, title, audience, html }] }`). Anything not audience `all` is for staff only. Core draws the html with its own allowlist (no scripts, styles, forms or frames). **Without that module (or before it is updated) there is no help.** New `coreApi.ui.HelpContent({ module, page, data, onLink, onWikiLink })`.
+- The `docs` link points to `../MFF-Module-Help-Documentation/docs` (the documentation moved into the Help & documentation module's repo).
+
+### Added
+- **A module can do work of its own after an update** (v0.1.322): `coreApi.registerUpdateStep(async ({ from, to, log }) => ({ message, failed: [{ item, error }] }))`. Core runs it after the restart that follows Install, Update or Update all of that module; the job is not finished until it has answered (30 minutes at most), and Preferences → Modules shows its message and everything it could not do. A failed step never marks the module's update as failed and causes no rebuild.
+
+### Changed
 - **The help panel docks beside the app and never covers it** (v0.1.321). While it is open the whole page is narrowed by the panel's width, dialogs and full-page viewers included; drag its left edge to resize it (kept per user, `core.help.panelWidth`). A narrow window is shared half and half. **For modules:** nothing to change, but while the panel is open `body` is the box `position: fixed` is measured from and the app scrolls inside `#root`, not the window: size a viewer from its container (a `resize` event is sent when the room changes), not from `window.innerWidth`, and listen for scrolling with capture.
 - **A "?" shows only its own section** (v0.1.321; no section: its page), as do a tip's **More**, a help link and `coreApi.openHelp`. **Open the full documentation** goes to `/help?doc=<module>/<page>#<anchor>` for users who have the module `help` with a menu page at `/help`; for others it shows all of that module's help in the panel.
 - `coreApi.ui.HelpMarkdown` takes `module`, `page` and `onLink(module, page, anchor)` (v0.1.321; test with `!!coreApi.ui.helpMarkdownOnLink`).

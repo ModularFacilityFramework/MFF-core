@@ -105,3 +105,16 @@ test('no unfinished update: no failed panel or badge', async () => {
     expect(screen.queryByTestId('module-problems')).toBeNull();
     expect(screen.queryByText('Update failed - retry needed')).toBeNull();
 });
+
+test('the job waits for the work a module does after it, and shows what could not be done', async () => {
+    job = { id: '1', action: 'update-all', status: 'finishing', log: [], modules: [], steps: [{ id: 'help', label: 'Help & documentation', status: 'running', message: '', failed: [] }] };
+    setup({ updates: [], unchecked: [] });
+    expect(await screen.findByText(/Finishing the update/)).toBeInTheDocument();
+    expect(screen.getByTestId('update-step-results')).toHaveTextContent('Help & documentation: running...');
+    job = { ...job, status: 'done', finishedAt: new Date(2026, 11, 7, 14, 5).getTime(), failedSteps: ['help'],
+        steps: [{ id: 'help', label: 'Help & documentation', status: 'failed', message: '11 of 12 pages written', failed: [{ item: 'Lab benches', error: 'the wiki said no' }], failedCount: 1 }] };
+    expect(await screen.findByText(/not all the work after it was done \(help\)/, {}, { timeout: 6000 })).toBeInTheDocument();
+    expect(screen.getByTestId('update-step-results')).toHaveTextContent('11 of 12 pages written');
+    expect(screen.getByTestId('update-step-results')).toHaveTextContent('Lab benches: the wiki said no');
+    expect(screen.getByText('Update all - result (07/12/2026 14:05)')).toBeInTheDocument();
+}, 15000);

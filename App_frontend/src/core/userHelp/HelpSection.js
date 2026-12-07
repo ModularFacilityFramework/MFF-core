@@ -2,7 +2,7 @@
 import React from 'react';
 import { useHelpFeedback, useHelpPage, useModuleHelp } from './helpStore';
 import HelpFeedback from './HelpFeedback';
-import Markdown from './Markdown';
+import HelpContent from './HelpContent';
 import styles from './help.module.css';
 
 const HEADING = /^(#{1,6})\s+(.*?)(?:\s*\{#([a-z0-9-]+)\})?\s*#*\s*$/;
@@ -38,6 +38,21 @@ export function sectionOf(markdown, anchor) {
   return out.join('\n');
 }
 
+/** The same of a page in parts: the part with the anchor, and what follows it that is below it or has no heading. */
+export function sectionParts(parts, anchor) {
+  const from = anchor ? parts.findIndex((p) => p.anchor === anchor) : -1;
+  if (from < 0) return null;
+  let to = from + 1;
+  while (to < parts.length && (!parts[to].level || parts[to].level > parts[from].level)) to += 1;
+  return parts.slice(from, to);
+}
+
+function sectionData(shown, anchor) {
+  if (Array.isArray(shown.parts)) return { parts: sectionParts(shown.parts, anchor) || shown.parts };
+  const section = sectionOf(shown.markdown, anchor);
+  return { markdown: section === null ? shown.markdown : section };
+}
+
 export default function HelpSection({ module, page, anchor, go }) {
   const { data, loading } = useModuleHelp(module);
   const { data: shown, loading: pageLoading } = useHelpPage(data ? module : null, page);
@@ -48,7 +63,6 @@ export default function HelpSection({ module, page, anchor, go }) {
   if (!shown || shown.page !== page || shown.module !== module) {
     return <div className={styles.note} role="status">{pageLoading ? 'Loading...' : 'This page could not be loaded just now.'}</div>;
   }
-  const section = sectionOf(shown.markdown, anchor);
   return (
     <article className={`${styles.page} ${styles.sectionPage}`} data-testid="help-section">
       <h2>{shown.title}</h2>
@@ -56,7 +70,7 @@ export default function HelpSection({ module, page, anchor, go }) {
         {shown.updated ? `Updated ${shown.updated}` : ''}
         {shown.staff ? <span className={styles.staffTag}>Staff only</span> : null}
       </p>
-      <Markdown text={section === null ? shown.markdown : section} here={{ module, page }} go={go} />
+      <HelpContent module={module} page={page} data={sectionData(shown, anchor)} onLink={(m, p, a) => go({ module: m, page: p, anchor: a })} />
       {feedback && <HelpFeedback key={`${module}/${page}`} module={module} page={page} />}
     </article>
   );

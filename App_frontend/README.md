@@ -85,7 +85,7 @@ sudo systemctl enable --now your-app-frontend-dev.service
 
 ## Further Documentation
 
-The documentation lives in the separate `MFF-docs` repo, not in this one. `docs` at the root of this repo is only a link to `../MFF-docs/docs`, so it resolves once `MFF-docs` is checked out alongside this repo (in the same parent folder). Files there:
+The documentation lives in the separate `MFF-Module-Help-Documentation` repo (the Help & documentation module), not in this one. `docs` at the root of this repo is only a link to `../MFF-Module-Help-Documentation/docs`, so it resolves once `MFF-Module-Help-Documentation` is checked out alongside this repo (in the same parent folder). Files there:
 
 - `docs/MFF-Core_user-guide.md` - User Guide
 - `docs/MFF-Core_dev-setup.md` - Developer Setup

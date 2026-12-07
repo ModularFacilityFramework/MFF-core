@@ -8,8 +8,7 @@ import { Link, useInRouterContext } from 'react-router-dom';
 import { closeHelp, useModuleLabel, usePanelState, PANEL_KEY } from './helpStore';
 import { setPageState } from '../pageState';
 import { usePageState } from '../hooks/usePageState';
-import { getModules, onModulesChanged } from '../config/modules';
-import { getMenuPages, isPageAllowed } from '../moduleSlots';
+import { documentationPath, useDocumentationPage } from './documentationPage';
 import HelpViewer from './HelpViewer';
 import HelpSection from './HelpSection';
 import { DEFAULT_WIDTH, MIN_WIDTH, dock, fitWidth, maxWidth, undock } from './helpDock';
@@ -17,30 +16,6 @@ import styles from './help.module.css';
 
 const WIDTH_KEY = 'core.help.panelWidth';
 const STEP = 24;
-const READER = { module: 'help', path: '/help' };
-
-/** The address of this help on the Help & documentation page. */
-export const documentationPath = ({ module, page, anchor }) =>
-  `${READER.path}?doc=${encodeURIComponent(module)}${page ? `/${encodeURIComponent(page)}` : ''}${anchor ? `#${encodeURIComponent(anchor)}` : ''}`;
-
-// true when this person has that page: the module `help` is theirs and it has registered a page at /help
-function useDocumentationPage() {
-  const [there, setThere] = useState(false);
-  useEffect(() => {
-    let live = true;
-    const load = () => Promise.resolve()
-      .then(() => getModules())
-      .then((list) => {
-        const mod = (Array.isArray(list) ? list : []).find((m) => m.id === READER.module);
-        if (live) setThere(!!mod && getMenuPages().some((p) => p.moduleId === READER.module && p.path === READER.path && isPageAllowed(mod, p.pageKey)));
-      })
-      .catch(() => {});
-    load();
-    const off = typeof onModulesChanged === 'function' ? onModulesChanged(load) : undefined;
-    return () => { live = false; if (off) off(); };
-  }, []);
-  return there;
-}
 
 function useViewportWidth() {
   const [width, setWidth] = useState(() => window.innerWidth);
@@ -51,6 +26,8 @@ function useViewportWidth() {
   }, []);
   return width;
 }
+
+export { documentationPath };
 
 export default function HelpPanel() {
   const [panel] = usePanelState();

@@ -1,6 +1,6 @@
 // coreApi.docs - read-only access to the shared MFF documentation for a module that needs its text (e.g. a local AI
-// that searches it). The docs are the repo's `docs` link to ../MFF-docs/docs, so they exist only where MFF-docs is
-// checked out beside this repo; everywhere else this answers "not available". A module never sees or passes a path.
+// that searches it). The docs are the repo's `docs` link to ../MFF-Module-Help-Documentation/docs, so they exist only
+// where that repo is checked out beside this one; everywhere else this answers "not available". A module never sees or passes a path.
 //
 // Only regular *.md files directly in that folder are offered. A symlink or sub-folder inside it is ignored, so
 // nothing outside the folder can be reached through it. WHO may read the docs is the calling module's decision.

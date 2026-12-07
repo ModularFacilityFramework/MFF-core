@@ -13,6 +13,10 @@
 //                otherwise exiting would just kill the backend, so the job ends
 //                as 'needs_manual_restart' with the command to run instead.
 //
+// A module that registered an update step of its own (moduleUpdateSteps.js) has it
+// run after the restart, when its new code is loaded: the job is 'finishing' until
+// every step has answered, and keeps each one's result and failures.
+//
 // Runs as a background job (a build takes minutes, longer than a proxy's
 // request timeout), one at a time; its state is persisted to
 // App_backend/.module-job.json so the admin UI can still see the outcome after
@@ -28,7 +32,7 @@ const STATE_FILE = path.join(repoRoot, 'App_backend', '.module-job.json');
 const BUILD_TIMEOUT_MS = 20 * 60 * 1000;
 const RESTART_DELAY_MS = 2000;
 const MAX_LOG_LINES = 300;
-const ACTIVE = ['updating', 'building', 'swapping', 'restarting'];
+const ACTIVE = ['updating', 'building', 'swapping', 'restarting', 'finishing'];
 
 // '0::/system.slice/mff-core-backend.service' (cgroup v2) or
 // '1:name=systemd:/system.slice/mff-core-backend.service' (v1). Strictly a
@@ -94,6 +98,8 @@ function createFinalizeJob(deps = {}) {
         // What the frontend build contains (services/moduleHealth.js): starting() -> token, succeeded(token),
         // failed(token, job, message). A failure here never fails the job.
         buildHooks = null,
+        // the modules' own update steps (moduleUpdateSteps.js): has(id) / run(id, { from, to, log })
+        updateSteps = null,
         // the server log: the job's own log is only seen on the Modules page
         logFailure = logError
     } = deps;
@@ -147,8 +153,9 @@ function createFinalizeJob(deps = {}) {
     }
 
     // Boot-time reconciliation: a job that ended by restarting the backend is, by
-    // definition, finished now; one that was building/swapping when the process
-    // died didn't finish.
+    // definition, finished now - unless a module it touched has an update step to
+    // run (then 'finishing', see runUpdateSteps); one that was building/swapping
+    // when the process died didn't finish. Called after the modules are loaded.
     function recoverAfterRestart() {
         let saved;
         try {
@@ -157,11 +164,50 @@ function createFinalizeJob(deps = {}) {
             return null;
         }
         current = saved;
-        if (saved.status === 'restarting') {
+        // 'needs_manual_restart' too: this start is that restart
+        if (saved.status === 'restarting' || saved.status === 'needs_manual_restart') {
+            const steps = (saved.after || []).filter((c) => updateSteps && updateSteps.has(c.id));
+            if (steps.length && !saved.steps) {
+                setStatus('finishing', { command: null, steps: steps.map((c) => ({ ...c, status: 'pending', message: '', failed: [], failedCount: 0 })) });
+            } else if (saved.status === 'restarting') {
+                setStatus('done', { finishedAt: now() });
+            }
+        } else if (saved.status === 'finishing') {
+            const left = (saved.steps || []).filter((s) => s.status !== 'done');
+            left.filter((s) => s.status !== 'failed').forEach((s) => Object.assign(s, { status: 'failed', message: 'The backend stopped while this was running.' }));
+            current.failedSteps = left.map((s) => s.id);
             setStatus('done', { finishedAt: now() });
         } else if (ACTIVE.includes(saved.status)) {
             setStatus('failed', { finishedAt: now(), error: 'The backend stopped while this was still running.' });
         }
+        return snapshot();
+    }
+
+    // The update steps of a job that is 'finishing', one after another; called once the server is listening. A step
+    // that fails is recorded and never stops the others. The modules stay updated whatever happens here.
+    async function runUpdateSteps() {
+        if (!current || current.status !== 'finishing') return snapshot();
+        const job = current;
+        for (const step of job.steps) {
+            const name = step.label || step.id;
+            const log = (text) => { if (current === job) { addLog(`${step.id}: ${text}`); persist(); } };
+            step.status = 'running';
+            log('running its own update step...');
+            try {
+                const result = await updateSteps.run(step.id, { from: step.from, to: step.to, log });
+                Object.assign(step, result, { status: result.failedCount ? 'failed' : 'done' });
+                log(`${result.message || 'update step finished'}${result.failedCount ? ` (${result.failedCount} failed)` : ''}`);
+            } catch (err) {
+                Object.assign(step, { status: 'failed', message: String((err && err.message) || err).slice(0, 500) });
+                log(`its update step failed: ${step.message}`);
+            }
+            if (step.status === 'failed') {
+                logFailure({ job: job.action, module: step.id, name, reason: step.message, failed: step.failed.slice(0, 15) }, 'A module\'s update step failed');
+            }
+            persist();
+        }
+        job.failedSteps = job.steps.filter((s) => s.status === 'failed').map((s) => s.id);
+        setStatus('done', { finishedAt: now() });
         return snapshot();
     }
 
@@ -175,11 +221,20 @@ function createFinalizeJob(deps = {}) {
         }
     }
 
-    function start({ action, moduleId }) {
+    // the update steps a job that still waits for its restart by hand has not run yet
+    function stillOwed() {
+        get();
+        return current && current.status === 'needs_manual_restart' ? current.after || [] : [];
+    }
+
+    // `commits`: { from, to } of the module installed or updated, for its update step
+    function start({ action, moduleId, commits }) {
         if (isBusy()) throw new Error('Another module operation is still building or restarting.');
+        const owed = stillOwed().filter((c) => c.id !== moduleId);
         current = {
             id: `${now()}`, action, moduleId, status: 'building',
-            startedAt: now(), finishedAt: null, error: null, command: null, log: []
+            startedAt: now(), finishedAt: null, error: null, command: null, log: [],
+            after: [...owed, ...(action === 'remove' || !moduleId ? [] : [{ id: moduleId, from: (commits && commits.from) || null, to: (commits && commits.to) || null }])]
         };
         persist();
         run().catch((err) => {
@@ -233,6 +288,12 @@ function createFinalizeJob(deps = {}) {
             addLog(`NODE_ENV=${nodeEnv || 'unset'}: not a production deployment, skipping the production build.`);
         }
 
+        if (current.modules) {
+            const touched = current.modules.filter((m) => m.status !== 'failed')
+                .map((m) => ({ id: m.id, label: m.label, from: (m.commits && m.commits.from) || null, to: (m.commits && m.commits.to) || null }));
+            current.after = [...(current.after || []).filter((c) => !touched.some((t) => t.id === c.id)), ...touched];
+        }
+
         const sup = supervisor();
         if (!sup.supervised) {
             addLog(`Not restarting automatically: ${sup.reason}.`);
@@ -249,10 +310,12 @@ function createFinalizeJob(deps = {}) {
     // job go on to ONE build and ONE restart; a module that failed is listed in `modules` and never stops the others.
     function startBatch({ action, modules, work }) {
         if (isBusy()) throw new Error('Another module operation is still building or restarting.');
+        const owed = stillOwed();
         current = {
             id: `${now()}`, action, moduleId: null, status: 'updating',
             startedAt: now(), finishedAt: null, error: null, command: null, log: [],
-            modules: modules.map((m) => ({ ...m, status: 'pending', step: null, message: '' }))
+            modules: modules.map((m) => ({ ...m, status: 'pending', step: null, message: '' })),
+            after: owed
         };
         persist();
         runBatch(work).catch((err) => {
@@ -289,7 +352,7 @@ function createFinalizeJob(deps = {}) {
         await finalize();
     }
 
-    return { start, startBatch, get, isBusy, recoverAfterRestart };
+    return { start, startBatch, get, isBusy, recoverAfterRestart, runUpdateSteps };
 }
 
 function defaultRunBuild({ onOutput }) {
@@ -323,6 +386,7 @@ function getFinalizeJob() {
         const config = require('../config/app');
         instance = createFinalizeJob({
             nodeEnv: config.nodeEnv,
+            updateSteps: require('./moduleUpdateSteps').getUpdateSteps(),
             buildHooks: {
                 starting: () => {
                     const { modulesDir } = require('./moduleLoader');

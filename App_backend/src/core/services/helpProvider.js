@@ -1,7 +1,9 @@
-// The help provider: the module `help` gives core the articles its staff write, and takes what readers say about any
-// help page (coreApi.registerHelpProvider, bound to that module by moduleLoader.js).
+// The help provider: the module `help` gives core the help itself, the articles its staff write, and takes what
+// readers say about any help page (coreApi.registerHelpProvider, bound to that module by moduleLoader.js).
+//   source: { modules(), pages(moduleId), tips(moduleId) }   the help (services/helpService.js says in what form)
 //   list(user)              -> [{ id, title, text, updated, audience: 'all'|'staff', modules: [ids] }]
 //   feedback(user, message)    optional; message = { module, page, useful } or { module, page, problem }
+// At least one of source and list.
 // Core shows the articles as pages `article-<id>` of each module named (no module: general, under "core"), draws them
 // like file pages and decides who reads them. Anything unclear is hidden, never shown.
 const OWNER = 'help';
@@ -41,13 +43,18 @@ function normalize(article) {
     };
 }
 
-function createHelpProviderRegistry({ logger = console, timeoutMs = 3000 } = {}) {
+function createHelpProviderRegistry({ logger = console, timeoutMs = 3000, sourceTimeoutMs = 5000 } = {}) {
     let provider = null;
 
     function register(moduleId, given) {
         if (moduleId !== OWNER) throw new Error(`registerHelpProvider: only the module '${OWNER}' can provide help`);
-        if (!given || typeof given.list !== 'function' || (given.feedback !== undefined && typeof given.feedback !== 'function')) {
-            throw new Error('registerHelpProvider: provider needs list(user); optional: feedback(user, message)');
+        const source = given && given.source;
+        const has = (name) => given[name] !== undefined && given[name] !== null;
+        if (!given || (!has('list') && !source) || (has('list') && typeof given.list !== 'function')
+            || (has('feedback') && typeof given.feedback !== 'function')
+            || (source && (typeof source.modules !== 'function' || typeof source.pages !== 'function'
+                || (source.tips !== undefined && typeof source.tips !== 'function')))) {
+            throw new Error('registerHelpProvider: provider needs source { modules(), pages(moduleId), tips(moduleId) } and / or list(user); optional: feedback(user, message)');
         }
         provider = given;
     }
@@ -58,7 +65,7 @@ function createHelpProviderRegistry({ logger = console, timeoutMs = 3000 } = {})
 
     // Never fails and never holds the help back: a provider that errs or is slow gives no articles this time.
     async function articles(user) {
-        if (!provider) return [];
+        if (!provider || !provider.list) return [];
         let timer;
         try {
             const found = await Promise.race([
@@ -80,7 +87,28 @@ function createHelpProviderRegistry({ logger = console, timeoutMs = 3000 } = {})
     const hasFeedback = () => !!(provider && provider.feedback);
     const feedback = async (user, message) => { await provider.feedback(user, message); };
 
-    return { register, unregisterModule, articles, hasFeedback, feedback };
+    // The help itself. No source registered: there is no help. One that errs or hangs is an error, not "no help": the
+    // viewer then keeps what it had.
+    async function ask(name, args, none) {
+        const source = provider && provider.source;
+        if (!source || !source[name]) return none;
+        let timer;
+        try {
+            return await Promise.race([
+                Promise.resolve().then(() => source[name](...args)),
+                new Promise((_resolve, reject) => { timer = setTimeout(() => reject(new Error(`the help module did not answer ${name}() in time`)), sourceTimeoutMs); })
+            ]);
+        } finally {
+            clearTimeout(timer);
+        }
+    }
+    const source = {
+        modules: () => ask('modules', [], []),
+        pages: (moduleId) => ask('pages', [moduleId], []),
+        tips: (moduleId) => ask('tips', [moduleId], null)
+    };
+
+    return { register, unregisterModule, articles, hasFeedback, feedback, source };
 }
 
 module.exports = { createHelpProviderRegistry, dayMonthYear };

@@ -44,6 +44,7 @@ import { ScreenHost, screens } from './screens';
 import { HelpIcon, HelpTip } from './userHelp/HelpIcon';
 import { openHelp, refreshHelp } from './userHelp/helpStore';
 import HelpMarkdown from './userHelp/HelpMarkdown';
+import HelpContent from './userHelp/HelpContent';
 
 // Auto-registers every installed module's frontend entry point (see
 // moduleLoader.js) by handing each one this curated coreApi bundle — a module
@@ -94,7 +95,7 @@ loadModules({
     // ui.TagPicker / ui.SupplierPicker: core's shared tags and suppliers (backend: coreApi.tags, coreApi.suppliers)
     ui: { TagPicker, SupplierPicker, HelpIcon, HelpTip, HelpMarkdown,
         // true: HelpMarkdown takes module, page and onLink(module, page, anchor) (core v0.1.321)
-        helpMarkdownOnLink: true, ScreenHost, ProjectTabs, ProjectTask, ProjectLockedBanner, ProjectPicker, ShareDialog, UserPicker, GroupPicker, JobPositionPicker, SortHeader, ServerFolderPicker, DateInput, DateTimeInput,
+        helpMarkdownOnLink: true, HelpContent, ScreenHost, ProjectTabs, ProjectTask, ProjectLockedBanner, ProjectPicker, ShareDialog, UserPicker, GroupPicker, JobPositionPicker, SortHeader, ServerFolderPicker, DateInput, DateTimeInput,
         // true: the two date boxes call onChange on every text change while there is no date (core v0.1.248), so a page
         // can tell an emptied box from a wrong date. v0.1.247 has the boxes without this.
         dateInputReportsText: true },
@@ -108,7 +109,7 @@ loadModules({
     useSortedRows, sortRows, naturalCompare,
     // The one shared drill-down pie + its data helpers (a module uses these, never its own copy)
     DrillDownPie, fetchSlices, normalizeSlices,
-    // User help (docs/help/<module id>/, written by each module): the "Help" tab appears by itself; ui.HelpIcon is the
+    // User help (held by the module `help`, written by each module): the "Help" tab appears by itself; ui.HelpIcon is the
     // "?" next to a title or heading, ui.HelpTip the hover tip of a field or column, openHelp the side panel.
     openHelp,
     // for the module `help`: ui.HelpMarkdown previews an article; refreshHelp() after saving one, so it shows at once

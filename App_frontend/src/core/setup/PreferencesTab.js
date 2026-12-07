@@ -14,6 +14,7 @@ import { useSortedRows } from '../tables/useSortedRows';
 import { nsKey } from '../config/storageKeys';
 import { useHoldReload } from '../hooks/useHoldReload';
 import { HelpIcon } from '../userHelp/HelpIcon';
+import UpdateStepResults from './UpdateStepResults';
 
 // What a module with no grants means: closed to everyone but developer/administrator until an admin opens it.
 const MODULE_LOCKED_LABEL = '🔒 Developer/administrator only - grant roles or users to open it';
@@ -470,8 +471,9 @@ function PreferencesTab({ userData, accessiblePages = {} }) {
     // fail for a few seconds, which is expected), then reloads for the new bundle.
     const [moduleJob, setModuleJob] = useState(null);
     const [moduleJobWaiting, setModuleJobWaiting] = useState(false);
+    const [stepResultsShown, setStepResultsShown] = useState(false);   // a job just followed has them to be read
     // This page reloads itself when its own job ends well; results it has to keep on screen are not reloaded away.
-    useHoldReload(moduleJobWaiting || !!(moduleJob && (moduleActionError || moduleActionCommand)), 'the result of a module update is on this page');
+    useHoldReload(moduleJobWaiting || stepResultsShown || !!(moduleJob && (moduleActionError || moduleActionCommand)), 'the result of a module update is on this page');
 
     // Installed modules whose last update is NOT finished (a failed step, or packages / built site / running code behind
     // the module's checkout) - shown as such, never as "up to date"; Update all and Update retry them.
@@ -535,9 +537,11 @@ function PreferencesTab({ userData, accessiblePages = {} }) {
         if (!canManageModules) return;
         api.get('/modules-management/job', { cache: false }).then((res) => {
             const job = res.data?.job;
-            if (job && ['updating', 'building', 'swapping', 'restarting'].includes(job.status)) {
+            if (job && ['updating', 'building', 'swapping', 'restarting', 'finishing'].includes(job.status)) {
                 setModuleJob(job);
                 setModuleJobWaiting(true);
+            } else if (job && (job.failedSteps || []).length > 0) {
+                setModuleJob(job);   // what could not be done stays readable until the next job
             }
         }).catch(() => {});
     }, [canManageModules]);
@@ -566,6 +570,18 @@ function PreferencesTab({ userData, accessiblePages = {} }) {
                     setModuleJobWaiting(false);
                     setModuleActionMessage('');
                     setModuleActionError(`The others are updated and the site was rebuilt, but ${job.failedModules.length} module(s) failed: ${job.failedModules.join(', ')}. See the results below, then reload this page.`);
+                    return;
+                }
+                if (job && job.status === 'done' && (job.steps || []).length > 0) {
+                    // a module did work of its own after the update: its result stays on screen to be read
+                    setModuleJobWaiting(false);
+                    setStepResultsShown(true);
+                    if ((job.failedSteps || []).length > 0) {
+                        setModuleActionMessage('');
+                        setModuleActionError(`The update is installed, but not all the work after it was done (${job.failedSteps.join(', ')}). See the results below, then reload this page.`);
+                    } else {
+                        setModuleActionMessage('Done. Reload this page to use the new version.');
+                    }
                     return;
                 }
                 if (job && job.status === 'done') {
@@ -603,6 +619,7 @@ function PreferencesTab({ userData, accessiblePages = {} }) {
 
     const startModuleJobPolling = (job) => {
         if (!job) return;
+        setStepResultsShown(false);
         setModuleJob(job);
         setModuleJobWaiting(true);
     };
@@ -610,7 +627,8 @@ function PreferencesTab({ userData, accessiblePages = {} }) {
         updating: 'Updating the modules (backup, pull, schema)...',
         building: 'Building the frontend (takes a few minutes)...',
         swapping: 'Switching the site to the new build...',
-        restarting: 'Restarting the backend...'
+        restarting: 'Restarting the backend...',
+        finishing: 'Finishing the update (work the modules do after it)...'
     }[job?.status] || 'Working...');
 
     const [dbStatus, setDbStatus] = useState(null);
@@ -1222,13 +1240,13 @@ function PreferencesTab({ userData, accessiblePages = {} }) {
                 </div>
             )}
 
-            {moduleJob && (moduleJobWaiting || moduleJob.action === 'update-all') && (
+            {moduleJob && (moduleJobWaiting || moduleJob.action === 'update-all' || (moduleJob.steps || []).length > 0) && (
                 <div style={{
                     marginBottom: '15px', backgroundColor: 'var(--surface-alt)', border: '1px solid var(--line)',
                     borderRadius: '4px', padding: '10px 12px'
                 }}>
                     <div style={{ fontSize: '13px', fontWeight: 'bold', marginBottom: '6px' }}>
-                        {moduleJobWaiting ? moduleJobLabel(moduleJob) : 'Update all - result'}
+                        {moduleJobWaiting ? moduleJobLabel(moduleJob) : `${moduleJob.action === 'update-all' ? 'Update all' : 'Module update'} - result${moduleJob.finishedAt ? ` (${formatDateTime(moduleJob.finishedAt)})` : ''}`}
                     </div>
                     {moduleJob.action === 'update-all' && (moduleJob.modules || []).length > 0 && (
                         <table data-testid="update-all-results" style={{ fontSize: '12px', borderCollapse: 'collapse', marginBottom: '8px' }}>
@@ -1252,6 +1270,7 @@ function PreferencesTab({ userData, accessiblePages = {} }) {
                             </tbody>
                         </table>
                     )}
+                    <UpdateStepResults steps={moduleJob.steps} />
                     {(moduleJob.log || []).length > 0 && (
                         <pre style={{
                             margin: 0, maxHeight: '160px', overflow: 'auto', fontSize: '11px',

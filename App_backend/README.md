@@ -84,13 +84,13 @@ App_backend/
 
 Core has its own MariaDB database (`DB_NAME` in `.env`). `install/schema.sql` is the single source of truth for every core table — there are no migrations; changing the schema means editing `schema.sql` directly.
 
-Each installed module gets its own separate database and database user (`mff_module_<id>`), never shared with core's database or another module's. Install/Update on Preferences → Modules provisions it automatically and applies the module's own `db/schema.sql`, using the provisioning account (`DB_PROVISION_USER`/`DB_PROVISION_PASSWORD` in `.env`) that `install/setup-provisioner.js` sets up once per deployment. A module has no `.env` of its own: it gets its database credentials through `coreApi.getModuleConfig()`. Details are in `MFF-Core_module-database-provisioning.md` (in the `MFF-docs` repo).
+Each installed module gets its own separate database and database user (`mff_module_<id>`), never shared with core's database or another module's. Install/Update on Preferences → Modules provisions it automatically and applies the module's own `db/schema.sql`, using the provisioning account (`DB_PROVISION_USER`/`DB_PROVISION_PASSWORD` in `.env`) that `install/setup-provisioner.js` sets up once per deployment. A module has no `.env` of its own: it gets its database credentials through `coreApi.getModuleConfig()`. Details are in `MFF-Core_module-database-provisioning.md` (in the `MFF-Module-Help-Documentation` repo).
 
-Every core table is prefixed `core_` or `setup_`, matching the same domain split as the route files above (`setup_users`, `setup_roles`, `core_tickets`, `core_file_uploads`, etc.). A module conventionally prefixes its own tables with its module ID (e.g. `chem_`, `slurm_`); that is a consistency convention only, since the separate database is what keeps modules apart. See `MFF-Core_db-schema.md` (in the `MFF-docs` repo — see [Further Documentation](#further-documentation)) for the full table list, columns, and relationships.
+Every core table is prefixed `core_` or `setup_`, matching the same domain split as the route files above (`setup_users`, `setup_roles`, `core_tickets`, `core_file_uploads`, etc.). A module conventionally prefixes its own tables with its module ID (e.g. `chem_`, `slurm_`); that is a consistency convention only, since the separate database is what keeps modules apart. See `MFF-Core_db-schema.md` (in the `MFF-Module-Help-Documentation` repo — see [Further Documentation](#further-documentation)) for the full table list, columns, and relationships.
 
 ## API Endpoints
 
-All endpoints are prefixed by `API_BASE_PATH` (default `/api`). See `MFF-Core_api.md` (in the `MFF-docs` repo — see [Further Documentation](#further-documentation)) for the complete reference. Summary by area:
+All endpoints are prefixed by `API_BASE_PATH` (default `/api`). See `MFF-Core_api.md` (in the `MFF-Module-Help-Documentation` repo — see [Further Documentation](#further-documentation)) for the complete reference. Summary by area:
 
 - **Auth**: register, login (with MFA challenge), refresh, logout, password reset, `/auth/me`
 - **MFA**: TOTP setup/enrollment, recovery codes, email OTP, disable
@@ -151,7 +151,7 @@ Use `mff-backend-dev.service.example` for development (`NODE_ENV=development`) o
 
 ## Further Documentation
 
-The documentation lives in the separate `MFF-docs` repo, not in this one. `docs` at the root of this repo is only a link to `../MFF-docs/docs`, so it resolves once `MFF-docs` is checked out alongside this repo (in the same parent folder). Files there:
+The documentation lives in the separate `MFF-Module-Help-Documentation` repo (the Help & documentation module), not in this one. `docs` at the root of this repo is only a link to `../MFF-Module-Help-Documentation/docs`, so it resolves once `MFF-Module-Help-Documentation` is checked out alongside this repo (in the same parent folder). Files there:
 
 - `docs/MFF-Core_api.md` - API Reference
 - `docs/MFF-Core_db-schema.md` - Database Schema

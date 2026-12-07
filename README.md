@@ -13,7 +13,7 @@ MFF-core is the minimum required to run any MFF deployment: authentication, user
 ├── App_backend/                # Node.js/Express backend API
 ├── App_frontend/               # React frontend application
 ├── services/                   # systemd service files for deployment
-├── docs -> ../MFF-docs/docs    # Link only — all documentation lives in the separate MFF-docs repo
+├── docs -> ../MFF-Module-Help-Documentation/docs    # Link only — documentation lives in the Help & documentation module's repo
 └── README.md                   # This file
 ```
 
@@ -534,7 +534,7 @@ sudo journalctl -u mff-core-backend -n 100 --no-pager
 - [Backend README](App_backend/README.md) - Backend API documentation and setup
 - [Frontend README](App_frontend/README.md) - Frontend development guide
 
-All other documentation lives in the separate `MFF-docs` repo, not in this one. `docs` in this repo is only a link to `../MFF-docs/docs`, so it resolves once `MFF-docs` is checked out alongside this repo (in the same parent folder); without that checkout the link points nowhere. MFF-core's own files there:
+All other documentation lives in the separate `MFF-Module-Help-Documentation` repo (the Help & documentation module), not in this one. `docs` in this repo is only a link to `../MFF-Module-Help-Documentation/docs`, so it resolves once `MFF-Module-Help-Documentation` is checked out alongside this repo (in the same parent folder); without that checkout the link points nowhere. MFF-core's own files there:
 
 - `docs/MFF-Core_api.md` - API Documentation: complete API reference
 - `docs/MFF-Core_db-schema.md` - Database Schema: database tables, naming convention, and relationships

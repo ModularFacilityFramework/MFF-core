@@ -107,6 +107,7 @@ async function runUpdateAll({ modules, requiresOf, deps, report, log }) {
             if (retry) log(`${id}: its last update is not finished (${(byId.get(id).reasons || []).join('; ')}) - installing, building and restarting again`);
             const r = noPull ? null : await deps.pull(id);
             if (r && r.before !== r.after) changedIds.add(id);
+            if (r) report(id, { commits: { from: r.before, to: r.after } });
             if (r && r.note) log(`${id}: ${r.note}`);
             if (noPull) log(`${id}: not pulled (the remote could not be checked)`);
             else log(`${id}: pulled${r && r.before !== r.after ? ` ${String(r.before).slice(0, 7)} -> ${String(r.after).slice(0, 7)}` : ' (already up to date)'}`);

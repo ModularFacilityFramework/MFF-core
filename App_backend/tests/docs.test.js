@@ -9,7 +9,7 @@ let docs;
 const quiet = { error: jest.fn() };
 beforeAll(() => {
     root = fs.mkdtempSync(path.join(os.tmpdir(), 'mff-docs-test-'));
-    const real = path.join(root, 'MFF-docs', 'docs');
+    const real = path.join(root, 'MFF-Module-Help-Documentation', 'docs');
     fs.mkdirSync(path.join(real, 'sub.md'), { recursive: true });          // a folder, despite its name
     fs.writeFileSync(path.join(real, 'B_two.md'), 'second');
     fs.writeFileSync(path.join(real, 'A_one.md'), '# One\naccents: é');
@@ -20,7 +20,7 @@ beforeAll(() => {
     fs.writeFileSync(path.join(root, 'secret.md'), 'SECRET');
     fs.symlinkSync(path.join(root, 'secret.md'), path.join(real, 'escape.md'));
     fs.mkdirSync(path.join(root, 'MFF-core'));
-    fs.symlinkSync('../MFF-docs/docs', path.join(root, 'MFF-core', 'docs'));   // exactly how a checkout has it
+    fs.symlinkSync('../MFF-Module-Help-Documentation/docs', path.join(root, 'MFF-core', 'docs'));   // exactly how a checkout has it
     docs = createDocsService({ docsDir: path.join(root, 'MFF-core', 'docs'), maxBytes: 100, logger: quiet });
 });
 afterAll(() => fs.rmSync(root, { recursive: true, force: true }));

@@ -4,7 +4,7 @@ import React, { useEffect, useRef } from 'react';
 import { usePageState } from '../hooks/usePageState';
 import { useHelpFeedback, useHelpPage, useHelpSearch, useModuleHelp, useModuleLabel } from './helpStore';
 import HelpFeedback from './HelpFeedback';
-import Markdown from './Markdown';
+import HelpContent from './HelpContent';
 import styles from './help.module.css';
 
 /** The page to show: the one asked for, else the first of `fallbacks` that exists, else the first page. */
@@ -114,7 +114,7 @@ export default function HelpViewer({ home, view, onView, fallbacks, compact, fil
               {labelOf(moduleId)}{shown.updated ? ` · updated ${shown.updated}` : ''}
               {shown.staff ? <span className={styles.staffTag}>Staff only</span> : null}
             </p>
-            <Markdown text={shown.markdown} here={{ module: moduleId, page }} go={go} />
+            <HelpContent module={moduleId} page={page} data={shown} onLink={(m, p, a) => go({ module: m, page: p, anchor: a })} />
             {feedback && <HelpFeedback key={`${moduleId}/${page}`} module={moduleId} page={page} />}
           </>
         )}

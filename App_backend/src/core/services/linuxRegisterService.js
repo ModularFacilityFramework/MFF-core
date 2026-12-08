@@ -226,7 +226,9 @@ function createLinuxRegister({ pool, getModules, selfName = os.userInfo().userna
             .filter((r) => there.has(r.name) || (enabledNow(r) && (everyone || signsIn(r, machine, set.ticks))))
             .map((r) => {
                 const signIn = signsIn(r, machine, set.ticks);
-                const password = r.kind === 'outside' && signIn && r.account_type === 'standard' && String(r.password_hash || '').startsWith('$2');
+                // only to a machine that keeps outside accounts to this password and that MFF may change
+                const password = r.kind === 'outside' && signIn && !!machine.outsideRule && machine.mode !== 'off'
+                    && r.account_type === 'standard' && String(r.password_hash || '').startsWith('$2');
                 return {
                     name: r.name,
                     uid: Number(r.uid),

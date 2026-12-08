@@ -374,6 +374,9 @@ d('Linux account register (real SQL)', () => {
                 await post('/linux/accounts', { userId: ids.adm, kind: 'university', uid: 43000 });
                 await settled();
                 expect([sent('1', 'out1').signIn, sent('2', 'out1').signIn, sent('2', 'adm').signIn]).toEqual([true, false, true]);
+                expect(sent('1', 'out1').passwordHash).toBeUndefined();     // compare only: no password leaves
+                await setMode('1', 'test');
+                await settled();
                 expect(sent('1', 'out1').passwordHash).toBe(HASH);
                 expect(sent('2', 'out1').passwordHash).toBeUndefined();
                 expect(sent('1', 'adm').passwordHash).toBeUndefined();     // university people keep their university password
@@ -381,11 +384,21 @@ d('Linux account register (real SQL)', () => {
 
                 expect((await put('/linux/signin', { kind: 'user', id: ids.out1, machineId: '1', enabled: true })).statusCode).toBe(404);
                 await put('/linux/signin', { kind: 'user', id: ids.out1, machineId: '3', enabled: true });
+                expect((await setMode('3', 'test')).statusCode).toBe(200);
                 await settled();
                 expect(sent('3', 'out1')).toMatchObject({ signIn: true, passwordHash: HASH });
                 const kept = await pool.query('SELECT plan, report FROM core_linux_machines');
                 expect(JSON.stringify(kept)).not.toContain(HASH);
                 expect(JSON.stringify(await overview())).not.toContain(HASH);
+            });
+
+            it('sends no password to a machine without the outside rule', async () => {
+                await v2(false);
+                await post('/linux/accounts', { userId: ids.out1, kind: 'outside' });
+                await setMode('1', 'test');
+                await settled();
+                expect(sent('1', 'out1')).toMatchObject({ signIn: true });
+                expect(sent('1', 'out1').passwordHash).toBeUndefined();
             });
 
             it('only reports the rule until it is enforced, a test machine first', async () => {

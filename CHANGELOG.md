@@ -6,6 +6,9 @@ The format is based on Keep a Changelog, and this project adheres to Semantic Ve
 
 ## [Unreleased]
 ### Fixed
+- An outside person's password hash is sent only to a machine that has the outside rule and that MFF may change (v0.1.337); before, a machine that was only compared received it too.
+
+### Fixed
 - Nobody can be given, or register with, the user name of a Linux account on record that no person has (a service account, or a deleted person's) (v0.1.336).
 - A compute server the job system leaves alone when asked to drain it (`drain` answers `changed: false`) is no longer shown as drained by MFF (v0.1.336).
 

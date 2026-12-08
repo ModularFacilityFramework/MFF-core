@@ -421,6 +421,27 @@ d('Linux account register (real SQL)', () => {
                 expect((await rule('1', 'enforce')).statusCode).toBe(200);
             });
 
+            it('shuts nobody out by itself when a rule is switched to enforce', async () => {
+                await v2();
+                machines[2].role = 'workstation';
+                await post('/linux/accounts', { userId: ids.new1, kind: 'university', uid: 41000 });
+                await setMode('3', 'test');
+                await put('/linux/signin', { kind: 'user', id: ids.new1, machineId: '3', enabled: true });
+                await apply();
+                await put('/linux/machines/3', { signIn: 'enforce' });
+                await apply();
+                reports['2'].allowed = ['new1'];      // not an administrator, yet can get into the compute server today
+                await setMode('2', 'on');
+                await settled();
+                calls = [];
+                expect((await put('/linux/machines/2', { signIn: 'enforce' })).statusCode).toBe(200);
+                await settled();
+                expect(calls).toEqual([]);
+                expect((await overview()).pending.changes).toMatchObject([{ name: 'new1', machine: 'compute', actions: ['refuse-sign-in'] }]);
+                await apply();
+                expect(calls.map((c) => c.id)).toEqual(['2']);
+            });
+
             it('asks again for a new workstation tick', async () => {
                 await v2();
                 machines[2].role = 'workstation';

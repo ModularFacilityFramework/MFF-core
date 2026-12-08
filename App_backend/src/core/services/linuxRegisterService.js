@@ -454,7 +454,8 @@ function createLinuxRegister({ pool, getModules, selfName = os.userInfo().userna
     }
 
     // Compare, then do on the machines switched "on" what already has its yes (a machine that was off, something
-    // changed by hand) and what only switches an account off.
+    // changed by hand) and what only switches an account off. Shutting someone out of a machine they can use now is
+    // never done by itself: switching a rule to "enforce" must not lock anyone out before the list has had its yes.
     function sync() {
         return oneAtATime(async () => {
             await check();
@@ -463,7 +464,8 @@ function createLinuxRegister({ pool, getModules, selfName = os.userInfo().userna
             const [list, rows, set] = await Promise.all([machines(), records(), setup()]);
             const on = new Set(list.filter((m) => m.mode === 'on').map((m) => m.id));
             const approved = new Set(rows.filter((r) => r.approved && r.approved === signature(r, set)).map((r) => Number(r.id)));
-            const changes = pendingOf(list, rows).changes.filter((c) => on.has(c.machineId) && (!c.enabled || approved.has(c.accountId)));
+            const changes = pendingOf(list, rows).changes.filter((c) => on.has(c.machineId)
+                && (!c.enabled || (approved.has(c.accountId) && !c.actions.includes('refuse-sign-in'))));
             if (!changes.length) return;
             await perform(changes, 'automatic');
             await check();

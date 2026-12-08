@@ -6,6 +6,9 @@ The format is based on Keep a Changelog, and this project adheres to Semantic Ve
 
 ## [Unreleased]
 ### Fixed
+- Switching a machine's sign-in rule to "enforce" no longer shuts anyone out by itself (v0.1.339): who would be refused is listed and waits for "Make these changes".
+
+### Fixed
 - With sign-in rules (v0.1.338): a sign-in or password change no longer makes a server count as lacking the account (which could drain it); becoming or ceasing to be an administrator waits for a yes before server sign-in changes; a sign-in change is listed once.
 
 ### Fixed

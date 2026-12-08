@@ -144,7 +144,8 @@ function createJobAccess({ pool, getModules, linux }) {
                 try {
                     if (!(await nodeState(node))) continue;      // not a compute node
                     const why = `accounts missing: ${unique(people).join(', ')}`.slice(0, 200);
-                    await drainNode(OWNER, node, why);
+                    const done = await drainNode(OWNER, node, why);
+                    if (done && done.changed === false) continue;      // out of service for another reason: not ours
                     await run('INSERT IGNORE INTO core_job_drains (node, why) VALUES (?, ?)', [node, why]);
                     await linux.logChange('automatic', { name: '-', machine: node, actions: ['drain'] }, true, null);
                 } catch (err) {

@@ -9,6 +9,7 @@ const ALWAYS_SYSTEM = ['root', 'daemon', 'bin', 'sys', 'sync', 'nobody', 'www-da
 const REFUSALS = {
     system: { status: 400, message: 'This name is a system account. Choose another user name.' },
     blocked: { status: 400, message: 'This name is blocked by the facility. Choose another user name.' },
+    recorded: { status: 409, message: 'This name belongs to a Linux account on record. Choose another user name.' },
     unchecked: { status: 503, message: 'The server could not check this user name. Please try again.' }
 };
 const refusal = (reason) => ({ reason, ...REFUSALS[reason] });
@@ -25,7 +26,7 @@ async function isBlocked(db, name) {
     }
 }
 
-// -> null when the name may be used, else { reason: 'system'|'blocked'|'unchecked', status, message }.
+// -> null when the name may be used, else { reason: 'system'|'blocked'|'recorded'|'unchecked', status, message }.
 // A name the server cannot check is refused too, rather than let through.
 async function refusedName(db, username, lookup = lookupLinuxAccount) {
     const typed = String(username || '').trim();
@@ -36,7 +37,22 @@ async function refusedName(db, username, lookup = lookupLinuxAccount) {
     for (const spelling of new Set([typed, name])) found.push(await lookup(spelling));
     if (found.some((a) => a.status === 'found' && a.system)) return refusal('system');
     if (await isBlocked(db, name)) return refusal('blocked');
+    if (await isRecordedAccount(db, name)) return refusal('recorded');
     return found.some((a) => a.status === 'unknown') ? refusal('unchecked') : null;
+}
+
+// A Linux account on the register that belongs to no current person (a service account, or a deleted person's): some
+// modules run things as the account named like the user, so nobody may take that name.
+async function isRecordedAccount(db, name) {
+    try {
+        const rows = await db.query(
+            `SELECT a.id FROM setup_linux_accounts a LEFT JOIN setup_users u ON u.id = a.user_id
+              WHERE LOWER(a.name) = ? AND u.id IS NULL LIMIT 1`, [name]);
+        return Array.isArray(rows) && rows.length > 0;
+    } catch (err) {
+        if (noTable(err)) return false;      // not made yet on this database
+        throw err;
+    }
 }
 
 // The same for a stored account, under the user name it will have (a matched registration: the one it asked for).

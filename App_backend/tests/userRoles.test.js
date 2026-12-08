@@ -43,6 +43,7 @@ function makeDb() {
             if (/^SELECT user_id FROM setup_registration_claims WHERE requested_username = \? OR requested_email = \?/.test(q)) return [];
             // no name is blocked here (refusing names is tested in reservedNames.test.js)
             if (/^SELECT 1 FROM setup_blocked_usernames WHERE username = \?/.test(q)) return [];
+            if (/^SELECT a\.id FROM setup_linux_accounts a LEFT JOIN setup_users u /.test(q)) return [];
             if (/^SELECT COALESCE\(c\.requested_username, u\.username\) AS username/.test(q)) return db.users.filter((u) => u.id === p[0]).map((u) => ({ username: `person${u.id}` }));
             if (/^SELECT account_type, status, registration_pending FROM setup_users WHERE id = \?/.test(q)) return db.users.filter((u) => u.id === p[0]);
             throw new Error(`unexpected query in test: ${q}`);

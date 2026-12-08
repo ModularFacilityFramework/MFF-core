@@ -209,6 +209,26 @@ d('job system access (real SQL)', () => {
         expect((await overview()).drained).toEqual([]);
     });
 
+    it('does not claim a drain the job system left alone', async () => {
+        const drain = jobSystem.drain;
+        jobSystem.drain = async () => ({ changed: false });
+        machines = [{ id: '2', name: 'node1', role: 'server', state: 'ready', applyEnabled: true }];
+        onMachine = { 2: [] };
+        await linux.sync();
+        await put('/linux/machines/2', { mode: 'test' });
+        await linuxAccount('amy', 41000);
+        await put('/jobs/draining', { enabled: true });
+        await want('amy', { wanted: true, account: 'blue' });
+        expect((await overview()).drained).toEqual([]);
+        jobSystem.drain = drain;
+    });
+
+    it('lets nobody take the name of a recorded account that no person has', async () => {
+        await pool.query("INSERT INTO setup_linux_accounts (user_id, name, uid, group_name, gid, kind) VALUES (NULL, 'robot', 1100000, 'robot', 1100000, 'service')");
+        const rename = require('../src/core/services/usernameChange');
+        expect((await rename.problem(pool, { userId: ids.bob, from: 'bob', to: 'Robot' }))?.message).toMatch(/Linux account on record/);
+    });
+
     it('blocks jobs before a Linux account is switched off, and waits when the job system cannot be read', async () => {
         machines = [{ id: '1', name: 'main', role: 'mff', state: 'ready', applyEnabled: true }];
         onMachine = { 1: [] };

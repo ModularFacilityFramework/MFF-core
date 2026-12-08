@@ -1,3 +1,7 @@
+// Before anything else is required: have the files this will load already in memory (services/startupWarm.js).
+const startupWarm = require('./services/startupWarm');
+if (require.main === module) startupWarm.warm('core');
+
 const express = require('express');
 const cors = require('cors');
 const helmet = require('helmet');
@@ -8,7 +12,8 @@ const config = require('./config/app');
 const bigIntSerializer = require('./middleware/bigIntSerializer');
 const { initializeUploadsDirectory, initializePublicUploadsDirectory, getPublicUploadsDir, setUploadedFileHeaders } = require('./services/fileService');
 const { getModules } = require('./services/moduleRegistry');
-const { loadModules, getDeclaredPagesLive } = require('./services/moduleLoader');
+const { loadModules, loadModulesSteadily, moduleFolders, getDeclaredPagesLive } = require('./services/moduleLoader');
+const { createStartupGate } = require('./services/startupGate');
 const { createProjectsService } = require('./services/projectsService');
 const { createProjectSettingsService } = require('./services/projectSettingsService');
 const { createModuleNotifyService, createModulePagesService } = require('./services/moduleNotifyService');
@@ -108,6 +113,10 @@ app.use(`${config.apiBasePath}/auth`, authLimiter);
 // Structured request logging
 const { requestLogger } = require('./services/logger');
 app.use(requestLogger());
+
+// While the modules are still loading, after the server has started to listen (services/startupGate.js)
+const startup = createStartupGate({ apiBasePath: config.apiBasePath });
+app.use(startup.middleware);
 
 // Initialize uploads directory
 initializeUploadsDirectory()
@@ -318,7 +327,10 @@ app.use(`${config.apiBasePath}/user-help`, createHelpRouter({
     },
     logger: require('./services/logger').getLogger('help')
 }));
-loadModules(app, {
+// The modules' routes are mounted here, in this place among core's, whenever they are loaded.
+const moduleRoutes = express.Router();
+app.use(moduleRoutes);
+const moduleCoreApi = {
     _upgrade: upgradeService,
     _identify: identifyService,
     _apps: appsListener,
@@ -391,7 +403,9 @@ loadModules(app, {
         superuserRole: config.superuserRole,
         nodeEnv: config.nodeEnv
     }
-});
+};
+// Run directly, the server listens first and loads them afterwards (at the end of this file).
+if (require.main !== module) loadModules(moduleRoutes, moduleCoreApi);
 
 // Module registry endpoint (no auth required — the frontend needs it before login
 // to know what to render). Returns [] until a module is installed under src/core/.
@@ -430,7 +444,8 @@ app.get(`${config.apiBasePath}/modules`, authenticateTokenOptional, async (req, 
 
 // Health check endpoint
 app.get(`${config.apiBasePath}/health`, (req, res) => {
-    res.json({ status: 'ok', timestamp: new Date() });
+    const loading = startup.state();
+    res.json({ status: 'ok', timestamp: new Date(), ...(loading ? { starting: true, modulesLoaded: loading.done, modules: loading.total } : {}) });
 });
 
 // Which version of the web app is being served, so that pages left open reload themselves after an update
@@ -443,7 +458,8 @@ const appVersion = createAppVersionService({
 });
 app.get(`${config.apiBasePath}/app-version`, (req, res) => {
     res.set('Cache-Control', 'no-store');
-    res.json(appVersion.get());
+    // while starting, a page must neither reload nor take the half-loaded modules for a new version
+    res.json({ ...appVersion.get(), ...(startup.starting() ? { updating: true } : {}) });
 });
 
 // Public configuration endpoint (no auth required)
@@ -709,8 +725,6 @@ if (require.main === module) {
         try {
             const levels = require('./services/pageLevels');
             if ((await levels.ensurePageLevelSchema(pool)).migrated) logger.warn('Page access grants now have a level: the existing ones are "write" (a copy is kept in the *_before_levels tables)');
-            const pinned = await levels.pinExistingModules(pool, getModules());
-            if (pinned.length) logger.warn({ modules: pinned }, 'Kept the page access these modules had before levels');
             moduleAccess.invalidate();
         } catch (err) {
             logger.warn({ err: err.message }, 'Could not ensure the page access level schema');
@@ -736,16 +750,6 @@ if (require.main === module) {
             logger.warn({ err: err.message }, 'Could not run the default-role backfill');
         }
 
-        // A module Install/Update/Remove ends by restarting this process (see
-        // services/moduleFinalizeJob.js) - reconcile its saved state now that the
-        // restart has happened, so the admin page can report the final outcome.
-        try {
-            const recovered = require('./services/moduleFinalizeJob').getFinalizeJob().recoverAfterRestart();
-            if (recovered) logger.info({ action: recovered.action, moduleId: recovered.moduleId, status: recovered.status }, 'Module job state recovered');
-        } catch (err) {
-            logger.warn({ err: err.message }, 'Could not recover module job state');
-        }
-
         // The apps port first, on 127.0.0.1 only: modules have already been told its address, so without it the backend
         // does not start.
         if (appsListener) {
@@ -759,13 +763,48 @@ if (require.main === module) {
             }
         }
 
+        startup.begin();
         const server = app.listen(PORT, () => {
-            logger.info({ port: PORT, basePath: config.apiBasePath }, 'Server started');
-            // the update steps of the modules the last job touched, now that their new code is loaded and served
-            require('./services/moduleFinalizeJob').getFinalizeJob().runUpdateSteps()
-                .catch((err) => logger.warn({ err: err.message }, 'Could not run the modules\' update steps'));
+            logger.info({ port: PORT, basePath: config.apiBasePath, seconds: Math.round(process.uptime() * 10) / 10 }, 'Server started');
         });
         upgradeService.attach(server);   // every WebSocket upgrade goes through core's checks (services/moduleUpgrade.js)
+
+        // The modules, now that the server answers. A stop asked for meanwhile ends the loading.
+        const shutdown = require('./services/shutdown').getShutdown();
+        await startupWarm.warmAsync('modules');
+        try {
+            if (!await loadModulesSteadily(moduleRoutes, moduleCoreApi, { onProgress: startup.progress, shouldStop: shutdown.isShuttingDown })) return;
+        } catch (err) {
+            // (a module that fails is skipped by the loader itself: this is core's own list of folders)
+            logger.error({ err }, 'Could not load the modules');
+        }
+
+        // Needs every module's declared pages
+        try {
+            const levels = require('./services/pageLevels');
+            const pinned = await levels.pinExistingModules(pool, getModules());
+            if (pinned.length) logger.warn({ modules: pinned }, 'Kept the page access these modules had before levels');
+            moduleAccess.invalidate();
+        } catch (err) {
+            logger.warn({ err: err.message }, 'Could not keep the page access of the modules');
+        }
+
+        // A module Install/Update/Remove ends by restarting this process (see
+        // services/moduleFinalizeJob.js) - reconcile its saved state now that the
+        // restart has happened, so the admin page can report the final outcome.
+        try {
+            const recovered = require('./services/moduleFinalizeJob').getFinalizeJob().recoverAfterRestart();
+            if (recovered) logger.info({ action: recovered.action, moduleId: recovered.moduleId, status: recovered.status }, 'Module job state recovered');
+        } catch (err) {
+            logger.warn({ err: err.message }, 'Could not recover module job state');
+        }
+
+        startup.ready();
+        logger.info({ modules: getModules().length, seconds: Math.round(process.uptime() * 10) / 10 }, 'All modules loaded');
+
+        // the update steps of the modules the last job touched, now that their new code is loaded and served
+        require('./services/moduleFinalizeJob').getFinalizeJob().runUpdateSteps()
+            .catch((err) => logger.warn({ err: err.message }, 'Could not run the modules\' update steps'));
         require('./services/linuxRegisterService').start();   // compares the machines with the register every few minutes
         const jobAccess = require('./services/jobAccessService');
         require('./services/linuxRegisterService').setBeforeDisable(jobAccess.beforeDisable);   // jobs are blocked first
@@ -773,6 +812,11 @@ if (require.main === module) {
             if (reason === 'deactivated' || reason === 'deleted') return jobAccess.sync();
         });
         jobAccess.start();
+
+        // for the next start
+        startupWarm.remember(Object.keys(require.cache), {
+            extra: moduleFolders().flatMap((m) => ['module.manifest.json', 'package.json'].map((f) => path.join(m.moduleDir, f)))
+        });
     })();
 }
 

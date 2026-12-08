@@ -71,6 +71,8 @@ App_backend/.module-job.json
 App_backend/.module-job.json.tmp
 App_backend/.module-state.json
 App_backend/.module-state.json.tmp
+App_backend/.startup-files.json
+App_backend/.startup-files.json.tmp
 
 # Claude Code files - local to this machine, never committed
 CLAUDE.md

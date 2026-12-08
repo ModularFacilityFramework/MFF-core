@@ -6,6 +6,11 @@ The format is based on Keep a Changelog, and this project adheres to Semantic Ve
 
 ## [Unreleased]
 ### Fixed
+- **The backend answers within seconds of starting** (v0.1.344).
+  - **Why it was slow:** `require()` read the program's files one at a time, and on a busy disk they are no longer in memory by the next restart. Core now keeps the list of what a start loaded (`App_backend/.startup-files.json`) and reads those files all at once first. The first start after this update has no list yet and is as slow as before.
+  - **Listening first:** the server listens before the modules are loaded, then loads them one at a time. Until the last is loaded, health, sign-in, page state and the state of an update job work; every other request is answered 503 `{ starting: true }` and pages ask again by themselves.
+  - **"Error during pool initialization"** at start is gone: loading every module in one go kept their new database pools from connecting in time.
+  - **Modules:** nothing to change. A module's `register()` still runs one module after another, but a timer it starts there may now fire while later modules are still loading. The journal shows how long each module took to load.
 - **"Update all" no longer sits there doing nothing** (v0.1.343).
   - **Stopping the backend:** on a restart after an update, and on `systemctl stop`/`restart`, core now ends everything it and the modules started (SIGTERM, then SIGKILL after 2 s) and exits within a few seconds. A child that ignored SIGTERM used to hold the restart for systemd's whole 90 s timeout.
   - **coreApi (backend):** `coreApi.onShutdown(async ({ reason }) => {})` (all handlers together get 3 s) and `coreApi.isShuttingDown()`. Start no process again once the backend is stopping. Test for them with `typeof`.

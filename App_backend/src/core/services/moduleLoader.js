@@ -119,250 +119,274 @@ function modulesDir() {
 const loadState = new Map();
 const getLoadState = (id) => loadState.get(id) || null;
 
-// `dir` is for tests only: a folder of fixture modules in place of App_frontend/src/core.
-function loadModules(app, coreApi, { dir } = {}) {
+// The module folders, in the order they are loaded. `dir` is for tests only: a folder of fixture modules in place of
+// App_frontend/src/core.
+function moduleFolders(dir) {
   const coreDir = dir || modulesDir();
-  if (!fs.existsSync(coreDir)) return; // App_frontend not present - nothing to load
+  if (!fs.existsSync(coreDir)) return []; // App_frontend not present - nothing to load
+  return fs.readdirSync(coreDir, { withFileTypes: true })
+    .filter((entry) => entry.isDirectory() && fs.existsSync(path.join(coreDir, entry.name, 'module.manifest.json')))
+    .map((entry) => ({ name: entry.name, moduleDir: path.join(coreDir, entry.name) }));
+}
 
-  const entries = fs.readdirSync(coreDir, { withFileTypes: true });
-  const loadedIds = new Map(); // moduleId -> folder name, to catch two folders colliding on one id
+// loadedIds: moduleId -> folder name, to catch two folders colliding on one id
+function loadModule(app, coreApi, entry, loadedIds) {
+  const { moduleDir } = entry;
+  const manifestPath = path.join(moduleDir, 'module.manifest.json');
 
-  for (const entry of entries) {
-    if (!entry.isDirectory()) continue;
-    const moduleDir = path.join(coreDir, entry.name);
-    const manifestPath = path.join(moduleDir, 'module.manifest.json');
-    if (!fs.existsSync(manifestPath)) continue; // not a module folder
+  // Errors below are caught per-module, not left to bubble up: a single
+  // misconfigured module (bad manifest, id collision, throwing register())
+  // must never crash the whole backend - "core never breaks" applies to a
+  // broken module the same as a missing one. It's skipped and logged
+  // instead of silently mis-registering under the wrong id, which is what
+  // used to happen when a module's manifest.json was copied from
+  // MFF-Module-template and never customized (id/label/tablePrefix all
+  // still said "example") - it loaded "successfully", as a duplicate of
+  // the real example module, and never appeared under its own id anywhere.
+  const started = Date.now();
+  const loadedHead = headOf(moduleDir);
+  try {
+    const manifest = JSON.parse(fs.readFileSync(manifestPath, 'utf8'));
 
-    // Errors below are caught per-module, not left to bubble up: a single
-    // misconfigured module (bad manifest, id collision, throwing register())
-    // must never crash the whole backend - "core never breaks" applies to a
-    // broken module the same as a missing one. It's skipped and logged
-    // instead of silently mis-registering under the wrong id, which is what
-    // used to happen when a module's manifest.json was copied from
-    // MFF-Module-template and never customized (id/label/tablePrefix all
-    // still said "example") - it loaded "successfully", as a duplicate of
-    // the real example module, and never appeared under its own id anywhere.
-    const loadedHead = headOf(moduleDir);
-    try {
-      const manifest = JSON.parse(fs.readFileSync(manifestPath, 'utf8'));
-
-      if (manifest.id === 'example' && entry.name !== 'example') {
-        throw new Error(
-          `module.manifest.json still says id "example" - this looks like it was copied from ` +
-          `MFF-Module-template and never customized (id/label/tablePrefix/mountPath all need to ` +
-          `change to the module's own values)`
-        );
-      }
-      if (manifest.id !== entry.name) {
-        throw new Error(
-          `module.manifest.json id "${manifest.id}" does not match its folder name "${entry.name}" - ` +
-          `a module's id must match the folder it's installed into`
-        );
-      }
-      if (loadedIds.has(manifest.id)) {
-        throw new Error(
-          `id "${manifest.id}" is already registered by folder "${loadedIds.get(manifest.id)}" - ` +
-          `two module folders cannot share the same id`
-        );
-      }
-
-      // getModuleConfig bound to this exact module's own id, before register()
-      // ever runs - a module can only ever see its own MODULE_<ID>_* namespace
-      // in App_backend/.env, never another module's or core's own secrets. See
-      // moduleConfigService.js for why this exists.
-      const register = require(path.join(moduleDir, manifest.backendEntry));
-      // `_background` is core's internal service (takes the caller as a parameter): never handed to a module, which
-      // only gets the versions bound to its own id below.
-      const { _background, _upgrade, _projects, _notify, _pages, _identify, _serviceTokens, _nucleo, _screens, _serverFolders, _apps, _help, _updateSteps, ...publicApi } = coreApi;
-      // Paths this module may sign in itself (moduleIdentify.js). Read before register(), which registers them.
-      const identifiedRoutes = normalizeIdentifiedRoutes(manifest.identifiedRoutes, manifest.id);
-      // Those of them flagged "origin": "apps" are served on the apps origin only (appsOrigin.js).
-      const appsRoutes = normalizeAppsRoutes(manifest.identifiedRoutes, identifiedRoutes);
-      // Without the service that knows them, they could not be kept off the app's own port: the module is not loaded.
-      if (appsRoutes.length && !_identify) throw new Error('"origin": "apps" routes need module-signed routes, which are not available');
-      if (_identify) _identify.declareApps(manifest.id, appsRoutes);
-      // Paths another program calls with a service token (serviceTokens.js); nothing else is accepted on them.
-      const serviceRoutes = normalizeServiceRoutes(manifest.serviceRoutes, manifest.id);
-      const declaredPages = normalizePages(manifest.pages, manifest.id);
-      // The Nucleo tasks this module may start and quick requests it may ask (nucleoService.js). Declared before
-      // register(), which may ask about its jobs.
-      if (_nucleo) {
-        _nucleo.declare(manifest.id, normalizeNucleoTasks(manifest.nucleoTasks, manifest.id),
-          normalizeNucleoQuick(manifest.nucleoQuick, manifest.id), normalizeNucleoTraining(manifest.nucleoTraining, manifest.id));
-      }
-      // The program screens this module shows (screensService.js), and the page of its own that grants them.
-      if (_screens) _screens.declare(manifest.id, normalizeNucleoScreens(manifest.nucleoScreens, manifest.id));
-      restrictions.setPrivate(manifest.id, manifest.private);   // before the module registers anything
-      const { router, moduleId, label } = register({
-        ...publicApi,
-        getModuleConfig: () => getModuleConfig(manifest.id),
-        // Nucleo, the facility's job service: submit / status / latest / list / cancel / quick / training, bound to this module's id.
-        ...(_nucleo ? { nucleo: _nucleo.forModule(manifest.id) } : {}),
-        // The server's folders under /home, to pick one: list / check / route(pageKey) - only this module's own pages.
-        ...(_serverFolders ? { serverFolders: _serverFolders.forModule(manifest.id, declaredPages.map((p) => p.key)) } : {}),
-        // Projects (services/projectsService.js): the module that owns them registers the server provider (bound to its
-        // own id; core serves it at /api/projects to every signed-in user), and any module asks "may this user read or
-        // write this project?" with coreApi.projects.access(req.user or a user id, projectId).
-        ...(_projects ? {
-          projects: _projects.publicApi,
-          registerProjectsProvider: (provider) => _projects.register(manifest.id, provider)
-        } : {}),
-        // User help (services/helpProvider.js): only the module `help` gives core its staff's articles and takes what
-        // readers say about a help page.
-        ...(_help && manifest.id === 'help' ? { registerHelpProvider: (provider) => _help.register(manifest.id, provider) } : {}),
-        // Work of the module's own once its new code runs, after an Install / Update / Update all that touched it
-        // (moduleUpdateSteps.js). The job waits for it and shows what failed.
-        ...(_updateSteps ? { registerUpdateStep: (step) => _updateSteps.register(manifest.id, step) } : {}),
-        // Tell people something happened (e-mail + core_notifications), recorded as coming from this module.
-        // notifyCc: true says notify() takes `cc` (one e-mail for everyone); an older core would ignore it and send separate mails.
-        // notifyExtraTo: true says it takes `extraTo` (plain e-mail addresses of people with no account, into To of that one e-mail).
-        ...(_notify ? { notify: (userIdOrIds, message) => _notify.notify(manifest.id, userIdOrIds, message || {}), notifyCc: true, notifyExtraTo: true } : {}),
-        // May this user use one of THIS module's declared pages? The non-middleware form of requirePage.
-        ...(_pages ? {
-          hasPage: (userOrId, pageKey, options) => _pages.hasPage(manifest.id, userOrId, pageKey, options),
-          // 'none' | 'read' | 'write' on one of this module's pages
-          pageLevel: (userOrId, pageKey) => _pages.pageLevel(manifest.id, userOrId, pageKey),
-          listPageUsers: (pageKey, options) => _pages.listPageUsers(manifest.id, pageKey, options)
-        } : {}),
-        // Bound to this module's own id: core, not the module, says who is calling, so only a module that lists the
-        // target in its manifest "requires" or "optionalCalls" can act on behalf of its user there (see moduleDelegation.js).
-        callModule: (token, targetId, method, callPath, opts = {}) => coreApi.callModule(token, targetId, method, callPath, { ...opts, caller: manifest.id }),
-        // Background identity (no live request): bound to this module's own id, so a module can only ever act as
-        // itself. Refused unless its manifest says "actsAsUsers": true - see moduleBackground.js.
-        callModuleAsUser: (userId, targetId, method, callPath, opts = {}) => _background.callModuleAsUser(manifest.id, userId, targetId, method, callPath, opts),
-        getUserWorkspacePathForUserId: (userId) => _background.getUserWorkspacePathForUserId(manifest.id, userId),
-        // Bound to this module's own id, same reasoning as getModuleConfig above -
-        // a module calls coreApi.requirePage('run'), never requirePage(moduleId, 'run'),
-        // so it structurally cannot gate a page in a module that isn't itself.
-        // Looking needs read on the page, changing needs write ({ level } says otherwise for one route).
-        requirePage: (pageKey, options) => requirePage(manifest.id, pageKey, options),
-        pageLevels: true,
-        // Narrow who may use this module, or one of its declared pages ({ page }), to the users its own rule accepts:
-        // DEPRECATED (access is set on core's Access page only): developer/administrator are never asked (except by a private module), fails closed. Bound to this module's id (moduleRestrictions.js).
-        registerAccessRestriction: (allows, options) => restrictions.register(manifest.id, declaredPages.map((p) => p.key), allows, options),
-        // Be told when a user's sign-in ends ({ userId, reason }), to end what this module keeps for them
-        // (signOutEvents.js). Core never waits for the handler.
-        onUserSignOut: (handler) => signOutEvents.register(manifest.id, handler),
-        // The backend is about to stop (restart after an update, systemctl). handler({ reason }) may return a promise;
-        // 3 s in all, then every process the module started is ended (shutdown.js). Start nothing again after this.
-        onShutdown: (handler) => shutdown.register(manifest.id, handler),
-        isShuttingDown: () => shutdown.isShuttingDown(),
-        // Only for a module that keeps a user NAME somewhere (user ids never change): follow a rename, or refuse it
-        // (usernameChange.js). handler({ userId, from, to, dryRun }).
-        onUsernameChange: (handler) => usernameChange.register(manifest.id, handler),
-        registerLinuxAccountsProvider: (provider) => linuxRegister.registerProvider(manifest.id, provider),
-        // The job system column of Users & Groups -> Resources, and its compute nodes (see jobAccessService).
-        registerResourceProvider: (provider) => jobAccess.registerProvider(manifest.id, provider),
-        computeNodeState: (name) => jobAccess.nodeState(name),
-        drainComputeNode: (name, why) => jobAccess.drainNode(manifest.id, name, why),
-        resumeComputeNode: (name) => jobAccess.resumeNode(manifest.id, name),
-        // WebSocket upgrades on this module's own mount path (services/moduleUpgrade.js). Core authenticates and checks
-        // module (and optional page) access before the handler gets the socket. Only for a module whose manifest says
-        // "websocket": true; bound to this module's id so it can only register under its own mount path.
-        registerUpgradeHandler: (handlerPath, handler, options) => {
-          if (!_upgrade) throw new Error('WebSocket upgrades are not available');
-          _upgrade.register(manifest.id, manifest.websocket === true, handlerPath, handler, options);
-        },
-        // The module's own sign-in for a path whose client cannot send core's access token (a proxied application's own
-        // pages and API calls). Core refuses cross-site requests, loads the user identify() names and checks module
-        // access on every request. Only for a path listed in the manifest's "identifiedRoutes"; bound to this module.
-        registerIdentifiedRoute: (routePath, options) => {
-          if (!_identify) throw new Error('Module-signed routes are not available');
-          _identify.register(manifest.id, identifiedRoutes, routePath, options);
-        },
-        // Service tokens: the manifest's "serviceRoutes" is all a module needs to receive another program's calls
-        // (req.service = { name, tokenId }, no req.user). findServiceUser names an account such a call mentions, only if
-        // it may sign in and use this module ({ moduleAccess: false } drops the second). Bound to this module's id and to
-        // a request core itself accepted.
-        ...(_serviceTokens ? {
-          serviceTokens: true,
-          findServiceUser: (req, who, options) => _serviceTokens.findUser(manifest.id, req, who, options)
-        } : {})
-      });
-
-      if (moduleId !== manifest.id) {
-        throw new Error(
-          `register() returned moduleId "${moduleId}", but module.manifest.json says "${manifest.id}"`
-        );
-      }
-
-      const version = manifest.version || '0.0.0';
-      // Throws the same way the checks above do (caught by the catch block
-      // below) if "requires" is present but not an array - a single bad
-      // module still can't take down the whole backend or the others.
-      const requires = normalizeRequires(manifest.requires, { selfId: moduleId });
-      const optionalCalls = normalizeOptionalCalls(manifest.optionalCalls, { selfId: moduleId, requires, pageKeys: declaredPages.map((p) => p.key) });
-      const parent = normalizeParent(manifest, moduleId);
-      // Admin-set MODULE_<ID>_DASHBOARD_POSITION (App_backend/.env, same
-      // mechanism as any other module config value) overrides wherever the
-      // module's own registerDashboardTab({position}) call defaults to - read
-      // once here, at startup, same as everything else config-driven. Not a
-      // module-declared key in module.manifest.json's `config` array (that's
-      // for a module's own needs, not an admin's UI-layout preference) - core
-      // defines and reads this one itself.
-      const rawPosition = (getModuleConfig(moduleId).DASHBOARD_POSITION || '').trim();
-      // Number('') is 0, not NaN - an unset/blank value must not silently become
-      // "position 0" (highest priority), so blank is checked explicitly rather
-      // than relying on Number.isNaN alone.
-      const dashboardPosition = rawPosition !== '' && !Number.isNaN(Number(rawPosition))
-        ? Number(rawPosition)
-        : null;
-      registerModule({ id: moduleId, label, version, requires, optionalCalls, mountPath: manifest.mountPath, dashboardPosition, declaredPages, actsAsUsers: manifest.actsAsUsers === true, parent, accessLevels: manifest.accessLevels === true });
-      setPublicRoutes(moduleId, normalizePublicRoutes(manifest.publicRoutes, moduleId));
-      setQueryTokenRoutes(moduleId, normalizeQueryTokenRoutes(manifest.queryTokenRoutes, moduleId));
-      setReadRoutes(moduleId, normalizeReadRoutes(manifest.readRoutes, moduleId));
-      // Per-user/group access (setup_module_access, managed on Setup -> Preferences -> Modules):
-      // the gate requires a login and answers 404 to anyone not granted the module (a module with
-      // no grants is developer/administrator only). A module needs no code for this.
-      const userGate = moduleAccessGate(moduleId, coreApi.authenticateToken, coreApi.authenticateTokenFromHeaderOrQuery, coreApi._identify ? coreApi._identify.signInFor : null);
-      // A service path comes first: it is answered by the service token alone, never by publicRoutes or a user.
-      if (coreApi._serviceTokens) coreApi._serviceTokens.declare(moduleId, manifest.mountPath, serviceRoutes);
-      const prefix = `${coreApi.apiBasePath}${manifest.mountPath}`;
-      // First of all on the app's own port: an apps path does not exist here, whatever else lists it (a public route, a
-      // service route, core's own token).
-      const notHere = (req, res, next) => (coreApi._identify && coreApi._identify.isAppsOnly(moduleId, req.path)
-        ? res.status(404).json({ error: 'Not found' })
-        : next());
-      app.use(
-        prefix,
-        notHere,
-        coreApi._serviceTokens ? coreApi._serviceTokens.gate(moduleId, userGate) : userGate,
-        router
+    if (manifest.id === 'example' && entry.name !== 'example') {
+      throw new Error(
+        `module.manifest.json still says id "example" - this looks like it was copied from ` +
+        `MFF-Module-template and never customized (id/label/tablePrefix/mountPath all need to ` +
+        `change to the module's own values)`
       );
-      if (appsRoutes.length) {
-        if (_apps) {
-          _apps.mount(
-            prefix,
-            (req) => coreApi._identify.allowsOnApps(moduleId, req.path),
-            moduleAccessGate(moduleId, coreApi.authenticateToken, null, coreApi._identify.signInFor, { ownSignInOnly: true }),
-            router
-          );
-        } else {
-          console.warn(`Module '${moduleId}': ${appsRoutes.join(', ')} listed with "origin": "apps", but APPS_ORIGIN / APPS_BACKEND_PORT are not set in App_backend/.env - these paths answer 404`);
-        }
-      }
-      const unregistered = identifiedRoutes.filter((p) => !(coreApi._identify && coreApi._identify.registeredPaths(moduleId).includes(p)));
-      if (unregistered.length) console.warn(`Module '${moduleId}': "identifiedRoutes" ${unregistered.join(', ')} listed but never registered with registerIdentifiedRoute() - they need core's own sign-in`);
-      loadedIds.set(moduleId, entry.name);
-      loadState.set(entry.name, { head: loadedHead, error: null });
-      console.log(`Loaded module '${moduleId}' v${version} -> ${coreApi.apiBasePath}${manifest.mountPath}`);
-    } catch (err) {
-      if (coreApi._upgrade && typeof coreApi._upgrade.unregisterModule === 'function') coreApi._upgrade.unregisterModule(entry.name);   // a skipped module keeps no socket handler
-      if (coreApi._identify) coreApi._identify.unregisterModule(entry.name);   // ... and no sign-in of its own
-      if (coreApi._serviceTokens) coreApi._serviceTokens.unregisterModule(entry.name);   // ... and no service routes
-      if (coreApi._nucleo) coreApi._nucleo.unregisterModule(entry.name);   // ... and may start nothing on Nucleo
-      if (coreApi._screens) coreApi._screens.unregisterModule(entry.name);   // ... and shows no program screens
-      restrictions.unregisterModule(entry.name);   // (it is not listed or mounted at all)
-      signOutEvents.unregisterModule(entry.name);
-      shutdown.unregisterModule(entry.name);
-      usernameChange.unregisterModule(entry.name);
-      if (coreApi._projects) coreApi._projects.unregisterModule(entry.name);   // ... and no projects provider
-      if (coreApi._help) coreApi._help.unregisterModule(entry.name);           // ... and no help provider
-      if (coreApi._updateSteps) coreApi._updateSteps.unregisterModule(entry.name);   // ... and no update step
-      loadState.set(entry.name, { head: loadedHead, error: String(err.message || err).split('\n')[0].slice(0, 300) });
-      console.error(`Skipped module at App_frontend/src/core/${entry.name}: ${err.message}`);
     }
+    if (manifest.id !== entry.name) {
+      throw new Error(
+        `module.manifest.json id "${manifest.id}" does not match its folder name "${entry.name}" - ` +
+        `a module's id must match the folder it's installed into`
+      );
+    }
+    if (loadedIds.has(manifest.id)) {
+      throw new Error(
+        `id "${manifest.id}" is already registered by folder "${loadedIds.get(manifest.id)}" - ` +
+        `two module folders cannot share the same id`
+      );
+    }
+
+    // getModuleConfig bound to this exact module's own id, before register()
+    // ever runs - a module can only ever see its own MODULE_<ID>_* namespace
+    // in App_backend/.env, never another module's or core's own secrets. See
+    // moduleConfigService.js for why this exists.
+    const register = require(path.join(moduleDir, manifest.backendEntry));
+    // `_background` is core's internal service (takes the caller as a parameter): never handed to a module, which
+    // only gets the versions bound to its own id below.
+    const { _background, _upgrade, _projects, _notify, _pages, _identify, _serviceTokens, _nucleo, _screens, _serverFolders, _apps, _help, _updateSteps, ...publicApi } = coreApi;
+    // Paths this module may sign in itself (moduleIdentify.js). Read before register(), which registers them.
+    const identifiedRoutes = normalizeIdentifiedRoutes(manifest.identifiedRoutes, manifest.id);
+    // Those of them flagged "origin": "apps" are served on the apps origin only (appsOrigin.js).
+    const appsRoutes = normalizeAppsRoutes(manifest.identifiedRoutes, identifiedRoutes);
+    // Without the service that knows them, they could not be kept off the app's own port: the module is not loaded.
+    if (appsRoutes.length && !_identify) throw new Error('"origin": "apps" routes need module-signed routes, which are not available');
+    if (_identify) _identify.declareApps(manifest.id, appsRoutes);
+    // Paths another program calls with a service token (serviceTokens.js); nothing else is accepted on them.
+    const serviceRoutes = normalizeServiceRoutes(manifest.serviceRoutes, manifest.id);
+    const declaredPages = normalizePages(manifest.pages, manifest.id);
+    // The Nucleo tasks this module may start and quick requests it may ask (nucleoService.js). Declared before
+    // register(), which may ask about its jobs.
+    if (_nucleo) {
+      _nucleo.declare(manifest.id, normalizeNucleoTasks(manifest.nucleoTasks, manifest.id),
+        normalizeNucleoQuick(manifest.nucleoQuick, manifest.id), normalizeNucleoTraining(manifest.nucleoTraining, manifest.id));
+    }
+    // The program screens this module shows (screensService.js), and the page of its own that grants them.
+    if (_screens) _screens.declare(manifest.id, normalizeNucleoScreens(manifest.nucleoScreens, manifest.id));
+    restrictions.setPrivate(manifest.id, manifest.private);   // before the module registers anything
+    const { router, moduleId, label } = register({
+      ...publicApi,
+      getModuleConfig: () => getModuleConfig(manifest.id),
+      // Nucleo, the facility's job service: submit / status / latest / list / cancel / quick / training, bound to this module's id.
+      ...(_nucleo ? { nucleo: _nucleo.forModule(manifest.id) } : {}),
+      // The server's folders under /home, to pick one: list / check / route(pageKey) - only this module's own pages.
+      ...(_serverFolders ? { serverFolders: _serverFolders.forModule(manifest.id, declaredPages.map((p) => p.key)) } : {}),
+      // Projects (services/projectsService.js): the module that owns them registers the server provider (bound to its
+      // own id; core serves it at /api/projects to every signed-in user), and any module asks "may this user read or
+      // write this project?" with coreApi.projects.access(req.user or a user id, projectId).
+      ...(_projects ? {
+        projects: _projects.publicApi,
+        registerProjectsProvider: (provider) => _projects.register(manifest.id, provider)
+      } : {}),
+      // User help (services/helpProvider.js): only the module `help` gives core its staff's articles and takes what
+      // readers say about a help page.
+      ...(_help && manifest.id === 'help' ? { registerHelpProvider: (provider) => _help.register(manifest.id, provider) } : {}),
+      // Work of the module's own once its new code runs, after an Install / Update / Update all that touched it
+      // (moduleUpdateSteps.js). The job waits for it and shows what failed.
+      ...(_updateSteps ? { registerUpdateStep: (step) => _updateSteps.register(manifest.id, step) } : {}),
+      // Tell people something happened (e-mail + core_notifications), recorded as coming from this module.
+      // notifyCc: true says notify() takes `cc` (one e-mail for everyone); an older core would ignore it and send separate mails.
+      // notifyExtraTo: true says it takes `extraTo` (plain e-mail addresses of people with no account, into To of that one e-mail).
+      ...(_notify ? { notify: (userIdOrIds, message) => _notify.notify(manifest.id, userIdOrIds, message || {}), notifyCc: true, notifyExtraTo: true } : {}),
+      // May this user use one of THIS module's declared pages? The non-middleware form of requirePage.
+      ...(_pages ? {
+        hasPage: (userOrId, pageKey, options) => _pages.hasPage(manifest.id, userOrId, pageKey, options),
+        // 'none' | 'read' | 'write' on one of this module's pages
+        pageLevel: (userOrId, pageKey) => _pages.pageLevel(manifest.id, userOrId, pageKey),
+        listPageUsers: (pageKey, options) => _pages.listPageUsers(manifest.id, pageKey, options)
+      } : {}),
+      // Bound to this module's own id: core, not the module, says who is calling, so only a module that lists the
+      // target in its manifest "requires" or "optionalCalls" can act on behalf of its user there (see moduleDelegation.js).
+      callModule: (token, targetId, method, callPath, opts = {}) => coreApi.callModule(token, targetId, method, callPath, { ...opts, caller: manifest.id }),
+      // Background identity (no live request): bound to this module's own id, so a module can only ever act as
+      // itself. Refused unless its manifest says "actsAsUsers": true - see moduleBackground.js.
+      callModuleAsUser: (userId, targetId, method, callPath, opts = {}) => _background.callModuleAsUser(manifest.id, userId, targetId, method, callPath, opts),
+      getUserWorkspacePathForUserId: (userId) => _background.getUserWorkspacePathForUserId(manifest.id, userId),
+      // Bound to this module's own id, same reasoning as getModuleConfig above -
+      // a module calls coreApi.requirePage('run'), never requirePage(moduleId, 'run'),
+      // so it structurally cannot gate a page in a module that isn't itself.
+      // Looking needs read on the page, changing needs write ({ level } says otherwise for one route).
+      requirePage: (pageKey, options) => requirePage(manifest.id, pageKey, options),
+      pageLevels: true,
+      // Narrow who may use this module, or one of its declared pages ({ page }), to the users its own rule accepts:
+      // DEPRECATED (access is set on core's Access page only): developer/administrator are never asked (except by a private module), fails closed. Bound to this module's id (moduleRestrictions.js).
+      registerAccessRestriction: (allows, options) => restrictions.register(manifest.id, declaredPages.map((p) => p.key), allows, options),
+      // Be told when a user's sign-in ends ({ userId, reason }), to end what this module keeps for them
+      // (signOutEvents.js). Core never waits for the handler.
+      onUserSignOut: (handler) => signOutEvents.register(manifest.id, handler),
+      // The backend is about to stop (restart after an update, systemctl). handler({ reason }) may return a promise;
+      // 3 s in all, then every process the module started is ended (shutdown.js). Start nothing again after this.
+      onShutdown: (handler) => shutdown.register(manifest.id, handler),
+      isShuttingDown: () => shutdown.isShuttingDown(),
+      // Only for a module that keeps a user NAME somewhere (user ids never change): follow a rename, or refuse it
+      // (usernameChange.js). handler({ userId, from, to, dryRun }).
+      onUsernameChange: (handler) => usernameChange.register(manifest.id, handler),
+      registerLinuxAccountsProvider: (provider) => linuxRegister.registerProvider(manifest.id, provider),
+      // The job system column of Users & Groups -> Resources, and its compute nodes (see jobAccessService).
+      registerResourceProvider: (provider) => jobAccess.registerProvider(manifest.id, provider),
+      computeNodeState: (name) => jobAccess.nodeState(name),
+      drainComputeNode: (name, why) => jobAccess.drainNode(manifest.id, name, why),
+      resumeComputeNode: (name) => jobAccess.resumeNode(manifest.id, name),
+      // WebSocket upgrades on this module's own mount path (services/moduleUpgrade.js). Core authenticates and checks
+      // module (and optional page) access before the handler gets the socket. Only for a module whose manifest says
+      // "websocket": true; bound to this module's id so it can only register under its own mount path.
+      registerUpgradeHandler: (handlerPath, handler, options) => {
+        if (!_upgrade) throw new Error('WebSocket upgrades are not available');
+        _upgrade.register(manifest.id, manifest.websocket === true, handlerPath, handler, options);
+      },
+      // The module's own sign-in for a path whose client cannot send core's access token (a proxied application's own
+      // pages and API calls). Core refuses cross-site requests, loads the user identify() names and checks module
+      // access on every request. Only for a path listed in the manifest's "identifiedRoutes"; bound to this module.
+      registerIdentifiedRoute: (routePath, options) => {
+        if (!_identify) throw new Error('Module-signed routes are not available');
+        _identify.register(manifest.id, identifiedRoutes, routePath, options);
+      },
+      // Service tokens: the manifest's "serviceRoutes" is all a module needs to receive another program's calls
+      // (req.service = { name, tokenId }, no req.user). findServiceUser names an account such a call mentions, only if
+      // it may sign in and use this module ({ moduleAccess: false } drops the second). Bound to this module's id and to
+      // a request core itself accepted.
+      ...(_serviceTokens ? {
+        serviceTokens: true,
+        findServiceUser: (req, who, options) => _serviceTokens.findUser(manifest.id, req, who, options)
+      } : {})
+    });
+
+    if (moduleId !== manifest.id) {
+      throw new Error(
+        `register() returned moduleId "${moduleId}", but module.manifest.json says "${manifest.id}"`
+      );
+    }
+
+    const version = manifest.version || '0.0.0';
+    // Throws the same way the checks above do (caught by the catch block
+    // below) if "requires" is present but not an array - a single bad
+    // module still can't take down the whole backend or the others.
+    const requires = normalizeRequires(manifest.requires, { selfId: moduleId });
+    const optionalCalls = normalizeOptionalCalls(manifest.optionalCalls, { selfId: moduleId, requires, pageKeys: declaredPages.map((p) => p.key) });
+    const parent = normalizeParent(manifest, moduleId);
+    // Admin-set MODULE_<ID>_DASHBOARD_POSITION (App_backend/.env, same
+    // mechanism as any other module config value) overrides wherever the
+    // module's own registerDashboardTab({position}) call defaults to - read
+    // once here, at startup, same as everything else config-driven. Not a
+    // module-declared key in module.manifest.json's `config` array (that's
+    // for a module's own needs, not an admin's UI-layout preference) - core
+    // defines and reads this one itself.
+    const rawPosition = (getModuleConfig(moduleId).DASHBOARD_POSITION || '').trim();
+    // Number('') is 0, not NaN - an unset/blank value must not silently become
+    // "position 0" (highest priority), so blank is checked explicitly rather
+    // than relying on Number.isNaN alone.
+    const dashboardPosition = rawPosition !== '' && !Number.isNaN(Number(rawPosition))
+      ? Number(rawPosition)
+      : null;
+    registerModule({ id: moduleId, label, version, requires, optionalCalls, mountPath: manifest.mountPath, dashboardPosition, declaredPages, actsAsUsers: manifest.actsAsUsers === true, parent, accessLevels: manifest.accessLevels === true });
+    setPublicRoutes(moduleId, normalizePublicRoutes(manifest.publicRoutes, moduleId));
+    setQueryTokenRoutes(moduleId, normalizeQueryTokenRoutes(manifest.queryTokenRoutes, moduleId));
+    setReadRoutes(moduleId, normalizeReadRoutes(manifest.readRoutes, moduleId));
+    // Per-user/group access (setup_module_access, managed on Setup -> Preferences -> Modules):
+    // the gate requires a login and answers 404 to anyone not granted the module (a module with
+    // no grants is developer/administrator only). A module needs no code for this.
+    const userGate = moduleAccessGate(moduleId, coreApi.authenticateToken, coreApi.authenticateTokenFromHeaderOrQuery, coreApi._identify ? coreApi._identify.signInFor : null);
+    // A service path comes first: it is answered by the service token alone, never by publicRoutes or a user.
+    if (coreApi._serviceTokens) coreApi._serviceTokens.declare(moduleId, manifest.mountPath, serviceRoutes);
+    const prefix = `${coreApi.apiBasePath}${manifest.mountPath}`;
+    // First of all on the app's own port: an apps path does not exist here, whatever else lists it (a public route, a
+    // service route, core's own token).
+    const notHere = (req, res, next) => (coreApi._identify && coreApi._identify.isAppsOnly(moduleId, req.path)
+      ? res.status(404).json({ error: 'Not found' })
+      : next());
+    app.use(
+      prefix,
+      notHere,
+      coreApi._serviceTokens ? coreApi._serviceTokens.gate(moduleId, userGate) : userGate,
+      router
+    );
+    if (appsRoutes.length) {
+      if (_apps) {
+        _apps.mount(
+          prefix,
+          (req) => coreApi._identify.allowsOnApps(moduleId, req.path),
+          moduleAccessGate(moduleId, coreApi.authenticateToken, null, coreApi._identify.signInFor, { ownSignInOnly: true }),
+          router
+        );
+      } else {
+        console.warn(`Module '${moduleId}': ${appsRoutes.join(', ')} listed with "origin": "apps", but APPS_ORIGIN / APPS_BACKEND_PORT are not set in App_backend/.env - these paths answer 404`);
+      }
+    }
+    const unregistered = identifiedRoutes.filter((p) => !(coreApi._identify && coreApi._identify.registeredPaths(moduleId).includes(p)));
+    if (unregistered.length) console.warn(`Module '${moduleId}': "identifiedRoutes" ${unregistered.join(', ')} listed but never registered with registerIdentifiedRoute() - they need core's own sign-in`);
+    loadedIds.set(moduleId, entry.name);
+    loadState.set(entry.name, { head: loadedHead, error: null });
+    console.log(`Loaded module '${moduleId}' v${version} -> ${coreApi.apiBasePath}${manifest.mountPath} (${Date.now() - started} ms)`);
+  } catch (err) {
+    if (coreApi._upgrade && typeof coreApi._upgrade.unregisterModule === 'function') coreApi._upgrade.unregisterModule(entry.name);   // a skipped module keeps no socket handler
+    if (coreApi._identify) coreApi._identify.unregisterModule(entry.name);   // ... and no sign-in of its own
+    if (coreApi._serviceTokens) coreApi._serviceTokens.unregisterModule(entry.name);   // ... and no service routes
+    if (coreApi._nucleo) coreApi._nucleo.unregisterModule(entry.name);   // ... and may start nothing on Nucleo
+    if (coreApi._screens) coreApi._screens.unregisterModule(entry.name);   // ... and shows no program screens
+    restrictions.unregisterModule(entry.name);   // (it is not listed or mounted at all)
+    signOutEvents.unregisterModule(entry.name);
+    shutdown.unregisterModule(entry.name);
+    usernameChange.unregisterModule(entry.name);
+    if (coreApi._projects) coreApi._projects.unregisterModule(entry.name);   // ... and no projects provider
+    if (coreApi._help) coreApi._help.unregisterModule(entry.name);           // ... and no help provider
+    if (coreApi._updateSteps) coreApi._updateSteps.unregisterModule(entry.name);   // ... and no update step
+    loadState.set(entry.name, { head: loadedHead, error: String(err.message || err).split('\n')[0].slice(0, 300) });
+    console.error(`Skipped module at App_frontend/src/core/${entry.name}: ${err.message}`);
   }
+}
+
+// All of them at once, holding the process until the last is loaded (tests, and anything that require()s the app).
+function loadModules(app, coreApi, { dir } = {}) {
+  const loadedIds = new Map();
+  for (const entry of moduleFolders(dir)) loadModule(app, coreApi, entry, loadedIds);
+}
+
+// The same, one at a time with a breath between two, for a server that is already listening: requests are answered
+// and database connections are made meanwhile. (Loading them all in one go kept a module's new database pool from
+// connecting until its time ran out: "Error during pool initialization".)
+async function loadModulesSteadily(app, coreApi, { dir, onProgress = () => {}, shouldStop = () => false, pauseMs = 10 } = {}) {
+  const loadedIds = new Map();
+  const folders = moduleFolders(dir);
+  for (let i = 0; i < folders.length; i += 1) {
+    if (shouldStop()) return false;
+    onProgress({ done: i, total: folders.length, name: folders[i].name });
+    await new Promise((resolve) => setTimeout(resolve, pauseMs));
+    if (shouldStop()) return false;
+    loadModule(app, coreApi, folders[i], loadedIds);
+  }
+  onProgress({ done: folders.length, total: folders.length, name: null });
+  return true;
 }
 
 // Re-reads one module's module.manifest.json "pages" list straight from disk, instead of
@@ -386,4 +410,4 @@ function getDeclaredPagesLive(moduleId, fallback) {
   }
 }
 
-module.exports = { loadModules, getLoadState, modulesDir, getDeclaredPagesLive, normalizePages, normalizeReadRoutes, normalizePublicRoutes, normalizeQueryTokenRoutes };
+module.exports = { loadModules, loadModulesSteadily, moduleFolders, getLoadState, modulesDir, getDeclaredPagesLive, normalizePages, normalizeReadRoutes, normalizePublicRoutes, normalizeQueryTokenRoutes };

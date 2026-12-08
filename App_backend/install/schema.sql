@@ -326,7 +326,52 @@ CREATE TABLE IF NOT EXISTS setup_storage_grants (
   PRIMARY KEY (subject_type, subject_id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 
--- Every change of a module or page grant (and of storage, module_id 'core:storage').
+-- Linux accounts (services/linuxRegisterService.js): who should have one, under which name and number. Records are
+-- never deleted, so a number is never reused.
+CREATE TABLE IF NOT EXISTS setup_linux_accounts (
+  id BIGINT AUTO_INCREMENT PRIMARY KEY,
+  user_id BIGINT NULL,
+  name VARCHAR(32) NOT NULL,
+  uid BIGINT NOT NULL,
+  group_name VARCHAR(32) NOT NULL,
+  gid BIGINT NOT NULL,
+  kind ENUM('university','outside','service') NOT NULL,
+  wanted TINYINT(1) NOT NULL DEFAULT 1,
+  taken_over TINYINT(1) NOT NULL DEFAULT 0,
+  reopen TINYINT(1) NOT NULL DEFAULT 0,
+  updated_by BIGINT NULL,
+  created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+  updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  UNIQUE KEY uq_linux_user (user_id),
+  UNIQUE KEY uq_linux_name (name),
+  UNIQUE KEY uq_linux_uid (uid)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+CREATE TABLE IF NOT EXISTS setup_linux_grants (
+  subject_type ENUM('group','role') NOT NULL,
+  subject_id BIGINT NOT NULL,
+  created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (subject_type, subject_id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+CREATE TABLE IF NOT EXISTS core_linux_machines (
+  machine_id VARCHAR(64) NOT NULL PRIMARY KEY,
+  name VARCHAR(255) NOT NULL,
+  role VARCHAR(16) NOT NULL,
+  state VARCHAR(16) NOT NULL,
+  reason VARCHAR(500) NULL,
+  report MEDIUMTEXT NULL,
+  plan MEDIUMTEXT NULL,
+  error VARCHAR(500) NULL,
+  checked_at DATETIME NULL
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+CREATE TABLE IF NOT EXISTS core_linux_settings (
+  id TINYINT NOT NULL PRIMARY KEY,
+  value TEXT NOT NULL
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+-- Every change of a module or page grant (and of storage, module_id 'core:storage', and Linux accounts, 'core:linux').
 CREATE TABLE IF NOT EXISTS core_grant_changes (
   id BIGINT AUTO_INCREMENT PRIMARY KEY,
   changed_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,

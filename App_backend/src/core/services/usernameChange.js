@@ -59,6 +59,9 @@ function createUsernameChanges({ logger, timeoutMs = TIMEOUT_MS, refused = refus
         if (!USERNAME_RULE.test(to)) return { status: 400, message: RULE_MESSAGE };
         const waiting = await db.query('SELECT 1 FROM setup_registration_claims WHERE user_id = ?', [userId]);
         if (waiting.length) return { status: 409, message: 'This registration is waiting for approval. Approve or reject it before renaming the account.' };
+        // A Linux account is the user name: it cannot be renamed on the machines.
+        const linux = await db.query('SELECT name FROM setup_linux_accounts WHERE user_id = ?', [userId]);
+        if (linux.length) return { status: 409, message: `The user name was not changed: this person has the Linux account "${linux[0].name}", which cannot be renamed.` };
         // The column compares without regard to case; LOWER() says so even where a collation does not.
         const taken = await db.query('SELECT 1 FROM setup_users WHERE LOWER(username) = LOWER(?) AND id <> ?', [to, userId]);
         const claimed = await db.query('SELECT 1 FROM setup_registration_claims WHERE LOWER(requested_username) = LOWER(?)', [to]);

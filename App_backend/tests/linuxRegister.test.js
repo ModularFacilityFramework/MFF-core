@@ -1,0 +1,204 @@
+// The register of Linux accounts (compare only): numbers, hand-over, refusals, what each machine is asked, and that a
+// recorded person cannot be renamed. Real SQL and the real routes with a made-up machine provider; run with
+// scripts/isolated-db.sh, skips otherwise.
+const { ensureTestEnv } = require('./testEnv');
+ensureTestEnv();
+const fs = require('fs');
+const path = require('path');
+const mariadb = require('mariadb');
+
+const SOCKET = process.env.MFF_TEST_DB_SOCKET;
+const DB = `mff_test_linux_${process.pid}`;
+const conf = (database) => ({
+    socketPath: SOCKET, user: process.env.MFF_TEST_DB_USER || 'root', password: process.env.MFF_TEST_DB_PASSWORD || undefined,
+    database, multipleStatements: true, bigIntAsNumber: true, insertIdAsNumber: true
+});
+
+const mockState = { pool: null };
+jest.mock('../src/core/config/database', () => ({
+    getConnection: (...a) => mockState.pool.getConnection(...a),
+    query: (...a) => mockState.pool.query(...a),
+    end: async () => {}
+}));
+
+const d = SOCKET ? describe : describe.skip;
+if (!SOCKET) console.warn('linuxRegister.test.js skipped: run it with scripts/isolated-db.sh (MFF_TEST_DB_SOCKET)');
+
+d('Linux account register (real SQL)', () => {
+    let admin, pool, app, request, signAccessToken, linux, registry, changes;
+    const ids = {}, roles = {};
+    let groupId;
+    const API = process.env.API_BASE_PATH || '/api';
+    const as = (name) => ({ Authorization: `Bearer ${signAccessToken({ sub: ids[name], username: name })}` });
+    const get = (url, who = 'adm') => request(app).get(`${API}/resources${url}`).set(as(who));
+    const post = (url, body, who = 'adm') => request(app).post(`${API}/resources${url}`).set(as(who)).send(body);
+    const put = (url, body, who = 'adm') => request(app).put(`${API}/resources${url}`).set(as(who)).send(body);
+
+    // made-up machines: the app's own server, a compute server that is off, and a workstation
+    const account = (name, uid, more = {}) => ({ name, uid, gid: 5000, group: 'staff', fullName: '', protected: null, ...more });
+    let machines, reports, asked, applied;
+    const provider = {
+        machines: async () => machines,
+        check: async (id) => reports[id],
+        plan: async (id, wanted) => {
+            asked[id] = wanted;
+            return {
+                accounts: wanted.accounts.map((a) => {
+                    const there = reports[id].accounts.find((x) => x.name === a.name);
+                    if (!there) return a.enabled ? { name: a.name, uid: a.uid, result: 'change', actions: [{ do: 'create' }] } : { name: a.name, uid: a.uid, result: 'ok' };
+                    return { name: a.name, uid: a.uid, result: a.takeOver ? 'ok' : 'take-over' };
+                })
+            };
+        },
+        apply: () => { applied += 1; }
+    };
+    const overview = async () => (await get('/linux')).body;
+    const recorded = async (name) => (await overview()).accounts.find((a) => a.name === name);
+    const compare = async () => { linux.check(); await linux.check(); };
+
+    async function addUser(name, role, group = null) {
+        const r = await pool.query(
+            `INSERT INTO setup_users (username, password_hash, first_name, last_name, email, status, account_type, registration_pending, totp_enabled, group_id)
+             VALUES (?, 'x', ?, 'Person', ?, 'active', 'standard', 0, 1, ?)`, [name, name, `${name}@example.org`, group]);
+        ids[name] = r.insertId;
+        await pool.query('INSERT INTO setup_user_roles (user_id, role_id) VALUES (?, ?)', [r.insertId, roles[role]]);
+    }
+
+    beforeAll(async () => {
+        admin = await mariadb.createConnection(conf(undefined));
+        await admin.query(`DROP DATABASE IF EXISTS ${DB}; CREATE DATABASE ${DB}`);
+        pool = mariadb.createPool(conf(DB));
+        await pool.query(fs.readFileSync(path.join(__dirname, '../install/schema.sql'), 'utf8'));
+        mockState.pool = pool;
+        ({ signAccessToken } = require('../src/core/services/jwtService'));
+        app = require('../src/core/index');
+        request = require('supertest');
+        linux = require('../src/core/services/linuxRegisterService');
+        registry = require('../src/core/services/moduleRegistry');
+        changes = require('../src/core/services/usernameChange');
+        for (const r of await pool.query('SELECT id, role FROM setup_roles')) roles[r.role] = r.id;
+        groupId = (await pool.query("INSERT INTO setup_groups (group_name) VALUES ('Blue lab')")).insertId;
+        await addUser('adm', 'administrator');
+        await addUser('mgr', 'facility_manager');
+        await addUser('old1', 'facility_user', groupId);
+        await addUser('new1', 'facility_user', groupId);
+        await addUser('split', 'facility_user');
+        await addUser('out1', 'facility_user');
+        await addUser('root', 'facility_user');
+        await addUser('Capital', 'facility_user');
+    });
+    afterAll(async () => {
+        if (pool) await pool.end();
+        if (admin) { await admin.query(`DROP DATABASE IF EXISTS ${DB}`); await admin.end(); }
+    });
+    beforeEach(async () => {
+        for (const t of ['setup_linux_accounts', 'setup_linux_grants', 'core_linux_machines', 'core_linux_settings', 'core_grant_changes']) {
+            await pool.query(`DELETE FROM ${t}`);
+        }
+        machines = [
+            { id: '1', name: 'main', role: 'mff', state: 'ready' },
+            { id: '2', name: 'compute', role: 'server', state: 'off', reason: 'switched off' },
+            { id: '3', name: 'desk1', role: 'workstation', state: 'ready' }
+        ];
+        reports = {
+            1: { accounts: [account('old1', 40001), account('split', 40002), account('svc1', 1002, { gid: 1002, group: 'svc1' }), account('someone', 40009)], groups: [{ name: 'staff', gid: 5000 }] },
+            3: { accounts: [account('old1', 40001), account('split', 49999)], groups: [] }
+        };
+        asked = {};
+        applied = 0;
+    });
+
+    it('offers nothing until a module registers a provider', async () => {
+        expect((await overview())).toEqual({ success: true, available: false });
+        expect((await post('/linux/check', {})).statusCode).toBe(404);
+        registry.registerModule({ id: 'machines', label: 'Machines', version: '1.0.0', mountPath: '/machines' });
+        expect(linux.registerProvider('machines', { machines: () => [] })).toBe(false);
+        expect(linux.registerProvider('machines', provider)).toBe(true);
+        expect(linux.registerProvider('intruder', provider)).toBe(false);
+        expect((await overview()).available).toBe(true);
+        expect((await get('/linux', 'mgr')).statusCode).toBe(403);
+    });
+
+    it('records nothing before a machine has been read', async () => {
+        const res = await post('/linux/accounts', { userId: ids.out1, kind: 'outside' });
+        expect([res.statusCode, /Check the machines first/.test(res.body.message)]).toEqual([409, true]);
+    });
+
+    it('takes over an existing account only on a yes, with its own number', async () => {
+        await compare();
+        const looked = (await get(`/linux/candidate?userId=${ids.old1}`)).body;
+        expect(looked.problems).toEqual([]);
+        expect(looked.found.map((f) => [f.machine, f.uid])).toEqual([['desk1', 40001], ['main', 40001]]);
+        expect((await post('/linux/accounts', { userId: ids.old1, kind: 'university' })).statusCode).toBe(409);
+        const res = await post('/linux/accounts', { userId: ids.old1, kind: 'university', takeOver: true, uid: 12345 });
+        expect(res.body.account.uid).toBe(40001);
+        await compare();
+        expect((await recorded('old1')).status.state).toBe('waiting');   // the compute server is off
+        machines = machines.filter((m) => m.id !== '2');
+        await compare();
+        expect((await recorded('old1')).status).toEqual({ state: 'ready', details: [{ machine: 'main', result: 'ready' }] });
+        expect(applied).toBe(0);
+    });
+
+    it('asks servers for every account and workstations for none', async () => {
+        await compare();
+        await put('/linux/settings', { homeBase: '/home/people', orgGroup: { name: 'staff', gid: 5000 }, managedGroups: [{ name: 'jobs', gid: 6000 }] });
+        await post('/linux/accounts', { userId: ids.new1, kind: 'university', uid: 41000 });
+        await post('/linux/accounts', { name: 'svc1', kind: 'service', takeOver: true });
+        await compare();
+        expect(asked['3'].accounts).toEqual([]);
+        expect(asked['1'].protected).toContain('root');
+        expect(asked['1'].accounts).toEqual([
+            { name: 'new1', uid: 41000, kind: 'university', group: { name: 'staff', gid: 5000 }, groups: ['jobs'], enabled: true, takeOver: false, reopen: false,
+                fullName: 'new1 Person', shell: '/bin/bash', home: '/home/people/new1', makeHome: true },
+            { name: 'svc1', uid: 1002, kind: 'service', group: { name: 'svc1', gid: 1002 }, groups: [], enabled: true, takeOver: true, reopen: false,
+                fullName: '', shell: '/usr/sbin/nologin', home: '/home/people/svc1', makeHome: false }
+        ]);
+        const row = await recorded('new1');
+        expect(row.status.details[0]).toEqual({ machine: 'compute', result: 'waiting', reason: 'switched off' });
+        expect(row.status.details[1]).toEqual({ machine: 'main', result: 'change', actions: ['create'] });
+    });
+
+    it('gives an outside person a number from its own range and their own group, never reused', async () => {
+        await compare();
+        const first = (await post('/linux/accounts', { userId: ids.out1, kind: 'outside' })).body.account;
+        expect(first.uid).toBe(1100000);
+        expect(await recorded('out1')).toMatchObject({ group: 'out1', gid: 1100000, wanted: true });
+        await put(`/linux/accounts/${first.id}`, { wanted: false });
+        await compare();
+        expect(await recorded('out1')).toMatchObject({ wanted: false });
+        expect(asked['1'].accounts).toEqual([]);    // never made, so nothing to disable
+        const second = (await post('/linux/accounts', { name: 'robot', kind: 'service' })).body.account;
+        expect(second.uid).toBe(1100001);
+    });
+
+    it('refuses protected names, names Linux cannot hold, and numbers in use', async () => {
+        await compare();
+        const problems = async (id) => (await get(`/linux/candidate?userId=${id}`)).body.problems.join(' ');
+        expect(await problems(ids.root)).toMatch(/protected/);
+        expect(await problems(ids.Capital)).toMatch(/cannot be a Linux name/);
+        expect(await problems(ids.split)).toMatch(/Different numbers/);
+        expect((await post('/linux/accounts', { userId: ids.split, kind: 'university', takeOver: true })).statusCode).toBe(409);
+        await put('/linux/settings', { homeBase: '/home', orgGroup: { name: 'staff', gid: 5000 } });
+        const taken = await post('/linux/accounts', { userId: ids.new1, kind: 'university', uid: 40009 });
+        expect(taken.body.message).toMatch(/belongs to someone on main/);
+        expect((await post('/linux/accounts', { userId: ids.new1, kind: 'university', uid: 1100005 })).statusCode).toBe(400);
+        expect((await put('/linux/settings', { homeBase: '../x' })).statusCode).toBe(400);
+        expect((await put('/linux/settings', { homeBase: '/home', managedGroups: [{ name: 'sudo', gid: 27 }] })).statusCode).toBe(400);
+    });
+
+    it('lists the members of a ticked group as to be added, and records nothing for them', async () => {
+        await put('/linux/grants', { kind: 'group', id: groupId, enabled: true });
+        const answer = await overview();
+        expect(answer.wishedBy[ids.new1]).toEqual(['group Blue lab']);
+        expect(answer.accounts).toEqual([]);
+    });
+
+    it('refuses to rename someone who has a Linux account', async () => {
+        await compare();
+        await post('/linux/accounts', { userId: ids.out1, kind: 'outside' });
+        const problem = await changes.problem(pool, { userId: ids.out1, from: 'out1', to: 'out2' });
+        expect(problem.status).toBe(409);
+        expect(problem.message).toMatch(/Linux account "out1"/);
+    });
+});

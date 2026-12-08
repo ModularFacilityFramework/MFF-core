@@ -218,6 +218,8 @@ const REFERENCES = [
     { table: 'core_page_state', column: 'user_id', label: 'Saved page settings', how: 'combine' },
     { table: 'setup_user_preferences', column: 'user_id', label: 'Preferences', how: 'combine' },
     { table: 'setup_user_roles', column: 'user_id', label: 'Roles', how: 'roles' },
+    { table: 'setup_linux_accounts', column: 'user_id', label: 'Linux account', how: 'move' },
+    { table: 'setup_linux_accounts', column: 'updated_by', label: 'Linux account changes', how: 'history' },
     { table: 'setup_mfa_recovery_codes', column: 'user_id', label: 'Two-factor recovery codes', how: 'credential' },
     { table: 'setup_mfa_setup_pending', column: 'user_id', label: 'Unfinished two-factor setup', how: 'discard' },
     { table: 'setup_mfa_email_otp', column: 'user_id', label: 'E-mailed sign-in codes', how: 'discard' },
@@ -248,6 +250,15 @@ async function referencesHere(conn) {
     const unknown = foreignKeys.filter((k) => !REFERENCES.some((r) => r.table === k.t && r.column === k.c))
         .map((k) => ({ table: k.t, column: k.c }));
     return { known, unknown };
+}
+
+async function linuxAccountsOf(conn, userIds) {
+    try {
+        return await conn.query('SELECT name FROM setup_linux_accounts WHERE user_id IN (?, ?)', userIds);
+    } catch (err) {
+        if (err && err.errno === 1146) return [];     // not made yet on this database
+        throw err;
+    }
 }
 
 const idList = (text) => String(text || '').split(',').map((s) => s.trim()).filter(Boolean);
@@ -402,6 +413,13 @@ async function buildPlan(conn, { sourceId, targetId, choices = {}, admin, worksp
         const clash = await conn.query(`SELECT id, username FROM setup_users WHERE ${column} = ? AND id NOT IN (?, ?)`, [values[column], sourceId, targetId]);
         if (clash.length) blockers.push(`The ${label} ${values[column]} belongs to another account (#${clash[0].id}).`);
         if (String(values[column]).startsWith('~')) blockers.push(`Choose a real ${label}.`);
+    }
+
+    // A Linux account is the user name, and a person has one.
+    const linux = await linuxAccountsOf(conn, [sourceId, targetId]);
+    if (linux.length > 1) blockers.push('Both accounts have a Linux account: only one person can keep one.');
+    for (const account of linux) {
+        if (account.name !== values.username) blockers.push(`The Linux account "${account.name}" belongs to this person: keep the user name ${account.name}.`);
     }
 
     // The merged account is a login account: its user name must be one a person may have.

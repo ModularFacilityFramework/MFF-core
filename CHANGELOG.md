@@ -6,6 +6,10 @@ The format is based on Keep a Changelog, and this project adheres to Semantic Ve
 
 ## [Unreleased]
 ### Added
+- **Linux accounts, compared only** (v0.1.331). With a module that manages machines, Users & Groups → Resources has a Linux account column, a Service accounts list, the machines and their settings. MFF records who should have which account and number, hands over an existing account only on a yes, never reuses a number, and shows what each server would change. **No machine is changed.** A user name with a Linux account cannot be renamed. New tables `setup_linux_accounts`, `setup_linux_grants`, `core_linux_machines`, `core_linux_settings` (made at startup).
+- `coreApi.registerLinuxAccountsProvider({ key, machines(), check(machineId), plan(machineId, wanted) })` (v0.1.331), for the one module that manages machines; absent on an older core.
+
+### Added
 - **Users & Groups → Resources** (v0.1.330, developer and administrator only): what each person, group or role gets. Module ticks and page levels are the same grants as on Setup; what comes from a group or role shows where it comes from. Server storage can now be given to a group or role too (it counts for every member; table `setup_storage_grants`, made at startup). Sign-in to the app can be switched off (password and two-factor removed, signed out everywhere) or on (an e-mail with a link to set a password).
 - The Setup Access page can set a level (none, look only, change) for each one named on a module page, and for "everyone else with the module".
 

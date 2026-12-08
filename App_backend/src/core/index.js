@@ -691,7 +691,8 @@ if (require.main === module) {
             ['feedback', require('./services/feedbackService').ensureFeedbackSchema],
             ['blocked user names', require('./services/reservedNames').ensureReservedNamesSchema],
             ['user name changes', require('./services/usernameChange').ensureUsernameChangeSchema],
-            ['storage grants', require('./services/resourcesService').ensureStorageGrantSchema]
+            ['storage grants', require('./services/resourcesService').ensureStorageGrantSchema],
+            ['Linux accounts', require('./services/linuxRegisterService').ensureLinuxSchema]
         ]) {
             try {
                 await ensure(pool);
@@ -762,6 +763,7 @@ if (require.main === module) {
                 .catch((err) => logger.warn({ err: err.message }, 'Could not run the modules\' update steps'));
         });
         upgradeService.attach(server);   // every WebSocket upgrade goes through core's checks (services/moduleUpgrade.js)
+        require('./services/linuxRegisterService').start();   // compares the machines with the register every few minutes
     })();
 }
 

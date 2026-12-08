@@ -5,6 +5,7 @@ import { useSortedRows } from '../tables/useSortedRows';
 import { usePageState } from '../hooks/usePageState';
 import { HelpIcon, HelpTip } from '../userHelp/HelpIcon';
 import { levelLabel } from './access/types';
+import { LinuxPanel, ServiceAccounts, LinuxMachines, STATE_WORDS } from './LinuxResources';
 
 // Users & Groups -> Resources (developer/administrator): what one person, group or role gets. The same grants as the
 // Setup screens (Modules and Access), seen the other way round. Each tick changes one grant, then the list is read
@@ -14,6 +15,8 @@ import { levelLabel } from './access/types';
 const REAL = { __realToken: true };
 const LISTS = [['users', 'Users', 'user'], ['groups', 'Groups', 'group'], ['roles', 'Roles', 'role']];
 const APP_PAGES = 'core:pages';
+const LINUX = 'core:linux';
+const SERVICE = 'service';      // the fourth list, only with Linux accounts
 
 const cell = { textAlign: 'left', padding: '8px', borderBottom: '1px solid var(--line)', verticalAlign: 'top' };
 const middle = { ...cell, textAlign: 'center' };
@@ -26,8 +29,9 @@ const hasModule = (row, moduleId) => {
 };
 const hasStorage = (row) => row.storage.own || row.storage.from.length > 0;
 
-function columnsFor(list, modules) {
+function columnsFor(list, modules, linuxOf) {
     return {
+        ...(linuxOf ? { linux: linuxOf } : {}),
         name: (r) => r.name,
         ...(list === 'users'
             ? { group: (r) => r.group, login: (r) => r.login.enabled }
@@ -91,7 +95,7 @@ function PagesPanel({ row, mod, data, busy, onSet }) {
 }
 
 function ResourcesTab() {
-    const [list, setList] = usePageState('core.resources.list', 'users', LISTS.map(([key]) => key));
+    const [chosen, setList] = usePageState('core.resources.list', 'users', [...LISTS.map(([key]) => key), SERVICE]);
     const [search, setSearch] = usePageState('core.resources.search', '', (s) => typeof s === 'string');
     const [open, setOpen] = usePageState('core.resources.open', null,
         (s) => s === null || (!!s && typeof s.kind === 'string' && typeof s.id === 'number' && typeof s.module === 'string'));
@@ -100,23 +104,43 @@ function ResourcesTab() {
     const [busy, setBusy] = useState(false);
     const [error, setError] = useState('');
     const [message, setMessage] = useState('');
+    const [linux, setLinux] = useState(null);
     const latest = useRef(0);
+    const list = chosen === SERVICE && linux && !linux.available ? 'users' : chosen;
+
+    const loadLinux = useCallback(async () => {
+        try {
+            const res = await api.get('/resources/linux', REAL);
+            setLinux(res.data && res.data.available ? res.data : { available: false });
+        } catch (_) {
+            setLinux({ available: false });     // the rest of the tab works without it
+        }
+    }, []);
 
     const load = useCallback(async () => {
         const asked = ++latest.current;
+        loadLinux();
+        if (list === SERVICE) return;
         try {
             const res = await api.get('/resources', { ...REAL, params: { list } });
             if (asked === latest.current) setData(res.data);
         } catch (err) {
             if (asked === latest.current) setError(err.response?.data?.message || 'Could not read the list.');
         }
-    }, [list]);
+    }, [list, loadLinux]);
 
     useEffect(() => {
         load();
         window.addEventListener('focus', load);
         return () => window.removeEventListener('focus', load);
     }, [load]);
+
+    // while the machines are being read, look again until it is done
+    useEffect(() => {
+        if (!linux || !linux.checking) return undefined;
+        const timer = setTimeout(loadLinux, 3000);
+        return () => clearTimeout(timer);
+    }, [linux, loadLinux]);
 
     const ready = !!data && data.list === list;
     const modules = ready ? data.modules : [];
@@ -125,10 +149,16 @@ function ResourcesTab() {
     const found = wanted
         ? rows.filter((r) => [r.name, r.username, r.group, ...(r.roles || [])].some((v) => String(v || '').toLowerCase().includes(wanted)))
         : rows;
-    const table = useSortedRows(found, columnsFor(list, modules), { rememberAs: `core.resources.${list}` });
+    const withLinux = !!linux && !!linux.available;
+    const accountOf = (row) => (withLinux ? linux.accounts.find((a) => a.userId === row.id) || null : null);
+    const wished = (row) => (withLinux && linux.wishedBy[row.id]) || [];
+    const linuxTick = (row) => (row.kind === 'user'
+        ? !!accountOf(row)?.wanted
+        : withLinux && linux.grants[`${row.kind}s`].includes(row.id));
+    const table = useSortedRows(found, columnsFor(list, modules, withLinux ? linuxTick : null), { rememberAs: `core.resources.${list}` });
 
     // The open pages of one row: read again whenever the list is.
-    const openKey = open && open.module !== APP_PAGES ? `${open.kind}:${open.id}:${open.module}` : '';
+    const openKey = open && ![APP_PAGES, LINUX].includes(open.module) ? `${open.kind}:${open.id}:${open.module}` : '';
     useEffect(() => {
         if (!openKey || !data) return undefined;
         let wantedStill = true;
@@ -172,20 +202,35 @@ function ResourcesTab() {
         change(() => api.put(`/users/${row.id}/login`, { enabled }, REAL));
     };
 
+    const setLinuxTick = (row, enabled) => {
+        if (row.kind !== 'user') {
+            change(() => api.put('/resources/linux/grants', { kind: row.kind, id: row.id, enabled }, REAL));
+            return;
+        }
+        const account = accountOf(row);
+        if (!account) {      // nothing is recorded until the account has been looked at
+            setOpen({ kind: row.kind, id: row.id, module: LINUX });
+            return;
+        }
+        if (!enabled && !window.confirm(`Switch off the Linux account of ${row.name}? Nothing is deleted.`)) return;
+        change(() => api.put(`/resources/linux/accounts/${account.id}`, { wanted: enabled }, REAL));
+    };
+
     const toggleOpen = (row, module) => {
         const same = open && open.kind === row.kind && open.id === row.id && open.module === module;
         setOpen(same ? null : { kind: row.kind, id: row.id, module });
     };
     const isOpen = (row) => !!open && open.kind === row.kind && open.id === row.id;
 
-    const columnCount = 3 + (list === 'users' ? 1 : 0) + (list === 'roles' ? 1 : 0) + modules.length;
+    const columnCount = 3 + (list === 'users' ? 1 : 0) + (list === 'roles' ? 1 : 0) + (withLinux ? 1 : 0) + modules.length;
+    const lists = withLinux ? [...LISTS, [SERVICE, 'Service accounts']] : LISTS;
 
     return (
         <div>
             <h2>Resources<HelpIcon module="core" page="resources" /></h2>
 
             <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap', alignItems: 'center', marginBottom: '12px' }}>
-                {LISTS.map(([key, label]) => (
+                {lists.map(([key, label]) => (
                     <button key={key} type="button" aria-pressed={list === key} onClick={() => setList(key)}
                         style={{ padding: '6px 14px', fontWeight: list === key ? 'bold' : 'normal', border: `1px solid ${list === key ? 'var(--brand)' : 'var(--line)'}`, borderRadius: '4px', cursor: 'pointer' }}>
                         {label}
@@ -197,8 +242,12 @@ function ResourcesTab() {
 
             {error && <div role="alert" style={{ color: 'var(--danger)', marginBottom: '8px' }}>{error}</div>}
             {message && <div role="status" style={{ marginBottom: '8px' }}>{message}</div>}
+            {withLinux && <LinuxMachines linux={linux} busy={busy} onChange={change} />}
 
-            {!ready ? <div>Loading…</div> : (
+            {list === SERVICE ? (withLinux
+                ? <ServiceAccounts accounts={linux.accounts.filter((a) => a.userId === null)} search={search} busy={busy} onChange={change} />
+                : <div>Loading…</div>
+            ) : !ready ? <div>Loading…</div> : (
                 <div style={{ overflowX: 'auto' }}>
                     <table style={{ width: '100%', borderCollapse: 'collapse' }}>
                         <thead>
@@ -218,6 +267,11 @@ function ResourcesTab() {
                                 <SortHeader table={table} column="storage" label="Server Storage" style={middle}>
                                     <HelpTip module="core" tab="resources" tipKey="server-storage">Server Storage</HelpTip>
                                 </SortHeader>
+                                {withLinux && (
+                                    <SortHeader table={table} column="linux" label="Linux account" style={middle}>
+                                        <HelpTip module="core" tab="resources" tipKey="linux-account">Linux account</HelpTip>
+                                    </SortHeader>
+                                )}
                                 {list === 'users' && (
                                     <SortHeader table={table} column="login" label="Sign-in" style={middle}>
                                         <HelpTip module="core" tab="resources" tipKey="sign-in">Sign-in</HelpTip>
@@ -278,6 +332,22 @@ function ResourcesTab() {
                                                     onChange={(e) => setStorage(row, e.target.checked)} />
                                                 {!row.storage.own && row.storage.from.length > 0 && <span style={note}>from {row.storage.from.join(', ')}</span>}
                                             </td>
+                                            {withLinux && (
+                                                <td style={middle}>
+                                                    <input type="checkbox" aria-label={`Linux account for ${row.name}`} checked={linuxTick(row)}
+                                                        disabled={busy || (row.kind === 'user' && row.login.pending)}
+                                                        onChange={(e) => setLinuxTick(row, e.target.checked)} />
+                                                    {row.kind === 'user' && accountOf(row) && (
+                                                        <button type="button" style={small} aria-expanded={isOpen(row) && open.module === LINUX}
+                                                            aria-label={`Linux account details of ${row.name}`} onClick={() => toggleOpen(row, LINUX)}>
+                                                            {STATE_WORDS[accountOf(row).status.state]}
+                                                        </button>
+                                                    )}
+                                                    {row.kind === 'user' && !accountOf(row) && wished(row).length > 0 && (
+                                                        <span style={note}>to be added: {wished(row).join(', ')}</span>
+                                                    )}
+                                                </td>
+                                            )}
                                             {list === 'users' && (
                                                 <td style={middle}>
                                                     <input type="checkbox" aria-label={`Sign-in for ${row.name}`} checked={row.login.enabled}
@@ -293,6 +363,13 @@ function ResourcesTab() {
                                                     <PagesPanel row={row} mod={openModule} busy={busy}
                                                         data={pages && pages.key === openKey ? pages : null}
                                                         onSet={(pageKey, level) => setGrant(row, openModule.id, level, pageKey)} />
+                                                </td>
+                                            </tr>
+                                        )}
+                                        {withLinux && row.kind === 'user' && isOpen(row) && open.module === LINUX && (
+                                            <tr>
+                                                <td colSpan={columnCount} style={{ ...cell, background: 'var(--surface-alt)' }}>
+                                                    <LinuxPanel subject={{ userId: row.id }} label={row.name} account={accountOf(row)} busy={busy} onChange={change} />
                                                 </td>
                                             </tr>
                                         )}

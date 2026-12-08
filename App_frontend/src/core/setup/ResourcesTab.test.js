@@ -33,14 +33,33 @@ const lists = {
 const pagesAnswer = { moduleId: 'bench', accessLevels: true, hasModule: true, fixed: false,
     pages: [{ key: 'setup', label: 'Bench setup', admin: true, own: null, level: 'none', from: 'everyone with the module' }] };
 
+let linux, candidate;
+const withAccounts = () => ({
+    available: true, checking: false, wishedBy: { 3: ['group Blue lab'] }, grants: { groups: [9], roles: [] },
+    settings: { homeBase: '/home', orgGroup: null, managedGroups: [], protected: [] },
+    machines: [{ id: '1', name: 'main', role: 'mff', state: 'ready', reason: null, error: null, accounts: 2, checkedAt: '2026-12-08T09:30:00' }],
+    accounts: [
+        { id: 70, userId: 2, name: 'ben', uid: 40001, group: 'staff', gid: 5000, kind: 'university', wanted: true, takenOver: true,
+            status: { state: 'change', details: [{ machine: 'main', result: 'change', actions: ['make-home'] }] } },
+        { id: 71, userId: null, name: 'robot', uid: 1100000, group: 'robot', gid: 1100000, kind: 'service', wanted: true, takenOver: false,
+            status: { state: 'ready', details: [{ machine: 'main', result: 'ready' }] } }
+    ]
+});
+
 beforeEach(() => {
     jest.clearAllMocks();
     localStorage.clear();
     __resetPageStateForTests();
     window.confirm = jest.fn(() => true);
-    api.get.mockImplementation((url, config) => Promise.resolve({
-        data: url === '/resources/pages' ? pagesAnswer : { list: config.params.list, modules, rows: lists[config.params.list], self: 1 }
-    }));
+    linux = { available: false };
+    api.get.mockImplementation((url, config) => {
+        if (url === '/resources/linux') return Promise.resolve({ data: linux });
+        if (url === '/resources/linux/candidate') return Promise.resolve({ data: candidate });
+        return Promise.resolve({
+            data: url === '/resources/pages' ? pagesAnswer : { list: config.params.list, modules, rows: lists[config.params.list], self: 1 }
+        });
+    });
+    api.post.mockResolvedValue({ data: { success: true } });
     api.put.mockResolvedValue({ data: { success: true, message: 'Done.' } });
     api.patch.mockResolvedValue({ data: { success: true } });
 });
@@ -132,4 +151,51 @@ test('only developer and administrator get the Resources tab', async () => {
     render(<UserTab userData={{ roles: [{ role: 'administrator' }] }} />);
     fireEvent.click(screen.getByText('Resources'));
     expect(await screen.findByText('Ben Own')).toBeTruthy();
+});
+
+test('without a module that manages machines there is no Linux column or service list', async () => {
+    render(<ResourcesTab />);
+    await screen.findByText('Ben Own');
+    expect(screen.queryByRole('checkbox', { name: 'Linux account for Ben Own' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Service accounts' })).toBeNull();
+});
+
+test('shows each Linux account, what the servers would change, and who is still to be added', async () => {
+    linux = withAccounts();
+    render(<ResourcesTab />);
+    await screen.findByText('Ben Own');
+    await screen.findByRole('checkbox', { name: 'Linux account for Ben Own' });
+    expect(box('Linux account for Ben Own').checked).toBe(true);
+    expect(screen.getByText('to be added: group Blue lab')).toBeTruthy();
+    expect(screen.getByText(/MFF changes no machine yet/)).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Linux account details of Ben Own' }));
+    expect(screen.getByText('main: to be done: would make the home folder')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Machines and settings' }));
+    expect(screen.getByText('08/12/2026 09:30')).toBeTruthy();
+});
+
+test('ticking someone with no account looks first; an existing account is taken over only on a yes', async () => {
+    linux = withAccounts();
+    candidate = { name: 'cleo', found: [{ machine: 'main', uid: 40002, gid: 5000, group: 'staff', fullName: 'C. Group' }], problems: [], machinesRead: 1 };
+    render(<ResourcesTab />);
+    await screen.findByRole('checkbox', { name: 'Linux account for Cleo Group' });
+    fireEvent.click(box('Linux account for Cleo Group'));
+    expect(await screen.findByText('main: number 40002, group staff, full name "C. Group"')).toBeTruthy();
+    expect(api.post).not.toHaveBeenCalled();
+    window.confirm.mockReturnValueOnce(false);
+    fireEvent.click(screen.getByRole('button', { name: 'Take over' }));
+    expect(api.post).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: 'Take over' }));
+    await waitFor(() => expect(api.post).toHaveBeenCalledWith('/resources/linux/accounts',
+        { userId: 3, kind: 'university', takeOver: true }, { __realToken: true }));
+});
+
+test('the service accounts list is its own list and is remembered', async () => {
+    linux = withAccounts();
+    const view = render(<ResourcesTab />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Service accounts' }));
+    expect(await screen.findByText('robot')).toBeTruthy();
+    view.unmount();
+    render(<ResourcesTab />);
+    expect(await screen.findByText('robot')).toBeTruthy();
 });

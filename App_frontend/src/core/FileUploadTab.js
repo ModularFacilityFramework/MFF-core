@@ -565,7 +565,7 @@ function FileUploadTab() {
                                         <tr key={upload.id} style={{ backgroundColor: index % 2 === 0 ? 'var(--surface)' : 'var(--surface-alt)' }}>
                                             <td style={{ padding: '12px', borderBottom: '1px solid var(--line)' }}>
                                                 <div style={{ fontWeight: 'bold' }}>
-                                                    <a href={buildFileUrl(upload.file_name)} target="_blank" rel="noopener noreferrer">
+                                                    <a href={buildFileUrl(upload.file_name)} download={upload.original_name}>
                                                         {upload.original_name}
                                                     </a>
                                                 </div>

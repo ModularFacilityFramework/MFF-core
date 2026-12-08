@@ -49,7 +49,7 @@ test('scripts, forms, styles, handlers and addresses that run something are neve
     expect(window.__ran).toBe(false);
 });
 
-test('help links go to onLink, wiki links to onWikiLink, web links open in a new tab', async () => {
+test('help links go to onLink, wiki links to onWikiLink, web links are plain links', async () => {
     const follow = jest.fn();
     const wiki = jest.fn();
     await draw('<a href="help:core/overview#start">Start</a> <a href="#keys">Keys</a> <a href="wiki:Linux%20CLI#ssh">CLI</a> <a href="https://x.example/">Web</a>', { onLink: follow, onWikiLink: wiki });
@@ -58,7 +58,7 @@ test('help links go to onLink, wiki links to onWikiLink, web links open in a new
     fireEvent.click(screen.getByRole('button', { name: 'CLI' }));
     expect(follow.mock.calls).toEqual([['core', 'overview', 'start'], ['lab', 'benches', 'keys']]);
     expect(wiki.mock.calls).toEqual([['Linux CLI', 'ssh']]);
-    expect(screen.getByRole('link', { name: 'Web' })).toHaveAttribute('target', '_blank');
+    expect(screen.getByRole('link', { name: 'Web' })).not.toHaveAttribute('target');
 });
 
 test('without onWikiLink a wiki link leads to the documentation page, or is plain text without that page', async () => {

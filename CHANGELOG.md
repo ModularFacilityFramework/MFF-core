@@ -5,6 +5,9 @@ All notable changes to this project will be documented in this file.
 The format is based on Keep a Changelog, and this project adheres to Semantic Versioning.
 
 ## [Unreleased]
+### Changed
+- **Nothing in core opens a new browser tab or window** (v0.1.341): web links in help and supplier lists are plain links, attached and uploaded files download without leaving the page, and a ticket's e-mail button starts the mail program directly. Only the Desk module may open a new tab; every other module must not.
+
 ### Added
 - A switched-off Linux account that is still signed in somewhere shows where, with "End their open sessions" (v0.1.340). Removed machines that still hold accounts are listed under the machines.
 - For the machine module: `machines()` may say `canEndSessions: true`; a plan entry may carry `sessions: N`; only on that button does `apply` receive the one account with `enabled: false, endSessions: true`; `removed()` (optional) answers `[{ name, removedAt, accounts: [{ name, uid, enabled }] }]`.

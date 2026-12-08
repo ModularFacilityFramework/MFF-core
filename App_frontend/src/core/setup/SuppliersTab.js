@@ -277,7 +277,7 @@ export default function SuppliersTab({ userData }) {
                                     <strong>{s.name}</strong>{s.short_name ? ` (${s.short_name})` : ''}
                                     {s.website && (
                                         <div style={{ fontSize: '12px', overflowWrap: 'anywhere' }}>
-                                            {webLink(s.website) ? <a href={webLink(s.website)} target="_blank" rel="noreferrer">{s.website}</a> : s.website}
+                                            {webLink(s.website) ? <a href={webLink(s.website)} rel="noreferrer">{s.website}</a> : s.website}
                                         </div>
                                     )}
                                     {s.account_number && <div style={{ fontSize: '12px', color: 'var(--ink-muted)' }}>Account {s.account_number}</div>}

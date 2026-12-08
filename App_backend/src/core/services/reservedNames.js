@@ -41,8 +41,8 @@ async function refusedName(db, username, lookup = lookupLinuxAccount) {
     return found.some((a) => a.status === 'unknown') ? refusal('unchecked') : null;
 }
 
-// A Linux account on the register that belongs to no current person (a service account, or a deleted person's): some
-// modules run things as the account named like the user, so nobody may take that name.
+// A Linux account on the register that belongs to no current person (a service account, or a deleted person's):
+// nobody may take its name.
 async function isRecordedAccount(db, name) {
     try {
         const rows = await db.query(

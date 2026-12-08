@@ -14,7 +14,7 @@ export default function AttachmentList({ files, onRemove }) {
         <ul style={{ listStyle: 'none', margin: '6px 0', padding: 0 }}>
             {files.map((file) => (
                 <li key={file.id} style={{ marginBottom: '4px', overflowWrap: 'anywhere' }}>
-                    📎 <a href={buildFileUrl(file.file_name)} target="_blank" rel="noreferrer" download={file.original_name}>{file.original_name}</a>
+                    📎 <a href={buildFileUrl(file.file_name)} download={file.original_name}>{file.original_name}</a>
                     <span style={{ fontSize: '12px', color: 'var(--ink-muted)', marginLeft: '6px' }}>{sizeText(file.file_size)}</span>
                     {onRemove && (
                         <button type="button" onClick={() => onRemove(file.id)} aria-label={`Remove ${file.original_name}`}

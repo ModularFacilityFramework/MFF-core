@@ -35,7 +35,7 @@ function link(element, children, ctx, key) {
     if (ctx.onWikiLink) return button(() => ctx.onWikiLink(title, anchor));
     if (ctx.reader) return <Link key={key} to={wikiPath(title, anchor)} className={styles.link}>{children}</Link>;
   } else if (/^(https?:\/\/|mailto:)/i.test(href)) {
-    return <a key={key} href={href} target="_blank" rel="noopener noreferrer">{children}</a>;
+    return <a key={key} href={href} rel="noopener noreferrer">{children}</a>;
   }
   return <React.Fragment key={key}>{children}</React.Fragment>;
 }

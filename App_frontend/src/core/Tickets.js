@@ -550,7 +550,7 @@ function Tickets({ userData }) {
                                         onClick={() => {
                                             const emailSubject = `Re: Ticket #${ticket.id} - ${ticket.title}`;
                                             const emailBody = `Dear ${ticket.user_name},\n\nRegarding your ticket #${ticket.id}:\n\n${ticket.description}\n\nBest regards,\nFacility Management Team`;
-                                            window.open(`mailto:${ticket.user_email}?subject=${encodeURIComponent(emailSubject)}&body=${encodeURIComponent(emailBody)}`);
+                                            window.location.href = `mailto:${ticket.user_email}?subject=${encodeURIComponent(emailSubject)}&body=${encodeURIComponent(emailBody)}`;
                                         }}
                                         style={{
                                             padding: '5px 10px',

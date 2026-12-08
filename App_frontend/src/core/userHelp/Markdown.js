@@ -36,7 +36,7 @@ function inline(text, ctx) {
     else if (href !== undefined) {
       const target = linkTarget(href, ctx.here);
       const inner = inline(label, ctx);
-      if (target && target.url) out.push(<a key={key} href={target.url} target="_blank" rel="noopener noreferrer">{inner}</a>);
+      if (target && target.url) out.push(<a key={key} href={target.url} rel="noopener noreferrer">{inner}</a>);
       else if (target) out.push(<button key={key} type="button" className={styles.link} onClick={() => ctx.go(target.help)}>{inner}</button>);
       else out.push(<React.Fragment key={key}>{inner}</React.Fragment>);
     } else if (strong1 !== undefined || strong2 !== undefined) out.push(<strong key={key}>{inline(strong1 ?? strong2, ctx)}</strong>);

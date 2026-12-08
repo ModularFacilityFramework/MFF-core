@@ -207,6 +207,34 @@ d('module and page access (real SQL)', () => {
             expect((await call('post', '/things')).body.message).toBe('You may look at this module but not change it.');
         });
 
+        test('an "openByDefault" page is write for everyone with the module', async () => {
+            const wasPages = registry.getModules().find((m) => m.id === 'benches').declaredPages;
+            wasPages.push({ key: 'daily', label: 'Daily', openByDefault: true });
+            try {
+                expect(await levels('fu', 'benches')).toEqual({ view: 'read', daily: 'write' });
+                expect((await call('post', '/no-page-check')).statusCode).toBe(200);
+            } finally {
+                wasPages.pop();
+            }
+        });
+
+        test('someone to whom no everyday page is open uses the module as before, even with a look at a setup page', async () => {
+            await ok([page('view', 'user', ids.fu, 'none')]);
+            expect((await call('post', '/no-page-check')).statusCode).toBe(200);
+            await ok([page('setup', 'user', ids.fu, 'read')]);
+            expect((await call('post', '/no-page-check')).statusCode).toBe(200);
+        });
+
+        test('hasPage and listPageUsers can ask for write', async () => {
+            const { createModulePagesService } = require('../src/core/services/moduleNotifyService');
+            const pages = createModulePagesService({
+                run: (sql, params) => pool.query(sql, params), loadUserById: async () => user('fu'), canAccessPage: moduleAccess.canAccessPage,
+                pageLevel: moduleAccess.pageLevel, getDeclaredPageKeys: () => ['view', 'setup']
+            });
+            expect([await pages.hasPage('benches', ids.fu, 'view'), await pages.hasPage('benches', ids.fu, 'view', { level: 'write' }), await pages.pageLevel('benches', ids.fu, 'view')])
+                .toEqual([true, false, 'read']);
+        });
+
         test('write on a page changes it; write somewhere else does not change this page', async () => {
             await ok([page('view', 'group', groupId, 'write')]);
             expect(await levels('fu', 'benches')).toEqual({ view: 'write' });

@@ -162,25 +162,9 @@ function createModuleNotifyService({ run, sendEmail, logger = console }) {
 
 // coreApi.hasPage(userOrId, pageKey) / coreApi.listPageUsers(pageKey): the non-middleware form of requirePage, for a
 // module's own declared pages only. For deciding who to tell, and what to show.
-function createModulePagesService({ run, loadUserById, canAccessPage, pageLevel: levelOn, getDeclaredPageKeys, logger = console }) {
+function createModulePagesService({ run, loadUserById, canAccessPage, pageLevel: levelOn = async (user, moduleId, pageKey) => ((await canAccessPage(user, moduleId, pageKey)) === true ? 'write' : 'none'), getDeclaredPageKeys, logger = console }) {
     const declared = (moduleId, pageKey) => getDeclaredPageKeys(moduleId).includes(pageKey);
     const ACTIVE = "SELECT id, username, first_name, last_name, email FROM setup_users WHERE status = 'active' AND account_type = 'standard'";
-
-    async function hasPage(moduleId, userOrId, pageKey) {
-        try {
-            if (!declared(moduleId, pageKey)) return false;
-            if (userOrId && typeof userOrId === 'object') {
-                return userOrId.id ? (await canAccessPage(userOrId, moduleId, pageKey)) === true : false;
-            }
-            const rows = await run(`${ACTIVE} AND id = ?`, [Number(userOrId) || 0]);
-            if (!rows.length) return false;
-            const user = await loadUserById(userOrId);
-            return user ? (await canAccessPage(user, moduleId, pageKey)) === true : false;
-        } catch (err) {
-            logger.error(`hasPage (${moduleId}) failed: ${err.message}`);
-            return false;
-        }
-    }
 
     async function pageLevel(moduleId, userOrId, pageKey) {
         try {
@@ -195,13 +179,17 @@ function createModulePagesService({ run, loadUserById, canAccessPage, pageLevel:
         }
     }
 
-    async function listPageUsers(moduleId, pageKey) {
+    // { level: 'write' } asks "may they change it"; without it, "may they open it".
+    const enough = (level, options) => (options && options.level === 'write' ? level === 'write' : level !== 'none');
+    const hasPage = async (moduleId, userOrId, pageKey, options) => enough(await pageLevel(moduleId, userOrId, pageKey), options);
+
+    async function listPageUsers(moduleId, pageKey, options) {
         try {
             if (!declared(moduleId, pageKey)) return [];
             const allowed = [];
             for (const row of await run(`${ACTIVE} ORDER BY first_name, last_name, username`, [])) {
                 const user = await loadUserById(row.id);
-                if (user && (await canAccessPage(user, moduleId, pageKey)) === true) {
+                if (user && enough(await levelOn(user, moduleId, pageKey), options)) {
                     allowed.push({ id: Number(row.id), username: row.username, first_name: row.first_name, last_name: row.last_name, email: row.email });
                 }
             }

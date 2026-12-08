@@ -11,8 +11,8 @@
 // page grant has a level: none, read or write (pageLevels.js). What a person has on a page:
 //   developer/administrator: write. Else no module access: none. Else their own grant. Else the highest of their group's
 //   and roles' grants. Else what the page gives everyone else: the stored value (setup_module_page_default), else nothing
-//   once the page has any grant, else its starting value (a module with "accessLevels": read, "admin" pages none; any
-//   other module: write for an "openByDefault" page, else none).
+//   once the page has any grant, else its starting value: write for an "openByDefault" page; else none, except in a module
+//   with "accessLevels", where it is read (none for an "admin" page).
 // Both screens (Setup -> Access and Users & Groups -> Resources) change grants one at a time through applyGrants().
 // Enforced in three places that all come through here: moduleLoader.js mounts
 // moduleAccessGate() in front of every module's router (the real boundary for the whole
@@ -305,8 +305,9 @@ function createModuleAccessService(deps = {}) {
 
     // What a page with nothing set gives someone who has its module.
     const startingLevel = (moduleId, pageKey) => {
-        if (usesLevels(moduleId)) return isAdminPage(moduleId, pageKey) ? 'none' : 'read';
-        return isOpenPage(moduleId, pageKey) ? 'write' : 'none';
+        if (usesLevels(moduleId) && isAdminPage(moduleId, pageKey)) return 'none';
+        if (isOpenPage(moduleId, pageKey)) return 'write';
+        return usesLevels(moduleId) ? 'read' : 'none';
     };
     const everyoneElse = (rules, moduleId, pageKey) => {
         if (rules && rules.everyone) return rules.everyone;
@@ -352,15 +353,18 @@ function createModuleAccessService(deps = {}) {
         return levels === null ? null : declaredPageKeys.filter((key) => levels[key]);
     }
 
-    // "Someone with no write anywhere in a module cannot change anything in it": only for a module that uses levels.
+    // Someone who may only LOOK at a module cannot change anything in it (a module that uses levels): read on one of its
+    // everyday pages and write on no page. Someone to whom no everyday page is open at all uses the module without a
+    // page (its pages are setup pages): nothing changes for them.
     async function mayChange(user, moduleId) {
         if (!usesLevels(moduleId)) return true;
-        const keys = pageKeysOf(moduleId);
-        if (!keys.length) return true;
-        for (const key of keys) {
-            if ((await pageLevel(user, moduleId, key)) === 'write') return true;
+        let looksOnly = false;
+        for (const key of pageKeysOf(moduleId)) {
+            const level = await pageLevel(user, moduleId, key);
+            if (level === 'write') return true;
+            if (level === 'read' && !isAdminPage(moduleId, key)) looksOnly = true;
         }
-        return false;
+        return !looksOnly;
     }
 
     // coreApi.requirePage(pageKey) (bound to the calling module's own id by

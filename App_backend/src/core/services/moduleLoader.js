@@ -216,10 +216,10 @@ function loadModules(app, coreApi, { dir } = {}) {
         ...(_notify ? { notify: (userIdOrIds, message) => _notify.notify(manifest.id, userIdOrIds, message || {}), notifyCc: true, notifyExtraTo: true } : {}),
         // May this user use one of THIS module's declared pages? The non-middleware form of requirePage.
         ...(_pages ? {
-          hasPage: (userOrId, pageKey) => _pages.hasPage(manifest.id, userOrId, pageKey),
+          hasPage: (userOrId, pageKey, options) => _pages.hasPage(manifest.id, userOrId, pageKey, options),
           // 'none' | 'read' | 'write' on one of this module's pages
           pageLevel: (userOrId, pageKey) => _pages.pageLevel(manifest.id, userOrId, pageKey),
-          listPageUsers: (pageKey) => _pages.listPageUsers(manifest.id, pageKey)
+          listPageUsers: (pageKey, options) => _pages.listPageUsers(manifest.id, pageKey, options)
         } : {}),
         // Bound to this module's own id: core, not the module, says who is calling, so only a module that lists the
         // target in its manifest "requires" or "optionalCalls" can act on behalf of its user there (see moduleDelegation.js).

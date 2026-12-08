@@ -183,10 +183,6 @@ function GroupsTab({ userData }) {
     };
 
     const handleArchiveGroup = async (groupId, groupName) => {
-        if (!window.confirm(`Are you sure you want to archive group "${groupName}"?`)) {
-            return;
-        }
-
         try {
             await api.patch(`/groups/${groupId}/archive`, {});
             fetchGroups();
@@ -197,10 +193,6 @@ function GroupsTab({ userData }) {
     };
 
     const handleRestoreGroup = async (groupId, groupName) => {
-        if (!window.confirm(`Are you sure you want to restore group "${groupName}"?`)) {
-            return;
-        }
-
         try {
             await api.patch(`/groups/${groupId}/restore`, {});
             fetchGroups();

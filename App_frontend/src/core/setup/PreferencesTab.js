@@ -954,10 +954,6 @@ function PreferencesTab({ userData, accessiblePages = {} }) {
 
     // target is 'core' or a module id.
     const handleApplySchema = async (target) => {
-        if (!window.confirm(
-            `Apply schema.sql to ${target === 'core' ? "core's" : `'${target}'s`} database now? This creates any ` +
-            `new tables and adds any new columns. It never drops or modifies existing data or columns.`
-        )) return;
         setDbActionBusy(target);
         setDbActionError('');
         setDbActionResult(null);

@@ -261,7 +261,6 @@ function UsersManagement({ userData }) {
                 if (!password) { setError('Set a password to make this a standard (login) account.'); return; }
                 payload.password = password;
             }
-            if (renaming && was !== undefined && !window.confirm(`Change the user name from ${was} to ${wanted}? They will sign in with the new name.`)) return;
             const res = await api.put(`/users/${editForm.id}`, payload);
             if (res?.data?.renamed) setMergedMessage(res.data.message);
             fetchUsers(true);

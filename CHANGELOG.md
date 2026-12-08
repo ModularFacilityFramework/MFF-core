@@ -5,6 +5,9 @@ All notable changes to this project will be documented in this file.
 The format is based on Keep a Changelog, and this project adheres to Semantic Versioning.
 
 ## [Unreleased]
+### Changed
+- **No more "are you sure" for ordinary actions** (v0.1.334): changing a user name, archiving or restoring a group and applying the database schema now happen at once. Permanent deletes still ask.
+
 ### Added
 - **Outside people and workstation sign-in** (v0.1.333), core side. Resources has a Workstation sign-in column (a person, group or role per workstation) and each machine a sign-in rule that starts at "only report": it lists who would be let in or refused and changes nothing. "Enforce" needs the test machine to succeed first. Accounts of outside people may now be made, only on a machine whose helper keeps them to their local password; the password goes there as the hash MFF keeps, only where the person may sign in, and is never stored or shown. A password changed in MFF follows by itself. New table `setup_linux_signin`.
 - The Linux accounts provider may say `wantedVersion: 2` and `outsideRule: true` per machine (v0.1.333). It then receives `{ version: 2, signInRule: 'report'|'enforce', … }` with `signIn` per account (and `passwordHash` for an outside person who may sign in), and may answer `signIn: [{ name, allowed, allowedNow, reason }]`. A machine that says neither gets version 1, as before.

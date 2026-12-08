@@ -46,20 +46,17 @@ test('an unchanged user name is not sent', async () => {
     expect(confirm).not.toHaveBeenCalled();
 });
 
-test('a new name is asked about, sent, and the answer shown', async () => {
-    const confirm = jest.spyOn(window, 'confirm').mockReturnValueOnce(false).mockReturnValue(true);
+test('a new name is sent at once, and the answer shown', async () => {
+    const confirm = jest.spyOn(window, 'confirm');
     api.put.mockResolvedValue({ data: { success: true, renamed: { from: 'abell', to: 'ab123' }, message: 'User name changed from abell to ab123.' } });
     fireEvent.change(await edit(), { target: { name: 'username', value: ' ab123 ' } });
     save();
-    expect(confirm).toHaveBeenCalledWith(expect.stringContaining('from abell to ab123'));
-    expect(api.put).not.toHaveBeenCalled();
-    save();
     expect(await screen.findByText('User name changed from abell to ab123.')).toBeInTheDocument();
     expect(api.put.mock.calls[0][1].username).toBe('ab123');
+    expect(confirm).not.toHaveBeenCalled();
 });
 
 test('a refusal is shown beside the Save button, and the form stays open', async () => {
-    jest.spyOn(window, 'confirm').mockReturnValue(true);
     jest.spyOn(console, 'error').mockImplementation(() => {});
     api.put.mockRejectedValue({ response: { status: 409, data: { message: 'Another account already has this user name.' } } });
     fireEvent.change(await edit(), { target: { name: 'username', value: 'taken' } });

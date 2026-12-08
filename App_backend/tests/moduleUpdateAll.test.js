@@ -87,7 +87,7 @@ describe('batch job: one build, one restart, state recorded', () => {
         const calls = [];
         const job = createFinalizeJob({
             stateFile: path.join(dir, 'job.json'), frontendDir: dir, nodeEnv: 'production',
-            runBuild: async () => { calls.push('build'); return 0; }, swap: () => calls.push('swap'),
+            runBuild: async () => { calls.push('build'); return 0; }, verifyBuild: () => null, swap: () => calls.push('swap'),
             supervisor: () => ({ supervised: true, unit: 'x.service' }), exit: (c) => calls.push(`exit:${c}`), restartDelayMs: 0, ...over
         });
         return { job, calls, dir };

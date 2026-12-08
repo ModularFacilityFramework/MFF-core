@@ -87,6 +87,7 @@ function makeJob(stateDir) {
             if (mockEnv.buildCode === 0) { fs.mkdirSync(path.join(front, 'build.next'), { recursive: true }); fs.writeFileSync(path.join(front, 'build.next', 'index.html'), 'new'); }
             return mockEnv.buildCode;
         },
+        verifyBuild: () => null,   // the stand-in build writes index.html only
         supervisor: () => ({ supervised: true, unit: 'x.service' }), exit: () => { mockEnv.exits++; }, restartDelayMs: 0,
         buildHooks: {
             starting: () => mockEnv.health.buildStarting(['ai']),

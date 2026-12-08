@@ -5,6 +5,13 @@ All notable changes to this project will be documented in this file.
 The format is based on Keep a Changelog, and this project adheres to Semantic Versioning.
 
 ## [Unreleased]
+### Fixed
+- **"Update all" no longer sits there doing nothing** (v0.1.343).
+  - **Stopping the backend:** on a restart after an update, and on `systemctl stop`/`restart`, core now ends everything it and the modules started (SIGTERM, then SIGKILL after 2 s) and exits within a few seconds. A child that ignored SIGTERM used to hold the restart for systemd's whole 90 s timeout.
+  - **coreApi (backend):** `coreApi.onShutdown(async ({ reason }) => {})` (all handlers together get 3 s) and `coreApi.isShuttingDown()`. Start no process again once the backend is stopping. Test for them with `typeof`.
+  - **Order:** the site is switched and the backend restarted only after the build has ended and its entry files are all there.
+  - **The page** shows each step as it happens (which module is being installed, building, switching, restarting, reloading) and how long it has taken. A poll that gets no answer says so, and is no longer shown as a restart while the site is still being built. A module's packages are installed without blocking the server.
+
 ### Changed
 - **After an update, pages reload by themselves with no message and no button** (v0.1.342). The page that started a module Install, Update, Remove or Update all reloads as soon as the job ends well, also when a module did work of its own after it. The "MFF has been updated" banner and its "Reload now" button are gone. A job that failed, wholly or in part, shows its error and does not reload.
   - **coreApi (frontend):** `useHoldReload` and `holdReload` work as before, but the `reason` is no longer shown and there is no button to override a hold: the page reloads once the hold ends. Hold only while a reload would really lose work, and release as soon as it would not.

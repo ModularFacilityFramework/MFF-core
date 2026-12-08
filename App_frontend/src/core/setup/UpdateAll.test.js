@@ -124,13 +124,14 @@ test('the job waits for the work a module does after it, and shows what could no
 test.each([
     ['no work after it', {}],
     ['work after it that was all done', { steps: [{ id: 'help', label: 'Help & documentation', status: 'done', message: '12 pages written', failed: [] }], failedSteps: [] }]
-])('a job that ends well (%s) reloads the page by itself, with no message', async (_name, extra) => {
+])('a job that ends well (%s) says it is reloading and reloads the page by itself', async (_name, extra) => {
     job = { id: '1', action: 'update-all', status: 'restarting', log: [], modules: [] };
     setup({ updates: [], unchecked: [] });
     expect(await screen.findByText(/Restarting the backend/)).toBeInTheDocument();
     job = { ...job, status: 'done', finishedAt: Date.now(), ...extra };
     await waitFor(() => expect(reloadNow).toHaveBeenCalledTimes(1), { timeout: 6000 });
-    expect(screen.queryByText(/reload|^Done\b./)).toBeNull();
+    expect(screen.getByText('Reloading the page...')).toBeInTheDocument();
+    expect(screen.queryByText(/reload this page|Reload now/i)).toBeNull();
 }, 15000);
 
 test('a failed job shows its error and does not reload', async () => {
@@ -140,4 +141,24 @@ test('a failed job shows its error and does not reload', async () => {
     job = { ...job, status: 'failed', error: 'The frontend build failed, so nothing was changed.' };
     expect(await screen.findByText(/so nothing was changed/, {}, { timeout: 6000 })).toBeInTheDocument();
     expect(reloadNow).not.toHaveBeenCalled();
+}, 15000);
+
+test('each step is shown as it happens, with how long it has taken', async () => {
+    job = { id: '1', action: 'update-all', status: 'updating', log: [], current: { id: 'desk', step: 'npm' }, modules: [
+        { id: 'slurm', label: 'SLURM', status: 'done' }, { id: 'desk', label: 'Desk', status: 'running', step: 'npm' }] };
+    setup({ updates: [], unchecked: [] });
+    expect(await screen.findByText('Installing Desk (2 of 2): installing its packages...')).toBeInTheDocument();
+    expect(await screen.findByText(/^[1-9] s$/, {}, { timeout: 3000 })).toBeInTheDocument();
+    job = { ...job, status: 'building', current: null };
+    expect(await screen.findByText('Building the frontend (takes a few minutes)...', {}, { timeout: 6000 })).toBeInTheDocument();
+}, 15000);
+
+test('a poll that fails during the build is not called a restart', async () => {
+    job = { id: '1', action: 'update-all', status: 'building', log: [], modules: [] };
+    setup({ updates: [], unchecked: [] });
+    expect(await screen.findByText(/Building the frontend/)).toBeInTheDocument();
+    api.get.mockImplementation(async () => { throw new Error('no answer'); });
+    expect(await screen.findByText(/no answer from the server, trying again/, {}, { timeout: 6000 })).toBeInTheDocument();
+    expect(screen.getByText(/Building the frontend/)).toBeInTheDocument();
+    expect(screen.queryByText(/Restarting the backend/)).toBeNull();
 }, 15000);

@@ -180,6 +180,7 @@ router.get('/installed', ...staffOnly, (req, res) => {
 });
 
 router.get('/job', ...staffOnly, (req, res) => {
+    res.set('Cache-Control', 'no-store');
     res.json({ success: true, job: getFinalizeJob().get() });
 });
 
@@ -265,7 +266,8 @@ function updateAllDeps() {
             }
             return { before, after, depsChanged, note: pulled.reset ? describeReset(pulled.reset) : null };
         },
-        installDeps: async (id) => { npmInstallModule(dirOf(id)); getModuleHealth().depsInstalled(id); },
+        // not blocking: the page keeps being told what is going on
+        installDeps: async (id) => { await hygiene.installModuleDependencies(dirOf(id), { run: hygiene.runNpm }); getModuleHealth().depsInstalled(id); },
         schema: async (id) => {
             const dbResult = await ensureModuleDatabase(id, dirOf(id), { skipBackup: true });
             if (dbResult.provisioned) return { changed: true, message: 'Database provisioned.' };

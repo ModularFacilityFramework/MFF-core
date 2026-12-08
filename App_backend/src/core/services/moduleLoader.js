@@ -34,6 +34,7 @@ const { normalizeNucleoTraining } = require('./nucleoTrainingRules');
 const { normalizeNucleoScreens } = require('./screensService');
 const restrictions = require('./moduleRestrictions');
 const signOutEvents = require('./signOutEvents');
+const shutdown = require('./shutdown').getShutdown();
 const usernameChange = require('./usernameChange');
 const linuxRegister = require('./linuxRegisterService');
 const jobAccess = require('./jobAccessService');
@@ -242,6 +243,10 @@ function loadModules(app, coreApi, { dir } = {}) {
         // Be told when a user's sign-in ends ({ userId, reason }), to end what this module keeps for them
         // (signOutEvents.js). Core never waits for the handler.
         onUserSignOut: (handler) => signOutEvents.register(manifest.id, handler),
+        // The backend is about to stop (restart after an update, systemctl). handler({ reason }) may return a promise;
+        // 3 s in all, then every process the module started is ended (shutdown.js). Start nothing again after this.
+        onShutdown: (handler) => shutdown.register(manifest.id, handler),
+        isShuttingDown: () => shutdown.isShuttingDown(),
         // Only for a module that keeps a user NAME somewhere (user ids never change): follow a rename, or refuse it
         // (usernameChange.js). handler({ userId, from, to, dryRun }).
         onUsernameChange: (handler) => usernameChange.register(manifest.id, handler),
@@ -349,6 +354,7 @@ function loadModules(app, coreApi, { dir } = {}) {
       if (coreApi._screens) coreApi._screens.unregisterModule(entry.name);   // ... and shows no program screens
       restrictions.unregisterModule(entry.name);   // (it is not listed or mounted at all)
       signOutEvents.unregisterModule(entry.name);
+      shutdown.unregisterModule(entry.name);
       usernameChange.unregisterModule(entry.name);
       if (coreApi._projects) coreApi._projects.unregisterModule(entry.name);   // ... and no projects provider
       if (coreApi._help) coreApi._help.unregisterModule(entry.name);           // ... and no help provider

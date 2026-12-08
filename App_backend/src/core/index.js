@@ -518,6 +518,8 @@ app.use((err, req, res, next) => {
 // around the exported app). Otherwise the real listener stays open and prevents
 // the process — and test runners like Jest — from ever exiting cleanly.
 if (require.main === module) {
+    // SIGTERM / Ctrl-C end what core and the modules started, then this process, within seconds
+    require('./services/shutdown').getShutdown().install();
     const PORT = config.port || 3000;
     const { logger } = require('./services/logger');
 

@@ -1,7 +1,7 @@
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
-const { createFinalizeJob, parseUnitFromCgroup, detectSupervisor, swapBuild, sourceNewerThanBuild } = require('../src/core/services/moduleFinalizeJob');
+const { createFinalizeJob, parseUnitFromCgroup, detectSupervisor, swapBuild, sourceNewerThanBuild, checkBuild } = require('../src/core/services/moduleFinalizeJob');
 
 function tmp() {
     return fs.mkdtempSync(path.join(os.tmpdir(), 'mff-finalize-'));
@@ -17,6 +17,7 @@ function makeJob(overrides = {}) {
         nodeEnv: 'production',
         manualRestartCommand: 'sudo systemctl restart X',
         runBuild: async () => { calls.push('build'); return 0; },
+        verifyBuild: () => null,
         swap: () => { calls.push('swap'); },
         supervisor: () => ({ supervised: true, unit: 'x.service' }),
         exit: (c) => calls.push(`exit:${c}`),
@@ -213,5 +214,55 @@ describe('sourceNewerThanBuild', () => {
         const l = layout();
         fs.rmSync(l.index);
         expect(sourceNewerThanBuild(l.moduleDir, l.frontendDir)).toBe(true);
+    });
+});
+
+describe('the restart comes only after a finished, complete build', () => {
+    const later = () => new Promise((r) => setTimeout(r, 20));
+
+    test('nothing is swapped or restarted while the build is still running', async () => {
+        let end;
+        const { job, calls } = makeJob({ runBuild: () => new Promise((resolve) => { end = resolve; }) });
+        job.start({ action: 'update', moduleId: 'x' });
+        await later();
+        expect(calls).toEqual([]);
+        expect(job.get().status).toBe('building');
+        end(0);
+        await later();
+        expect(calls).toEqual(['swap', 'exit:0']);
+    });
+
+    test('a build that is not complete is neither switched to nor restarted into', async () => {
+        const { job, calls } = makeJob({ verifyBuild: () => 'static/js/main.js is empty' });
+        job.start({ action: 'update', moduleId: 'x' });
+        await later();
+        expect(calls).toEqual(['build']);
+        expect(job.get().status).toBe('failed');
+        expect(job.get().log.join(' ')).toMatch(/not complete: static\/js\/main\.js is empty/);
+    });
+
+    test('checkBuild wants index.html, the entry files list and every entry file', () => {
+        const dir = tmp();
+        expect(checkBuild(dir)).toMatch(/index\.html/);
+        fs.mkdirSync(path.join(dir, 'static', 'js'), { recursive: true });
+        fs.writeFileSync(path.join(dir, 'index.html'), '<script src="/MFF/static/js/main.a.js"></script>');
+        fs.writeFileSync(path.join(dir, 'asset-manifest.json'), JSON.stringify({ entrypoints: ['static/js/main.a.js'] }));
+        expect(checkBuild(dir)).toMatch(/main\.a\.js/);
+        fs.writeFileSync(path.join(dir, 'static', 'js', 'main.a.js'), '');
+        expect(checkBuild(dir)).toBe('static/js/main.a.js is empty');
+        fs.writeFileSync(path.join(dir, 'static', 'js', 'main.a.js'), 'x');
+        expect(checkBuild(dir)).toBeNull();
+    });
+
+    test('Update all records which module and step it is at', async () => {
+        const { job } = makeJob();
+        let go;
+        job.startBatch({
+            action: 'update-all', modules: [{ id: 'a' }, { id: 'b' }],
+            work: async (api) => { api.report('b', { status: 'running', step: 'npm' }); await new Promise((r) => { go = r; }); return { changed: false }; }
+        });
+        await later();
+        expect(job.get().current).toEqual({ id: 'b', step: 'npm' });
+        go();
     });
 });

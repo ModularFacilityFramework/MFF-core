@@ -12,7 +12,7 @@
 // edited - and (b) reports `git status --porcelain` for the module folder and core after every Install/Update.
 const fs = require('fs');
 const path = require('path');
-const { spawnSync } = require('child_process');
+const { spawnSync, execFile } = require('child_process');
 
 const LOCKFILES = ['package-lock.json', 'npm-shrinkwrap.json'];
 const MODULE_IGNORE_LINE = /^App_frontend\/src\/core\/[a-z][a-z0-9_]*\/$/;
@@ -142,6 +142,16 @@ function repairModuleFolder(moduleDir, { backupDir, now = () => Date.now() } = {
     return out;
 }
 
+// npm without blocking the server, for a background job: `run` for installModuleDependencies, which then returns a promise.
+function runNpm(args, cwd) {
+    return new Promise((resolve) => {
+        execFile('npm', args, { cwd, encoding: 'utf8', maxBuffer: 32 * 1024 * 1024 }, (err, stdout, stderr) => {
+            resolve({ status: err ? 1 : 0, stdout: String(stdout || ''), stderr: String(stderr || (err && err.message) || '') });
+        });
+    });
+}
+const after = (value, next) => (value && typeof value.then === 'function' ? value.then(next) : next(value));
+
 // How a module's dependencies get installed. Never writes a tracked file.
 function installModuleDependencies(moduleDir, { run = (args, cwd) => spawnSync('npm', args, { cwd, encoding: 'utf8' }) } = {}) {
     // --omit=dev --omit=peer: only the runtime deps the module needs once embedded in mff-core (devDependencies are
@@ -150,19 +160,22 @@ function installModuleDependencies(moduleDir, { run = (args, cwd) => spawnSync('
     const common = ['--omit=dev', '--omit=peer', '--no-audit', '--no-fund'];
     const hasLock = LOCKFILES.some((f) => fs.existsSync(path.join(moduleDir, f)));
     if (hasLock) {
-        const ci = run(['ci', ...common], moduleDir);
-        if (ci.status === 0) return { mode: 'ci', warning: null };
-        const reason = String(ci.stderr || ci.stdout || 'npm ci failed').split('\n').find((l) => /ERR|error/i.test(l)) || 'npm ci failed';
-        const fallback = run(['install', ...common, '--no-package-lock'], moduleDir);
-        if (fallback.status !== 0) throw new Error(`npm ci failed (${reason.trim()}) and so did npm install: ${fallback.stderr}`);
-        return {
-            mode: 'install-no-lock',
-            warning: `The module's package-lock.json does not match its package.json (${reason.trim()}); its dependencies were installed without the lockfile. Its maintainer should regenerate and commit the lockfile.`
-        };
+        return after(run(['ci', ...common], moduleDir), (ci) => {
+            if (ci.status === 0) return { mode: 'ci', warning: null };
+            const reason = String(ci.stderr || ci.stdout || 'npm ci failed').split('\n').find((l) => /ERR|error/i.test(l)) || 'npm ci failed';
+            return after(run(['install', ...common, '--no-package-lock'], moduleDir), (fallback) => {
+                if (fallback.status !== 0) throw new Error(`npm ci failed (${reason.trim()}) and so did npm install: ${fallback.stderr}`);
+                return {
+                    mode: 'install-no-lock',
+                    warning: `The module's package-lock.json does not match its package.json (${reason.trim()}); its dependencies were installed without the lockfile. Its maintainer should regenerate and commit the lockfile.`
+                };
+            });
+        });
     }
-    const result = run(['install', ...common, '--no-package-lock'], moduleDir);
-    if (result.status !== 0) throw new Error(`npm install failed: ${result.stderr}`);
-    return { mode: 'install-no-lock', warning: 'The module has no package-lock.json, so its dependency versions are not pinned. Its maintainer should commit one.' };
+    return after(run(['install', ...common, '--no-package-lock'], moduleDir), (result) => {
+        if (result.status !== 0) throw new Error(`npm install failed: ${result.stderr}`);
+        return { mode: 'install-no-lock', warning: 'The module has no package-lock.json, so its dependency versions are not pinned. Its maintainer should commit one.' };
+    });
 }
 
 // Files the NEXT pull would add (HEAD..upstream), after a best-effort fetch (no prompt, 20 s cap). known=false when
@@ -235,6 +248,6 @@ function checkGitClean({ repoRoot, moduleDir, fetch = true }) {
 }
 
 module.exports = {
-    installModuleDependencies, excludeModuleInCore, excludeInstalledModules, repairCoreGitignore, incomingAdditions, CLAUDE_BACKUP_PATTERNS, repairModuleFolder, checkGitClean,
+    installModuleDependencies, runNpm, excludeModuleInCore, excludeInstalledModules, repairCoreGitignore, incomingAdditions, CLAUDE_BACKUP_PATTERNS, repairModuleFolder, checkGitClean,
     porcelain, addExclude, LOCKFILES
 };

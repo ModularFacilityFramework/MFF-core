@@ -486,6 +486,17 @@ function PreferencesTab({ userData, accessiblePages = {} }) {
     // fail for a few seconds, which is expected), then reloads for the new bundle.
     const [moduleJob, setModuleJob] = useState(null);
     const [moduleJobWaiting, setModuleJobWaiting] = useState(false);
+    const [noAnswer, setNoAnswer] = useState(false);
+    // how long the present step has been going: a long build is never a silent wait
+    const stepKey = `${moduleJob?.status || ''}:${moduleJob?.current?.id || ''}:${moduleJob?.current?.step || ''}`;
+    const [stepSeconds, setStepSeconds] = useState(0);
+    useEffect(() => {
+        setStepSeconds(0);
+        if (!moduleJobWaiting) return undefined;
+        const since = Date.now();
+        const timer = setInterval(() => setStepSeconds(Math.floor((Date.now() - since) / 1000)), 1000);
+        return () => clearInterval(timer);
+    }, [stepKey, moduleJobWaiting]);
     // This page reloads itself when its own job ends well; a failure it has to keep on screen is not reloaded away.
     useHoldReload(moduleJobWaiting || !!(moduleJob && (moduleActionError || moduleActionCommand)), 'the result of a module update is on this page');
 
@@ -570,6 +581,7 @@ function PreferencesTab({ userData, accessiblePages = {} }) {
                 const res = await api.get('/modules-management/job', { cache: false });
                 if (cancelled) return;
                 downSince = null;
+                setNoAnswer(false);
                 const job = res.data?.job;
                 if (job) setModuleJob(job);
                 if (job && job.status === 'done' && job.gitCheck && job.gitCheck.clean === false) {
@@ -611,7 +623,9 @@ function PreferencesTab({ userData, accessiblePages = {} }) {
             } catch (_) {
                 if (cancelled) return;
                 downSince = downSince || Date.now();
-                setModuleJob((j) => (j ? { ...j, status: 'restarting' } : j));
+                setNoAnswer(true);
+                // only a restart that was coming is called one: a poll that fails during the build is not
+                setModuleJob((j) => (j && ['swapping', 'restarting'].includes(j.status) ? { ...j, status: 'restarting' } : j));
                 if (Date.now() - downSince > 180000) {
                     setModuleJobWaiting(false);
                     setModuleActionError('The backend did not come back within 3 minutes - check the service.');
@@ -629,13 +643,21 @@ function PreferencesTab({ userData, accessiblePages = {} }) {
         setModuleJob(job);
         setModuleJobWaiting(true);
     };
-    const moduleJobLabel = (job) => ({
-        updating: 'Updating the modules (backup, pull, schema)...',
-        building: 'Building the frontend (takes a few minutes)...',
-        swapping: 'Switching the site to the new build...',
-        restarting: 'Restarting the backend...',
-        finishing: 'Finishing the update (work the modules do after it)...'
-    }[job?.status] || 'Working...');
+    const MODULE_STEP = { backup: 'backing up its database', pull: 'downloading', npm: 'installing its packages', schema: 'updating its database' };
+    const moduleJobLabel = (job) => {
+        const modules = job?.modules || [];
+        const at = job?.status === 'updating' ? modules.findIndex((m) => m.id === job.current?.id) : -1;
+        if (at >= 0) return `Installing ${modules[at].label || modules[at].id} (${at + 1} of ${modules.length}): ${MODULE_STEP[job.current.step] || 'working'}...`;
+        return ({
+            updating: 'Updating the modules (backup, pull, schema)...',
+            building: 'Building the frontend (takes a few minutes)...',
+            swapping: 'Switching the site to the new build...',
+            restarting: 'Restarting the backend...',
+            finishing: 'Finishing the update (work the modules do after it)...',
+            done: 'Reloading the page...'
+        }[job?.status] || 'Working...');
+    };
+    const elapsed = (seconds) => (seconds < 60 ? `${seconds} s` : `${Math.floor(seconds / 60)} min ${seconds % 60} s`);
 
     const [dbStatus, setDbStatus] = useState(null);
     const [dbStatusLoading, setDbStatusLoading] = useState(false);
@@ -1248,7 +1270,14 @@ function PreferencesTab({ userData, accessiblePages = {} }) {
                     borderRadius: '4px', padding: '10px 12px'
                 }}>
                     <div style={{ fontSize: '13px', fontWeight: 'bold', marginBottom: '6px' }}>
-                        {moduleJobWaiting ? moduleJobLabel(moduleJob) : `${moduleJob.action === 'update-all' ? 'Update all' : 'Module update'} - result${moduleJob.finishedAt ? ` (${formatDateTime(moduleJob.finishedAt)})` : ''}`}
+                        {moduleJobWaiting ? (
+                            <span role="status">
+                                <span>{moduleJobLabel(moduleJob)}</span>{' '}
+                                <span style={{ fontWeight: 'normal', color: 'var(--ink-muted)' }}>
+                                    {elapsed(stepSeconds)}{noAnswer ? ' - no answer from the server, trying again' : ''}
+                                </span>
+                            </span>
+                        ) : `${moduleJob.action === 'update-all' ? 'Update all' : 'Module update'} - result${moduleJob.finishedAt ? ` (${formatDateTime(moduleJob.finishedAt)})` : ''}`}
                     </div>
                     {moduleJob.action === 'update-all' && (moduleJob.modules || []).length > 0 && (
                         <table data-testid="update-all-results" style={{ fontSize: '12px', borderCollapse: 'collapse', marginBottom: '8px' }}>

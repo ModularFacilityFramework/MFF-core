@@ -6,9 +6,11 @@
 //   1. build   - the frontend is built into App_frontend/build.next, NOT build/,
 //                so a failing build (e.g. a module with a compile error) never
 //                takes the live site down; the old build keeps serving.
-//   2. swap    - only after a successful build, build.next replaces build/
-//                (two renames - effectively atomic for Apache).
-//   3. restart - the backend exits and systemd restarts it. Only done when this
+//   2. swap    - only after the build has ENDED and its files are all there,
+//                build.next replaces build/ (two renames - effectively atomic
+//                for Apache).
+//   3. restart - only after the swap: the backend stops everything it started
+//                (shutdown.js), exits and systemd restarts it. Only done when this
 //                process is verifiably a systemd service with Restart=always;
 //                otherwise exiting would just kill the backend, so the job ends
 //                as 'needs_manual_restart' with the command to run instead.
@@ -30,7 +32,8 @@ const { logError } = require('./logError');
 const repoRoot = path.join(__dirname, '..', '..', '..', '..');
 const STATE_FILE = path.join(repoRoot, 'App_backend', '.module-job.json');
 const BUILD_TIMEOUT_MS = 20 * 60 * 1000;
-const RESTART_DELAY_MS = 2000;
+// longer than the page's 3 s poll, so that it sees 'restarting' before the server goes
+const RESTART_DELAY_MS = 5000;
 const MAX_LOG_LINES = 300;
 const ACTIVE = ['updating', 'building', 'swapping', 'restarting', 'finishing'];
 
@@ -81,6 +84,23 @@ function swapBuild(frontendDir, fsImpl = fs) {
     fsImpl.rmSync(prev, { recursive: true, force: true });
 }
 
+// A finished build, not part of one: index.html, the list of entry files, and every one of them with something in it.
+// Returns what is wrong, or null.
+function checkBuild(dir, fsImpl = fs) {
+    try {
+        const html = fsImpl.readFileSync(path.join(dir, 'index.html'), 'utf8');
+        const entries = JSON.parse(fsImpl.readFileSync(path.join(dir, 'asset-manifest.json'), 'utf8')).entrypoints;
+        if (!Array.isArray(entries) || !entries.some((e) => e.endsWith('.js'))) return 'its list of entry files is empty';
+        for (const entry of entries) {
+            if (fsImpl.statSync(path.join(dir, entry)).size === 0) return `${entry} is empty`;
+            if (!html.includes(entry)) return `index.html does not load ${entry}`;
+        }
+        return null;
+    } catch (err) {
+        return err.message;
+    }
+}
+
 function createFinalizeJob(deps = {}) {
     const {
         stateFile = STATE_FILE,
@@ -88,9 +108,10 @@ function createFinalizeJob(deps = {}) {
         nodeEnv = process.env.NODE_ENV,
         manualRestartCommand = 'sudo systemctl restart <your backend service>',
         runBuild = defaultRunBuild,
+        verifyBuild = checkBuild,
         swap = swapBuild,
         supervisor = detectSupervisor,
-        exit = (code) => process.exit(code),
+        exit = (code) => require('./shutdown').getShutdown().run(code, 'restart after a module job'),
         fsImpl = fs,
         now = () => Date.now(),
         restartDelayMs = RESTART_DELAY_MS,
@@ -265,13 +286,18 @@ function createFinalizeJob(deps = {}) {
 
     // The build / swap / restart tail shared by a single Install/Update/Remove and by "Update all".
     async function finalize() {
+        current.current = null;
         setStatus('building');
         if (nodeEnv === 'production') {
             addLog('Building the frontend (this takes a few minutes)...');
             const built = hook('starting', current);
+            const next = path.join(frontendDir, 'build.next');
+            fsImpl.rmSync(next, { recursive: true, force: true });   // nothing left over from an earlier attempt
             const code = await runBuild({ frontendDir, onOutput: addLog, persist });
-            if (code !== 0) {
-                fsImpl.rmSync(path.join(frontendDir, 'build.next'), { recursive: true, force: true });
+            const problem = code === 0 ? verifyBuild(next, fsImpl) : null;
+            if (problem) addLog(`The new build is not complete: ${problem}`);
+            if (code !== 0 || problem) {
+                fsImpl.rmSync(next, { recursive: true, force: true });
                 hook('failed', built, current, 'The frontend build failed.');
                 setStatus('failed', {
                     finishedAt: now(),
@@ -281,7 +307,7 @@ function createFinalizeJob(deps = {}) {
                 return;
             }
             setStatus('swapping');
-            addLog('Build succeeded - switching the site to the new build...');
+            addLog('Build finished and checked - switching the site to the new build...');
             swap(frontendDir, fsImpl);
             hook('succeeded', built);
         } else {
@@ -331,6 +357,7 @@ function createFinalizeJob(deps = {}) {
             report: (id, patch) => {
                 const m = current.modules.find((x) => x.id === id);
                 if (m) Object.assign(m, patch);
+                if (patch.step && patch.step !== 'done') current.current = { id, step: patch.step };   // for the page
                 persist();
                 if (patch.status === 'failed') {
                     logFailure({ job: current.action, module: id, step: patch.step, reason: patch.message }, 'Update all: a module failed');
@@ -444,4 +471,4 @@ function sourceNewerThanBuild(moduleDir, frontendDir, fsImpl = fs) {
     return newer(moduleDir);
 }
 
-module.exports = { getFinalizeJob, createFinalizeJob, parseUnitFromCgroup, detectSupervisor, swapBuild, sourceNewerThanBuild };
+module.exports = { checkBuild, getFinalizeJob, createFinalizeJob, parseUnitFromCgroup, detectSupervisor, swapBuild, sourceNewerThanBuild };

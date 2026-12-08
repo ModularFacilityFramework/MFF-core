@@ -41,6 +41,18 @@ describe('npm step never dirties the module checkout', () => {
         sh(dir, 'npm', ['install', '--omit=dev', '--omit=peer', '--no-audit', '--no-fund']);
         expect(status(dir)).toMatch(/package-lock\.json/);
     });
+    test('with an npm that does not block, installModuleDependencies returns a promise with the same answer', async () => {
+        const dir = fs.mkdtempSync(path.join(require('os').tmpdir(), 'mff-npm-'));
+        fs.writeFileSync(path.join(dir, 'package-lock.json'), '{}');
+        const seen = [];
+        const result = hygiene.installModuleDependencies(dir, { run: async (args) => { seen.push(args[0]); return { status: args[0] === 'ci' ? 1 : 0, stderr: 'npm ERR! out of date' }; } });
+        expect(typeof result.then).toBe('function');
+        await expect(result).resolves.toMatchObject({ mode: 'install-no-lock' });
+        expect(seen).toEqual(['ci', 'install']);
+        await expect(hygiene.installModuleDependencies(dir, { run: async () => ({ status: 1, stderr: 'boom' }) })).rejects.toThrow(/boom/);
+        await expect(hygiene.runNpm(['--version'], dir)).resolves.toMatchObject({ status: 0 });
+    });
+
     test('installModuleDependencies uses npm ci with the committed lockfile and leaves the checkout clean', () => {
         const dir = makeModule();
         const r = hygiene.installModuleDependencies(dir);

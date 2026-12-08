@@ -6,6 +6,7 @@ import '@testing-library/jest-dom';
 import api, { startViewAs, stopViewAs } from '../../api/client';
 import { ACCESS_TOKEN_KEY } from '../../config/storageKeys';
 import AccessEditor from './AccessEditor';
+import AccessSummary from './AccessSummary';
 
 const ROLES = [{ id: 1, name: 'developer' }, { id: 2, name: 'administrator' }, { id: 3, name: 'facility_staff' }, { id: 4, name: 'facility_user' }];
 let seen;
@@ -83,4 +84,26 @@ test('a module with nothing granted says plainly that only developer/administrat
     mount();
     expect(await screen.findByText(/Developer\/administrator only: nothing is granted/)).toBeInTheDocument();
     expect(screen.queryByText(/Open to everyone/)).not.toBeInTheDocument();
+});
+
+test('developer and administrator are shown fixed: locked in "Has access", never offered, never sent', async () => {
+    const onSaved = mount();
+    await screen.findByText(/facility_staff/);
+    for (const name of ['developer', 'administrator']) {
+        const chip = screen.getByText(new RegExp(`🔒 ${name}`));
+        expect(chip).toHaveAttribute('title', 'Always has access - this cannot be changed');
+        expect(chip).not.toHaveAttribute('draggable');
+        fireEvent.click(chip);
+        expect(screen.queryByText(new RegExp(`\\+ .*${name}$`))).not.toBeInTheDocument();
+    }
+    fireEvent.click(screen.getByRole('button', { name: 'Save Changes' }));
+    await waitFor(() => expect(onSaved).toHaveBeenCalled());
+    expect(seen.find((r) => r.method === 'put').data.roleIds).toEqual([]);
+});
+
+test('the access summary shows the two fixed roles even when nothing is granted', () => {
+    render(<AccessSummary granted={undefined} lockedRoles={['developer', 'administrator']} />);
+    expect(screen.getByText(/🔒 developer/)).toBeInTheDocument();
+    expect(screen.getByText(/🔒 administrator/)).toBeInTheDocument();
+    expect(screen.getByText(/Open to everyone/)).toBeInTheDocument();
 });

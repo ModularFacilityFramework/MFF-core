@@ -6,6 +6,12 @@ The format is based on Keep a Changelog, and this project adheres to Semantic Ve
 
 ## [Unreleased]
 ### Changed
+- **developer and administrator always have access to every page of core and of every module** (v0.1.323), and that cannot be changed: they are shown locked on the Access page, and a save that names either role is refused (400) for a module, a module page and a core page. A core page that is switched off, or that listed only those roles, is now closed to everyone else but open to them. A developer without the administrator role can now use Announcements management and the user and file reports.
+- **For every module: access is set on core's Access page only.** A module keeps no page-access setting, gate, role list, table or Setup option of its own: it declares its pages in `module.manifest.json` `"pages"` and uses `coreApi.requirePage` / `hasPage`. Remove any such code, with its obsolete tables and help text.
+- **`coreApi.registerAccessRestriction` is deprecated; remove the call.** Until then it still narrows access for everyone else, but developer, administrator and `SUPERUSER_ROLE` are no longer asked (this replaces "no role bypass" of v0.1.234).
+- The Access page lists installed modules only: a removed module leaves it at once, also before the restart.
+
+### Changed
 - **Core no longer reads `<core>/docs/help`: the help comes from the module `help`** (v0.1.322). The module gives it as `coreApi.registerHelpProvider({ source: { modules(), pages(moduleId), tips(moduleId) }, list, feedback })` (`list` now optional): a page is Markdown in the file format, or html parts from the facility wiki (`{ page, title, updated, audience, parts: [{ anchor, level, title, audience, html }] }`). Anything not audience `all` is for staff only. Core draws the html with its own allowlist (no scripts, styles, forms or frames). **Without that module (or before it is updated) there is no help.** New `coreApi.ui.HelpContent({ module, page, data, onLink, onWikiLink })`.
 - The `docs` link points to `../MFF-Module-Help-Documentation/docs` (the documentation moved into the Help & documentation module's repo).
 

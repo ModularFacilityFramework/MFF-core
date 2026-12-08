@@ -217,7 +217,7 @@ function loadModules(app, coreApi, { dir } = {}) {
         // so it structurally cannot gate a page in a module that isn't itself.
         requirePage: (pageKey) => requirePage(manifest.id, pageKey),
         // Narrow who may use this module, or one of its declared pages ({ page }), to the users its own rule accepts:
-        // no role bypass, fails closed. Bound to this module's id (moduleRestrictions.js).
+        // DEPRECATED (access is set on core's Access page only): developer/administrator are never asked, fails closed. Bound to this module's id (moduleRestrictions.js).
         registerAccessRestriction: (allows, options) => restrictions.register(manifest.id, declaredPages.map((p) => p.key), allows, options),
         // Be told when a user's sign-in ends ({ userId, reason }), to end what this module keeps for them
         // (signOutEvents.js). Core never waits for the handler.

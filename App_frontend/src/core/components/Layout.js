@@ -209,10 +209,10 @@ function Layout({ userData, onLogout }) {
 
                     const pageMap = {};
                     allPages.forEach(page => {
-                        if (!page.is_enabled) {
-                            pageMap[page.page_key] = false;
-                        } else if (isBypassed) {
+                        if (isBypassed) {
                             pageMap[page.page_key] = true;
+                        } else if (!page.is_enabled) {
+                            pageMap[page.page_key] = false;
                         } else if (!page.allowed_roles) {
                             pageMap[page.page_key] = true;
                         } else {

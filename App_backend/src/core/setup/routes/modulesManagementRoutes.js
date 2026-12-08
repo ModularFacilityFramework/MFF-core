@@ -20,6 +20,7 @@ const router = express.Router();
 const { authenticateToken, checkRole } = require('../../middleware/auth');
 const { modulesDir, getDeclaredPagesLive } = require('../../services/moduleLoader');
 const moduleRestrictions = require('../../services/moduleRestrictions');
+const { FIXED_ACCESS_MESSAGE } = require('../../services/fixedRoles');
 const { getModules } = require('../../services/moduleRegistry');
 const { ensureModuleDatabase, backupModuleDatabase, resetModuleDatabase, backupsDir, readModuleDbCredentials } = require('../../services/moduleDatabaseProvisioner');
 const updateAll = require('../../services/moduleUpdateAll');
@@ -91,6 +92,9 @@ function gitCheckFor(moduleId) {
 
 const staffOnly = [authenticateToken, checkRole(['developer', 'administrator'])];
 
+// Removed since this backend started: still in the registry until the restart, but no longer installed.
+const removedModules = new Set();
+
 // Refuses a second Install/Update/Remove while a build/restart is in flight -
 // two at once would race on the same build directory and the same restart.
 function refuseIfFinalizing(res) {
@@ -161,7 +165,7 @@ router.get('/installed', ...staffOnly, (req, res) => {
     try {
         res.json({
             success: true,
-            modules: getModules().map((m) => ({
+            modules: getModules().filter((m) => !removedModules.has(m.id)).map((m) => ({
                 ...m,
                 declaredPages: getDeclaredPagesLive(m.id, m.declaredPages),
                 restrictedByModule: moduleRestrictions.restricts(m.id),
@@ -732,6 +736,7 @@ router.post('/:id/remove', ...staffOnly, async (req, res) => {
     }
 
     fs.rmSync(targetPath, { recursive: true, force: true });
+    removedModules.add(id);
     await moduleAccess.deleteRules(id);
     getModuleHealth().forget(id);
 
@@ -805,6 +810,9 @@ router.put('/:id/access', ...staffOnly, async (req, res) => {
         const missing = await moduleAccess.findMissingSubjects({ userIds, groupIds, roleIds });
         if (missing.users.length || missing.groups.length || missing.roles.length) {
             return res.status(400).json({ success: false, message: 'Some selected users, groups or roles no longer exist', missing });
+        }
+        if ((await moduleAccess.lockedRolesAmong(roleIds)).length) {
+            return res.status(400).json({ success: false, message: FIXED_ACCESS_MESSAGE });
         }
         await moduleAccess.setRules(id, { userIds, groupIds, roleIds });
         res.json({
@@ -906,6 +914,9 @@ router.put('/:id/pages/:pageKey/access', ...staffOnly, async (req, res) => {
         const missing = await moduleAccess.findMissingSubjects({ userIds, groupIds, roleIds });
         if (missing.users.length || missing.groups.length || missing.roles.length) {
             return res.status(400).json({ success: false, message: 'Some selected users, groups or roles no longer exist', missing });
+        }
+        if ((await moduleAccess.lockedRolesAmong(roleIds)).length) {
+            return res.status(400).json({ success: false, message: FIXED_ACCESS_MESSAGE });
         }
         await moduleAccess.setPageRules(id, pageKey, { userIds, groupIds, roleIds });
         res.json({

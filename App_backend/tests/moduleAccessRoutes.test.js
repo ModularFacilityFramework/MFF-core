@@ -11,7 +11,7 @@ const USERS = {
     4: { id: 4, username: 'fs', email: 'fs@x', group_id: null, roles: ['facility_staff'] }
 };
 const ROLE_ROWS = [{ id: 1, role: 'developer' }, { id: 2, role: 'administrator' }, { id: 3, role: 'facility_staff' }, { id: 6, role: 'facility_user' }];
-const db = { access: [], accessRoles: [], pageAccess: [], pageAccessRoles: [], log: [] };
+const db = { access: [], accessRoles: [], pageAccess: [], pageAccessRoles: [], corePages: [], log: [] };
 
 const conn = {
     async query(sql, p = []) {
@@ -23,6 +23,9 @@ const conn = {
         }
         if (/^SELECT module_id, subject_type, subject_id FROM setup_module_access$/.test(q)) return db.access;
         if (/FROM setup_module_access_roles a JOIN setup_roles r ON r.id = a.role_id$/.test(q)) return db.accessRoles.map((r) => ({ module_id: r.module_id, role: ROLE_ROWS.find((x) => x.id === r.role_id).role }));
+        if (q === 'SELECT id, role FROM setup_roles ORDER BY role') return ROLE_ROWS;
+        if (/FROM setup_page_access/.test(q) && /^SELECT/.test(q)) return db.corePages.filter((row) => (/WHERE id = \?/.test(q) ? row.id === Number(p[0]) : /WHERE page_key = \?/.test(q) ? row.page_key === p[0] : true));
+        if (/^UPDATE setup_page_access/.test(q)) return {};
         if (/^SELECT id FROM setup_roles WHERE id IN/.test(q)) return ROLE_ROWS.filter((r) => p.includes(r.id)).map((r) => ({ id: r.id }));
         if (/^SELECT id FROM setup_users WHERE id IN/.test(q)) return Object.values(USERS).filter((u) => p.includes(u.id)).map((u) => ({ id: u.id }));
         if (/^SELECT id FROM setup_groups WHERE id IN/.test(q)) return [10].filter((g) => p.includes(g)).map((id) => ({ id }));
@@ -100,5 +103,47 @@ describe('PUT /modules-management/:id/pages/:pageKey/access', () => {
         expect(db.pageAccessRoles).toEqual([{ module_id: 'finance', page_key: 'run', role_id: 6 }]);
         expect((await request(app).put(`${API}/modules-management/finance/pages/nope/access`).set(as(2)).send({})).statusCode).toBe(404);
         expect((await request(app).put(url).set(as(3)).send({})).statusCode).toBe(403);
+    });
+});
+
+describe('developer and administrator are fixed', () => {
+    const FIXED = /developer and administrator always have access/;
+    beforeEach(() => {
+        db.corePages = [
+            { id: 1, page_key: 'on', page_name: 'On', allowed_roles: null, is_enabled: 1 },
+            { id: 2, page_key: 'off', page_name: 'Off', allowed_roles: 'facility_staff', is_enabled: 0 },
+            { id: 3, page_key: 'theirs', page_name: 'Theirs', allowed_roles: 'developer,administrator', is_enabled: 1 }
+        ];
+        db.log = [];
+    });
+
+    test('a save that names either of them is refused, for a module, a module page and a core page', async () => {
+        const body = (roleId) => ({ userIds: [], groupIds: [], roleIds: [roleId, 3] });
+        for (const roleId of [1, 2]) {
+            for (const url of ['finance/access', 'finance/pages/run/access']) {
+                const res = await request(app).put(`${API}/modules-management/${url}`).set(as(1)).send(body(roleId));
+                expect([res.statusCode, FIXED.test(res.body.message)]).toEqual([400, true]);
+            }
+        }
+        for (const allowed_roles of ['developer', 'facility_staff, Administrator']) {
+            const res = await request(app).patch(`${API}/page-access/1`).set(as(2)).send({ allowed_roles, is_enabled: 1 });
+            expect([res.statusCode, FIXED.test(res.body.message)]).toEqual([400, true]);
+        }
+        expect(db.log.some((q) => /^(INSERT|DELETE|UPDATE)/.test(q))).toBe(false);
+        expect((await request(app).patch(`${API}/page-access/1`).set(as(2)).send({ allowed_roles: 'facility_staff', is_enabled: 0 })).statusCode).toBe(200);
+    });
+
+    test('they open every core page, also one that is switched off; others do not', async () => {
+        const mine = async (id) => (await request(app).get(`${API}/page-access/my-pages`).set(as(id))).body.pages.map((row) => row.page_key);
+        expect(await mine(1)).toEqual(['on', 'off', 'theirs']);
+        expect(await mine(2)).toEqual(['on', 'off', 'theirs']);
+        expect(await mine(4)).toEqual(['on']);
+        const check = async (id, key) => (await request(app).get(`${API}/page-access/check/${key}`).set(as(id))).body.canAccess;
+        expect([await check(2, 'off'), await check(4, 'off'), await check(4, 'theirs'), await check(4, 'no_row')]).toEqual([true, false, false, true]);
+    });
+
+    test('a page that lists only them reads as not enabled, so saving it unchanged does not open it', async () => {
+        const res = await request(app).get(`${API}/page-access/3/access`).set(as(2));
+        expect(res.body).toMatchObject({ isEnabled: false, roles: [], lockedRoles: ['developer', 'administrator'] });
     });
 });

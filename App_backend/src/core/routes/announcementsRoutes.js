@@ -26,7 +26,7 @@ router.get('/', authenticateTokenOptional, async (req, res) => {
 });
 
 // Get all announcements including suspended (for management)
-router.get('/all', authenticateToken, checkRole(['administrator']), async (req, res) => {
+router.get('/all', authenticateToken, checkRole(['developer', 'administrator']), async (req, res) => {
     let conn;
     try {
         conn = await pool.getConnection();
@@ -46,7 +46,7 @@ router.get('/all', authenticateToken, checkRole(['administrator']), async (req, 
 });
 
 // Create announcement
-router.post('/', authenticateToken, checkRole(['administrator']), async (req, res) => {
+router.post('/', authenticateToken, checkRole(['developer', 'administrator']), async (req, res) => {
     let conn;
     try {
         const { title, content, image_file_id, weight, status } = req.body;
@@ -75,7 +75,7 @@ router.post('/', authenticateToken, checkRole(['administrator']), async (req, re
 });
 
 // Update announcement
-router.put('/:id', authenticateToken, checkRole(['administrator']), async (req, res) => {
+router.put('/:id', authenticateToken, checkRole(['developer', 'administrator']), async (req, res) => {
     let conn;
     try {
         const { id } = req.params;
@@ -102,7 +102,7 @@ router.put('/:id', authenticateToken, checkRole(['administrator']), async (req, 
 });
 
 // Delete announcement
-router.delete('/:id', authenticateToken, checkRole(['administrator']), async (req, res) => {
+router.delete('/:id', authenticateToken, checkRole(['developer', 'administrator']), async (req, res) => {
     let conn;
     try {
         const { id } = req.params;

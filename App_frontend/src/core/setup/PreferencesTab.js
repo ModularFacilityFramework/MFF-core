@@ -23,7 +23,7 @@ const MODULE_LOCKED_LABEL = '🔒 Developer/administrator only - grant roles or 
 // here still apply, but only to those users - an admin must not read them as the whole answer.
 const ModuleLimitNote = ({ what }) => (
     <div style={{ width: '100%', fontSize: '11px', color: '#856404', marginTop: '2px' }}>
-        ⚠️ The module itself also limits who may use this {what}, whatever is granted here (developers and administrators included).
+        ⚠️ The module itself also limits who may use this {what}: someone granted here may still be refused (never a developer or administrator).
     </div>
 );
 
@@ -34,6 +34,11 @@ const grantedNames = (granted, lockedRoles = []) => [
     ...(granted?.users || [])
 ].map((g) => g.name);
 const rolesGranted = (page) => ({ roles: (page.allowed_roles || '').split(',').map(r => r.trim()).filter(Boolean).map(name => ({ name })) });
+// A core page only developer/administrator can open: switched off, or a list that names no other role.
+const closedToOthers = (page, lockedRoles) => {
+    const { roles } = rolesGranted(page);
+    return !page.is_enabled || (roles.length > 0 && roles.every((r) => lockedRoles.includes(r.name)));
+};
 const textColumn = (value) => ({ value, type: 'text' });
 // When a database backup was made, read from its file name ("core_2026-11-30T14-05-09-123Z.sql.gz", a UTC time). The
 // name itself is never shown: it holds the date year first.
@@ -2129,47 +2134,51 @@ function PreferencesTab({ userData, accessiblePages = {} }) {
 
     // Render the Access tab: an inner tab strip - Core, then one tab per installed
     // module (never an uninstalled one) - each showing that subject's own access.
-    const renderAccessSection = () => (
-        <div>
-            {modulesUnreachable && (
-                <div role="status" style={{ padding: '8px 12px', marginBottom: '10px', backgroundColor: '#fff3cd', border: '1px solid #ffeeba', borderRadius: '4px', color: '#856404' }}>{CANT_REACH}</div>
-            )}
-            <div style={{ display: 'flex', borderBottom: '1px solid var(--line)', marginBottom: '20px', flexWrap: 'wrap' }}>
-                <div
-                    onClick={() => setAccessModuleTab('core')}
-                    style={{
-                        padding: '8px 16px',
-                        cursor: 'pointer',
-                        backgroundColor: accessModuleTab === 'core' ? '#ffffff' : 'transparent',
-                        fontWeight: accessModuleTab === 'core' ? 'bold' : 'normal',
-                        border: accessModuleTab === 'core' ? '1px solid var(--line)' : 'none',
-                        borderBottom: accessModuleTab === 'core' ? 'none' : '1px solid var(--line)',
-                        fontSize: '13px'
-                    }}
-                >
-                    Core
-                </div>
-                {modulesList.map(mod => (
+    const renderAccessSection = () => {
+        const gone = modulesKnown && !modulesUnreachable && accessModuleTab !== 'core' && !modulesList.some(m => m.id === accessModuleTab);
+        const shownTab = gone ? 'core' : accessModuleTab;
+        return (
+            <div>
+                {modulesUnreachable && (
+                    <div role="status" style={{ padding: '8px 12px', marginBottom: '10px', backgroundColor: '#fff3cd', border: '1px solid #ffeeba', borderRadius: '4px', color: '#856404' }}>{CANT_REACH}</div>
+                )}
+                <div style={{ display: 'flex', borderBottom: '1px solid var(--line)', marginBottom: '20px', flexWrap: 'wrap' }}>
                     <div
-                        key={mod.id}
-                        onClick={() => setAccessModuleTab(mod.id)}
+                        onClick={() => setAccessModuleTab('core')}
                         style={{
                             padding: '8px 16px',
                             cursor: 'pointer',
-                            backgroundColor: accessModuleTab === mod.id ? '#ffffff' : 'transparent',
-                            fontWeight: accessModuleTab === mod.id ? 'bold' : 'normal',
-                            border: accessModuleTab === mod.id ? '1px solid var(--line)' : 'none',
-                            borderBottom: accessModuleTab === mod.id ? 'none' : '1px solid var(--line)',
+                            backgroundColor: shownTab === 'core' ? '#ffffff' : 'transparent',
+                            fontWeight: shownTab === 'core' ? 'bold' : 'normal',
+                            border: shownTab === 'core' ? '1px solid var(--line)' : 'none',
+                            borderBottom: shownTab === 'core' ? 'none' : '1px solid var(--line)',
                             fontSize: '13px'
                         }}
                     >
-                        {mod.label}
+                        Core
                     </div>
-                ))}
+                    {modulesList.map(mod => (
+                        <div
+                            key={mod.id}
+                            onClick={() => setAccessModuleTab(mod.id)}
+                            style={{
+                                padding: '8px 16px',
+                                cursor: 'pointer',
+                                backgroundColor: shownTab === mod.id ? '#ffffff' : 'transparent',
+                                fontWeight: shownTab === mod.id ? 'bold' : 'normal',
+                                border: shownTab === mod.id ? '1px solid var(--line)' : 'none',
+                                borderBottom: shownTab === mod.id ? 'none' : '1px solid var(--line)',
+                                fontSize: '13px'
+                            }}
+                        >
+                            {mod.label}
+                        </div>
+                    ))}
+                </div>
+                {shownTab === 'core' ? renderPageAccessSection() : renderModuleAccessPanel(shownTab)}
             </div>
-            {accessModuleTab === 'core' ? renderPageAccessSection() : renderModuleAccessPanel(accessModuleTab)}
-        </div>
-    );
+        );
+    };
 
     const renderModuleAccessPanel = (moduleId) => {
         const mod = modulesList.find(m => m.id === moduleId);
@@ -2308,7 +2317,11 @@ function PreferencesTab({ userData, accessiblePages = {} }) {
                         </td>
                         <td style={{ padding: '12px', borderBottom: '1px solid var(--line)' }}>
                             <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
-                                <AccessSummary granted={granted} lockedRoles={lockedRoles} />
+                                <AccessSummary
+                                    granted={closedToOthers(page, lockedRoles) ? undefined : granted}
+                                    lockedRoles={lockedRoles}
+                                    emptyLabel={closedToOthers(page, lockedRoles) ? 'nobody else' : undefined}
+                                />
                                 <span style={{
                                     padding: '2px 8px', borderRadius: '10px', fontSize: '11px',
                                     backgroundColor: page.is_enabled ? '#e8f5e9' : '#f8d7da',
@@ -2349,7 +2362,7 @@ function PreferencesTab({ userData, accessiblePages = {} }) {
             <div>
                 <p style={{ color: 'var(--ink-muted)', fontSize: '14px', marginBottom: '15px' }}>
                     Control which roles can access specific pages and features in the application.
-                    <strong> developer</strong> and <strong>administrator</strong> can always see everything.
+                    <strong> developer</strong> and <strong>administrator</strong> always have access to every page: that cannot be changed.
                 </p>
 
                 {loadingPages ? (

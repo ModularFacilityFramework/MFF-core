@@ -1,5 +1,5 @@
 // coreApi.registerAccessRestriction: a module narrows itself, or one of its pages, to the users its own rule accepts.
-// No role gets past it, it can only take access away, and anything but `true` means no. Real auth middleware, real
+// developer/administrator/SUPERUSER_ROLE are never asked, it can only take access away, and anything but `true` means no. Real auth middleware, real
 // tokens, real access service, gate, identified route and WebSocket upgrade; only the database is a stand-in.
 const { ensureTestEnv } = require('./testEnv');
 ensureTestEnv();
@@ -38,7 +38,7 @@ const identity = (id) => ({ id, username: users[id].username, roles: [...users[i
 const everyone = Object.keys(users).map(Number).map(identity);
 const onlyOwner = (user) => user.username === 'owner';
 const warned = [];
-const newRestrictions = (extra = {}) => createModuleRestrictionService({ loadUser: loadUserById, logger: { warn: (m) => warned.push(m) }, ...extra });
+const newRestrictions = (extra = {}) => createModuleRestrictionService({ loadUser: loadUserById, logger: { warn: (m) => warned.push(m) }, superuserRole: 'sysadmin', ...extra });
 
 describe('the rules themselves', () => {
     beforeEach(() => { warned.length = 0; });
@@ -103,13 +103,23 @@ describe('the rules themselves', () => {
         expect(fine.restricts('desk')).toBe(false);
     });
 
+    test('developer, administrator and the superuser role are never asked, whatever the rule says', async () => {
+        const r = newRestrictions();
+        r.register('desk', [], () => { throw new Error('asked'); });
+        for (const id of [2, 3, 4]) expect(await r.passes(identity(id), 'desk')).toBe(true);
+        expect(await r.passes(identity(1), 'desk')).toBe(false);
+        expect(() => r.register('lab', [], 'not a function')).toThrow();   // closes the module to everyone else only
+        expect([await r.passes(identity(3), 'lab'), await r.passes(identity(1), 'lab')]).toEqual([true, false]);
+    });
+
     test('"view as": the viewed identity AND the developer behind it must both pass', async () => {
         const r = newRestrictions();
         r.register('desk', [], onlyOwner);
         const devAsOwner = { ...identity(1), viewAs: { realUserId: 2, realUsername: 'dev', mode: 'user' } };
         const ownerAsPlain = { ...identity(5), viewAs: { realUserId: 1, realUsername: 'owner', mode: 'user' } };
         const ownerAsRole = { ...identity(1), roles: ['facility_user'], viewAsRoleOnly: true, viewAs: { realUserId: 1, realUsername: 'owner', mode: 'role' } };
-        expect(await r.passes(devAsOwner, 'desk')).toBe(false);
+        expect(await r.passes(devAsOwner, 'desk')).toBe(true);
+        expect(await r.passes({ ...identity(5), viewAs: { realUserId: 2, realUsername: 'dev', mode: 'user' } }, 'desk')).toBe(false);
         expect(await r.passes(ownerAsPlain, 'desk')).toBe(false);
         expect(await r.passes(ownerAsRole, 'desk')).toBe(true);
         expect(await r.passes({ ...identity(1), viewAs: { realUserId: 99 } }, 'desk')).toBe(false);
@@ -142,8 +152,8 @@ const names = async (check) => {
 };
 
 describe('core asks the rule everywhere it says yes', () => {
-    test('no role gets past it, and it never adds anyone the grants leave out', async () => {
-        expect(await names((u) => access.canAccess(u, 'desk'))).toEqual(['owner']);
+    test('it never refuses developer/administrator, and never adds anyone the grants leave out', async () => {
+        expect(await names((u) => access.canAccess(u, 'desk'))).toEqual(['owner', 'dev', 'boss', 'root']);
         expect(await names((u) => access.canAccess(u, 'lab'))).toEqual(['owner', 'dev', 'boss', 'root', 'plain']);
         const strict = createModuleAccessService({ restrictions: (() => { const r = newRestrictions(); r.register('desk', [], () => true); return r; })(), query: async () => [], superuserRole: '' });
         expect(await names((u) => strict.canAccess(u, 'desk'))).toEqual(['dev', 'boss']);   // no grant: still closed to the rest
@@ -152,28 +162,28 @@ describe('core asks the rule everywhere it says yes', () => {
     test('module list, signed in and not', async () => {
         const ids = async (u) => (await access.filterModulesFor(u, moduleList)).map((m) => m.id);
         expect(await ids(identity(1))).toEqual(['desk', 'lab']);
-        expect(await ids(identity(2))).toEqual(['lab', 'slurm']);
-        expect(await ids(identity(3))).toEqual(['lab', 'slurm']);
-        expect(await ids(identity(4))).toEqual(['lab', 'slurm']);
+        for (const id of [2, 3, 4]) expect(await ids(identity(id))).toEqual(['desk', 'lab', 'slurm']);
+        expect(await ids(identity(5))).toEqual(['lab']);
         expect(access.anonymousModules(moduleList).map((m) => m.id)).toEqual(['lab', 'slurm']);
     });
 
     test('a restricted page: not allowed, not listed, not even named', async () => {
         const pages = [{ key: 'bench', label: 'Bench' }, { key: 'keys', label: 'Keys' }];
         const keys = pages.map((p) => p.key);
-        expect(await names((u) => access.canAccessPage(u, 'lab', 'keys'))).toEqual(['owner']);
-        expect(await access.allowedPagesFor(identity(2), 'lab', keys)).toEqual(['bench']);
+        expect(await names((u) => access.canAccessPage(u, 'lab', 'keys'))).toEqual(['owner', 'dev', 'boss', 'root']);
+        expect(await access.allowedPagesFor(identity(5), 'lab', keys)).toEqual(['bench']);
         expect(await access.allowedPagesFor(identity(1), 'lab', keys)).toEqual(['bench', 'keys']);
-        expect((await access.visiblePages(identity(2), 'lab', pages)).map((p) => p.key)).toEqual(['bench']);
+        expect((await access.visiblePages(identity(5), 'lab', pages)).map((p) => p.key)).toEqual(['bench']);
         expect((await access.visiblePages(identity(1), 'lab', pages)).map((p) => p.key)).toEqual(['bench', 'keys']);
         expect((await access.visiblePages(undefined, 'lab', pages)).map((p) => p.key)).toEqual(['bench']);
         // a restricted module has no pages for anyone it refuses
-        expect(await access.allowedPagesFor(identity(3), 'desk', ['one'])).toEqual([]);
-        expect(await access.canAccessPage(identity(3), 'desk', 'one')).toBe(false);
+        expect(await access.allowedPagesFor(identity(5), 'desk', ['one'])).toEqual([]);
+        expect(await access.canAccessPage(identity(5), 'desk', 'one')).toBe(false);
     });
 
     test('acting for a user (delegation, background): a module that refuses the user does not serve them', async () => {
-        expect(await access.canActFor(identity(2), 'desk')).toBe(false);   // dev may use lab, which requires desk
+        expect(await access.canActFor(identity(5), 'desk')).toBe(false);   // plain may use lab, which requires desk
+        expect(await access.canActFor(identity(2), 'desk')).toBe(true);
         expect(await access.canActFor(identity(1), 'desk')).toBe(true);
         expect(await access.canActFor(identity(2), 'slurm')).toBe(true);
     });
@@ -186,15 +196,16 @@ describe('core asks the rule everywhere it says yes', () => {
 
     test('requirePage, also on a delegated call, and it never fails open on a restriction', async () => {
         const keys = access.requirePage('lab', 'keys');
-        expect(await runPage(keys, { user: identity(2) })).toBe(403);
+        expect(await runPage(keys, { user: identity(5) })).toBe(403);
         expect(await runPage(keys, { user: identity(1) })).toBe(200);
-        expect(await runPage(keys, { user: identity(2), delegatedFrom: 'other' })).toBe(403);
+        expect(await runPage(keys, { user: identity(2) })).toBe(200);
+        expect(await runPage(keys, { user: identity(5), delegatedFrom: 'other' })).toBe(403);
         expect(await runPage(keys, { user: identity(1), delegatedFrom: 'other' })).toBe(200);
-        expect(await runPage(access.requirePage('lab', 'bench'), { user: identity(2), delegatedFrom: 'other' })).toBe(200);
-        expect(await runPage(access.requirePage('lab', ['keys', 'bench']), { user: identity(2) })).toBe(200);   // any one page
+        expect(await runPage(access.requirePage('lab', 'bench'), { user: identity(5), delegatedFrom: 'other' })).toBe(200);
+        expect(await runPage(access.requirePage('lab', ['keys', 'bench']), { user: identity(5) })).toBe(200);   // any one page
         const broken = createModuleAccessService({ restrictions, query: async () => [], superuserRole: '', isOpenPage: () => { throw new Error('registry broken'); } });
-        expect(await runPage(broken.requirePage('lab', 'keys'), { user: identity(2) })).toBe(403);
-        expect(await runPage(broken.requirePage('lab', 'bench'), { user: identity(2) })).toBe(200);   // grants alone still fail open
+        expect(await runPage(broken.requirePage('lab', 'keys'), { user: identity(5) })).toBe(403);
+        expect(await runPage(broken.requirePage('lab', 'bench'), { user: identity(5) })).toBe(200);   // grants alone still fail open
     });
 });
 
@@ -239,14 +250,14 @@ describe('over HTTP and WebSocket', () => {
         for (const u of everyone) out[u.username] = (await get(path, headersFor(u.id))).status;
         return out;
     };
-    const ownerOnly = { owner: 200, dev: 404, boss: 404, root: 404, plain: 404 };
+    const allButPlain = { owner: 200, dev: 200, boss: 200, root: 200, plain: 404 };
 
-    test('the module API answers 404, as for no access, to every role', async () => {
-        expect(await statuses('/desk/api/things', (id) => ({ Authorization: bearer(id) }))).toEqual(ownerOnly);
+    test('the module API answers 404, as for no access, to a user the rule refuses', async () => {
+        expect(await statuses('/desk/api/things', (id) => ({ Authorization: bearer(id) }))).toEqual(allButPlain);
     });
 
     test('a path the module signs in itself is refused the same way', async () => {
-        expect(await statuses('/desk/proxy/index.html', (id) => ({ Cookie: `sess=${id}` }))).toEqual(ownerOnly);
+        expect(await statuses('/desk/proxy/index.html', (id) => ({ Cookie: `sess=${id}` }))).toEqual(allButPlain);
     });
 
     test('a signed call from a module that requires it is refused too', async () => {
@@ -254,18 +265,18 @@ describe('over HTTP and WebSocket', () => {
             const authorization = bearer(id);
             return (await get('/desk/api/things', { Authorization: authorization, [DELEGATION_HEADER]: createDelegation({ caller: 'lab', target: 'desk', authorization }) })).status;
         };
-        expect([await call(2), await call(3), await call(1)]).toEqual([404, 404, 200]);
+        expect([await call(5), await call(3), await call(1)]).toEqual([404, 200, 200]);
     });
 
-    test('"view as" opens nothing, from either side', async () => {
+    test('"view as" shows what the viewed identity gets', async () => {
         const as = async (id, claim) => (await get('/desk/api/things', { Authorization: bearer(id, claim) })).status;
-        expect(await as(2, { userId: 1 })).toBe(404);      // a developer viewing as the owner
+        expect(await as(2, { userId: 1 })).toBe(200);      // a developer viewing as the owner
         users[1].roles = ['developer'];
         expect(await as(1, { userId: 5 })).toBe(404);      // the owner (a developer here) viewing as someone refused
         // (view as a role: the rule would let the owner through, but a grant to a named user never counts then)
         expect(await as(1, { role: 'facility_user' })).toBe(404);
         users[1].roles = ['facility_user'];
-        expect(await as(2, { role: 'developer' })).toBe(404);
+        expect(await as(2, { role: 'developer' })).toBe(200);
     });
 
     test('a route the module declared public has no user to ask about and stays the module\'s to protect', async () => {
@@ -283,8 +294,8 @@ describe('over HTTP and WebSocket', () => {
             socket.on('error', reject);
         });
         upgrades.length = 0;
-        expect([await upgrade('/desk/ws', 'Authorization: Bearer 2\r\n'), await upgrade('/desk/ws', 'Authorization: Bearer 3\r\n'), await upgrade('/desk/ws', 'Authorization: Bearer 1\r\n')]).toEqual([404, 404, 101]);
-        expect([await upgrade('/desk/own', 'Cookie: sess=4\r\n'), await upgrade('/desk/own', 'Cookie: sess=1\r\n')]).toEqual([404, 101]);
-        expect(upgrades).toEqual(['owner', 'owner']);
+        expect([await upgrade('/desk/ws', 'Authorization: Bearer 5\r\n'), await upgrade('/desk/ws', 'Authorization: Bearer 3\r\n'), await upgrade('/desk/ws', 'Authorization: Bearer 1\r\n')]).toEqual([404, 101, 101]);
+        expect([await upgrade('/desk/own', 'Cookie: sess=5\r\n'), await upgrade('/desk/own', 'Cookie: sess=1\r\n')]).toEqual([404, 101]);
+        expect(upgrades).toEqual(['boss', 'owner', 'owner']);
     });
 });

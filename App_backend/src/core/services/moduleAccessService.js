@@ -16,13 +16,14 @@
 // frontend never renders an entry, or a page, a user cannot use. See
 // docs/MFF-Core_module-access.md.
 // On top of all of it, a module may narrow itself or one of its pages to the users its own rule accepts
-// (moduleRestrictions.js): every answer below that says "yes" also asks that rule, with no role bypass.
+// (moduleRestrictions.js, deprecated): every answer below that says "yes" also asks that rule. developer and
+// administrator are never asked: they always have access (fixedRoles.js).
 const pool = require('../config/database');
 const config = require('../config/app');
 const { HEADER: DELEGATION_HEADER, verifyDelegation } = require('./moduleDelegation');
 const { isUnsafePath } = require('./moduleIdentify');
 
-const ALWAYS_ALLOWED_ROLES = ['developer', 'administrator'];
+const { fixedRoles, holdsFixedRole } = require('./fixedRoles');
 const FAILURE_RETRY_MS = 60 * 1000;
 
 // "/jobs/:id/report/:ticket/*" -> RegExp. ":name" = one segment, a trailing "*" / "*name" = one or more segments.
@@ -185,20 +186,13 @@ function createModuleAccessService(deps = {}) {
         }
     }
 
-    function isPrivileged(user) {
-        const roles = (user && user.roles) || [];
-        const su = superuserRole();
-        return roles.some((r) => ALWAYS_ALLOWED_ROLES.includes(r) || (su && r === su));
-    }
+    const isPrivileged = (user) => holdsFixedRole(user, superuserRole());
 
     // The roles that always have access, regardless of any grant table - what isPrivileged()
     // checks, exposed so a UI can show them as locked/non-removable instead of silently
     // disagreeing with what the backend actually enforces (also reused by pageAccessRoutes.js,
     // whose own bypass used to only check 'developer').
-    function getLockedRoles() {
-        const su = superuserRole();
-        return su ? [...ALWAYS_ALLOWED_ROLES, su] : [...ALWAYS_ALLOWED_ROLES];
-    }
+    const getLockedRoles = () => fixedRoles(superuserRole());
 
     const hasGrants = (rules) => !!rules && (rules.users.size > 0 || rules.groups.size > 0 || rules.roles.size > 0);
 
@@ -524,6 +518,13 @@ function createModuleAccessService(deps = {}) {
         return rows.map((r) => ({ id: Number(r.id), name: r.role }));
     }
 
+    // The always-allowed roles among these role ids. Their access is fixed, so a save may not name them.
+    async function lockedRolesAmong(roleIds) {
+        if (!roleIds.length) return [];
+        const locked = getLockedRoles();
+        return (await listRoles()).filter((r) => roleIds.includes(r.id) && locked.includes(r.name)).map((r) => r.name);
+    }
+
     // Who is granted each module - same {users,groups,roles} shape as getGranted(), just
     // grouped by module_id across every module in one pass, for the Modules/Access tabs'
     // always-visible summary (no click needed to see who).
@@ -625,7 +626,7 @@ function createModuleAccessService(deps = {}) {
 
     return {
         canAccess, canActFor, isRestricted, filterModulesFor, anonymousModules, visiblePages, moduleAccessGate, getLockedRoles,
-        getGranted, listRoles, getSummary, findMissingSubjects, setRules, deleteRules, invalidate,
+        getGranted, listRoles, lockedRolesAmong, getSummary, findMissingSubjects, setRules, deleteRules, invalidate,
         canAccessPage, allowedPagesFor, requirePage, getGrantedPage, getPageSummary, setPageRules, deletePageRules
     };
 }

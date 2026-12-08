@@ -1,14 +1,17 @@
 // A module narrowing who may use ITSELF, or one of its declared pages, to the users its own rule accepts - e.g. a list
 // of named accounts (coreApi.registerAccessRestriction). Core's grants (moduleAccessService.js) decide first and a
-// restriction can only take access away from that answer, never add to it. Unlike a grant, it has NO role bypass:
-// developers, administrators and SUPERUSER_ROLE are asked like everyone else.
+// restriction can only take access away from that answer, never add to it. developer, administrator and
+// SUPERUSER_ROLE are never asked: they always have access (fixedRoles.js).
+//
+// DEPRECATED: access is set on core's Access page only, and a module keeps no gate of its own. This stays until no
+// module calls it, so that a module which still does is not suddenly open to everyone its grants name.
 //
 // It fails closed: only the value true lets a user through. false, anything else, a throw, no answer in time, no user,
 // or a registration core could not make sense of all mean "no".
 //
-// It limits who may USE the module. It is not protection against the people who run the deployment: administrators
-// still install, update and remove the module (Preferences -> Modules, which lists every installed module), and
-// whoever can change accounts or the server can get round any rule held inside the app.
+// It limits who may USE the module.
+const { holdsFixedRole } = require('./fixedRoles');
+
 const TIMEOUT_MS = 5000;
 const WARN_EVERY_MS = 60 * 1000;
 
@@ -21,10 +24,11 @@ const copyOf = (user) => ({
     ...(user.viewAs ? { viewAs: { ...user.viewAs } } : {})
 });
 
-function createModuleRestrictionService({ loadUser, logger = console, timeoutMs = TIMEOUT_MS, now = () => Date.now() } = {}) {
+function createModuleRestrictionService({ loadUser, logger = console, timeoutMs = TIMEOUT_MS, now = () => Date.now(), superuserRole } = {}) {
     // The real identity behind a "view as" (same lookup as a normal sign-in). Required late: auth.js needs the
     // database pool and config, which a test of this file does not.
     const realUser = loadUser || ((id) => require('../middleware/auth').loadUserById(id));
+    const superuser = () => (superuserRole !== undefined ? superuserRole : require('../config/app').superuserRole);
     const rules = new Map();      // moduleId -> [{ page: string|null, allows }]
     const warnedAt = new Map();
 
@@ -80,8 +84,8 @@ function createModuleRestrictionService({ loadUser, logger = console, timeoutMs 
     }
 
     // Do this module's own rules (for the module as a whole, or for one page) let this user through? True when it has
-    // none. Never rejects. Under "view as" BOTH the viewed identity and the developer's real one must pass, so viewing
-    // as an accepted account opens nothing.
+    // none, and for developer/administrator. Never rejects. Under "view as" the viewed identity and the developer's
+    // real one must both pass (the developer's own always does), so the preview shows what the viewed person gets.
     async function passes(user, moduleId, pageKey = null) {
         const list = rulesFor(moduleId, pageKey);
         if (list.length === 0) return true;
@@ -93,8 +97,9 @@ function createModuleRestrictionService({ loadUser, logger = console, timeoutMs 
                 if (!real) return false;
                 identities.push(real);
             }
+            const asked = identities.filter((identity) => !holdsFixedRole(identity, superuser()));
             for (const { allows } of list) {
-                for (const identity of identities) {
+                for (const identity of asked) {
                     if ((await ask(allows, identity)) !== true) return false;
                 }
             }

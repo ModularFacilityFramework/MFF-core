@@ -24,17 +24,14 @@ export default function AccessSummary({ granted, lockedRoles = [], emptyLabel = 
     const users = granted?.users || [];
     const hasGrants = roles.length > 0 || groups.length > 0 || users.length > 0;
 
-    if (!hasGrants) {
-        return <span style={{ fontSize: '12px', color: 'var(--ink-muted)', fontStyle: 'italic' }}>{emptyLabel}</span>;
-    }
-
     return (
         <span style={{ display: 'inline-flex', flexWrap: 'wrap', alignItems: 'center' }}>
             {lockedRoles.map((name) => (
-                <span key={`locked:${name}`} style={lockedChipStyle} title="Always has access - cannot be removed here">
+                <span key={`locked:${name}`} style={lockedChipStyle} title="Always has access - this cannot be changed">
                     {LOCK_ICON} {name}
                 </span>
             ))}
+            {!hasGrants && <span style={{ fontSize: '12px', color: 'var(--ink-muted)', fontStyle: 'italic' }}>{emptyLabel}</span>}
             {roles.map((r) => (
                 <span key={`role:${r.name}`} style={chipStyle}>{TYPE_ICON.role} {r.name}</span>
             ))}

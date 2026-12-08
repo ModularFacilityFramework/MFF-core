@@ -9,7 +9,7 @@ const { chartResponse } = require('../utils/chartData');
 const STATS_ROLES = ['facility_staff', 'facility_manager', 'administrator', 'developer'];
 
 // GET /reports/users-summary
-router.get('/users-summary', authenticateToken, checkRole(['administrator']), async (req, res) => {
+router.get('/users-summary', authenticateToken, checkRole(['developer', 'administrator']), async (req, res) => {
   let conn; try {
     conn = await pool.getConnection();
     const byStatus = await conn.query(`SELECT status, COUNT(*) as count FROM setup_users GROUP BY status`);
@@ -63,7 +63,7 @@ router.get('/job-roles-distribution', authenticateToken, checkRole(STATS_ROLES),
 });
 
 // GET /reports/files-summary
-router.get('/files-summary', authenticateToken, checkRole(['administrator']), async (req, res) => {
+router.get('/files-summary', authenticateToken, checkRole(['developer', 'administrator']), async (req, res) => {
   let conn; try {
     conn = await pool.getConnection();
     const byType = await conn.query(`SELECT file_type as mimetype, COUNT(*) as count, SUM(file_size) as total_size FROM core_file_uploads GROUP BY file_type ORDER BY count DESC`);
@@ -76,7 +76,7 @@ router.get('/files-summary', authenticateToken, checkRole(['administrator']), as
 });
 
 // GET /reports/:name.csv (simple CSV export for known names)
-router.get('/:name.csv', authenticateToken, checkRole(['administrator']), async (req, res) => {
+router.get('/:name.csv', authenticateToken, checkRole(['developer', 'administrator']), async (req, res) => {
   const name = req.params.name;
   let rows = [];
   let headers = [];

@@ -180,7 +180,7 @@ export default function AccessEditor({ mode, moduleId, moduleLabel, pageKey, pag
     const lockedChips = lockedRoleNames.length > 0 && (
         <div>
             {lockedRoleNames.map(name => (
-                <span key={`locked:${name}`} style={lockedChipStyle} title="Always has access - enforced by the backend, cannot be removed here">
+                <span key={`locked:${name}`} style={lockedChipStyle} title="Always has access - this cannot be changed">
                     {LOCK_ICON} {name}
                 </span>
             ))}
@@ -233,7 +233,7 @@ export default function AccessEditor({ mode, moduleId, moduleLabel, pageKey, pag
 
             {mode === 'corePage' && !isEnabled ? (
                 <div style={{ fontSize: '13px', padding: '8px 10px', marginBottom: '14px', borderRadius: '4px', backgroundColor: '#f8d7da', color: '#842029' }}>
-                    Disabled: nobody can open this page, regardless of role, until it's re-enabled above.
+                    Disabled: only developer and administrator can open this page, until it's re-enabled above.
                 </div>
             ) : (
                 <div style={{
@@ -242,6 +242,8 @@ export default function AccessEditor({ mode, moduleId, moduleLabel, pageKey, pag
                 }}>
                     {restricted
                         ? `Restricted: only what's listed below (and developer/administrator) has access. Everyone else ${scopeWord === 'module' ? 'has no menu entry for it' : "can't open it"}.`
+                        : mode === 'corePage'
+                            ? 'Open to everyone: no role is listed for this page.'
                         : scopeWord === 'module'
                             ? 'Developer/administrator only: nothing is granted, so only developer/administrator can see this module. Grant roles, groups or users below to open it.'
                             : mode === 'modulePage' && !openByDefault

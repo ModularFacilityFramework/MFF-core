@@ -13,6 +13,7 @@ import SortHeader from '../tables/SortHeader';
 import { useSortedRows } from '../tables/useSortedRows';
 import { nsKey } from '../config/storageKeys';
 import { useHoldReload } from '../hooks/useHoldReload';
+import { reloadNow } from '../appUpdate';
 import { HelpIcon } from '../userHelp/HelpIcon';
 import UpdateStepResults from './UpdateStepResults';
 
@@ -485,9 +486,8 @@ function PreferencesTab({ userData, accessiblePages = {} }) {
     // fail for a few seconds, which is expected), then reloads for the new bundle.
     const [moduleJob, setModuleJob] = useState(null);
     const [moduleJobWaiting, setModuleJobWaiting] = useState(false);
-    const [stepResultsShown, setStepResultsShown] = useState(false);   // a job just followed has them to be read
-    // This page reloads itself when its own job ends well; results it has to keep on screen are not reloaded away.
-    useHoldReload(moduleJobWaiting || stepResultsShown || !!(moduleJob && (moduleActionError || moduleActionCommand)), 'the result of a module update is on this page');
+    // This page reloads itself when its own job ends well; a failure it has to keep on screen is not reloaded away.
+    useHoldReload(moduleJobWaiting || !!(moduleJob && (moduleActionError || moduleActionCommand)), 'the result of a module update is on this page');
 
     // Installed modules whose last update is NOT finished (a failed step, or packages / built site / running code behind
     // the module's checkout) - shown as such, never as "up to date"; Update all and Update retry them.
@@ -576,32 +576,25 @@ function PreferencesTab({ userData, accessiblePages = {} }) {
                     // Finished, but a tracked file was left modified: stay on screen so it is read, not flashed past.
                     setModuleJobWaiting(false);
                     setModuleActionMessage('');
-                    setModuleActionError(`${job.gitCheck.message} The update itself finished - reload this page to use it.`);
+                    setModuleActionError(`${job.gitCheck.message} The update itself finished.`);
                     return;
                 }
                 if (job && job.status === 'done' && (job.failedModules || []).length > 0) {
                     // Update all finished and rebuilt, but some modules failed: stay on screen so the results are read.
                     setModuleJobWaiting(false);
                     setModuleActionMessage('');
-                    setModuleActionError(`The others are updated and the site was rebuilt, but ${job.failedModules.length} module(s) failed: ${job.failedModules.join(', ')}. See the results below, then reload this page.`);
+                    setModuleActionError(`The others are updated and the site was rebuilt, but ${job.failedModules.length} module(s) failed: ${job.failedModules.join(', ')}. See the results below.`);
                     return;
                 }
-                if (job && job.status === 'done' && (job.steps || []).length > 0) {
-                    // a module did work of its own after the update: its result stays on screen to be read
+                if (job && job.status === 'done' && (job.failedSteps || []).length > 0) {
+                    // work a module does after the update failed: it stays on screen to be read
                     setModuleJobWaiting(false);
-                    setStepResultsShown(true);
-                    if ((job.failedSteps || []).length > 0) {
-                        setModuleActionMessage('');
-                        setModuleActionError(`The update is installed, but not all the work after it was done (${job.failedSteps.join(', ')}). See the results below, then reload this page.`);
-                    } else {
-                        setModuleActionMessage('Done. Reload this page to use the new version.');
-                    }
+                    setModuleActionMessage('');
+                    setModuleActionError(`The update is installed, but not all the work after it was done (${job.failedSteps.join(', ')}). See the results below.`);
                     return;
                 }
                 if (job && job.status === 'done') {
-                    setModuleJobWaiting(false);
-                    setModuleActionMessage('Done - reloading with the new build...');
-                    setTimeout(() => window.location.reload(), 1500);
+                    reloadNow();
                     return;
                 }
                 if (job && (job.status === 'failed' || job.status === 'needs_manual_restart')) {
@@ -633,7 +626,6 @@ function PreferencesTab({ userData, accessiblePages = {} }) {
 
     const startModuleJobPolling = (job) => {
         if (!job) return;
-        setStepResultsShown(false);
         setModuleJob(job);
         setModuleJobWaiting(true);
     };

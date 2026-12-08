@@ -6,8 +6,10 @@ import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 import '@testing-library/jest-dom';
 import api from '../api/client';
 import PreferencesTab from './PreferencesTab';
+import { reloadNow } from '../appUpdate';
 import { setPageState, __resetPageStateForTests } from '../pageState';
 
+jest.mock('../appUpdate', () => ({ reloadNow: jest.fn(), holdReload: () => () => {} }));
 jest.mock('../api/client', () => ({
     __esModule: true,
     default: { get: jest.fn(), put: jest.fn(), post: jest.fn(), delete: jest.fn() },
@@ -117,4 +119,25 @@ test('the job waits for the work a module does after it, and shows what could no
     expect(screen.getByTestId('update-step-results')).toHaveTextContent('11 of 12 pages written');
     expect(screen.getByTestId('update-step-results')).toHaveTextContent('Lab benches: the wiki said no');
     expect(screen.getByText('Update all - result (07/12/2026 14:05)')).toBeInTheDocument();
+}, 15000);
+
+test.each([
+    ['no work after it', {}],
+    ['work after it that was all done', { steps: [{ id: 'help', label: 'Help & documentation', status: 'done', message: '12 pages written', failed: [] }], failedSteps: [] }]
+])('a job that ends well (%s) reloads the page by itself, with no message', async (_name, extra) => {
+    job = { id: '1', action: 'update-all', status: 'restarting', log: [], modules: [] };
+    setup({ updates: [], unchecked: [] });
+    expect(await screen.findByText(/Restarting the backend/)).toBeInTheDocument();
+    job = { ...job, status: 'done', finishedAt: Date.now(), ...extra };
+    await waitFor(() => expect(reloadNow).toHaveBeenCalledTimes(1), { timeout: 6000 });
+    expect(screen.queryByText(/reload|^Done\b./)).toBeNull();
+}, 15000);
+
+test('a failed job shows its error and does not reload', async () => {
+    job = { id: '1', action: 'update-all', status: 'building', log: [], modules: [] };
+    setup({ updates: [], unchecked: [] });
+    expect(await screen.findByText(/Building the frontend/)).toBeInTheDocument();
+    job = { ...job, status: 'failed', error: 'The frontend build failed, so nothing was changed.' };
+    expect(await screen.findByText(/so nothing was changed/, {}, { timeout: 6000 })).toBeInTheDocument();
+    expect(reloadNow).not.toHaveBeenCalled();
 }, 15000);

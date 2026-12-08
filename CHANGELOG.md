@@ -6,6 +6,10 @@ The format is based on Keep a Changelog, and this project adheres to Semantic Ve
 
 ## [Unreleased]
 ### Changed
+- **After an update, pages reload by themselves with no message and no button** (v0.1.342). The page that started a module Install, Update, Remove or Update all reloads as soon as the job ends well, also when a module did work of its own after it. The "MFF has been updated" banner and its "Reload now" button are gone. A job that failed, wholly or in part, shows its error and does not reload.
+  - **coreApi (frontend):** `useHoldReload` and `holdReload` work as before, but the `reason` is no longer shown and there is no button to override a hold: the page reloads once the hold ends. Hold only while a reload would really lose work, and release as soon as it would not.
+
+### Changed
 - **Nothing in core opens a new browser tab or window** (v0.1.341): web links in help and supplier lists are plain links, attached and uploaded files download without leaving the page, and a ticket's e-mail button starts the mail program directly. Only the Desk module may open a new tab; every other module must not.
 
 ### Added

@@ -9,7 +9,7 @@ const html = (files) => files.map((f) => `<script src="/MFF/${f}"></script>`).jo
 function rig(overrides = {}) {
   const state = {
     time: 100000, server: { version: 'v1', assets: OLD, updating: false }, served: null, writes: 0,
-    pending: false, reloads: 0, flushed: 0, store: new Map(), notices: [], asks: 0
+    pending: false, reloads: 0, flushed: 0, store: new Map(), asks: 0
   };
   const deps = {
     ownFiles: OLD,
@@ -24,22 +24,20 @@ function rig(overrides = {}) {
     ...overrides
   };
   const watcher = createUpdateWatcher(deps);
-  watcher.subscribe((n) => state.notices.push(n));
   const later = async (ms = TIMES.confirm) => { state.time += ms; await watcher.check(); };
   const update = (version = 'v2', assets = NEW) => { state.server = { version, assets, updating: false }; };
-  const notice = () => state.notices[state.notices.length - 1];
-  return { state, watcher, later, update, notice, deps };
+  return { state, watcher, later, update, deps };
 }
 
 test('nothing happens while nothing changes, a restart included', async () => {
-  const { state, later, notice } = rig();
+  const { state, watcher, later } = rig();
   await later();
   state.server = new Error('restarting');
   await later();
   state.server = { version: 'v1', assets: OLD, updating: false };
   await later(); await later();
   expect(state.reloads).toBe(0);
-  expect(notice()).toBeNull();
+  expect(watcher.nextDelay()).toBe(TIMES.every);
 });
 
 test('a new build reloads once it has been seen twice, 10 seconds apart, after saving', async () => {
@@ -105,18 +103,17 @@ test('no complete build, or a web server still handing out another page: no relo
 });
 
 test.each([
-  ['a hold', (r) => { const release = r.watcher.holdReload('files are chosen but not uploaded'); return release; }, /files are chosen/],
-  ['a change being sent', (r) => { r.state.writes = 1; return () => { r.state.writes = 0; }; }, /being sent/],
-  ['page state not saved yet', (r) => { r.state.pending = true; return () => { r.state.pending = false; }; }, /drafts/],
-  ['a page that cannot save', (r) => { const off = r.watcher.onBeforeReload(async () => { throw new Error('no'); }); return off; }, /could not save/]
-])('%s puts the reload off, says why, and lets it happen afterwards', async (_name, block, why) => {
+  ['a hold', (r) => r.watcher.holdReload('files are chosen but not uploaded')],
+  ['a change being sent', (r) => { r.state.writes = 1; return () => { r.state.writes = 0; }; }],
+  ['page state not saved yet', (r) => { r.state.pending = true; return () => { r.state.pending = false; }; }],
+  ['a page that cannot save', (r) => r.watcher.onBeforeReload(async () => { throw new Error('no'); })]
+])('%s puts the reload off, and lets it happen afterwards', async (_name, block) => {
   const r = rig();
   await r.later();
   const end = block(r);
   r.update();
   await r.later(); await r.later();
   expect(r.state.reloads).toBe(0);
-  expect(r.notice()).toEqual({ manual: false, reason: expect.stringMatching(why) });
   expect(r.watcher.nextDelay()).toBe(TIMES.whileWaiting);
   end();
   await r.later();
@@ -131,7 +128,6 @@ test('typing puts it off until 30 seconds without a key', async () => {
   r.watcher.typed();
   await r.later(TIMES.typingIdle - 1);
   expect(r.state.reloads).toBe(0);
-  expect(r.notice().reason).toMatch(/typing/);
   await r.later(1);
   expect(r.state.reloads).toBe(1);
 });
@@ -157,7 +153,7 @@ test('a hold taken while the page was saving is respected', async () => {
   expect(r.state.reloads).toBe(0);
 });
 
-test('never twice for the same version: a page still old after reloading asks the person', async () => {
+test('never twice for the same version: a page still old after reloading is left alone', async () => {
   const first = rig();
   first.update();
   await first.later(); await first.later();
@@ -167,10 +163,7 @@ test('never twice for the same version: a page still old after reloading asks th
   again.update();
   await again.later(); await again.later(); await again.later();
   expect(again.state.reloads).toBe(0);
-  expect(again.notice()).toEqual({ manual: true, reason: '' });
   expect(again.watcher.nextDelay()).toBe(TIMES.every);
-  await again.watcher.reloadNow();
-  expect(again.state.reloads).toBe(1);
 });
 
 test('at most 3 automatic reloads in 10 minutes, and none when a loop could not be seen', async () => {
@@ -187,14 +180,12 @@ test('at most 3 automatic reloads in 10 minutes, and none when a loop could not 
   blocked.update();
   await blocked.later(); await blocked.later();
   expect(blocked.state.reloads).toBe(0);
-  expect(blocked.notice().manual).toBe(true);
 });
 
-test('"Reload now" saves first and does not wait for holds', async () => {
+test('after a module job of its own the page saves, then reloads at once, past any hold or limit', async () => {
   const r = rig();
   r.watcher.holdReload('x');
-  r.update();
-  await r.later(); await r.later();
+  r.state.store.set('mff.updateReload', JSON.stringify({ version: null, times: [r.state.time, r.state.time, r.state.time] }));
   await r.watcher.reloadNow();
   expect(r.state.flushed).toBe(1);
   expect(r.state.reloads).toBe(1);

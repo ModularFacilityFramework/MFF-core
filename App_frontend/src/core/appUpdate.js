@@ -8,9 +8,9 @@
 // Before reloading it waits until: the same new version has been seen twice, 10 seconds apart (an update still being
 // finished has time to restart the backend); the server says no update is running; the web server really hands out the
 // new index.html; nothing holds the reload (holdReload), no change is being sent, and nobody has typed for 30 seconds.
-// Then modules get to save (onBeforeReload) and page state still waiting is sent. While it waits, a notice with
-// "Reload now" is shown (components/UpdateNotice.js). It never reloads twice for the same version: if the page is
-// still old after reloading, the notice stays and the person decides.
+// Then modules get to save (onBeforeReload) and page state still waiting is sent. All of this is silent: no message
+// and no button. It never reloads twice for the same version: a page still old after reloading is left as it is.
+// The page that started a module job reloads as soon as that job ends well (reloadNow).
 //
 // Off in a development server (there is no built main file to compare).
 import { getBaseURL, writesInFlight, ROUTE_GONE_EVENT } from './api/client';
@@ -47,30 +47,19 @@ export function createUpdateWatcher({
 }) {
   const holds = new Map();               // token -> reason
   const savers = new Set();
-  const listeners = new Set();
   let first = null;                      // the version this page started with
   let candidate = null;                  // { version, assets, since }
-  let notice = null;                     // { manual, reason } while a reload is wanted but not happening
+  let held = null;                       // 'waiting' or 'stopped' while a reload is wanted but not happening
   let lastTyped = -Infinity;
   let stateTries = 0;
   let running = null;
 
-  const announce = (next) => {
-    if (JSON.stringify(next) === JSON.stringify(notice)) return;
-    notice = next;
-    listeners.forEach((fn) => { try { fn(notice); } catch (_) { /* a listener must not stop the others */ } });
-  };
   const readGuard = () => {
     try { const g = JSON.parse(storage.getItem(GUARD_KEY) || 'null'); return g && Array.isArray(g.times) ? g : { version: null, times: [] }; } catch (_) { return { version: null, times: [] }; }
   };
 
-  function blocker() {
-    if (holds.size) return `Waiting: ${Array.from(holds.values()).pop()}.`;
-    if (writes() > 0) return 'Waiting for something still being sent or downloaded.';
-    // also just after switching to another tab: the person may be coming back to what they were typing
-    if (now() - lastTyped < TIMES.typingIdle) return 'Waiting until you stop typing.';
-    return null;
-  }
+  // typing counts also just after switching to another tab: the person may be coming back to what they were typing
+  const blocked = () => holds.size > 0 || writes() > 0 || now() - lastTyped < TIMES.typingIdle;
 
   async function saveEverything() {
     let timer;
@@ -99,12 +88,13 @@ export function createUpdateWatcher({
     if (!outdated) {
       if (first === null && !answer.updating) first = answer.version;
       candidate = null;
-      announce(null);
+      held = null;
       return;
     }
     if (answer.updating) { candidate = null; return; }
     if (!candidate || candidate.version !== answer.version) {
       candidate = { version: answer.version, assets: answer.assets, since: now() };
+      held = null;
       return;
     }
     if (now() - candidate.since < TIMES.confirm) return;
@@ -118,20 +108,15 @@ export function createUpdateWatcher({
     const recent = guard.times.filter((t) => now() - t < RELOAD_WINDOW).length;
     let storable = true;
     try { storage.setItem(`${GUARD_KEY}.probe`, '1'); storage.removeItem(`${GUARD_KEY}.probe`); } catch (_) { storable = false; }
-    // without storage a reload loop could not be seen, so the person decides
-    if (guard.version === answer.version || recent >= MAX_RELOADS || !storable) { announce({ manual: true, reason: '' }); return; }
+    // without storage a reload loop could not be seen: leave the page alone
+    if (guard.version === answer.version || recent >= MAX_RELOADS || !storable) { held = 'stopped'; return; }
 
-    let waiting = blocker();
-    if (waiting) { announce({ manual: false, reason: waiting }); return; }
-    try { await saveEverything(); } catch (_) { announce({ manual: false, reason: 'Waiting: a page could not save its work yet.' }); return; }
-    if (pendingState() && stateTries < MAX_STATE_TRIES) {
-      stateTries += 1;
-      announce({ manual: false, reason: 'Waiting for your page settings and drafts to be saved.' });
-      return;
-    }
-    waiting = blocker();                 // something may have started while saving
-    if (waiting) { announce({ manual: false, reason: waiting }); return; }
-    if (!doReload(answer.version)) announce({ manual: true, reason: '' });
+    held = 'waiting';
+    if (blocked()) return;
+    try { await saveEverything(); } catch (_) { return; }
+    if (pendingState() && stateTries < MAX_STATE_TRIES) { stateTries += 1; return; }
+    if (blocked()) return;               // something may have started while saving
+    if (!doReload(answer.version)) held = 'stopped';
   }
 
   return {
@@ -142,8 +127,8 @@ export function createUpdateWatcher({
     },
     /** How soon to look again. */
     nextDelay() {
-      if (!candidate || (notice && notice.manual)) return TIMES.every;
-      return notice ? TIMES.whileWaiting : TIMES.confirm;
+      if (!candidate || held === 'stopped') return TIMES.every;
+      return held ? TIMES.whileWaiting : TIMES.confirm;
     },
     typed() { lastTyped = now(); },
     holdReload(reason = 'something on this page is not finished') {
@@ -156,11 +141,10 @@ export function createUpdateWatcher({
       savers.add(fn);
       return () => { savers.delete(fn); };
     },
-    subscribe(fn) { listeners.add(fn); fn(notice); return () => { listeners.delete(fn); }; },
-    /** The person's own "Reload now": saves first, waits for nothing else. */
+    /** For the page whose own module job has just ended well: saves first, waits for nothing else. */
     async reloadNow() {
-      try { await saveEverything(); } catch (_) { /* they asked for it */ }
-      if (!doReload(candidate ? candidate.version : null)) reload();
+      try { await saveEverything(); } catch (_) { /* the job is done either way */ }
+      reload();
     }
   };
 }
@@ -189,11 +173,10 @@ const watcher = createUpdateWatcher({
   }
 });
 
-/** Keep this page from reloading by itself until the returned function is called. `reason` is shown to the person. */
+/** Keep this page from reloading by itself until the returned function is called. `reason` says why, in the code. */
 export const holdReload = (reason) => watcher.holdReload(reason);
 /** `fn` (may return a promise) runs before an automatic reload; if it fails, the reload is put off. */
 export const onBeforeReload = (fn) => watcher.onBeforeReload(fn);
-export const subscribeUpdateNotice = (fn) => watcher.subscribe(fn);
 export const reloadNow = () => watcher.reloadNow();
 export const checkForUpdate = () => watcher.check();
 

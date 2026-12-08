@@ -3,6 +3,10 @@
 // restriction can only take access away from that answer, never add to it. developer, administrator and
 // SUPERUSER_ROLE are never asked: they always have access (fixedRoles.js).
 //
+// ONE exception: a PRIVATE module (manifest "private": true, honoured for the modules in MAY_BE_PRIVATE only). Its own
+// rule alone says who may use it: core's grants do not count (moduleAccessService.js), developer, administrator and
+// SUPERUSER_ROLE are asked like anyone else, and with no rule it is closed to everyone.
+//
 // DEPRECATED: access is set on core's Access page only, and a module keeps no gate of its own. This stays until no
 // module calls it, so that a module which still does is not suddenly open to everyone its grants name.
 //
@@ -14,6 +18,8 @@ const { holdsFixedRole } = require('./fixedRoles');
 
 const TIMEOUT_MS = 5000;
 const WARN_EVERY_MS = 60 * 1000;
+// A private module locks administrators out, so a manifest cannot give that to itself: core names who may.
+const MAY_BE_PRIVATE = ['desk'];
 
 const denyAll = () => false;
 
@@ -31,6 +37,18 @@ function createModuleRestrictionService({ loadUser, logger = console, timeoutMs 
     const superuser = () => (superuserRole !== undefined ? superuserRole : require('../config/app').superuserRole);
     const rules = new Map();      // moduleId -> [{ page: string|null, allows }]
     const warnedAt = new Map();
+    const privateModules = new Set();
+
+    // moduleLoader.js calls this with the manifest's "private" before the module registers anything.
+    function setPrivate(moduleId, value) {
+        if (value === undefined || value === false) return;
+        if (!MAY_BE_PRIVATE.includes(moduleId)) {
+            logger.warn(`Module '${moduleId}': "private" in its manifest is ignored - this module cannot be private`);
+            return;
+        }
+        privateModules.add(moduleId);
+    }
+    const isPrivate = (moduleId) => privateModules.has(moduleId);
 
     function add(moduleId, page, allows) {
         if (!rules.has(moduleId)) rules.set(moduleId, []);
@@ -56,12 +74,15 @@ function createModuleRestrictionService({ loadUser, logger = console, timeoutMs 
         add(moduleId, page, allows);
     }
 
-    function unregisterModule(moduleId) { rules.delete(moduleId); }
+    function unregisterModule(moduleId) {
+        rules.delete(moduleId);
+        privateModules.delete(moduleId);
+    }
 
     const rulesFor = (moduleId, pageKey) => (rules.get(moduleId) || []).filter((r) => r.page === pageKey);
 
     // Is there a restriction on the module as a whole (no page), or on this page?
-    const restricts = (moduleId, pageKey = null) => rulesFor(moduleId, pageKey).length > 0;
+    const restricts = (moduleId, pageKey = null) => (pageKey === null && isPrivate(moduleId)) || rulesFor(moduleId, pageKey).length > 0;
     const restrictedPages = (moduleId) => [...new Set((rules.get(moduleId) || []).map((r) => r.page).filter((p) => p !== null))];
 
     function warn(moduleId, reason) {
@@ -84,11 +105,13 @@ function createModuleRestrictionService({ loadUser, logger = console, timeoutMs 
     }
 
     // Do this module's own rules (for the module as a whole, or for one page) let this user through? True when it has
-    // none, and for developer/administrator. Never rejects. Under "view as" the viewed identity and the developer's
-    // real one must both pass (the developer's own always does), so the preview shows what the viewed person gets.
+    // none, and for developer/administrator - except a private module, which asks everyone and is closed with no rule.
+    // Never rejects. Under "view as" the viewed identity and the developer's real one must both pass (unless the module
+    // is private, the developer's own always does), so the preview shows what the viewed person gets.
     async function passes(user, moduleId, pageKey = null) {
         const list = rulesFor(moduleId, pageKey);
-        if (list.length === 0) return true;
+        const closed = isPrivate(moduleId);
+        if (list.length === 0) return !(closed && pageKey === null);
         if (!user) return false;
         try {
             const identities = [user];
@@ -97,7 +120,7 @@ function createModuleRestrictionService({ loadUser, logger = console, timeoutMs 
                 if (!real) return false;
                 identities.push(real);
             }
-            const asked = identities.filter((identity) => !holdsFixedRole(identity, superuser()));
+            const asked = closed ? identities : identities.filter((identity) => !holdsFixedRole(identity, superuser()));
             for (const { allows } of list) {
                 for (const identity of asked) {
                     if ((await ask(allows, identity)) !== true) return false;
@@ -110,7 +133,7 @@ function createModuleRestrictionService({ loadUser, logger = console, timeoutMs 
         }
     }
 
-    return { register, unregisterModule, restricts, restrictedPages, passes };
+    return { register, unregisterModule, setPrivate, isPrivate, restricts, restrictedPages, passes };
 }
 
 module.exports = { createModuleRestrictionService, ...createModuleRestrictionService() };

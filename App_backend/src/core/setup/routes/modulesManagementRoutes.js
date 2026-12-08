@@ -21,6 +21,7 @@ const { authenticateToken, checkRole } = require('../../middleware/auth');
 const { modulesDir, getDeclaredPagesLive } = require('../../services/moduleLoader');
 const moduleRestrictions = require('../../services/moduleRestrictions');
 const { FIXED_ACCESS_MESSAGE } = require('../../services/fixedRoles');
+const PRIVATE_MESSAGE = 'This module is private: who may use it is fixed and cannot be set here';
 const { getModules } = require('../../services/moduleRegistry');
 const { ensureModuleDatabase, backupModuleDatabase, resetModuleDatabase, backupsDir, readModuleDbCredentials } = require('../../services/moduleDatabaseProvisioner');
 const updateAll = require('../../services/moduleUpdateAll');
@@ -168,6 +169,7 @@ router.get('/installed', ...staffOnly, (req, res) => {
             modules: getModules().filter((m) => !removedModules.has(m.id)).map((m) => ({
                 ...m,
                 declaredPages: getDeclaredPagesLive(m.id, m.declaredPages),
+                private: moduleRestrictions.isPrivate(m.id),
                 restrictedByModule: moduleRestrictions.restricts(m.id),
                 restrictedPages: moduleRestrictions.restrictedPages(m.id)
             }))
@@ -799,6 +801,9 @@ router.put('/:id/access', ...staffOnly, async (req, res) => {
     if (!getModules().some((m) => m.id === id)) {
         return res.status(404).json({ success: false, message: `'${id}' is not an installed module` });
     }
+    if (moduleRestrictions.isPrivate(id)) {
+        return res.status(400).json({ success: false, message: PRIVATE_MESSAGE });
+    }
     const toIds = (v) => (Array.isArray(v) ? v : []).map(Number);
     const userIds = toIds(req.body.userIds);
     const groupIds = toIds(req.body.groupIds);
@@ -902,6 +907,9 @@ router.put('/:id/pages/:pageKey/access', ...staffOnly, async (req, res) => {
     const declaredPages = declaredPagesFor(id);
     if (declaredPages === null || !declaredPages.some((p) => p.key === pageKey)) {
         return res.status(404).json({ success: false, message: `'${pageKey}' is not a declared page of '${id}'` });
+    }
+    if (moduleRestrictions.isPrivate(id)) {
+        return res.status(400).json({ success: false, message: PRIVATE_MESSAGE });
     }
     const toIds = (v) => (Array.isArray(v) ? v : []).map(Number);
     const userIds = toIds(req.body.userIds);

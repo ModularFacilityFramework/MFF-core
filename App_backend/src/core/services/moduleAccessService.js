@@ -18,6 +18,8 @@
 // On top of all of it, a module may narrow itself or one of its pages to the users its own rule accepts
 // (moduleRestrictions.js, deprecated): every answer below that says "yes" also asks that rule. developer and
 // administrator are never asked: they always have access (fixedRoles.js).
+// The one exception is a private module (moduleRestrictions.js): grants and fixed roles do not count there, only the
+// module's own rule does.
 const pool = require('../config/database');
 const config = require('../config/app');
 const { HEADER: DELEGATION_HEADER, verifyDelegation } = require('./moduleDelegation');
@@ -133,6 +135,9 @@ function createModuleAccessService(deps = {}) {
     const getQueryTokenRoutes = deps.getQueryTokenRoutes || ((moduleId) => require('./moduleRegistry').getQueryTokenRoutes(moduleId));
     const superuserRole = () => (deps.superuserRole !== undefined ? deps.superuserRole : config.superuserRole);
     const restrictions = deps.restrictions || require('./moduleRestrictions');
+    const isPrivate = (moduleId) => !!restrictions.isPrivate && restrictions.isPrivate(moduleId);
+    // What core's own grants say. For a private module they say nothing: any signed-in user goes on to its rule.
+    const grantedBy = (rules, user, moduleId) => (isPrivate(moduleId) ? !!user : allowedBy(rules, user));
 
     let cache = null;          // Map<moduleId, { users:Set<number>, groups:Set<number>, roles:Set<string> }>
     let failedUntil = 0;
@@ -216,12 +221,12 @@ function createModuleAccessService(deps = {}) {
     }
 
     async function canAccess(user, moduleId) {
-        return allowedBy((await loadRules()).get(moduleId), user) && restrictions.passes(user, moduleId);
+        return grantedBy((await loadRules()).get(moduleId), user, moduleId) && restrictions.passes(user, moduleId);
     }
 
     async function filterModulesFor(user, modules) {
         const rules = await loadRules();
-        const keep = await Promise.all(modules.map(async (m) => allowedBy(rules.get(m.id), user) && restrictions.passes(user, m.id)));
+        const keep = await Promise.all(modules.map(async (m) => grantedBy(rules.get(m.id), user, m.id) && restrictions.passes(user, m.id)));
         return modules.filter((_, i) => keep[i]);
     }
 
@@ -276,6 +281,7 @@ function createModuleAccessService(deps = {}) {
     // A page needs a signed-in user even when it is open by default (module-level access may be public, a page is not).
     function pageAllowedBy(rules, user, moduleId, pageKey) {
         if (!user) return false;
+        if (isPrivate(moduleId)) return true;
         return allowedBy(rules, user, { openByDefault: isOpenPage(moduleId, pageKey) });
     }
 

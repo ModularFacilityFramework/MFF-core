@@ -27,6 +27,12 @@ const ModuleLimitNote = ({ what }) => (
     </div>
 );
 
+// A private module: the module's own list of accounts is the whole answer, developers and administrators included.
+// Nothing about it can be set here.
+const PrivateAccess = () => (
+    <span style={{ fontSize: '12px', color: 'var(--ink-muted)' }}>🔒 Private: only the accounts the module names (fixed, no role has it by itself)</span>
+);
+
 // For sorting an "Access" column: the names shown as chips; nothing granted is an empty value (sorts last).
 const grantedNames = (granted, lockedRoles = []) => [
     ...(granted?.roles || []).filter((r) => !lockedRoles.includes(r.name)),
@@ -1348,15 +1354,19 @@ function PreferencesTab({ userData, accessiblePages = {} }) {
                                         {canManageModules && (
                                             <td style={{ padding: '12px', borderBottom: '1px solid var(--line)' }}>
                                                 <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
-                                                    <AccessSummary granted={accessSummary[mod.id]} lockedRoles={lockedRoles} emptyLabel={MODULE_LOCKED_LABEL} />
-                                                    {mod.restrictedByModule && <ModuleLimitNote what="module" />}
-                                                    <button
-                                                        onClick={() => setAccessEditing(accessEditing === mod.id ? null : mod.id)}
-                                                        style={{ padding: '4px 10px', backgroundColor: '#6f42c1', color: 'white', border: 'none', borderRadius: '4px', cursor: 'pointer', fontSize: '12px' }}
-                                                        title="Choose which roles, groups and users can see this module"
-                                                    >
-                                                        {accessEditing === mod.id ? 'Close' : 'Edit access'}
-                                                    </button>
+                                                    {mod.private ? <PrivateAccess /> : (
+                                                        <>
+                                                            <AccessSummary granted={accessSummary[mod.id]} lockedRoles={lockedRoles} emptyLabel={MODULE_LOCKED_LABEL} />
+                                                            {mod.restrictedByModule && <ModuleLimitNote what="module" />}
+                                                            <button
+                                                                onClick={() => setAccessEditing(accessEditing === mod.id ? null : mod.id)}
+                                                                style={{ padding: '4px 10px', backgroundColor: '#6f42c1', color: 'white', border: 'none', borderRadius: '4px', cursor: 'pointer', fontSize: '12px' }}
+                                                                title="Choose which roles, groups and users can see this module"
+                                                            >
+                                                                {accessEditing === mod.id ? 'Close' : 'Edit access'}
+                                                            </button>
+                                                        </>
+                                                    )}
                                                 </div>
                                             </td>
                                         )}
@@ -1380,7 +1390,7 @@ function PreferencesTab({ userData, accessiblePages = {} }) {
                                             </td>
                                         )}
                                     </tr>
-                                    {canManageModules && accessEditing === mod.id && (
+                                    {canManageModules && !mod.private && accessEditing === mod.id && (
                                         <tr>
                                             <td colSpan={6} style={{ padding: '0 12px 12px', borderBottom: '1px solid var(--line)' }}>
                                                 <AccessEditor
@@ -2194,16 +2204,20 @@ function PreferencesTab({ userData, accessiblePages = {} }) {
             <div>
                 <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap', marginBottom: moduleAccessOpen ? '10px' : 0 }}>
                     <strong>Module access:</strong>
-                    <AccessSummary granted={accessSummary[moduleId]} lockedRoles={lockedRoles} emptyLabel={MODULE_LOCKED_LABEL} />
-                    {mod.restrictedByModule && <ModuleLimitNote what="module" />}
-                    <button
-                        onClick={() => setModuleAccessOpen(v => !v)}
-                        style={{ padding: '4px 10px', backgroundColor: '#6f42c1', color: 'white', border: 'none', borderRadius: '4px', cursor: 'pointer', fontSize: '12px' }}
-                    >
-                        {moduleAccessOpen ? 'Close' : 'Edit access'}
-                    </button>
+                    {mod.private ? <PrivateAccess /> : (
+                        <>
+                            <AccessSummary granted={accessSummary[moduleId]} lockedRoles={lockedRoles} emptyLabel={MODULE_LOCKED_LABEL} />
+                            {mod.restrictedByModule && <ModuleLimitNote what="module" />}
+                            <button
+                                onClick={() => setModuleAccessOpen(v => !v)}
+                                style={{ padding: '4px 10px', backgroundColor: '#6f42c1', color: 'white', border: 'none', borderRadius: '4px', cursor: 'pointer', fontSize: '12px' }}
+                            >
+                                {moduleAccessOpen ? 'Close' : 'Edit access'}
+                            </button>
+                        </>
+                    )}
                 </div>
-                {moduleAccessOpen && (
+                {!mod.private && moduleAccessOpen && (
                     <AccessEditor
                         key={`${moduleId}:module:${moduleEditorVersion}`}
                         mode="module"
@@ -2245,19 +2259,25 @@ function PreferencesTab({ userData, accessiblePages = {} }) {
                                                 <div style={{ fontSize: '11px', color: 'var(--ink-muted)' }}>{page.key}</div>
                                             </td>
                                             <td style={{ padding: '10px 12px', borderBottom: '1px solid var(--line)' }}>
-                                                <AccessSummary granted={modulePagesSummary[page.key]} lockedRoles={lockedRoles} emptyLabel={page.openByDefault ? '🌐 Everyone with module access' : '🔒 Developer/administrator only - grant a role to open it'} />
-                                                {mod.restrictedPages?.includes(page.key) && <ModuleLimitNote what="page" />}
+                                                {mod.private ? <PrivateAccess /> : (
+                                                    <>
+                                                        <AccessSummary granted={modulePagesSummary[page.key]} lockedRoles={lockedRoles} emptyLabel={page.openByDefault ? '🌐 Everyone with module access' : '🔒 Developer/administrator only - grant a role to open it'} />
+                                                        {mod.restrictedPages?.includes(page.key) && <ModuleLimitNote what="page" />}
+                                                    </>
+                                                )}
                                             </td>
                                             <td style={{ padding: '10px 12px', borderBottom: '1px solid var(--line)' }}>
-                                                <button
-                                                    onClick={() => setPageEditing(pageEditing === page.key ? null : page.key)}
-                                                    style={{ padding: '4px 10px', backgroundColor: '#6f42c1', color: 'white', border: 'none', borderRadius: '4px', cursor: 'pointer', fontSize: '12px' }}
-                                                >
-                                                    {pageEditing === page.key ? 'Close' : 'Edit access'}
-                                                </button>
+                                                {!mod.private && (
+                                                    <button
+                                                        onClick={() => setPageEditing(pageEditing === page.key ? null : page.key)}
+                                                        style={{ padding: '4px 10px', backgroundColor: '#6f42c1', color: 'white', border: 'none', borderRadius: '4px', cursor: 'pointer', fontSize: '12px' }}
+                                                    >
+                                                        {pageEditing === page.key ? 'Close' : 'Edit access'}
+                                                    </button>
+                                                )}
                                             </td>
                                         </tr>
-                                        {pageEditing === page.key && (
+                                        {!mod.private && pageEditing === page.key && (
                                             <tr>
                                                 <td colSpan={3} style={{ padding: 0, borderBottom: '1px solid var(--line)' }}>
                                                     <AccessEditor

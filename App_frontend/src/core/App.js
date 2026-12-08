@@ -1,5 +1,5 @@
 import React, { Suspense, lazy, useEffect, useState } from 'react';
-import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom';
+import { BrowserRouter, Routes, Route, Navigate, useLocation } from 'react-router-dom';
 import ProtectedRoute from './components/ProtectedRoute.js';
 import Layout from './components/Layout.js';
 import { AuthProvider, useAuth } from './context/AuthContext';
@@ -222,10 +222,13 @@ function App() {
     );
 }
 
-// An address no route matches. A signed-out visitor goes to the login page by way of the dashboard, as before.
+// An address no route matches. For a signed-out visitor it may be a module's page whose route is not there yet (the
+// module list has not arrived), so the login page is given the address to come back to, as ProtectedRoute does.
 function UnknownPath({ modulesLoaded }) {
     const { isAuthenticated } = useAuth();
-    if (isAuthenticated && !modulesLoaded) {
+    const location = useLocation();
+    if (!isAuthenticated) return <Navigate to="/login" replace state={{ from: location }} />;
+    if (!modulesLoaded) {
         return <div role="status" aria-live="polite" style={{ marginTop: '100px', textAlign: 'center' }}>Loading...</div>;
     }
     return <Navigate to="/dashboard" replace />;

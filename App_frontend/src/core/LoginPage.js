@@ -192,7 +192,7 @@ function LoginPage() {
     const from = location.state?.from;
     const afterLoginPath =
         from?.pathname && from.pathname !== '/login' && from.pathname.startsWith('/')
-            ? `${from.pathname}${from.search || ''}`
+            ? `${from.pathname}${from.search || ''}${from.hash || ''}`
             : '/dashboard';
     const auth = useAuth();
 

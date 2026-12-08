@@ -6,6 +6,13 @@ The format is based on Keep a Changelog, and this project adheres to Semantic Ve
 
 ## [Unreleased]
 ### Added
+- **Page access has levels: none, read, write** (v0.1.328). Grants made before are `write`, so nobody gains or loses anything (a copy is kept in `*_before_levels` tables; done at startup). Nothing changes for a module until its manifest says `"accessLevels": true`. Then: having the module is **read** on its pages, except pages marked `"admin": true`, which start at none; `coreApi.requirePage` wants read to look (GET) and write to change (anything else); someone with no write on any page cannot change anything in the module; list a POST or PUT that only looks under `"readRoutes": [{ "method": "POST", "path": "/search" }]`; and `requirePage(key, { level: 'write' })` guards a GET that changes something. Pages of a module already in use keep what they gave when it opts in.
+- `coreApi.pageLevel(userOrId, pageKey)` and `coreApi.pageLevels === true`; on the web, `coreApi.useModuleAccess(id)` also gives `levels` and `canWrite(pageKey)` (hide edit buttons when it is false). An older core has none of these.
+
+### Changed
+- **Module and page grants change one at a time** (v0.1.328): `PATCH /modules-management/grants`, each change recorded in `core_grant_changes`. The Setup editor sends only what you added and took away. The two whole-list `PUT .../access` routes are gone.
+
+### Added
 - **`coreApi.onUsernameChange(handler)`** (v0.1.327), only for a module that keeps a user NAME rather than a user id. `handler({ userId, from, to, dryRun })`: with `dryRun` change nothing and return `{ refuse: 'why' }` (or throw) if the module cannot follow; without it, follow the change (throwing puts the old name back). Register inside `register()`; absent on an older core.
 
 ### Fixed

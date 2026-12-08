@@ -6,9 +6,14 @@
 //     is listed, users holding a listed role, and developers/administrators can see it
 //   Role grants live in their own table (setup_module_access_roles) so a deployment that
 //   already applied setup_module_access picks them up with a plain Apply Schema.
-// Page-level rules (setup_module_page_access(_roles)) are the exact same model, scoped to
-// one (module_id, page_key) pair - page_key is a key from that module's own declared
-// module.manifest.json "pages" list, core never defines what pages a module has.
+// Page-level rules (setup_module_page_access(_roles)) are scoped to one (module_id, page_key) pair - page_key is a key
+// from that module's own declared module.manifest.json "pages" list, core never defines what pages a module has. Each
+// page grant has a level: none, read or write (pageLevels.js). What a person has on a page:
+//   developer/administrator: write. Else no module access: none. Else their own grant. Else the highest of their group's
+//   and roles' grants. Else what the page gives everyone else: the stored value (setup_module_page_default), else nothing
+//   once the page has any grant, else its starting value (a module with "accessLevels": read, "admin" pages none; any
+//   other module: write for an "openByDefault" page, else none).
+// Both screens (Setup -> Access and Users & Groups -> Resources) change grants one at a time through applyGrants().
 // Enforced in three places that all come through here: moduleLoader.js mounts
 // moduleAccessGate() in front of every module's router (the real boundary for the whole
 // module), coreApi.requirePage(pageKey) is the same idea for one page within it, and
@@ -26,6 +31,7 @@ const { HEADER: DELEGATION_HEADER, verifyDelegation } = require('./moduleDelegat
 const { isUnsafePath } = require('./moduleIdentify');
 
 const { fixedRoles, holdsFixedRole } = require('./fixedRoles');
+const { highest, atLeast, levelNeeded } = require('./pageLevels');
 const FAILURE_RETRY_MS = 60 * 1000;
 
 // "/jobs/:id/report/:ticket/*" -> RegExp. ":name" = one segment, a trailing "*" / "*name" = one or more segments.
@@ -38,16 +44,16 @@ function compilePublicPath(p) {
     return new RegExp(`^/${parts.join('/')}$`);
 }
 const pathCache = new Map();
+function pathMatches(pattern, reqPath) {
+    let re = pathCache.get(pattern);
+    if (!re) { re = compilePublicPath(pattern); pathCache.set(pattern, re); }
+    return re.test(reqPath);
+}
 // Is this GET (or HEAD) request one of the routes in a manifest list ("publicRoutes", "queryTokenRoutes")?
 function routeListed(routes, req) {
     if (!routes || routes.length === 0 || (req.method !== 'GET' && req.method !== 'HEAD')) return false;
     if (isUnsafePath(req.url)) return false;   // a "*" must not open a path that leads somewhere else
-    const reqPath = req.path;
-    return routes.some((r) => {
-        let re = pathCache.get(r.path);
-        if (!re) { re = compilePublicPath(r.path); pathCache.set(r.path, re); }
-        return re.test(reqPath);
-    });
+    return routes.some((r) => pathMatches(r.path, req.path));
 }
 
 // The same for the app as a whole, before any module router: is this a read of some mounted module's route in one of
@@ -88,6 +94,14 @@ function createModuleAccessService(deps = {}) {
         const mod = require('./moduleRegistry').getModules().find((m) => m.id === moduleId);
         return !!mod && (mod.declaredPages || []).some((p) => p.key === pageKey && p.openByDefault === true);
     });
+    const declaredPage = (moduleId, pageKey) => {
+        const mod = getModuleList().find((m) => m.id === moduleId);
+        return ((mod && mod.declaredPages) || []).find((p) => p.key === pageKey) || null;
+    };
+    // manifest "accessLevels": true - the module tells read from write and marks its administration pages "admin".
+    const usesLevels = deps.usesLevels || ((moduleId) => !!(getModuleList().find((m) => m.id === moduleId) || {}).accessLevels);
+    const isAdminPage = deps.isAdminPage || ((moduleId, pageKey) => !!(declaredPage(moduleId, pageKey) || {}).admin);
+    const pageKeysOf = deps.pageKeysOf || ((moduleId) => (((getModuleList().find((m) => m.id === moduleId) || {}).declaredPages) || []).map((p) => p.key));
     // The modules a module declares in its manifest "requires" (startup snapshot, tests inject their own).
     const getModuleList = deps.getModuleList || (() => require('./moduleRegistry').getModules());
     const getRequires = deps.getRequires || ((moduleId) => {
@@ -133,6 +147,10 @@ function createModuleAccessService(deps = {}) {
     const getPublicRoutes = deps.getPublicRoutes || ((moduleId) => require('./moduleRegistry').getPublicRoutes(moduleId));
     // Routes the module opted in ("queryTokenRoutes", same shape) to take the login from ?token= as well as the header.
     const getQueryTokenRoutes = deps.getQueryTokenRoutes || ((moduleId) => require('./moduleRegistry').getQueryTokenRoutes(moduleId));
+    const getReadRoutes = deps.getReadRoutes || ((moduleId) => require('./moduleRegistry').getReadRoutes(moduleId));
+    // What a request needs: looking is a GET, or a route the module listed in "readRoutes".
+    const neededBy = (moduleId, req) => (!isUnsafePath(req.url) && getReadRoutes(moduleId).some((r) => r.method === req.method && pathMatches(r.path, req.path))
+        ? 'read' : levelNeeded(req.method));
     const superuserRole = () => (deps.superuserRole !== undefined ? deps.superuserRole : config.superuserRole);
     const restrictions = deps.restrictions || require('./moduleRestrictions');
     const isPrivate = (moduleId) => !!restrictions.isPrivate && restrictions.isPrivate(moduleId);
@@ -143,7 +161,7 @@ function createModuleAccessService(deps = {}) {
     let failedUntil = 0;
     let warned = false;
 
-    let pageCache = null;      // Map<"moduleId::pageKey", { users:Set<number>, groups:Set<number>, roles:Set<string> }>
+    let pageCache = null;      // Map<"moduleId::pageKey", { users, groups, roles: Map<id|role, level>, everyone: level|null }>
     let pageFailedUntil = 0;
     let pageWarned = false;
 
@@ -249,23 +267,30 @@ function createModuleAccessService(deps = {}) {
         if (pageCache) return pageCache;
         if (now() < pageFailedUntil) return new Map();
         try {
-            const rows = await run('SELECT module_id, page_key, subject_type, subject_id FROM setup_module_page_access');
+            // SELECT *: a row from before the level column counts as "write", what it gave then.
+            const rows = await run('SELECT * FROM setup_module_page_access');
             const map = new Map();
             const entryFor = (moduleId, pageKey) => {
                 const k = pageCacheKey(moduleId, pageKey);
-                if (!map.has(k)) map.set(k, { users: new Set(), groups: new Set(), roles: new Set() });
+                if (!map.has(k)) map.set(k, { users: new Map(), groups: new Map(), roles: new Map(), everyone: null });
                 return map.get(k);
             };
             for (const r of rows) {
-                (r.subject_type === 'group' ? entryFor(r.module_id, r.page_key).groups : entryFor(r.module_id, r.page_key).users).add(Number(r.subject_id));
+                const entry = entryFor(r.module_id, r.page_key);
+                (r.subject_type === 'group' ? entry.groups : entry.users).set(Number(r.subject_id), r.level || 'write');
             }
             try {
                 const roleRows = await run(
-                    `SELECT a.module_id, a.page_key, r.role FROM setup_module_page_access_roles a
+                    `SELECT a.*, r.role FROM setup_module_page_access_roles a
                      JOIN setup_roles r ON r.id = a.role_id`
                 );
-                for (const r of roleRows) entryFor(r.module_id, r.page_key).roles.add(r.role);
+                for (const r of roleRows) entryFor(r.module_id, r.page_key).roles.set(r.role, r.level || 'write');
             } catch (_) { /* setup_module_page_access_roles not applied yet - no role grants */ }
+            try {
+                for (const r of await run('SELECT module_id, page_key, level FROM setup_module_page_default')) {
+                    entryFor(r.module_id, r.page_key).everyone = r.level;
+                }
+            } catch (_) { /* setup_module_page_default not there yet - the starting values */ }
             pageCache = map;
             return map;
         } catch (err) {
@@ -278,35 +303,64 @@ function createModuleAccessService(deps = {}) {
         }
     }
 
-    // A page needs a signed-in user even when it is open by default (module-level access may be public, a page is not).
-    function pageAllowedBy(rules, user, moduleId, pageKey) {
-        if (!user) return false;
-        if (isPrivate(moduleId)) return true;
-        return allowedBy(rules, user, { openByDefault: isOpenPage(moduleId, pageKey) });
-    }
+    // What a page with nothing set gives someone who has its module.
+    const startingLevel = (moduleId, pageKey) => {
+        if (usesLevels(moduleId)) return isAdminPage(moduleId, pageKey) ? 'none' : 'read';
+        return isOpenPage(moduleId, pageKey) ? 'write' : 'none';
+    };
+    const everyoneElse = (rules, moduleId, pageKey) => {
+        if (rules && rules.everyone) return rules.everyone;
+        return hasGrants(rules) ? 'none' : startingLevel(moduleId, pageKey);
+    };
 
-    async function canAccessPage(user, moduleId, pageKey) {
-        return pageAllowedBy((await loadPageRules()).get(pageCacheKey(moduleId, pageKey)), user, moduleId, pageKey)
-            && (await restrictions.passes(user, moduleId))
-            && restrictions.passes(user, moduleId, pageKey);
-    }
-
-    // Out of a module's own declared page keys, which can this user see? Unlike
-    // whole-module access, a declared page with no grant yet is developer/administrator/
-    // superuser-only by default (see allowedBy's openByDefault), not open to everyone -
-    // unless the module declares that page "openByDefault": true in its manifest, in which case
-    // no grants = everyone with module access. Always returns the actual allowed subset, never null
-    // (except for a module that declares no pages).
-    async function allowedPagesFor(user, moduleId, declaredPageKeys) {
-        if (!Array.isArray(declaredPageKeys) || declaredPageKeys.length === 0) return null;
-        const rules = await loadPageRules();
-        const allowed = [];
-        if (!(await restrictions.passes(user, moduleId))) return allowed;
-        for (const pageKey of declaredPageKeys) {
-            const pageRules = rules.get(pageCacheKey(moduleId, pageKey));
-            if (pageAllowedBy(pageRules, user, moduleId, pageKey) && await restrictions.passes(user, moduleId, pageKey)) allowed.push(pageKey);
+    // A page needs a signed-in user even when it is open (module-level access may be public, a page is not).
+    function pageLevelBy(rules, user, moduleId, pageKey) {
+        if (!user) return 'none';
+        if (isPrivate(moduleId) || isPrivileged(user)) return 'write';
+        if (rules) {
+            // "View as role" has no user behind it: a grant made to the developer personally must not count.
+            if (!user.viewAsRoleOnly && rules.users.has(Number(user.id))) return rules.users.get(Number(user.id));
+            const held = (user.roles || []).filter((r) => rules.roles.has(r)).map((r) => rules.roles.get(r));
+            if (user.group_id !== null && user.group_id !== undefined && rules.groups.has(Number(user.group_id))) held.push(rules.groups.get(Number(user.group_id)));
+            if (held.length) return highest(held);
         }
-        return allowed;
+        return everyoneElse(rules, moduleId, pageKey);
+    }
+
+    // 'none' | 'read' | 'write'. Says nothing about the module itself: moduleAccessGate has asked that already.
+    async function pageLevel(user, moduleId, pageKey) {
+        const level = pageLevelBy((await loadPageRules()).get(pageCacheKey(moduleId, pageKey)), user, moduleId, pageKey);
+        if (level === 'none') return level;
+        return (await restrictions.passes(user, moduleId)) && (await restrictions.passes(user, moduleId, pageKey)) ? level : 'none';
+    }
+
+    const canAccessPage = async (user, moduleId, pageKey) => (await pageLevel(user, moduleId, pageKey)) !== 'none';
+
+    // { pageKey: 'read' | 'write' } of the declared pages this user can open. null for a module that declares none.
+    async function pageLevelsFor(user, moduleId, declaredPageKeys) {
+        if (!Array.isArray(declaredPageKeys) || declaredPageKeys.length === 0) return null;
+        const levels = {};
+        for (const pageKey of declaredPageKeys) {
+            const level = await pageLevel(user, moduleId, pageKey);
+            if (level !== 'none') levels[pageKey] = level;
+        }
+        return levels;
+    }
+
+    async function allowedPagesFor(user, moduleId, declaredPageKeys) {
+        const levels = await pageLevelsFor(user, moduleId, declaredPageKeys);
+        return levels === null ? null : declaredPageKeys.filter((key) => levels[key]);
+    }
+
+    // "Someone with no write anywhere in a module cannot change anything in it": only for a module that uses levels.
+    async function mayChange(user, moduleId) {
+        if (!usesLevels(moduleId)) return true;
+        const keys = pageKeysOf(moduleId);
+        if (!keys.length) return true;
+        for (const key of keys) {
+            if ((await pageLevel(user, moduleId, key)) === 'write') return true;
+        }
+        return false;
     }
 
     // coreApi.requirePage(pageKey) (bound to the calling module's own id by
@@ -321,11 +375,16 @@ function createModuleAccessService(deps = {}) {
     // here, just a permission to enforce. Fails open on an unexpected error, same as
     // every other check in this file - a broken access check must never brick a page.
     //
+    // Looking (GET, HEAD, OPTIONS, or a route in the manifest's "readRoutes") needs read on the page, anything else
+    // needs write; { level: 'write' } for a GET that changes something.
     // pageKeyOrKeys can be one key or an array - an array is "any of these", for a
     // route that legitimately serves more than one of your declared pages (e.g. a
     // shared /settings endpoint behind both "setup" and "run" - a user granted either
     // one page can use it, not just a user granted both).
-    function requirePage(moduleId, pageKeyOrKeys) {
+    function requirePage(moduleId, pageKeyOrKeys, options = {}) {
+        if (options.level !== undefined && options.level !== 'write') {
+            throw new Error("requirePage: level can only be 'write' (list a route that only looks in the manifest's \"readRoutes\")");
+        }
         const pageKeys = Array.isArray(pageKeyOrKeys) ? pageKeyOrKeys : [pageKeyOrKeys];
         return async (req, res, next) => {
             // A call another module made on this user's behalf (accepted by moduleAccessGate): the user's own page
@@ -337,27 +396,34 @@ function createModuleAccessService(deps = {}) {
                 }
                 return res.status(403).json({ error: 'Forbidden' });
             }
+            const needed = options.level || req.mffNeeds || levelNeeded(req.method);
+            let readOnly = false;
             try {
                 for (const pageKey of pageKeys) {
-                    if (await canAccessPage(req.user, moduleId, pageKey)) return next();
+                    const level = await pageLevel(req.user, moduleId, pageKey);
+                    if (atLeast(level, needed)) return next();
+                    if (level === 'read') readOnly = true;
                 }
             } catch (_) {
                 // Failing open is only for grants: where the module restricts itself or one of these pages, refuse.
                 if (!restrictions.restricts(moduleId) && !pageKeys.some((k) => restrictions.restricts(moduleId, k))) return next();
             }
-            return res.status(403).json({ error: 'Forbidden' });
+            return res.status(403).json({ error: 'Forbidden', ...(readOnly ? { message: 'You may look at this page but not change it.' } : {}) });
         };
     }
 
+    // A person, group or role granted a page. "level" is given when it is not write.
+    const granted = (row, name) => ({ id: Number(row.id), name, ...(row.level && row.level !== 'write' ? { level: row.level } : {}) });
+
     async function getGrantedPage(moduleId, pageKey) {
         const users = await run(
-            `SELECT u.id, u.username, u.first_name, u.last_name
+            `SELECT u.id, u.username, u.first_name, u.last_name, a.level
              FROM setup_module_page_access a JOIN setup_users u ON u.id = a.subject_id
              WHERE a.module_id = ? AND a.page_key = ? AND a.subject_type = 'user' ORDER BY u.first_name, u.last_name, u.username`,
             [moduleId, pageKey]
         );
         const groups = await run(
-            `SELECT g.id, g.group_name
+            `SELECT g.id, g.group_name, a.level
              FROM setup_module_page_access a JOIN setup_groups g ON g.id = a.subject_id
              WHERE a.module_id = ? AND a.page_key = ? AND a.subject_type = 'group' ORDER BY g.group_name`,
             [moduleId, pageKey]
@@ -365,15 +431,15 @@ function createModuleAccessService(deps = {}) {
         let roles = [];
         try {
             roles = await run(
-                `SELECT r.id, r.role FROM setup_module_page_access_roles a JOIN setup_roles r ON r.id = a.role_id
+                `SELECT r.id, r.role, a.level FROM setup_module_page_access_roles a JOIN setup_roles r ON r.id = a.role_id
                  WHERE a.module_id = ? AND a.page_key = ? ORDER BY r.role`,
                 [moduleId, pageKey]
             );
         } catch (_) { /* setup_module_page_access_roles not applied yet */ }
         return {
-            users: users.map((u) => ({ id: Number(u.id), name: `${u.first_name} ${u.last_name}`.trim() || u.username })),
-            groups: groups.map((g) => ({ id: Number(g.id), name: g.group_name })),
-            roles: roles.map((r) => ({ id: Number(r.id), name: r.role }))
+            users: users.map((u) => granted(u, `${u.first_name} ${u.last_name}`.trim() || u.username)),
+            groups: groups.map((g) => granted(g, g.group_name)),
+            roles: roles.map((r) => granted(r, r.role))
         };
     }
 
@@ -387,70 +453,45 @@ function createModuleAccessService(deps = {}) {
             return summary[pageKey];
         };
         const users = await run(
-            `SELECT a.page_key, u.id, u.username, u.first_name, u.last_name
+            `SELECT a.page_key, u.id, u.username, u.first_name, u.last_name, a.level
              FROM setup_module_page_access a JOIN setup_users u ON u.id = a.subject_id
              WHERE a.module_id = ? AND a.subject_type = 'user' ORDER BY u.first_name, u.last_name, u.username`,
             [moduleId]
         );
         for (const u of users) {
-            entryFor(u.page_key).users.push({ id: Number(u.id), name: `${u.first_name} ${u.last_name}`.trim() || u.username });
+            entryFor(u.page_key).users.push(granted(u, `${u.first_name} ${u.last_name}`.trim() || u.username));
         }
         const groups = await run(
-            `SELECT a.page_key, g.id, g.group_name
+            `SELECT a.page_key, g.id, g.group_name, a.level
              FROM setup_module_page_access a JOIN setup_groups g ON g.id = a.subject_id
              WHERE a.module_id = ? AND a.subject_type = 'group' ORDER BY g.group_name`,
             [moduleId]
         );
         for (const g of groups) {
-            entryFor(g.page_key).groups.push({ id: Number(g.id), name: g.group_name });
+            entryFor(g.page_key).groups.push(granted(g, g.group_name));
         }
         try {
             const roleRows = await run(
-                `SELECT a.page_key, r.id, r.role FROM setup_module_page_access_roles a JOIN setup_roles r ON r.id = a.role_id
+                `SELECT a.page_key, r.id, r.role, a.level FROM setup_module_page_access_roles a JOIN setup_roles r ON r.id = a.role_id
                  WHERE a.module_id = ? ORDER BY r.role`,
                 [moduleId]
             );
             for (const r of roleRows) {
-                entryFor(r.page_key).roles.push({ id: Number(r.id), name: r.role });
+                entryFor(r.page_key).roles.push(granted(r, r.role));
             }
         } catch (_) { /* setup_module_page_access_roles not applied yet */ }
         return summary;
-    }
-
-    // Replaces one page's whole rule set atomically - same pattern as setRules().
-    async function setPageRules(moduleId, pageKey, { userIds = [], groupIds = [], roleIds = [] }) {
-        let conn;
-        try {
-            conn = await pool.getConnection();
-            await conn.beginTransaction();
-            await conn.query('DELETE FROM setup_module_page_access WHERE module_id = ? AND page_key = ?', [moduleId, pageKey]);
-            await conn.query('DELETE FROM setup_module_page_access_roles WHERE module_id = ? AND page_key = ?', [moduleId, pageKey]);
-            for (const id of new Set(userIds.map(Number))) {
-                await conn.query('INSERT INTO setup_module_page_access (module_id, page_key, subject_type, subject_id) VALUES (?, ?, ?, ?)', [moduleId, pageKey, 'user', id]);
-            }
-            for (const id of new Set(groupIds.map(Number))) {
-                await conn.query('INSERT INTO setup_module_page_access (module_id, page_key, subject_type, subject_id) VALUES (?, ?, ?, ?)', [moduleId, pageKey, 'group', id]);
-            }
-            for (const id of new Set(roleIds.map(Number))) {
-                await conn.query('INSERT INTO setup_module_page_access_roles (module_id, page_key, role_id) VALUES (?, ?, ?)', [moduleId, pageKey, id]);
-            }
-            await conn.commit();
-        } catch (err) {
-            if (conn) { try { await conn.rollback(); } catch (_) {} }
-            throw err;
-        } finally {
-            if (conn) conn.release();
-            invalidate();
-        }
     }
 
     async function deletePageRules(moduleId, pageKey) {
         try {
             await run('DELETE FROM setup_module_page_access WHERE module_id = ? AND page_key = ?', [moduleId, pageKey]);
         } catch (_) { /* table not applied yet - nothing to delete */ }
-        try {
-            await run('DELETE FROM setup_module_page_access_roles WHERE module_id = ? AND page_key = ?', [moduleId, pageKey]);
-        } catch (_) { /* table not applied yet - nothing to delete */ }
+        for (const table of ['setup_module_page_access_roles', 'setup_module_page_default']) {
+            try {
+                await run(`DELETE FROM ${table} WHERE module_id = ? AND page_key = ?`, [moduleId, pageKey]);
+            } catch (_) { /* table not applied yet - nothing to delete */ }
+        }
         invalidate();
     }
 
@@ -482,6 +523,10 @@ function createModuleAccessService(deps = {}) {
                 }
                 if (await canAccess(req.user, moduleId)) {
                     if (own && own.page && !(await canAccessPage(req.user, moduleId, own.page))) return res.status(403).json({ error: 'Forbidden' });
+                    req.mffNeeds = neededBy(moduleId, req);
+                    if (req.mffNeeds === 'write' && !(await mayChange(req.user, moduleId))) {
+                        return res.status(403).json({ error: 'Forbidden', message: 'You may look at this module but not change it.' });
+                    }
                     return next();
                 }
             } catch (_) { /* fall through to 404 */ }
@@ -584,24 +629,73 @@ function createModuleAccessService(deps = {}) {
         return missing;
     }
 
-    // Replaces the module's whole rule set atomically.
-    async function setRules(moduleId, { userIds = [], groupIds = [], roleIds = [] }) {
+    // Where one grant is kept. pageKey null = the module itself.
+    function grantRow({ moduleId, pageKey, subjectType, subjectId }) {
+        const columns = ['module_id'];
+        const values = [moduleId];
+        if (pageKey) { columns.push('page_key'); values.push(pageKey); }
+        if (subjectType === 'everyone') return { table: 'setup_module_page_default', columns, values };
+        const base = pageKey ? 'setup_module_page_access' : 'setup_module_access';
+        if (subjectType === 'role') return { table: `${base}_roles`, columns: [...columns, 'role_id'], values: [...values, subjectId] };
+        return { table: base, columns: [...columns, 'subject_type', 'subject_id'], values: [...values, subjectType, subjectId] };
+    }
+
+    // One change: { moduleId, pageKey, subjectType: user | group | role | everyone, subjectId, level }. For a page,
+    // level is none | read | write, or null to take the grant away (the person has what they inherit again). For the
+    // module itself (no pageKey) 'write' grants it and null takes it away. -> true when something changed
+    async function applyOne(conn, change, by) {
+        const { moduleId, pageKey, subjectType, subjectId, level } = change;
+        const { table, columns, values } = grantRow(change);
+        const where = columns.map((c) => `${c} = ?`).join(' AND ');
+        const rows = await conn.query(`SELECT ${pageKey ? 'level' : '1'} AS value FROM ${table} WHERE ${where} FOR UPDATE`, values);
+        const before = rows.length ? (pageKey ? rows[0].value : 'write') : null;
+        if (before === level) return false;
+        if (level === null) {
+            await conn.query(`DELETE FROM ${table} WHERE ${where}`, values);
+        } else {
+            const all = pageKey ? [...columns, 'level'] : columns;
+            await conn.query(
+                `INSERT INTO ${table} (${all.join(', ')}) VALUES (${all.map(() => '?').join(', ')})${pageKey ? ' ON DUPLICATE KEY UPDATE level = VALUES(level)' : ''}`,
+                pageKey ? [...values, level] : values);
+        }
+        await conn.query(
+            `INSERT INTO core_grant_changes (changed_by, changed_by_username, module_id, page_key, subject_type, subject_id, old_value, new_value)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+            [(by && by.id) || null, (by && by.username) || null, moduleId, pageKey || null, subjectType, subjectType === 'everyone' ? null : subjectId, before, level]);
+        return true;
+    }
+
+    // Before a page's first grant, write down what everyone else has now, so that the grant changes only the one it names.
+    async function keepEveryoneElse(conn, change, by) {
+        const { moduleId, pageKey } = change;
+        const open = startingLevel(moduleId, pageKey);
+        if (open === 'none') return;   // "nothing once the page has a grant" already says it
+        const found = await conn.query(
+            `SELECT 1 FROM setup_module_page_default WHERE module_id = ? AND page_key = ?
+             UNION ALL SELECT 1 FROM setup_module_page_access WHERE module_id = ? AND page_key = ?
+             UNION ALL SELECT 1 FROM setup_module_page_access_roles WHERE module_id = ? AND page_key = ? LIMIT 1`,
+            [moduleId, pageKey, moduleId, pageKey, moduleId, pageKey]);
+        if (found.length) return;
+        await applyOne(conn, { moduleId, pageKey, subjectType: 'everyone', subjectId: null, level: open }, by);
+    }
+
+    // All or nothing. The caller has checked that modules, pages, subjects and levels exist (the route does).
+    // keepOthers: a page grant must not change what anyone else has (a tick for one person in Resources); without it,
+    // the first grant on an open page limits the page to what is granted (the Setup editor). -> how many changed
+    async function applyGrants(changes, { by, keepOthers = false } = {}) {
         let conn;
+        let changed = 0;
         try {
             conn = await pool.getConnection();
             await conn.beginTransaction();
-            await conn.query('DELETE FROM setup_module_access WHERE module_id = ?', [moduleId]);
-            await conn.query('DELETE FROM setup_module_access_roles WHERE module_id = ?', [moduleId]);
-            for (const id of new Set(userIds.map(Number))) {
-                await conn.query('INSERT INTO setup_module_access (module_id, subject_type, subject_id) VALUES (?, ?, ?)', [moduleId, 'user', id]);
-            }
-            for (const id of new Set(groupIds.map(Number))) {
-                await conn.query('INSERT INTO setup_module_access (module_id, subject_type, subject_id) VALUES (?, ?, ?)', [moduleId, 'group', id]);
-            }
-            for (const id of new Set(roleIds.map(Number))) {
-                await conn.query('INSERT INTO setup_module_access_roles (module_id, role_id) VALUES (?, ?)', [moduleId, id]);
+            for (const change of changes) {
+                if (keepOthers && change.pageKey && change.subjectType !== 'everyone' && change.level !== null) {
+                    await keepEveryoneElse(conn, change, by);
+                }
+                if (await applyOne(conn, change, by)) changed += 1;
             }
             await conn.commit();
+            return changed;
         } catch (err) {
             if (conn) { try { await conn.rollback(); } catch (_) {} }
             throw err;
@@ -627,13 +721,18 @@ function createModuleAccessService(deps = {}) {
         try {
             await run('DELETE FROM setup_module_page_access_roles WHERE module_id = ?', [moduleId]);
         } catch (_) { /* table not applied yet - nothing to delete */ }
+        for (const table of ['setup_module_page_default', 'setup_module_levels']) {
+            try {
+                await run(`DELETE FROM ${table} WHERE module_id = ?`, [moduleId]);
+            } catch (_) { /* table not applied yet - nothing to delete */ }
+        }
         invalidate();
     }
 
     return {
         canAccess, canActFor, isRestricted, filterModulesFor, anonymousModules, visiblePages, moduleAccessGate, getLockedRoles,
-        getGranted, listRoles, lockedRolesAmong, getSummary, findMissingSubjects, setRules, deleteRules, invalidate,
-        canAccessPage, allowedPagesFor, requirePage, getGrantedPage, getPageSummary, setPageRules, deletePageRules
+        getGranted, listRoles, lockedRolesAmong, getSummary, findMissingSubjects, applyGrants, deleteRules, invalidate,
+        canAccessPage, pageLevel, pageLevelsFor, allowedPagesFor, mayChange, requirePage, getGrantedPage, getPageSummary, deletePageRules
     };
 }
 

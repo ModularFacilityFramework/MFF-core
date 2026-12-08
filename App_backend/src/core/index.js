@@ -28,7 +28,7 @@ const { createAppVersionService } = require('./services/appVersionService');
 const { trustedOrigins, crossSiteRefusal } = require('./services/crossSite');
 const { readAppsSettings, appsCrossSiteRefusal, createAppsListener } = require('./services/appsOrigin');
 const { authenticateToken, authenticateTokenFromHeaderOrQuery, authenticateTokenOptional, checkRole, loadUserFromToken, loadUserById, loadActiveUserById } = require('./middleware/auth');
-const { filterModulesFor, allowedPagesFor, canActFor, anonymousModules, visiblePages } = require('./services/moduleAccessService');
+const { filterModulesFor, pageLevelsFor, canActFor, anonymousModules, visiblePages } = require('./services/moduleAccessService');
 const pool = require('./config/database');
 const { getAllRoles, getRolesForUser } = require('./services/rolesService');
 const { getAllUsers } = require('./services/usersService');
@@ -290,6 +290,7 @@ const pagesService = createModulePagesService({
     run: runSql,
     loadUserById,
     canAccessPage: moduleAccess.canAccessPage,
+    pageLevel: moduleAccess.pageLevel,
     getDeclaredPageKeys: (id) => {
         const m = getModules().find((x) => x.id === id);
         return m ? getDeclaredPagesLive(id, m.declaredPages).map((p) => p.key) : [];
@@ -411,10 +412,12 @@ app.get(`${config.apiBasePath}/modules`, authenticateTokenOptional, async (req, 
         const modules = req.user ? await filterModulesFor(req.user, getModules()) : anonymousModules(getModules());
         const withPages = await Promise.all(modules.map(async (m) => {
             const declaredPages = await visiblePages(req.user, m.id, getDeclaredPagesLive(m.id, m.declaredPages));
+            const pageLevels = req.user ? await pageLevelsFor(req.user, m.id, declaredPages.map((p) => p.key)) : null;
             return {
                 ...m,
                 declaredPages,
-                pages: req.user ? await allowedPagesFor(req.user, m.id, declaredPages.map((p) => p.key)) : null
+                pages: pageLevels && declaredPages.map((p) => p.key).filter((key) => pageLevels[key]),
+                pageLevels
             };
         }));
         res.json(withPages);
@@ -693,6 +696,18 @@ if (require.main === module) {
             } catch (err) {
                 logger.warn({ err: err.message }, `Could not ensure the ${name} schema`);
             }
+        }
+
+        // Page access levels (none / read / write): add them to the grants made before they existed, then keep what
+        // each page of a module already in use gave to everyone, for the day that module starts using levels.
+        try {
+            const levels = require('./services/pageLevels');
+            if ((await levels.ensurePageLevelSchema(pool)).migrated) logger.warn('Page access grants now have a level: the existing ones are "write" (a copy is kept in the *_before_levels tables)');
+            const pinned = await levels.pinExistingModules(pool, getModules());
+            if (pinned.length) logger.warn({ modules: pinned }, 'Kept the page access these modules had before levels');
+            moduleAccess.invalidate();
+        } catch (err) {
+            logger.warn({ err: err.message }, 'Could not ensure the page access level schema');
         }
 
         // Job positions (setup_job_positions + setup_users.job_position_id): create/seed on a deployment that predates

@@ -288,6 +288,7 @@ CREATE TABLE IF NOT EXISTS setup_module_page_access (
   page_key VARCHAR(64) NOT NULL,
   subject_type ENUM('user','group') NOT NULL,
   subject_id BIGINT NOT NULL,
+  level ENUM('none','read','write') NOT NULL DEFAULT 'write',
   created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
   PRIMARY KEY (module_id, page_key, subject_type, subject_id),
   KEY idx_module_page_access_subject (subject_type, subject_id)
@@ -297,9 +298,39 @@ CREATE TABLE IF NOT EXISTS setup_module_page_access_roles (
   module_id VARCHAR(64) NOT NULL,
   page_key VARCHAR(64) NOT NULL,
   role_id BIGINT NOT NULL,
+  level ENUM('none','read','write') NOT NULL DEFAULT 'write',
   created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
   PRIMARY KEY (module_id, page_key, role_id),
   CONSTRAINT fk_module_page_access_role FOREIGN KEY (role_id) REFERENCES setup_roles(id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+-- What a page gives someone with the module whom no grant of the page names (services/pageLevels.js).
+CREATE TABLE IF NOT EXISTS setup_module_page_default (
+  module_id VARCHAR(64) NOT NULL,
+  page_key VARCHAR(64) NOT NULL,
+  level ENUM('none','read','write') NOT NULL,
+  PRIMARY KEY (module_id, page_key)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+-- Modules that were in use before page levels (filled once, at the upgrade).
+CREATE TABLE IF NOT EXISTS setup_module_levels (
+  module_id VARCHAR(64) NOT NULL PRIMARY KEY,
+  pinned_at TIMESTAMP NULL DEFAULT NULL
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+-- Every change of a module or page grant.
+CREATE TABLE IF NOT EXISTS core_grant_changes (
+  id BIGINT AUTO_INCREMENT PRIMARY KEY,
+  changed_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+  changed_by BIGINT NULL,
+  changed_by_username VARCHAR(50) NULL,
+  module_id VARCHAR(64) NOT NULL,
+  page_key VARCHAR(64) NULL,
+  subject_type VARCHAR(10) NOT NULL,
+  subject_id BIGINT NULL,
+  old_value VARCHAR(10) NULL,
+  new_value VARCHAR(10) NULL,
+  KEY idx_grant_changes_subject (subject_type, subject_id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 
 -- One-time password-reset links. Stores a hash of the token (not the token itself)

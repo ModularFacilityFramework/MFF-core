@@ -162,7 +162,7 @@ function createModuleNotifyService({ run, sendEmail, logger = console }) {
 
 // coreApi.hasPage(userOrId, pageKey) / coreApi.listPageUsers(pageKey): the non-middleware form of requirePage, for a
 // module's own declared pages only. For deciding who to tell, and what to show.
-function createModulePagesService({ run, loadUserById, canAccessPage, getDeclaredPageKeys, logger = console }) {
+function createModulePagesService({ run, loadUserById, canAccessPage, pageLevel: levelOn, getDeclaredPageKeys, logger = console }) {
     const declared = (moduleId, pageKey) => getDeclaredPageKeys(moduleId).includes(pageKey);
     const ACTIVE = "SELECT id, username, first_name, last_name, email FROM setup_users WHERE status = 'active' AND account_type = 'standard'";
 
@@ -179,6 +179,19 @@ function createModulePagesService({ run, loadUserById, canAccessPage, getDeclare
         } catch (err) {
             logger.error(`hasPage (${moduleId}) failed: ${err.message}`);
             return false;
+        }
+    }
+
+    async function pageLevel(moduleId, userOrId, pageKey) {
+        try {
+            if (!declared(moduleId, pageKey)) return 'none';
+            if (userOrId && typeof userOrId === 'object') return userOrId.id ? await levelOn(userOrId, moduleId, pageKey) : 'none';
+            if (!(await run(`${ACTIVE} AND id = ?`, [Number(userOrId) || 0])).length) return 'none';
+            const user = await loadUserById(userOrId);
+            return user ? await levelOn(user, moduleId, pageKey) : 'none';
+        } catch (err) {
+            logger.error(`pageLevel (${moduleId}) failed: ${err.message}`);
+            return 'none';
         }
     }
 
@@ -199,7 +212,7 @@ function createModulePagesService({ run, loadUserById, canAccessPage, getDeclare
         }
     }
 
-    return { hasPage, listPageUsers };
+    return { hasPage, pageLevel, listPageUsers };
 }
 
 module.exports = { createModuleNotifyService, createModulePagesService };

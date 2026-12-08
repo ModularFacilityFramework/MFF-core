@@ -12,10 +12,12 @@ import { TYPE_ICON, LOCK_ICON } from './types';
 // backend (moduleAccessService.getLockedRoles()), not removable here.
 //
 // mode: 'module' | 'modulePage' | 'corePage' - picks the endpoint shape:
-//   module     -> GET/PUT /modules-management/:moduleId/access            {userIds,groupIds,roleIds}
-//   modulePage -> GET/PUT /modules-management/:moduleId/pages/:pageKey/access
+//   module     -> GET /modules-management/:moduleId/access, PATCH /modules-management/grants
+//   modulePage -> GET /modules-management/:moduleId/pages/:pageKey/access, PATCH /modules-management/grants
 //   corePage   -> GET /page-access/:corePageId/access, PATCH /page-access/:corePageId
 //                 {allowed_roles, is_enabled} - roles only, no groups/users.
+// A module or page save sends only what was added and taken away here, never the whole list: what was changed in the
+// meantime on Users & Groups -> Resources (or by someone else) stays.
 
 // Access administration is developer/administrator tooling, not part of what a previewed ("view as") person sees:
 // every request this editor makes - the grants, and the catalog of groups/users it picks from - goes out as the
@@ -79,17 +81,8 @@ function ChipArea({ title, color, items, onDropItem, onClickItem, emptyText, dra
     );
 }
 
-// `granted`/`lockedRoles` (module/modulePage only): the parent already holds this as its
-// own list-level state (accessSummary / modulePagesSummary / lockedRoles - the same data
-// AccessSummary renders inline), refreshed after every save. Passed in here instead of
-// this component re-fetching its own independent copy of "what's currently granted" -
-// one source of truth, same pattern this app already uses elsewhere (e.g. GroupsTab.js /
-// UsersManagement.js edit a row straight from the already-fetched list, then refetch the
-// list after saving - they never give a row its own separate "what's my current value"
-// request). The editor still fetches allRoles/allGroups/allUsers itself (the catalog to
-// pick *from* isn't something the parent already holds), but what's *granted* right now
-// comes from the prop whenever the parent provides one.
-export default function AccessEditor({ mode, moduleId, moduleLabel, pageKey, pageLabel, openByDefault = false, corePageId, corePageLabel, granted: grantedProp, lockedRoles: lockedRolesProp, onClose, onSaved }) {
+// What is granted is read afresh each time the editor opens; the parent's list (AccessSummary) gets it back on save.
+export default function AccessEditor({ mode, moduleId, moduleLabel, pageKey, pageLabel, openByDefault = false, corePageId, corePageLabel, lockedRoles: lockedRolesProp, onClose, onSaved }) {
     const loadUrl = mode === 'corePage'
         ? `/page-access/${corePageId}/access`
         : mode === 'modulePage'
@@ -107,6 +100,8 @@ export default function AccessEditor({ mode, moduleId, moduleLabel, pageKey, pag
     const [roleIds, setRoleIds] = useState([]);
     const [groupIds, setGroupIds] = useState([]);
     const [userIds, setUserIds] = useState([]);
+    // as loaded: { 'user:5': 'write' | 'read', ... }
+    const [loaded, setLoaded] = useState({});
     const [isEnabled, setIsEnabled] = useState(true);
     const [loading, setLoading] = useState(true);
     const [saving, setSaving] = useState(false);
@@ -137,10 +132,9 @@ export default function AccessEditor({ mode, moduleId, moduleLabel, pageKey, pag
                     if (cancelled) return;
                     const data = access.data || {};
                     const locked = lockedRolesProp || data.lockedRoles || [];
-                    // What's currently granted: the parent's own already-fetched state
-                    // (grantedProp) when given, not this request's own copy of it - see
-                    // the component comment above for why.
-                    const currentlyGranted = grantedProp || data;
+                    // a page grant of level "none" is a refusal: it is listed under "No access"
+                    const has = (list) => (list || []).filter((item) => item.level !== 'none');
+                    const currentlyGranted = { roles: has(data.roles).filter(r => !locked.includes(r.name)), groups: has(data.groups), users: has(data.users) };
                     const groupList = Array.isArray(groups.data) ? groups.data : [];
                     const userList = Array.isArray(users.data) ? users.data : (users.data?.users || []);
                     setAllGroups(groupList.filter(g => !g.archived_at).map(g => ({ id: Number(g.id), name: g.group_name })));
@@ -148,9 +142,12 @@ export default function AccessEditor({ mode, moduleId, moduleLabel, pageKey, pag
                         .map(u => ({ id: Number(u.id), name: userOptionLabel(u) })));
                     setAllRoles((data.allRoles || []).map(r => ({ id: Number(r.id), name: r.name })));
                     setLockedRoleNames(locked);
-                    setRoleIds((currentlyGranted.roles || []).filter(r => !locked.includes(r.name)).map(r => Number(r.id)));
-                    setGroupIds((currentlyGranted.groups || []).map(g => Number(g.id)));
-                    setUserIds((currentlyGranted.users || []).map(u => Number(u.id)));
+                    setRoleIds(currentlyGranted.roles.map(r => Number(r.id)));
+                    setGroupIds(currentlyGranted.groups.map(g => Number(g.id)));
+                    setUserIds(currentlyGranted.users.map(u => Number(u.id)));
+                    setLoaded(Object.fromEntries(['role', 'group', 'user'].flatMap((type) => (
+                        currentlyGranted[`${type}s`].map((item) => [`${type}:${Number(item.id)}`, item.level || 'write'])
+                    ))));
                 }
             } catch (err) {
                 if (!cancelled) setError(err.response?.data?.message || err.message || 'Failed to load access settings');
@@ -199,15 +196,30 @@ export default function AccessEditor({ mode, moduleId, moduleLabel, pageKey, pag
                     is_enabled: isEnabled ? 1 : 0
                 }, REAL);
             } else {
-                res = await api.put(loadUrl, { userIds, groupIds, roleIds }, REAL);
+                const now = ['role', 'group', 'user'].flatMap((type) => (
+                    (type === 'role' ? roleIds : type === 'group' ? groupIds : userIds).map((id) => `${type}:${id}`)
+                ));
+                const change = (key, level) => {
+                    const [subjectType, id] = key.split(':');
+                    return { moduleId, ...(mode === 'modulePage' ? { pageKey } : {}), subjectType, subjectId: Number(id), level };
+                };
+                const changes = [
+                    ...now.filter((key) => !loaded[key]).map((key) => change(key, 'write')),
+                    ...Object.keys(loaded).filter((key) => !now.includes(key)).map((key) => change(key, null))
+                ];
+                res = changes.length
+                    ? await api.patch('/modules-management/grants', { changes }, REAL)
+                    : { data: { message: 'Nothing to change.' } };
             }
             // Hand the parent back exactly what was just saved - {id,name} objects, same
             // shape as its own summary state - so it can update its list state directly
             // instead of firing a second request to ask the server what it just wrote.
+            const saved = (type, all, ids) => all.filter(x => ids.includes(x.id))
+                .map(x => (loaded[`${type}:${x.id}`] === 'read' ? { ...x, level: 'read' } : x));
             const savedGrant = {
-                roles: allRoles.filter(r => roleIds.includes(r.id)),
-                groups: allGroups.filter(g => groupIds.includes(g.id)),
-                users: allUsers.filter(u => userIds.includes(u.id))
+                roles: saved('role', allRoles, roleIds),
+                groups: saved('group', allGroups, groupIds),
+                users: saved('user', allUsers, userIds)
             };
             onSaved(res.data?.message || `${scopeWord === 'module' ? 'Module' : 'Page'} access saved.`, savedGrant);
         } catch (err) {

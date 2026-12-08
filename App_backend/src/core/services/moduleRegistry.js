@@ -6,7 +6,7 @@
 // registry stays empty and /api/modules returns [].
 const modules = new Map();
 
-function registerModule({ id, label, version, requires, optionalCalls, mountPath, dashboardPosition, declaredPages, actsAsUsers, parent }) {
+function registerModule({ id, label, version, requires, optionalCalls, mountPath, dashboardPosition, declaredPages, actsAsUsers, parent, accessLevels }) {
   if (!id || typeof id !== 'string') {
     throw new Error('registerModule requires a string "id"');
   }
@@ -22,6 +22,8 @@ function registerModule({ id, label, version, requires, optionalCalls, mountPath
     mountPath: mountPath || null,
     // manifest "actsAsUsers": true - the module may use coreApi.callModuleAsUser (see moduleBackground.js).
     actsAsUsers: actsAsUsers === true,
+    // manifest "accessLevels": true - the module tells reading from changing (moduleAccessService.js).
+    accessLevels: accessLevels === true,
     // Admin override (MODULE_<ID>_DASHBOARD_POSITION in App_backend/.env, read
     // once at startup by moduleLoader.js) for where this module's Dashboard tab
     // sorts - null unless an admin actually set one. Dashboard.js uses this over
@@ -42,6 +44,10 @@ function registerModule({ id, label, version, requires, optionalCalls, mountPath
 const publicRoutes = new Map();
 function setPublicRoutes(id, routes) { publicRoutes.set(id, Array.isArray(routes) ? routes : []); }
 function getPublicRoutes(id) { return publicRoutes.get(id) || []; }
+// And "readRoutes": routes that only look although they are not a GET (a search sent as POST), for page levels.
+const readRoutes = new Map();
+function setReadRoutes(id, routes) { readRoutes.set(id, Array.isArray(routes) ? routes : []); }
+function getReadRoutes(id) { return readRoutes.get(id) || []; }
 // Likewise "queryTokenRoutes": the routes where the access token may come in ?token=.
 const queryTokenRoutes = new Map();
 function setQueryTokenRoutes(id, routes) { queryTokenRoutes.set(id, Array.isArray(routes) ? routes : []); }
@@ -51,4 +57,4 @@ function getModules() {
   return Array.from(modules.values());
 }
 
-module.exports = { registerModule, getModules, setPublicRoutes, getPublicRoutes, setQueryTokenRoutes, getQueryTokenRoutes };
+module.exports = { registerModule, getModules, setPublicRoutes, getPublicRoutes, setReadRoutes, getReadRoutes, setQueryTokenRoutes, getQueryTokenRoutes };

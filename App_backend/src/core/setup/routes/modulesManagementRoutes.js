@@ -791,48 +791,71 @@ router.get('/:id/access', ...staffOnly, async (req, res) => {
     }
 });
 
-// PUT /modules-management/:id/access { userIds: [], groupIds: [], roleIds: [] } - replaces the
-// module's grants. All empty = developer/administrator only.
-router.put('/:id/access', ...staffOnly, async (req, res) => {
-    const { id } = req.params;
-    if (!MODULE_ID_PATTERN.test(id)) {
-        return res.status(400).json({ success: false, message: 'Invalid module id' });
+// ── Changing access, one grant at a time ───────────────────────────────────
+const MAX_CHANGES = 500;
+const SUBJECTS = ['user', 'group', 'role', 'everyone'];
+
+// What is wrong with a change -> { status, message } | null. A page change may take away (level null) a grant of
+// someone who no longer exists.
+function changeProblem(change) {
+    const { moduleId, pageKey, subjectType, subjectId, level } = change;
+    if (typeof moduleId !== 'string' || !MODULE_ID_PATTERN.test(moduleId)) return { status: 400, message: 'Invalid module id' };
+    if (!getModules().some((m) => m.id === moduleId)) return { status: 404, message: `'${moduleId}' is not an installed module` };
+    if (pageKey !== null && !(declaredPagesFor(moduleId) || []).some((p) => p.key === pageKey)) {
+        return { status: 404, message: `'${pageKey}' is not a declared page of '${moduleId}'` };
     }
-    if (!getModules().some((m) => m.id === id)) {
-        return res.status(404).json({ success: false, message: `'${id}' is not an installed module` });
+    if (moduleRestrictions.isPrivate(moduleId)) return { status: 400, message: PRIVATE_MESSAGE };
+    if (!SUBJECTS.includes(subjectType)) return { status: 400, message: 'subjectType is user, group, role or everyone' };
+    if (subjectType === 'everyone' && pageKey === null) return { status: 400, message: 'A module is granted to users, groups or roles' };
+    if (subjectType !== 'everyone' && !(Number.isInteger(subjectId) && subjectId > 0)) return { status: 400, message: 'subjectId must be an id' };
+    if (pageKey === null) {
+        if (level !== null && level !== 'write') return { status: 400, message: 'A module is granted or not' };
+    } else if (level !== null && !['none', 'read', 'write'].includes(level)) {
+        return { status: 400, message: 'level is none, read, write or null' };
     }
-    if (moduleRestrictions.isPrivate(id)) {
-        return res.status(400).json({ success: false, message: PRIVATE_MESSAGE });
+    if (level === 'read' && !getModules().find((m) => m.id === moduleId).accessLevels) {
+        return { status: 400, message: `The '${moduleId}' module does not yet tell reading from changing: give write or none.` };
     }
-    const toIds = (v) => (Array.isArray(v) ? v : []).map(Number);
-    const userIds = toIds(req.body.userIds);
-    const groupIds = toIds(req.body.groupIds);
-    const roleIds = toIds(req.body.roleIds);
-    if ([...userIds, ...groupIds, ...roleIds].some((n) => !Number.isInteger(n) || n <= 0)) {
-        return res.status(400).json({ success: false, message: 'userIds, groupIds and roleIds must be arrays of ids' });
+    return null;
+}
+
+// PATCH /modules-management/grants { keepOthers, changes: [{ moduleId, pageKey?, subjectType, subjectId?, level }] }
+// The one way module and page grants change (moduleAccessService.applyGrants): all of the changes, or none.
+router.patch('/grants', ...staffOnly, async (req, res) => {
+    const list = req.body && req.body.changes;
+    if (!Array.isArray(list) || !list.length || list.length > MAX_CHANGES) {
+        return res.status(400).json({ success: false, message: `changes must be a list of 1 to ${MAX_CHANGES}` });
+    }
+    const changes = list.map((c) => ({
+        moduleId: c && c.moduleId,
+        pageKey: (c && c.pageKey) || null,
+        subjectType: c && c.subjectType,
+        subjectId: c && c.subjectType === 'everyone' ? null : Number(c && c.subjectId),
+        level: c && c.level !== undefined ? c.level : undefined
+    }));
+    for (const change of changes) {
+        const problem = changeProblem(change);
+        if (problem) return res.status(problem.status).json({ success: false, message: problem.message });
     }
     try {
-        const missing = await moduleAccess.findMissingSubjects({ userIds, groupIds, roleIds });
+        const added = changes.filter((c) => c.level !== null);
+        const idsOf = (type, from = added) => from.filter((c) => c.subjectType === type).map((c) => c.subjectId);
+        const missing = await moduleAccess.findMissingSubjects({ userIds: idsOf('user'), groupIds: idsOf('group'), roleIds: idsOf('role') });
         if (missing.users.length || missing.groups.length || missing.roles.length) {
             return res.status(400).json({ success: false, message: 'Some selected users, groups or roles no longer exist', missing });
         }
-        if ((await moduleAccess.lockedRolesAmong(roleIds)).length) {
+        if ((await moduleAccess.lockedRolesAmong(idsOf('role', changes))).length) {
             return res.status(400).json({ success: false, message: FIXED_ACCESS_MESSAGE });
         }
-        await moduleAccess.setRules(id, { userIds, groupIds, roleIds });
-        res.json({
-            success: true,
-            message: userIds.length + groupIds.length + roleIds.length === 0
-                ? `'${id}' is now developer/administrator only (nothing is granted).`
-                : `'${id}' is now limited to ${roleIds.length} role(s), ${groupIds.length} group(s) and ${userIds.length} user(s) (plus administrators).`
-        });
+        const changed = await moduleAccess.applyGrants(changes, { by: req.user, keepOthers: req.body.keepOthers === true });
+        res.json({ success: true, changed, message: 'Access saved.' });
     } catch (err) {
-        const tableMissing = err && (err.errno === 1146 || /doesn't exist/.test(err.message || ''));
+        const tableMissing = err && (err.errno === 1146 || err.errno === 1054 || /doesn't exist/.test(err.message || ''));
         res.status(500).json({
             success: false,
             message: tableMissing
-                ? 'The module access tables are missing from the database. Run Setup -> Preferences -> Database -> Apply Schema, then save again.'
-                : `Could not save module access: ${err.message}`
+                ? 'The module access tables are not up to date. Restart the backend, then save again.'
+                : `Could not save access: ${err.message}`
         });
     }
 });
@@ -893,53 +916,6 @@ router.get('/:id/pages/:pageKey/access', ...staffOnly, async (req, res) => {
         res.status(500).json({
             success: false,
             message: `Could not read page access (${err.message}). If core was just updated, run Setup -> Preferences -> Database -> Apply Schema.`
-        });
-    }
-});
-
-// PUT /modules-management/:id/pages/:pageKey/access { userIds: [], groupIds: [], roleIds: [] } -
-// replaces this page's grants. All empty = open to everyone who already has module access.
-router.put('/:id/pages/:pageKey/access', ...staffOnly, async (req, res) => {
-    const { id, pageKey } = req.params;
-    if (!MODULE_ID_PATTERN.test(id) || !PAGE_KEY_PATTERN.test(pageKey)) {
-        return res.status(400).json({ success: false, message: 'Invalid module id or page key' });
-    }
-    const declaredPages = declaredPagesFor(id);
-    if (declaredPages === null || !declaredPages.some((p) => p.key === pageKey)) {
-        return res.status(404).json({ success: false, message: `'${pageKey}' is not a declared page of '${id}'` });
-    }
-    if (moduleRestrictions.isPrivate(id)) {
-        return res.status(400).json({ success: false, message: PRIVATE_MESSAGE });
-    }
-    const toIds = (v) => (Array.isArray(v) ? v : []).map(Number);
-    const userIds = toIds(req.body.userIds);
-    const groupIds = toIds(req.body.groupIds);
-    const roleIds = toIds(req.body.roleIds);
-    if ([...userIds, ...groupIds, ...roleIds].some((n) => !Number.isInteger(n) || n <= 0)) {
-        return res.status(400).json({ success: false, message: 'userIds, groupIds and roleIds must be arrays of ids' });
-    }
-    try {
-        const missing = await moduleAccess.findMissingSubjects({ userIds, groupIds, roleIds });
-        if (missing.users.length || missing.groups.length || missing.roles.length) {
-            return res.status(400).json({ success: false, message: 'Some selected users, groups or roles no longer exist', missing });
-        }
-        if ((await moduleAccess.lockedRolesAmong(roleIds)).length) {
-            return res.status(400).json({ success: false, message: FIXED_ACCESS_MESSAGE });
-        }
-        await moduleAccess.setPageRules(id, pageKey, { userIds, groupIds, roleIds });
-        res.json({
-            success: true,
-            message: userIds.length + groupIds.length + roleIds.length === 0
-                ? `'${pageKey}' is now open to everyone with access to '${id}'.`
-                : `'${pageKey}' is now limited to ${roleIds.length} role(s), ${groupIds.length} group(s) and ${userIds.length} user(s) (plus administrators).`
-        });
-    } catch (err) {
-        const tableMissing = err && (err.errno === 1146 || /doesn't exist/.test(err.message || ''));
-        res.status(500).json({
-            success: false,
-            message: tableMissing
-                ? 'The module page access tables are missing from the database. Run Setup -> Preferences -> Database -> Apply Schema, then save again.'
-                : `Could not save page access: ${err.message}`
         });
     }
 });

@@ -1398,7 +1398,6 @@ function PreferencesTab({ userData, accessiblePages = {} }) {
                                                     mode="module"
                                                     moduleId={accessEditing}
                                                     moduleLabel={mod.label}
-                                                    granted={accessSummary[accessEditing]}
                                                     lockedRoles={lockedRoles}
                                                     onClose={() => setAccessEditing(null)}
                                                     onSaved={(message, savedGrant) => {
@@ -2223,7 +2222,6 @@ function PreferencesTab({ userData, accessiblePages = {} }) {
                         mode="module"
                         moduleId={moduleId}
                         moduleLabel={mod.label}
-                        granted={accessSummary[moduleId]}
                         lockedRoles={lockedRoles}
                         onClose={() => { setModuleEditorVersion(v => v + 1); setModuleAccessOpen(false); }}
                         onSaved={(message, savedGrant) => {
@@ -2288,7 +2286,6 @@ function PreferencesTab({ userData, accessiblePages = {} }) {
                                                         pageKey={page.key}
                                                         pageLabel={page.label}
                                                         openByDefault={page.openByDefault === true}
-                                                        granted={modulePagesSummary[page.key]}
                                                         lockedRoles={lockedRoles}
                                                         onClose={() => setPageEditorVersion(v => v + 1)}
                                                         onSaved={(message, savedGrant) => {

@@ -25,7 +25,7 @@ const { normalizeRequires, normalizeOptionalCalls } = require('./moduleManifestF
 const { getModuleConfig } = require('./moduleConfigService');
 const { normalizeParent } = require('./moduleParent');
 const { moduleAccessGate, requirePage } = require('./moduleAccessService');
-const { setPublicRoutes, setQueryTokenRoutes } = require('./moduleRegistry');
+const { setPublicRoutes, setQueryTokenRoutes, setReadRoutes } = require('./moduleRegistry');
 const { headOf } = require('./moduleHealth');
 const { normalizeIdentifiedRoutes, normalizeAppsRoutes } = require('./moduleIdentify');
 const { normalizeServiceRoutes } = require('./serviceTokens');
@@ -71,6 +71,17 @@ const normalizePublicRoutes = (list, moduleId) => normalizeRouteList(list, modul
 const namesARoute = (path) => path.split('/').slice(1).some((s) => s && !s.startsWith(':') && !s.startsWith('*'));
 const normalizeQueryTokenRoutes = (list, moduleId) => normalizeRouteList(list, moduleId, 'queryTokenRoutes', namesARoute, 'GET only, simple path with at least one fixed segment');
 
+// "readRoutes": [{ "method": "POST", "path": "/search" }] - routes that change nothing although they are not a GET.
+function normalizeReadRoutes(list, moduleId) {
+  if (list === undefined) return [];
+  const ok = (r) => r && ['POST', 'PUT'].includes(String(r.method).toUpperCase()) && typeof r.path === 'string' && ROUTE_PATH.test(r.path)
+    && !r.path.split('/').includes('..') && namesARoute(r.path);
+  if (!Array.isArray(list) || !list.every(ok)) {
+    console.warn(`Module '${moduleId}': dropped invalid "readRoutes" entries (POST or PUT, simple path with at least one fixed segment)`);
+  }
+  return (Array.isArray(list) ? list : []).filter(ok).map((r) => ({ method: String(r.method).toUpperCase(), path: r.path }));
+}
+
 function normalizePages(pages, moduleId) {
   if (pages === undefined) return [];
   if (!Array.isArray(pages)) {
@@ -89,7 +100,8 @@ function normalizePages(pages, moduleId) {
       continue;
     }
     seen.add(p.key);
-    out.push({ key: p.key, label: typeof p.label === 'string' && p.label ? p.label : p.key, openByDefault: p.openByDefault === true });
+    // "admin": true - a setup page: in a module with "accessLevels" nobody has it until it is granted.
+    out.push({ key: p.key, label: typeof p.label === 'string' && p.label ? p.label : p.key, openByDefault: p.openByDefault === true, ...(p.admin === true ? { admin: true } : {}) });
   }
   return out;
 }
@@ -205,6 +217,8 @@ function loadModules(app, coreApi, { dir } = {}) {
         // May this user use one of THIS module's declared pages? The non-middleware form of requirePage.
         ...(_pages ? {
           hasPage: (userOrId, pageKey) => _pages.hasPage(manifest.id, userOrId, pageKey),
+          // 'none' | 'read' | 'write' on one of this module's pages
+          pageLevel: (userOrId, pageKey) => _pages.pageLevel(manifest.id, userOrId, pageKey),
           listPageUsers: (pageKey) => _pages.listPageUsers(manifest.id, pageKey)
         } : {}),
         // Bound to this module's own id: core, not the module, says who is calling, so only a module that lists the
@@ -217,7 +231,9 @@ function loadModules(app, coreApi, { dir } = {}) {
         // Bound to this module's own id, same reasoning as getModuleConfig above -
         // a module calls coreApi.requirePage('run'), never requirePage(moduleId, 'run'),
         // so it structurally cannot gate a page in a module that isn't itself.
-        requirePage: (pageKey) => requirePage(manifest.id, pageKey),
+        // Looking needs read on the page, changing needs write ({ level } says otherwise for one route).
+        requirePage: (pageKey, options) => requirePage(manifest.id, pageKey, options),
+        pageLevels: true,
         // Narrow who may use this module, or one of its declared pages ({ page }), to the users its own rule accepts:
         // DEPRECATED (access is set on core's Access page only): developer/administrator are never asked (except by a private module), fails closed. Bound to this module's id (moduleRestrictions.js).
         registerAccessRestriction: (allows, options) => restrictions.register(manifest.id, declaredPages.map((p) => p.key), allows, options),
@@ -278,9 +294,10 @@ function loadModules(app, coreApi, { dir } = {}) {
       const dashboardPosition = rawPosition !== '' && !Number.isNaN(Number(rawPosition))
         ? Number(rawPosition)
         : null;
-      registerModule({ id: moduleId, label, version, requires, optionalCalls, mountPath: manifest.mountPath, dashboardPosition, declaredPages, actsAsUsers: manifest.actsAsUsers === true, parent });
+      registerModule({ id: moduleId, label, version, requires, optionalCalls, mountPath: manifest.mountPath, dashboardPosition, declaredPages, actsAsUsers: manifest.actsAsUsers === true, parent, accessLevels: manifest.accessLevels === true });
       setPublicRoutes(moduleId, normalizePublicRoutes(manifest.publicRoutes, moduleId));
       setQueryTokenRoutes(moduleId, normalizeQueryTokenRoutes(manifest.queryTokenRoutes, moduleId));
+      setReadRoutes(moduleId, normalizeReadRoutes(manifest.readRoutes, moduleId));
       // Per-user/group access (setup_module_access, managed on Setup -> Preferences -> Modules):
       // the gate requires a login and answers 404 to anyone not granted the module (a module with
       // no grants is developer/administrator only). A module needs no code for this.
@@ -355,4 +372,4 @@ function getDeclaredPagesLive(moduleId, fallback) {
   }
 }
 
-module.exports = { loadModules, getLoadState, modulesDir, getDeclaredPagesLive, normalizePages, normalizePublicRoutes, normalizeQueryTokenRoutes };
+module.exports = { loadModules, getLoadState, modulesDir, getDeclaredPagesLive, normalizePages, normalizeReadRoutes, normalizePublicRoutes, normalizeQueryTokenRoutes };

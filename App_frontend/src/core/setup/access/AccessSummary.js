@@ -19,9 +19,12 @@ const chipStyle = {
 const lockedChipStyle = { ...chipStyle, backgroundColor: 'var(--line)', color: 'var(--ink-muted)' };
 
 export default function AccessSummary({ granted, lockedRoles = [], emptyLabel = '🌐 Open to everyone' }) {
-    const roles = (granted?.roles || []).filter((r) => !lockedRoles.includes(r.name));
-    const groups = granted?.groups || [];
-    const users = granted?.users || [];
+    // a page grant of level "none" gives nothing; "read" is said, "write" is what a plain grant means
+    const has = (list) => (list || []).filter((item) => item.level !== 'none')
+        .map((item) => (item.level === 'read' ? { ...item, name: `${item.name} (read only)` } : item));
+    const roles = has((granted?.roles || []).filter((r) => !lockedRoles.includes(r.name)));
+    const groups = has(granted?.groups);
+    const users = has(granted?.users);
     const hasGrants = roles.length > 0 || groups.length > 0 || users.length > 0;
 
     return (

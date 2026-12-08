@@ -10,7 +10,7 @@ import AccessSummary from './AccessSummary';
 
 const ROLES = [{ id: 1, name: 'developer' }, { id: 2, name: 'administrator' }, { id: 3, name: 'facility_staff' }, { id: 4, name: 'facility_user' }];
 let seen;
-function installAdapter({ putStatus = 200 } = {}) {
+function installAdapter({ patchStatus = 200, users = [], groups = [], roles = [] } = {}) {
     seen = [];
     api.defaults.adapter = async (config) => {
         seen.push({ url: config.url, method: config.method, auth: config.headers.Authorization, data: config.data ? JSON.parse(config.data) : undefined });
@@ -19,8 +19,8 @@ function installAdapter({ putStatus = 200 } = {}) {
             return { data, status, statusText: 'OK', headers: {}, config };
         };
         if (config.url === '/auth/view-as') return reply({ success: true, accessToken: 'VIEW' });
-        if (config.method === 'put') return reply(putStatus === 200 ? { success: true, message: 'saved ok' } : { success: false, message: 'Some selected users, groups or roles no longer exist' }, putStatus);
-        if (/\/access$/.test(config.url)) return reply({ success: true, users: [], groups: [], roles: [], allRoles: ROLES, lockedRoles: ['developer', 'administrator'] });
+        if (config.method === 'patch') return reply(patchStatus === 200 ? { success: true, message: 'saved ok' } : { success: false, message: 'Some selected users, groups or roles no longer exist' }, patchStatus);
+        if (/\/access$/.test(config.url)) return reply({ success: true, users, groups, roles, allRoles: ROLES, lockedRoles: ['developer', 'administrator'] });
         if (config.url === '/groups') return reply([{ id: 10, group_name: 'Lab A' }]);
         if (config.url === '/users') return reply({ success: true, users: [{ id: 5, status: 'active', first_name: 'Jane', last_name: 'Doe', username: 'jd' }] });
         return reply({});
@@ -42,20 +42,32 @@ test('module: loads the grants, grant a role + group + user, Save sends the ids 
     fireEvent.click(screen.getByText(/Jane Doe/));
     fireEvent.click(screen.getByRole('button', { name: 'Save Changes' }));
     await waitFor(() => expect(onSaved).toHaveBeenCalled());
-    const put = seen.find((r) => r.method === 'put');
-    expect(put.url).toBe('/modules-management/finance/access');
-    expect(put.data).toEqual({ userIds: [5], groupIds: [10], roleIds: [3] });
+    const patch = seen.find((r) => r.method === 'patch');
+    expect(patch.url).toBe('/modules-management/grants');
+    expect(patch.data).toEqual({ changes: [
+        { moduleId: 'finance', subjectType: 'role', subjectId: 3, level: 'write' },
+        { moduleId: 'finance', subjectType: 'group', subjectId: 10, level: 'write' },
+        { moduleId: 'finance', subjectType: 'user', subjectId: 5, level: 'write' }
+    ] });
     expect(onSaved.mock.calls[0][0]).toBe('saved ok');
 });
 
-test('page: the same, to the page endpoint', async () => {
+test('only what was added or taken away is sent: an untouched grant is not re-written, a refusal stays', async () => {
+    installAdapter({ users: [{ id: 5, name: 'Jane Doe', level: 'none' }], groups: [{ id: 10, name: 'Lab A', level: 'read' }], roles: [{ id: 3, name: 'facility_staff' }] });
+    const onSaved = mount({ mode: 'modulePage', pageKey: 'run', pageLabel: 'Run' });
+    fireEvent.click(await screen.findByText(/facility_staff/));
+    fireEvent.click(screen.getByRole('button', { name: 'Save Changes' }));
+    await waitFor(() => expect(onSaved).toHaveBeenCalled());
+    expect(seen.find((r) => r.method === 'patch').data.changes).toEqual([{ moduleId: 'finance', pageKey: 'run', subjectType: 'role', subjectId: 3, level: null }]);
+    expect(onSaved.mock.calls[0][1].groups).toEqual([{ id: 10, name: 'Lab A', level: 'read' }]);
+});
+
+test('page: the same, for the page', async () => {
     const onSaved = mount({ mode: 'modulePage', pageKey: 'run', pageLabel: 'Run' });
     fireEvent.click(await screen.findByText(/facility_user/));
     fireEvent.click(screen.getByRole('button', { name: 'Save Changes' }));
     await waitFor(() => expect(onSaved).toHaveBeenCalled());
-    const put = seen.find((r) => r.method === 'put');
-    expect(put.url).toBe('/modules-management/finance/pages/run/access');
-    expect(put.data.roleIds).toEqual([4]);
+    expect(seen.find((r) => r.method === 'patch').data.changes).toEqual([{ moduleId: 'finance', pageKey: 'run', subjectType: 'role', subjectId: 4, level: 'write' }]);
 });
 
 test('while previewing as another role, every request - catalog included - and the save still go out as the real developer', async () => {
@@ -67,11 +79,11 @@ test('while previewing as another role, every request - catalog included - and t
     await waitFor(() => expect(onSaved).toHaveBeenCalled());
     expect(seen.map((r) => r.url)).toEqual(expect.arrayContaining(['/modules-management/finance/access', '/groups', '/users']));
     for (const r of seen) expect(r.auth).toBe('Bearer REAL');
-    expect(seen.some((r) => r.method === 'put')).toBe(true);
+    expect(seen.some((r) => r.method === 'patch')).toBe(true);
 });
 
 test('a server refusal is shown on the editor instead of failing silently, and Save can be retried', async () => {
-    installAdapter({ putStatus: 400 });
+    installAdapter({ patchStatus: 400 });
     const onSaved = mount();
     fireEvent.click(await screen.findByText(/facility_staff/));
     fireEvent.click(screen.getByRole('button', { name: 'Save Changes' }));
@@ -98,7 +110,7 @@ test('developer and administrator are shown fixed: locked in "Has access", never
     }
     fireEvent.click(screen.getByRole('button', { name: 'Save Changes' }));
     await waitFor(() => expect(onSaved).toHaveBeenCalled());
-    expect(seen.find((r) => r.method === 'put').data.roleIds).toEqual([]);
+    expect(seen.some((r) => r.method === 'patch')).toBe(false);
 });
 
 test('the access summary shows the two fixed roles even when nothing is granted', () => {

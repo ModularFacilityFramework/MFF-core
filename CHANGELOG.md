@@ -6,6 +6,9 @@ The format is based on Keep a Changelog, and this project adheres to Semantic Ve
 
 ## [Unreleased]
 ### Fixed
+- With sign-in rules (v0.1.338): a sign-in or password change no longer makes a server count as lacking the account (which could drain it); becoming or ceasing to be an administrator waits for a yes before server sign-in changes; a sign-in change is listed once.
+
+### Fixed
 - An outside person's password hash is sent only to a machine that has the outside rule and that MFF may change (v0.1.337); before, a machine that was only compared received it too.
 
 ### Fixed

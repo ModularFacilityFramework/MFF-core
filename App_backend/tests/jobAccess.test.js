@@ -209,6 +209,23 @@ d('job system access (real SQL)', () => {
         expect((await overview()).drained).toEqual([]);
     });
 
+    it('counts a server as lacking an account only for what it needs to run work there', async () => {
+        const plan = machineProvider.plan;
+        let actions = ['refuse-sign-in', 'set-password', 'record'];
+        machineProvider.plan = async (id, wanted) => ({ accounts: wanted.accounts.map((a) => ({ name: a.name, result: 'change', actions: actions.map((x) => ({ do: x })) })) });
+        machines = [{ id: '2', name: 'node1', role: 'server', state: 'ready', applyEnabled: true }];
+        onMachine = { 2: [] };
+        await linux.sync();
+        await linuxAccount('amy', 41000);
+        const has = async () => (await linux.onServers([ids.amy])).get(ids.amy).machines[0].has;
+        expect(await has()).toBe(true);
+        actions = ['add-group'];
+        linux.check();
+        await linux.check();
+        expect(await has()).toBe(false);
+        machineProvider.plan = plan;
+    });
+
     it('does not claim a drain the job system left alone', async () => {
         const drain = jobSystem.drain;
         jobSystem.drain = async () => ({ changed: false });

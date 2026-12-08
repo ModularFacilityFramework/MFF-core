@@ -29,6 +29,7 @@ const TIMEOUT_MS = 60000;
 const DEFAULTS = { homeBase: '/home', orgGroup: null, managedGroups: [], protected: [] };
 const MODES = ['off', 'test', 'on'];
 const SIGNIN = ['report', 'enforce'];
+const NEEDED_TO_RUN = ['create', 'enable', 'add-group', 'make-home'];
 const ADMIN_ROLES = ['developer', 'administrator'];
 // never keep or show a password hash that a machine's answer should not have held
 const noHashes = (text) => String(text).replace(/\$2[aby]\$\d\d\$[./A-Za-z0-9]{53}/g, '[hidden]');
@@ -317,7 +318,7 @@ function createLinuxRegister({ pool, getModules, selfName = os.userInfo().userna
     // What a yes was given for: a new tick for a workstation needs a new one; a new password does not.
     const signature = (r, set) => crypto.createHash('sha1').update(JSON.stringify(
         [r.name, Number(r.uid), r.group_name, Number(r.gid), r.kind, enabledNow(r), r.kind === 'service' ? [] : set.managedGroups.map((g) => g.name), !!r.reopen,
-            tickedFor(r, set.ticks)]
+            tickedFor(r, set.ticks), !!Number(r.is_admin)]
     )).digest('hex');
 
     // What would be done now, and which accounts are held back and why.
@@ -335,7 +336,7 @@ function createLinuxRegister({ pool, getModules, selfName = os.userInfo().userna
                 // where the sign-in rule is enforced, letting in or shutting out is a change of its own
                 const rule = m.signIn === 'enforce' && (m.plan.signIn || []).find((s) => s.name === record.name && s.allowed !== s.allowedNow);
                 if (rule) actions.push(rule.allowed ? 'allow-sign-in' : 'refuse-sign-in');
-                return { m, actions };
+                return { m, actions: unique(actions) };
             }).filter((x) => x.actions.length);
             if (!wanted.length) continue;
             let why = null;
@@ -526,8 +527,9 @@ function createLinuxRegister({ pool, getModules, selfName = os.userInfo().userna
             if (m.state !== 'ready' || !m.plan) return null;
             const entry = (m.plan.accounts || []).find((a) => a.name === name);
             if (!entry) return false;
+            // sign-in and password changes do not make a server unable to run this person's work
             return ['ok', 'directory'].includes(entry.result)
-                || (entry.result === 'change' && (entry.actions || []).every((a) => a.do === 'record'));
+                || (entry.result === 'change' && !(entry.actions || []).some((a) => NEEDED_TO_RUN.includes(a.do)));
         };
         const found = new Map();
         for (const id of userIds) {

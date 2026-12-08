@@ -17,6 +17,7 @@ const signOutEvents = require('../../services/signOutEvents');
 const { guardDeveloperAccount } = require('../../services/developerAccounts');
 const { lookupLinuxAccount } = require('../../services/linuxAccountService');
 const reservedNames = require('../../services/reservedNames');
+const usernameChange = require('../../services/usernameChange');
 
 // Every route here that changes the account named by ":id". Only a developer passes for a developer's account.
 // (Approve & merge makes the same refusal in accountMergeService, where it knows both accounts.)
@@ -376,8 +377,11 @@ router.put('/:id', changesAccount, async (req, res) => {
     const userId = parseInt(req.params.id);
     const { first_name, last_name, email, university, company, faculty, institute,
             building, room, phone_number, profile_link, photo_link, linkedin_link,
-            group_website, group_id, job_position_id, status, role, account_type, password } = req.body;
+            group_website, group_id, job_position_id, status, role, account_type, password, username } = req.body;
 
+    if (username !== undefined && (typeof username !== 'string' || !username.trim())) {
+        return res.status(400).json({ success: false, message: usernameChange.RULE_MESSAGE });
+    }
     if (status !== undefined && !STATUSES.includes(status)) {
         return res.status(400).json({ success: false, message: 'Invalid status. Must be "active" or "inactive"' });
     }
@@ -389,8 +393,22 @@ router.put('/:id', changesAccount, async (req, res) => {
     try {
         conn = await pool.getConnection();
 
+        // A new user name (the form always sends one: only a different one is a rename). Everything that could refuse
+        // it is asked before anything is written; the name itself is changed last.
+        let rename = null;
+        if (username !== undefined) {
+            const [stored] = await conn.query('SELECT username FROM setup_users WHERE id = ?', [userId]);
+            if (!stored) return res.status(404).json({ success: false, message: 'User not found' });
+            if (username !== stored.username && username.trim() !== stored.username) {
+                rename = { userId, from: stored.username, to: username.trim(), by: { id: req.user.id, username: req.user.username } };
+                const refused = await usernameChange.problem(conn, rename);
+                if (refused) return res.status(refused.status).json({ success: false, message: refused.message });
+            }
+        }
+
         // A system or blocked name never becomes a usable login account. Other changes to such an account still save.
-        if (status === 'active' || account_type === 'standard') {
+        // (a new name has just been checked: the old one no longer matters)
+        if (!rename && (status === 'active' || account_type === 'standard')) {
             const now = (await conn.query('SELECT account_type, status, registration_pending FROM setup_users WHERE id = ?', [userId]))[0];
             const type = account_type || (now && now.account_type);
             const becomesLogin = !!now && type === 'standard'
@@ -487,7 +505,7 @@ router.put('/:id', changesAccount, async (req, res) => {
             if (accountUpdate.type === 'no_login') updates.push('registration_pending = 0', 'totp_enabled = 0', 'totp_secret = NULL');
         }
 
-        if (updates.length === 0 && (role === undefined || role === null || role === '')) {
+        if (updates.length === 0 && !rename && (role === undefined || role === null || role === '')) {
             return res.status(400).json({ success: false, message: 'No fields to update' });
         }
 
@@ -506,13 +524,34 @@ router.put('/:id', changesAccount, async (req, res) => {
         }
 
         cache.del('users:all:default');
-        res.json({ success: true, message: 'User updated successfully' });
+        if (!rename) return res.json({ success: true, message: 'User updated successfully' });
+
+        const failed = await usernameChange.rename(conn, rename);
+        cache.del('users:all:default');
+        if (failed) {
+            const saved = updates.length > 0 || role ? ' Your other changes were saved.' : '';
+            return res.status(failed.status).json({ success: false, message: `${failed.message}${saved}` });
+        }
+        const account = await lookupLinuxAccount(rename.to);
+        const here = account.status === 'found'
+            ? ` This server has an account of that name${account.full_name ? ` (${account.full_name})` : ''}.`
+            : account.status === 'none' ? ' This server has no account of that name.' : '';
+        res.json({
+            success: true,
+            renamed: { from: rename.from, to: rename.to },
+            message: `User name changed from ${rename.from} to ${rename.to}. They sign in with the new name from now on.${here}`
+        });
     } catch (err) {
         if (err instanceof accountMerge.MergeError) {
             return res.status(err.status).json({ success: false, message: err.message, mergeRequired: err.mergeRequired });
         }
         console.error('Error updating user:', err);
-        res.status(500).json({ success: false, message: 'Failed to update user' });
+        if (err && (err.errno === 1062 || err.code === 'ER_DUP_ENTRY')) {
+            return res.status(409).json({ success: false, message: 'Another account already uses this e-mail address or user name.' });
+        }
+        // The database's own error code, never its SQL: enough to find the cause, nothing private.
+        const code = err && typeof err.code === 'string' ? ` (${err.code})` : '';
+        res.status(500).json({ success: false, message: `Failed to update user${code}. Reload the list to see what was saved.` });
     } finally {
         if (conn) conn.release();
     }

@@ -91,7 +91,8 @@ async function loadUserFromToken(token, req, { beforeSetup = false } = {}) {
             throw Object.assign(tokenRefused('two-factor sign-in is not set up'), { code: SETUP_REQUIRED });
         }
         if (problem && problem !== SETUP_REQUIRED) throw tokenRefused('the account can no longer sign in');
-        const real = identityFrom(payload.sub, payload.username, rows);
+        // The name as stored now, not as it was when the token was made: an account can be renamed.
+        const real = identityFrom(payload.sub, (rows[0] && rows[0].username) || payload.username, rows);
         if (payload.bg) real.backgroundBy = payload.bg.by;
         const claim = payload.viewAs;
         if (!claim) return real;

@@ -201,6 +201,7 @@ function UsersManagement({ userData }) {
     };
 
     const handleEdit = (user) => {
+        setMergedMessage('');
         setEditForm({
             id: user.id,
             username: user.username || '',
@@ -227,6 +228,7 @@ function UsersManagement({ userData }) {
             status: user.status,
             account_type: user.account_type || 'standard',
             originalAccountType: user.account_type || 'standard',
+            originalUsername: user.username || '',
             password: ''
         });
     };
@@ -247,14 +249,22 @@ function UsersManagement({ userData }) {
         setError('');
         try {
             // The role is only sent when the admin actually changed it (saving other fields never rewrites roles).
-            const { originalRole, originalRoles, originalAccountType, role, password, ...rest } = editForm;
-            const payload = role && role !== originalRole ? { ...rest, role } : rest;
+            const { originalRole, originalRoles, originalAccountType, originalUsername, username, role, password, ...rest } = editForm;
+            const payload = role && role !== originalRole ? { ...rest, role } : { ...rest };
+            // The user name too is only sent when changed, so an old draft of this form never renames anyone back.
+            // (a draft saved before this had no originalUsername: the list says what the name is)
+            const was = originalUsername ?? [...pendingUsers, ...activeUsers, ...archivedUsers].find((u) => u.id === editForm.id)?.username;
+            const wanted = (username || '').trim();
+            const renaming = wanted !== was;
+            if (renaming) payload.username = wanted;
             if (originalAccountType === 'no_login' && rest.account_type === 'standard') {
                 // A no-login account has no password: switching it to standard needs one (so it can log in).
                 if (!password) { setError('Set a password to make this a standard (login) account.'); return; }
                 payload.password = password;
             }
-            await api.put(`/users/${editForm.id}`, payload);
+            if (renaming && was !== undefined && !window.confirm(`Change the user name from ${was} to ${wanted}? They will sign in with the new name.`)) return;
+            const res = await api.put(`/users/${editForm.id}`, payload);
+            if (res?.data?.renamed) setMergedMessage(res.data.message);
             fetchUsers(true);
             setEditForm({});
         } catch (err) {
@@ -456,7 +466,6 @@ function UsersManagement({ userData }) {
         return (
             <div style={{ padding: '20px' }}>
                 <h2>Edit User</h2>
-                {error && <div style={{ color: 'red', marginBottom: '15px' }}>{error}</div>}
 
                 <form>
                     <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '15px' }}>
@@ -702,6 +711,8 @@ function UsersManagement({ userData }) {
                         </div>
                     </div>
 
+                    {/* Beside the button: the form is long, and a message at its top would be out of sight. */}
+                    {error && <div role="alert" style={{ color: 'red', marginTop: '15px' }}>{error}</div>}
                     <div style={{ marginTop: '20px', display: 'flex', justifyContent: 'flex-end', gap: '10px' }}>
                         <button
                             type="button"

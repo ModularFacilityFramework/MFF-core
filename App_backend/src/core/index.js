@@ -685,7 +685,8 @@ if (require.main === module) {
             ['tags', require('./services/tagsService').ensureTagsSchema],
             ['suppliers', require('./services/suppliersService').ensureSuppliersSchema],
             ['feedback', require('./services/feedbackService').ensureFeedbackSchema],
-            ['blocked user names', require('./services/reservedNames').ensureReservedNamesSchema]
+            ['blocked user names', require('./services/reservedNames').ensureReservedNamesSchema],
+            ['user name changes', require('./services/usernameChange').ensureUsernameChangeSchema]
         ]) {
             try {
                 await ensure(pool);

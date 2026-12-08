@@ -5,6 +5,11 @@ All notable changes to this project will be documented in this file.
 The format is based on Keep a Changelog, and this project adheres to Semantic Versioning.
 
 ## [Unreleased]
+### Added
+- **`coreApi.onUsernameChange(handler)`** (v0.1.327), only for a module that keeps a user NAME rather than a user id. `handler({ userId, from, to, dryRun })`: with `dryRun` change nothing and return `{ refuse: 'why' }` (or throw) if the module cannot follow; without it, follow the change (throwing puts the old name back). Register inside `register()`; absent on an older core.
+
+### Fixed
+- **Administrators and developers can change a user name** (v0.1.327). The Edit User form's new name was silently ignored. It is now checked (1 to 50 letters, digits, `.`, `_`, `-`; unique whatever the capitals; not a system or blocked name), asked about before saving, recorded in `core_username_changes` (made at startup), and followed by open sessions at once; `req.user.username` is the stored name, not the one in the token. A refusal or any other save error is shown beside the Save button with its reason.
 ### Fixed
 - **A link to a module's page opened while signed out now lands there after sign-in** (v0.1.326), with its query and `#anchor`. Before, a module's page such as `/help?wiki=Title` ended on the dashboard, because its route did not exist yet when the address was first read.
 ### Changed

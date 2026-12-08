@@ -391,7 +391,7 @@ router.post('/refresh', async (req, res) => {
         }
 
         // The account must still be allowed to log in (an admin may have deactivated it or made it no-login since)
-        const accounts = await conn.query('SELECT status, account_type FROM setup_users WHERE id = ?', [record.user_id]);
+        const accounts = await conn.query('SELECT username, status, account_type FROM setup_users WHERE id = ?', [record.user_id]);
         if (!accounts.length || !canLogin(accounts[0])) {
             await conn.query('UPDATE core_refresh_tokens SET revoked = 1 WHERE id = ?', [record.id]);
             conn.release();
@@ -403,8 +403,9 @@ router.post('/refresh', async (req, res) => {
         await conn.query('UPDATE core_refresh_tokens SET revoked = 1 WHERE id = ?', [record.id]);
 
         // Issue new pair
-        const accessToken = signAccessToken({ sub: record.user_id, username: payload.username });
-        const newRefreshToken = signRefreshToken({ sub: record.user_id, username: payload.username });
+        const username = accounts[0].username || payload.username;     // an account can be renamed
+        const accessToken = signAccessToken({ sub: record.user_id, username });
+        const newRefreshToken = signRefreshToken({ sub: record.user_id, username });
         const decodedNew = verifyRefreshToken(newRefreshToken);
         const expiresAt = new Date(decodedNew.exp * 1000);
         await conn.query(

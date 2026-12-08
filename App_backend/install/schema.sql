@@ -97,6 +97,18 @@ CREATE TABLE IF NOT EXISTS setup_blocked_usernames (
   added_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 
+-- Every change of an account's user name: who made it and when. No foreign keys: it outlives users.
+CREATE TABLE IF NOT EXISTS core_username_changes (
+  id BIGINT AUTO_INCREMENT PRIMARY KEY,
+  changed_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+  user_id BIGINT NOT NULL,
+  old_username VARCHAR(50) NOT NULL,
+  new_username VARCHAR(50) NOT NULL,
+  changed_by BIGINT NULL,
+  changed_by_username VARCHAR(50) NULL,
+  KEY idx_username_changes_user (user_id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
 -- Every merge of a registration into a no-login record, and every rejected matched registration: who, when, which
 -- records, and in details a snapshot of both (never a password hash or MFA secret). No foreign keys: it outlives users.
 CREATE TABLE IF NOT EXISTS core_user_merge_log (

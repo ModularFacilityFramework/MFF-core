@@ -369,7 +369,8 @@ CREATE TABLE IF NOT EXISTS core_linux_machines (
   helper_applies TINYINT(1) NOT NULL DEFAULT 0,
   wanted_version TINYINT NOT NULL DEFAULT 1,
   outside_rule TINYINT(1) NOT NULL DEFAULT 0,
-  signin ENUM('report','enforce') NOT NULL DEFAULT 'report'
+  signin ENUM('report','enforce') NOT NULL DEFAULT 'report',
+  can_end_sessions TINYINT(1) NOT NULL DEFAULT 0
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 
 -- Who may sign in to which workstation (a person, or every member of a group or role).

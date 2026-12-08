@@ -79,6 +79,15 @@ router.put('/linux/accounts/:id', ...admins, withLinux, answer('save the account
     compareAgain();
     return {};
 }));
+router.post('/linux/accounts/:id/end-sessions', ...admins, withLinux, answer('end the sessions', async (req) => {
+    const result = await linux.endSessions(Number(req.params.id), req.user);
+    return {
+        ...result,
+        message: result.failed.length
+            ? `Not all were ended. ${result.failed.map((f) => `${f.name} (${f.reason})`).join('; ')}`
+            : 'The sessions were ended.'
+    };
+}));
 router.put('/linux/machines/:id', ...admins, withLinux, answer('save the machine setting', async (req) => {
     const { mode, signIn } = req.body || {};
     if (signIn !== undefined) await linux.setSignInRule(req.params.id, signIn, req.user);

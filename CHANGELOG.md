@@ -5,6 +5,10 @@ All notable changes to this project will be documented in this file.
 The format is based on Keep a Changelog, and this project adheres to Semantic Versioning.
 
 ## [Unreleased]
+### Added
+- A switched-off Linux account that is still signed in somewhere shows where, with "End their open sessions" (v0.1.340). Removed machines that still hold accounts are listed under the machines.
+- For the machine module: `machines()` may say `canEndSessions: true`; a plan entry may carry `sessions: N`; only on that button does `apply` receive the one account with `enabled: false, endSessions: true`; `removed()` (optional) answers `[{ name, removedAt, accounts: [{ name, uid, enabled }] }]`.
+
 ### Fixed
 - Switching a machine's sign-in rule to "enforce" no longer shuts anyone out by itself (v0.1.339): who would be refused is listed and waits for "Make these changes".
 

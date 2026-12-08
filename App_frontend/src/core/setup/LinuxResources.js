@@ -27,7 +27,7 @@ const ACTION_WORDS = {
     create: 'create the account', 'make-home': 'make the home folder', 'add-group': 'add to a group', 'remove-group': 'remove from a group',
     disable: 'disable', enable: 'enable', record: 'note that MFF manages it',
     'allow-sign-in': 'let them sign in', 'refuse-sign-in': 'stop them signing in',
-    'set-password': 'set the password', 'lock-password': 'lock the password'
+    'set-password': 'set the password', 'lock-password': 'lock the password', 'end-sessions': 'end open sessions'
 };
 const KIND_WORDS = { university: 'University person', outside: 'Outside person', service: 'Service account' };
 
@@ -76,6 +76,18 @@ export function LinuxPanel({ subject, label, account, onChange, busy }) {
                     {account.takenOver ? ' Taken over.' : ''}{account.wanted ? '' : ' Switched off.'}
                 </div>
                 <MachineStates details={account.status.details} />
+                {(account.sessions || []).length > 0 && (
+                    <div>
+                        Still signed in: {account.sessions.map((s) => `${s.machine} (${s.count})`).join(', ')}.{' '}
+                        {account.sessions.some((s) => s.canEnd) && (
+                            <button type="button" disabled={busy}
+                                onClick={() => onChange(() => api.post(`/resources/linux/accounts/${account.id}/end-sessions`, {}, REAL))}>
+                                End their open sessions
+                            </button>
+                        )}
+                        <span style={note}>Programs running in those sessions are stopped. Jobs in the job system are not touched.</span>
+                    </div>
+                )}
                 {state === 'take-over' && (
                     <button type="button" disabled={busy}
                         onClick={() => onChange(() => api.put(`/resources/linux/accounts/${account.id}`, { takeOver: true }, REAL))}>Take over</button>
@@ -431,6 +443,19 @@ export function LinuxMachines({ linux, busy, onChange }) {
                         </table>
                     </div>
                     <span style={note}>Before letting MFF change a machine or enforcing a sign-in rule there, keep an administrator session open on it.</span>
+                    {(linux.removedMachines || []).length > 0 && (
+                        <div style={{ marginTop: '10px' }}>
+                            <strong>Removed machines that still hold accounts</strong>
+                            <ul style={{ margin: '4px 0' }}>
+                                {linux.removedMachines.map((m) => (
+                                    <li key={`${m.name}:${m.removedAt}`}>
+                                        {m.name}, removed {formatDateTime(m.removedAt, 'on an unknown date')}:{' '}
+                                        {(m.accounts || []).map((a) => `${a.name}${a.enabled ? '' : ' (switched off)'}`).join(', ')}
+                                    </li>
+                                ))}
+                            </ul>
+                        </div>
+                    )}
                     <SignInReport report={linux.signInReport} />
                     <LinuxSettings settings={linux.settings} busy={busy} onChange={onChange} />
                 </>

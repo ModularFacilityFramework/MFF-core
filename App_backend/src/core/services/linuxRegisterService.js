@@ -90,6 +90,7 @@ const TABLES = [
     "ALTER TABLE core_linux_machines ADD COLUMN IF NOT EXISTS wanted_version TINYINT NOT NULL DEFAULT 1",
     "ALTER TABLE core_linux_machines ADD COLUMN IF NOT EXISTS outside_rule TINYINT(1) NOT NULL DEFAULT 0",
     "ALTER TABLE core_linux_machines ADD COLUMN IF NOT EXISTS signin ENUM('report','enforce') NOT NULL DEFAULT 'report'",
+    "ALTER TABLE core_linux_machines ADD COLUMN IF NOT EXISTS can_end_sessions TINYINT(1) NOT NULL DEFAULT 0",
     `CREATE TABLE IF NOT EXISTS setup_linux_signin (
         subject_type ENUM('user','group','role') NOT NULL,
         subject_id BIGINT NOT NULL,
@@ -186,7 +187,8 @@ function createLinuxRegister({ pool, getModules, selfName = os.userInfo().userna
             id: r.machine_id, name: r.name, role: r.role, state: r.state, reason: r.reason, error: r.error,
             checkedAt: r.checked_at, report: parse(r.report), plan: parse(r.plan),
             mode: r.mode, helperApplies: !!r.helper_applies,
-            wantedVersion: Number(r.wanted_version), outsideRule: !!r.outside_rule, signIn: r.signin
+            wantedVersion: Number(r.wanted_version), outsideRule: !!r.outside_rule, signIn: r.signin,
+            canEndSessions: !!r.can_end_sessions
         }));
     }
 
@@ -257,11 +259,13 @@ function createLinuxRegister({ pool, getModules, selfName = os.userInfo().userna
         const [row] = await run('SELECT mode, signin FROM core_linux_machines WHERE machine_id = ?', [String(listed.id)]);
         const machine = { ...listed, mode: row ? row.mode : 'off', signIn: row ? row.signin : 'report' };
         const known = [machine.name || machine.id, machine.role, machine.state, machine.reason ? String(machine.reason).slice(0, 500) : null];
-        await run(`INSERT INTO core_linux_machines (machine_id, name, role, state, reason, helper_applies, wanted_version, outside_rule)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+        await run(`INSERT INTO core_linux_machines (machine_id, name, role, state, reason, helper_applies, wanted_version, outside_rule, can_end_sessions)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
             ON DUPLICATE KEY UPDATE name = VALUES(name), role = VALUES(role), state = VALUES(state), reason = VALUES(reason),
-                helper_applies = VALUES(helper_applies), wanted_version = VALUES(wanted_version), outside_rule = VALUES(outside_rule)`,
-        [String(machine.id), ...known, machine.applyEnabled === true ? 1 : 0, Number(machine.wantedVersion) >= 2 ? 2 : 1, machine.outsideRule === true ? 1 : 0]);
+                helper_applies = VALUES(helper_applies), wanted_version = VALUES(wanted_version), outside_rule = VALUES(outside_rule),
+                can_end_sessions = VALUES(can_end_sessions)`,
+        [String(machine.id), ...known, machine.applyEnabled === true ? 1 : 0, Number(machine.wantedVersion) >= 2 ? 2 : 1,
+            machine.outsideRule === true ? 1 : 0, machine.canEndSessions === true ? 1 : 0]);
         if (machine.state !== 'ready') return;     // what it said before is kept
         try {
             const report = await within(api.check(machine.id), `${machine.name} (check)`);
@@ -568,6 +572,65 @@ function createLinuxRegister({ pool, getModules, selfName = os.userInfo().userna
         return { state, details };
     }
 
+    // Where a switched-off account is still signed in: [{ machine, count, canEnd }].
+    function openSessions(r, list) {
+        if (enabledNow(r)) return [];
+        return list.map((m) => ({ m, count: Number((m.plan?.accounts || []).find((a) => a.name === r.name)?.sessions) || 0 }))
+            .filter((x) => x.count > 0)
+            .map(({ m, count }) => ({ machineId: m.id, machine: m.name, count, canEnd: m.canEndSessions && mayChange(m) }));
+    }
+
+    // End the open sessions of one switched-off account, on a button press. Nothing else ever asks a machine to.
+    function endSessions(accountId, by) {
+        return oneAtATime(async () => {
+            const api = provider();
+            if (!api || typeof api.apply !== 'function') throw new LinuxError(409, 'The machine module cannot make changes yet.');
+            await check();
+            const [list, rows, set] = await Promise.all([machines(), records(), setup()]);
+            const record = rows.find((r) => Number(r.id) === accountId);
+            if (!record) throw new LinuxError(404, 'That account is not recorded.');
+            const targets = openSessions(record, list).filter((s) => s.canEnd);
+            if (!targets.length) throw new LinuxError(409, 'There are no open sessions that MFF may end for this account.');
+            if (beforeDisable && record.user_id !== null) {
+                try {
+                    await beforeDisable(Number(record.user_id));
+                } catch (err) {
+                    throw new LinuxError(409, short(err));
+                }
+            }
+            const actor = (by && by.username) || 'administrator';
+            const failed = [];
+            for (const target of targets) {
+                const machine = list.find((m) => m.id === target.machineId);
+                const wanted = wantedFor(machine, { accounts: [{ name: record.name }] }, [record], set);
+                wanted.accounts = wanted.accounts.map((a) => ({ ...a, endSessions: true }));
+                let error = null;
+                try {
+                    const answer = await within(api.apply(machine.id, wanted, { actor }), `${machine.name} (change)`);
+                    const entry = (answer.accounts || []).find((a) => a.name === record.name);
+                    error = !entry ? 'No answer for this account' : entry.done === true && !entry.error ? null : entry.error || entry.reason || 'Not done';
+                } catch (err) {
+                    error = short(err);
+                }
+                await logChange(actor, { name: record.name, machine: machine.name, actions: ['end-sessions'] }, !error, error);
+                if (error) failed.push({ name: machine.name, reason: error });
+            }
+            await check();
+            return { done: targets.length - failed.length, failed };
+        });
+    }
+
+    // Machines the machine module no longer lists that still hold accounts it made.
+    async function removedMachines() {
+        const api = provider();
+        if (!api || typeof api.removed !== 'function') return [];
+        try {
+            return (await within(api.removed(), 'removed machines')) || [];
+        } catch (_) {
+            return [];
+        }
+    }
+
     async function overview() {
         const [list, rows, set, grants, people] = await Promise.all([
             machines(), records(), settings(),
@@ -614,8 +677,10 @@ function createLinuxRegister({ pool, getModules, selfName = os.userInfo().userna
                 id: Number(r.id), userId: r.user_id === null ? null : Number(r.user_id), name: r.name, uid: Number(r.uid),
                 group: r.group_name, gid: Number(r.gid), kind: r.kind, wanted: !!r.wanted, takenOver: !!r.taken_over,
                 personGone: r.user_id !== null && r.person_id === null,
-                status: statusOf(r, list)
+                status: statusOf(r, list),
+                sessions: openSessions(r, list)
             })),
+            removedMachines: await removedMachines(),
             grants: { groups, roles },
             wishedBy
         };
@@ -763,7 +828,7 @@ function createLinuxRegister({ pool, getModules, selfName = os.userInfo().userna
     return {
         registerProvider, available: () => !!provider(), settings, saveSettings, machines, wantedFor, check, checking, start,
         overview, candidate, add, change, setGrant, setMode, apply, sync, setSignInRule, setSignIn, passwordChanged,
-        onServers, logChange, setBeforeDisable
+        onServers, logChange, setBeforeDisable, endSessions
     };
 }
 

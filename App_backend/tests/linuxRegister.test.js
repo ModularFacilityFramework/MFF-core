@@ -339,6 +339,39 @@ d('Linux account register (real SQL)', () => {
             expect(calls).toEqual([]);
         });
 
+        it('ends open sessions of a switched-off account only when asked, and lists removed machines', async () => {
+            const sent = [];
+            await ready();
+            linux.registerProvider('machines', {
+                ...changing,
+                removed: async () => [{ name: 'gone', removedAt: '2026-12-01T10:00:00Z', accounts: [{ name: 'new1', uid: 41000, enabled: false }] }],
+                plan: async (id, wanted) => {
+                    const answer = await changing.plan(id, wanted);
+                    return { ...answer, accounts: answer.accounts.map((a) => (wanted.accounts.find((w) => w.name === a.name).enabled ? a : { ...a, sessions: 2 })) };
+                },
+                apply: async (id, wanted, more) => {
+                    sent.push(...wanted.accounts.map((a) => ({ id, name: a.name, enabled: a.enabled, endSessions: a.endSessions })));
+                    return changing.apply(id, wanted, more);
+                }
+            });
+            machines = machines.map((m) => ({ ...m, canEndSessions: m.id === '3' }));
+            await compare();
+            await setMode('3', 'test');
+            await post('/linux/accounts', { userId: ids.new1, kind: 'university', uid: 41000 });
+            await apply();
+            const { id } = await recorded('new1');
+            const end = () => post(`/linux/accounts/${id}/end-sessions`, {});
+            expect((await end()).statusCode).toBe(409);       // switched on: nothing to end
+            await put(`/linux/accounts/${id}`, { wanted: false });
+            await apply();
+            expect(sent.some((a) => a.endSessions !== undefined)).toBe(false);
+            expect((await recorded('new1')).sessions).toEqual([{ machineId: '3', machine: 'spare', count: 2, canEnd: true }]);
+            expect((await overview()).removedMachines).toHaveLength(1);
+            sent.length = 0;
+            expect((await end()).body).toMatchObject({ done: 1, message: 'The sessions were ended.' });
+            expect(sent).toEqual([{ id: '3', name: 'new1', enabled: false, endSessions: true }]);
+        });
+
         describe('signing in', () => {
             const HASH = `$2b$10$${'a'.repeat(53)}`;
             const rules = { ...changing,

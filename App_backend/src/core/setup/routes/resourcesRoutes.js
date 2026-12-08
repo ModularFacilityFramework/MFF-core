@@ -11,6 +11,7 @@ const { getDeclaredPagesLive } = require('../../services/moduleLoader');
 const { authenticateToken, checkRole } = require('../../middleware/auth');
 const { createResourcesService, ResourceError } = require('../../services/resourcesService');
 const linux = require('../../services/linuxRegisterService');
+const jobs = require('../../services/jobAccessService');
 
 const service = createResourcesService({
     pool, moduleAccess, getModules,
@@ -25,7 +26,7 @@ const answer = (what, fn) => async (req, res) => {
     try {
         res.json({ success: true, ...(await fn(req)) });
     } catch (err) {
-        if (err instanceof ResourceError || err instanceof linux.LinuxError) return res.status(err.status).json({ success: false, message: err.message });
+        if (err instanceof ResourceError || err instanceof linux.LinuxError || err instanceof jobs.JobError) return res.status(err.status).json({ success: false, message: err.message });
         console.error(`Resources: could not ${what}:`, err.message);
         res.status(500).json({ success: false, message: `Could not ${what}.` });
     }
@@ -108,6 +109,31 @@ router.put('/linux/settings', ...admins, withLinux, answer('save the Linux setti
     const settings = await linux.saveSettings(req.body || {});
     compareAgain();
     return { settings };
+}));
+
+// ── the job system (services/jobAccessService.js): only where a module that runs it is installed.
+const withJobs = (req, res, next) => (jobs.available()
+    ? next()
+    : res.status(404).json({ success: false, message: 'No installed module runs a job system.' }));
+
+router.get('/jobs', ...admins, answer('read the job system', async () => (
+    jobs.available() ? { available: true, ...(await jobs.overview()) } : { available: false }
+)));
+router.post('/jobs/users/:id/preview', ...admins, withJobs, answer('read what would be run', (req) => (
+    jobs.preview(Number(req.params.id), req.body || {}, req.user)
+)));
+router.put('/jobs/users/:id', ...admins, withJobs, answer('save the job system setting', async (req) => {
+    await jobs.setUser(Number(req.params.id), req.body || {}, req.user);
+    return {};
+}));
+router.put('/jobs/grants', ...admins, withJobs, answer('save the setting', async (req) => {
+    const { kind, id, enabled } = req.body || {};
+    return { changed: await jobs.setGrant(kind, Number(id), enabled, req.user) };
+}));
+router.put('/jobs/draining', ...admins, withJobs, answer('save the draining setting', async (req) => {
+    await jobs.setDrainBehind((req.body || {}).enabled, req.user);
+    jobs.sync();
+    return {};
 }));
 
 module.exports = router;

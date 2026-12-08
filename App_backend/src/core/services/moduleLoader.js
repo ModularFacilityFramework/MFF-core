@@ -36,6 +36,7 @@ const restrictions = require('./moduleRestrictions');
 const signOutEvents = require('./signOutEvents');
 const usernameChange = require('./usernameChange');
 const linuxRegister = require('./linuxRegisterService');
+const jobAccess = require('./jobAccessService');
 
 // module.manifest.json's optional "pages": [{ key, label, openByDefault? }, ...]. "openByDefault": true
 // means a page with no grants yet is usable by everyone with module access (default: false = locked to
@@ -245,6 +246,11 @@ function loadModules(app, coreApi, { dir } = {}) {
         // (usernameChange.js). handler({ userId, from, to, dryRun }).
         onUsernameChange: (handler) => usernameChange.register(manifest.id, handler),
         registerLinuxAccountsProvider: (provider) => linuxRegister.registerProvider(manifest.id, provider),
+        // The job system column of Users & Groups -> Resources, and its compute nodes (see jobAccessService).
+        registerResourceProvider: (provider) => jobAccess.registerProvider(manifest.id, provider),
+        computeNodeState: (name) => jobAccess.nodeState(name),
+        drainComputeNode: (name, why) => jobAccess.drainNode(manifest.id, name, why),
+        resumeComputeNode: (name) => jobAccess.resumeNode(manifest.id, name),
         // WebSocket upgrades on this module's own mount path (services/moduleUpgrade.js). Core authenticates and checks
         // module (and optional page) access before the handler gets the socket. Only for a module whose manifest says
         // "websocket": true; bound to this module's id so it can only register under its own mount path.

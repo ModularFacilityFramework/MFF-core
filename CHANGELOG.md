@@ -5,6 +5,11 @@ All notable changes to this project will be documented in this file.
 The format is based on Keep a Changelog, and this project adheres to Semantic Versioning.
 
 ## [Unreleased]
+### Added
+- **The job system on Resources** (v0.1.335), only with a module that runs one. A person is added from their row after choosing the account (their group's is offered) and seeing what would be run, and is blocked there, never deleted. MFF adds in order: server storage, the Linux account, then the job system; it blocks the job system before a Linux account is switched off, and blocks someone whose MFF account is deactivated. Draining a compute server that lacks an account is off until switched on, touches only machines MFF may change, and MFF resumes only what it drained. A user name known to the job system cannot be changed. New tables `setup_job_access`, `setup_job_grants`, `core_job_drains`, `core_job_settings`.
+- For the job system module: `coreApi.registerResourceProvider({ key, label, status(users), choices(), add(user, { account, makeDefault }, { actor, dryRun }), disable(user, { actor, dryRun, cancelRunning }), enable(user, { actor, dryRun }), nodeState(name), drain(name, owner, why), resume(name, owner) })`. `status` answers `{ [userId]: { state: 'ready'|'blocked'|'no_association'|'not_added'|'no_linux_account'|'unknown', accounts, defaultAccount } }`, `choices` `{ accounts, groupAccount: { [groupId]: account } }`, a `dryRun` `{ commands: [] }`. The three node calls are optional but go together; `nodeState` answers null for a machine that is not a compute node, and `resume` lifts only a drain made by that owner.
+- For a module that needs a compute node free: `coreApi.computeNodeState(name)`, `coreApi.drainComputeNode(name, why)`, `coreApi.resumeComputeNode(name)` (the owner is the calling module; null without a job system). All absent on an older core.
+
 ### Changed
 - **No more "are you sure" for ordinary actions** (v0.1.334): changing a user name, archiving or restoring a group and applying the database schema now happen at once. Permanent deletes still ask.
 

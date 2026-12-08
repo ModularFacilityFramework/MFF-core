@@ -33,7 +33,7 @@ const lists = {
 const pagesAnswer = { moduleId: 'bench', accessLevels: true, hasModule: true, fixed: false,
     pages: [{ key: 'setup', label: 'Bench setup', admin: true, own: null, level: 'none', from: 'everyone with the module' }] };
 
-let linux, candidate;
+let linux, candidate, jobs;
 const withAccounts = () => ({
     available: true, checking: false, wishedBy: { 3: ['group Blue lab'] }, grants: { groups: [9], roles: [] },
     settings: { homeBase: '/home', orgGroup: null, managedGroups: [], protected: [] },
@@ -54,7 +54,9 @@ beforeEach(() => {
     __resetPageStateForTests();
     window.confirm = jest.fn(() => true);
     linux = { available: false };
+    jobs = { available: false };
     api.get.mockImplementation((url, config) => {
+        if (url === '/resources/jobs') return Promise.resolve({ data: jobs });
         if (url === '/resources/linux') return Promise.resolve({ data: linux });
         if (url === '/resources/linux/candidate') return Promise.resolve({ data: candidate });
         return Promise.resolve({
@@ -248,4 +250,36 @@ test('enforces a sign-in rule only after a test, and lists what a reporting rule
     expect(within(rule('main')).getByRole('option', { name: /enforce/ }).disabled).toBe(true);
     fireEvent.change(rule('spare'), { target: { value: 'enforce' } });
     await waitFor(() => expect(api.put).toHaveBeenCalledWith('/resources/linux/machines/3', { signIn: 'enforce' }, { __realToken: true }));
+});
+
+test('a person is added to the job system from their panel, after seeing what would be run', async () => {
+    jobs = {
+        available: true, label: 'Queue', readError: null, choices: { accounts: ['blue', 'green'], groupAccount: {} },
+        canDrain: true, drainBehind: false, drained: [], behind: [{ node: 'node1', people: ['ben'], managed: true }],
+        wishedBy: { 3: ['group Blue lab'] }, grants: { groups: [], roles: [] },
+        people: {
+            2: { state: 'ready', jobState: 'ready', recorded: true, wanted: true, account: 'blue', accounts: ['blue'], offered: null },
+            3: { state: 'none', jobState: 'not_added', recorded: false, wanted: null, account: null, accounts: [], offered: 'green' }
+        }
+    };
+    api.post.mockResolvedValue({ data: { commands: ['add cleo to green'] } });
+    render(<ResourcesTab />);
+    await screen.findByRole('checkbox', { name: 'Queue for Cleo Group' });
+    expect(screen.getByText('to be added: group Blue lab')).toBeTruthy();
+    fireEvent.click(box('Queue for Cleo Group'));
+    expect(await screen.findByText('add cleo to green')).toBeTruthy();
+    expect(api.put).not.toHaveBeenCalled();
+    expect(screen.getByRole('combobox', { name: 'Queue account for Cleo Group' }).value).toBe('green');
+    fireEvent.click(screen.getByRole('button', { name: 'Add' }));
+    await waitFor(() => expect(api.put).toHaveBeenCalledWith('/resources/jobs/users/3', { wanted: true, account: 'green' }, { __realToken: true }));
+
+    await waitFor(() => expect(box('Queue for Ben Own').disabled).toBe(false));
+    fireEvent.click(screen.getByRole('button', { name: 'Queue details of Ben Own' }));
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Also cancel their running jobs' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Block' }));
+    await waitFor(() => expect(api.put).toHaveBeenCalledWith('/resources/jobs/users/2', { wanted: false, cancelRunning: true }, { __realToken: true }));
+
+    fireEvent.click(screen.getByRole('button', { name: 'Queue servers' }));
+    expect(screen.getByText('node1 lacks: ben')).toBeTruthy();
+    expect(window.confirm).not.toHaveBeenCalled();
 });

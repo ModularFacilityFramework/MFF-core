@@ -380,6 +380,36 @@ CREATE TABLE IF NOT EXISTS setup_linux_signin (
   PRIMARY KEY (subject_type, subject_id, machine_id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 
+-- The job system column of Users & Groups -> Resources (jobAccessService).
+CREATE TABLE IF NOT EXISTS setup_job_access (
+  user_id BIGINT PRIMARY KEY,
+  username VARCHAR(50) NOT NULL,
+  account VARCHAR(64) NULL,
+  wanted TINYINT(1) NOT NULL DEFAULT 1,
+  cancel_running TINYINT(1) NOT NULL DEFAULT 0,
+  linux_without_waiting TINYINT(1) NOT NULL DEFAULT 0,
+  error VARCHAR(500) NULL,
+  updated_by BIGINT NULL,
+  updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+CREATE TABLE IF NOT EXISTS setup_job_grants (
+  subject_type ENUM('group','role') NOT NULL,
+  subject_id BIGINT NOT NULL,
+  PRIMARY KEY (subject_type, subject_id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+CREATE TABLE IF NOT EXISTS core_job_drains (
+  node VARCHAR(255) PRIMARY KEY,
+  why VARCHAR(255) NOT NULL,
+  since TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+CREATE TABLE IF NOT EXISTS core_job_settings (
+  id TINYINT PRIMARY KEY,
+  drain_behind TINYINT(1) NOT NULL DEFAULT 0
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
 CREATE TABLE IF NOT EXISTS core_linux_log (
   id BIGINT AUTO_INCREMENT PRIMARY KEY,
   done_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,

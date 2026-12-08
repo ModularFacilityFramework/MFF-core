@@ -220,6 +220,8 @@ const REFERENCES = [
     { table: 'setup_user_roles', column: 'user_id', label: 'Roles', how: 'roles' },
     { table: 'setup_linux_accounts', column: 'user_id', label: 'Linux account', how: 'move' },
     { table: 'setup_linux_accounts', column: 'updated_by', label: 'Linux account changes', how: 'history' },
+    { table: 'setup_job_access', column: 'user_id', label: 'Job system access', how: 'move' },
+    { table: 'setup_job_access', column: 'updated_by', label: 'Job system changes', how: 'history' },
     { table: 'setup_mfa_recovery_codes', column: 'user_id', label: 'Two-factor recovery codes', how: 'credential' },
     { table: 'setup_mfa_setup_pending', column: 'user_id', label: 'Unfinished two-factor setup', how: 'discard' },
     { table: 'setup_mfa_email_otp', column: 'user_id', label: 'E-mailed sign-in codes', how: 'discard' },
@@ -255,6 +257,16 @@ async function referencesHere(conn) {
 async function linuxAccountsOf(conn, userIds) {
     try {
         return await conn.query('SELECT name FROM setup_linux_accounts WHERE user_id IN (?, ?)', userIds);
+    } catch (err) {
+        if (err && err.errno === 1146) return [];     // not made yet on this database
+        throw err;
+    }
+}
+
+// People the job system knows by their user name.
+async function jobNamesOf(conn, userIds) {
+    try {
+        return await conn.query('SELECT username FROM setup_job_access WHERE user_id IN (?, ?)', userIds);
     } catch (err) {
         if (err && err.errno === 1146) return [];     // not made yet on this database
         throw err;
@@ -420,6 +432,12 @@ async function buildPlan(conn, { sourceId, targetId, choices = {}, admin, worksp
     if (linux.length > 1) blockers.push('Both accounts have a Linux account: only one person can keep one.');
     for (const account of linux) {
         if (account.name !== values.username) blockers.push(`The Linux account "${account.name}" belongs to this person: keep the user name ${account.name}.`);
+    }
+
+    const jobs = await jobNamesOf(conn, [sourceId, targetId]);
+    if (jobs.length > 1) blockers.push('Both accounts are in the job system: only one person can keep one place there.');
+    for (const job of jobs) {
+        if (job.username !== values.username) blockers.push(`The job system knows this person as "${job.username}": keep the user name ${job.username}.`);
     }
 
     // The merged account is a login account: its user name must be one a person may have.

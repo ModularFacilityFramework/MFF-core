@@ -6,6 +6,7 @@ import { usePageState } from '../hooks/usePageState';
 import { HelpIcon, HelpTip } from '../userHelp/HelpIcon';
 import { levelLabel } from './access/types';
 import { LinuxPanel, ServiceAccounts, LinuxMachines, SignInPanel, STATE_WORDS } from './LinuxResources';
+import { JobPanel, JobNodes, JOB_WORDS, jobTick } from './JobResources';
 
 // Users & Groups -> Resources (developer/administrator): what one person, group or role gets. The same grants as the
 // Setup screens (Modules and Access), seen the other way round. Each tick changes one grant, then the list is read
@@ -18,6 +19,7 @@ const APP_PAGES = 'core:pages';
 const LINUX = 'core:linux';
 const SERVICE = 'service';      // the fourth list, only with Linux accounts
 const SIGNIN = 'core:signin';
+const JOBS = 'core:jobs';
 
 const cell = { textAlign: 'left', padding: '8px', borderBottom: '1px solid var(--line)', verticalAlign: 'top' };
 const middle = { ...cell, textAlign: 'center' };
@@ -30,8 +32,9 @@ const hasModule = (row, moduleId) => {
 };
 const hasStorage = (row) => row.storage.own || row.storage.from.length > 0;
 
-function columnsFor(list, modules, linuxOf, workstationsOf) {
+function columnsFor(list, modules, linuxOf, workstationsOf, jobsOf) {
     return {
+        ...(jobsOf ? { jobs: jobsOf } : {}),
         ...(linuxOf ? { linux: linuxOf } : {}),
         ...(workstationsOf ? { workstations: { value: workstationsOf, type: 'number' } } : {}),
         name: (r) => r.name,
@@ -107,6 +110,7 @@ function ResourcesTab() {
     const [error, setError] = useState('');
     const [message, setMessage] = useState('');
     const [linux, setLinux] = useState(null);
+    const [jobs, setJobs] = useState(null);
     const latest = useRef(0);
     const list = chosen === SERVICE && linux && !linux.available ? 'users' : chosen;
 
@@ -119,9 +123,19 @@ function ResourcesTab() {
         }
     }, []);
 
+    const loadJobs = useCallback(async () => {
+        try {
+            const res = await api.get('/resources/jobs', REAL);
+            setJobs(res.data && res.data.available ? res.data : null);
+        } catch (_) {
+            setJobs(null);
+        }
+    }, []);
+
     const load = useCallback(async () => {
         const asked = ++latest.current;
         loadLinux();
+        loadJobs();
         if (list === SERVICE) return;
         try {
             const res = await api.get('/resources', { ...REAL, params: { list } });
@@ -129,7 +143,7 @@ function ResourcesTab() {
         } catch (err) {
             if (asked === latest.current) setError(err.response?.data?.message || 'Could not read the list.');
         }
-    }, [list, loadLinux]);
+    }, [list, loadLinux, loadJobs]);
 
     useEffect(() => {
         load();
@@ -160,11 +174,13 @@ function ResourcesTab() {
     const workstations = withLinux ? linux.machines.filter((m) => m.role === 'workstation') : [];
     const signInCount = (row) => workstations.filter((m) => linux.signInTicks.some((x) => x.kind === row.kind && x.id === row.id && x.machineId === m.id)
         || (row.kind === 'user' && linux.signInFrom[row.id]?.[m.id])).length;
-    const table = useSortedRows(found, columnsFor(list, modules, withLinux ? linuxTick : null, workstations.length ? signInCount : null),
+    const jobsOn = (row) => (row.kind === 'user' ? jobTick(jobs.people[row.id]) : jobs.grants[`${row.kind}s`].includes(row.id));
+    const table = useSortedRows(found,
+        columnsFor(list, modules, withLinux ? linuxTick : null, workstations.length ? signInCount : null, jobs ? jobsOn : null),
         { rememberAs: `core.resources.${list}` });
 
     // The open pages of one row: read again whenever the list is.
-    const openKey = open && ![APP_PAGES, LINUX, SIGNIN].includes(open.module) ? `${open.kind}:${open.id}:${open.module}` : '';
+    const openKey = open && ![APP_PAGES, LINUX, SIGNIN, JOBS].includes(open.module) ? `${open.kind}:${open.id}:${open.module}` : '';
     useEffect(() => {
         if (!openKey || !data) return undefined;
         let wantedStill = true;
@@ -215,13 +231,19 @@ function ResourcesTab() {
         change(() => api.put(`/resources/linux/accounts/${account.id}`, { wanted: enabled }, REAL));
     };
 
+    // a person is added or blocked in their panel, where it shows what would be run
+    const setJobsTick = (row, enabled) => {
+        if (row.kind === 'user') setOpen({ kind: row.kind, id: row.id, module: JOBS });
+        else change(() => api.put('/resources/jobs/grants', { kind: row.kind, id: row.id, enabled }, REAL));
+    };
+
     const toggleOpen = (row, module) => {
         const same = open && open.kind === row.kind && open.id === row.id && open.module === module;
         setOpen(same ? null : { kind: row.kind, id: row.id, module });
     };
     const isOpen = (row) => !!open && open.kind === row.kind && open.id === row.id;
 
-    const columnCount = 3 + (list === 'users' ? 1 : 0) + (list === 'roles' ? 1 : 0) + (withLinux ? 1 : 0) + (workstations.length ? 1 : 0) + modules.length;
+    const columnCount = 3 + (list === 'users' ? 1 : 0) + (list === 'roles' ? 1 : 0) + (withLinux ? 1 : 0) + (workstations.length ? 1 : 0) + (jobs ? 1 : 0) + modules.length;
     const lists = withLinux ? [...LISTS, [SERVICE, 'Service accounts']] : LISTS;
 
     return (
@@ -242,6 +264,7 @@ function ResourcesTab() {
             {error && <div role="alert" style={{ color: 'var(--danger)', marginBottom: '8px' }}>{error}</div>}
             {message && <div role="status" style={{ marginBottom: '8px' }}>{message}</div>}
             {withLinux && <LinuxMachines linux={linux} busy={busy} onChange={change} />}
+            {jobs && <JobNodes jobs={jobs} busy={busy} onChange={change} />}
 
             {list === SERVICE ? (withLinux
                 ? <ServiceAccounts accounts={linux.accounts.filter((a) => a.userId === null)} search={search} busy={busy} onChange={change} />
@@ -274,6 +297,11 @@ function ResourcesTab() {
                                 {workstations.length > 0 && (
                                     <SortHeader table={table} column="workstations" label="Workstation sign-in" style={middle}>
                                         <HelpTip module="core" tab="resources" tipKey="workstation-sign-in">Workstation sign-in</HelpTip>
+                                    </SortHeader>
+                                )}
+                                {jobs && (
+                                    <SortHeader table={table} column="jobs" label={jobs.label} style={middle}>
+                                        <HelpTip module="core" tab="resources" tipKey="job-system">{jobs.label}</HelpTip>
                                     </SortHeader>
                                 )}
                                 {list === 'users' && (
@@ -360,6 +388,22 @@ function ResourcesTab() {
                                                     </button>
                                                 </td>
                                             )}
+                                            {jobs && (
+                                                <td style={middle}>
+                                                    <input type="checkbox" aria-label={`${jobs.label} for ${row.name}`} checked={jobsOn(row)}
+                                                        disabled={busy || (row.kind === 'user' && row.login.pending)}
+                                                        onChange={(e) => setJobsTick(row, e.target.checked)} />
+                                                    {row.kind === 'user' && jobs.people[row.id] && (
+                                                        <button type="button" style={small} aria-expanded={isOpen(row) && open.module === JOBS}
+                                                            aria-label={`${jobs.label} details of ${row.name}`} onClick={() => toggleOpen(row, JOBS)}>
+                                                            {JOB_WORDS[jobs.people[row.id].state]}
+                                                        </button>
+                                                    )}
+                                                    {row.kind === 'user' && !jobsOn(row) && jobs.wishedBy[row.id] && (
+                                                        <span style={note}>to be added: {jobs.wishedBy[row.id].join(', ')}</span>
+                                                    )}
+                                                </td>
+                                            )}
                                             {list === 'users' && (
                                                 <td style={middle}>
                                                     <input type="checkbox" aria-label={`Sign-in for ${row.name}`} checked={row.login.enabled}
@@ -389,6 +433,13 @@ function ResourcesTab() {
                                             <tr>
                                                 <td colSpan={columnCount} style={{ ...cell, background: 'var(--surface-alt)' }}>
                                                     <SignInPanel row={row} linux={linux} busy={busy} onChange={change} />
+                                                </td>
+                                            </tr>
+                                        )}
+                                        {jobs && row.kind === 'user' && isOpen(row) && open.module === JOBS && (
+                                            <tr>
+                                                <td colSpan={columnCount} style={{ ...cell, background: 'var(--surface-alt)' }}>
+                                                    <JobPanel key={row.id} row={row} jobs={jobs} linuxAccount={accountOf(row)} busy={busy} onChange={change} />
                                                 </td>
                                             </tr>
                                         )}

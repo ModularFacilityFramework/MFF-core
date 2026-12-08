@@ -692,7 +692,8 @@ if (require.main === module) {
             ['blocked user names', require('./services/reservedNames').ensureReservedNamesSchema],
             ['user name changes', require('./services/usernameChange').ensureUsernameChangeSchema],
             ['storage grants', require('./services/resourcesService').ensureStorageGrantSchema],
-            ['Linux accounts', require('./services/linuxRegisterService').ensureLinuxSchema]
+            ['Linux accounts', require('./services/linuxRegisterService').ensureLinuxSchema],
+            ['job access', require('./services/jobAccessService').ensureJobSchema]
         ]) {
             try {
                 await ensure(pool);
@@ -764,6 +765,12 @@ if (require.main === module) {
         });
         upgradeService.attach(server);   // every WebSocket upgrade goes through core's checks (services/moduleUpgrade.js)
         require('./services/linuxRegisterService').start();   // compares the machines with the register every few minutes
+        const jobAccess = require('./services/jobAccessService');
+        require('./services/linuxRegisterService').setBeforeDisable(jobAccess.beforeDisable);   // jobs are blocked first
+        require('./services/signOutEvents').register('core', ({ reason }) => {
+            if (reason === 'deactivated' || reason === 'deleted') return jobAccess.sync();
+        });
+        jobAccess.start();
     })();
 }
 

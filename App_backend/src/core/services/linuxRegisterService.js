@@ -115,6 +115,8 @@ function createLinuxRegister({ pool, getModules, selfName = os.userInfo().userna
     const run = (sql, params) => pool.query(sql, params);
     const log = () => logger || require('./logger').getLogger('linux');
     let registered = null;       // { moduleId, provider }
+    let beforeDisable = null;    // what has to happen before an account is switched off (the job system blocks first)
+    const setBeforeDisable = (fn) => { beforeDisable = fn; };
     let running = null;          // the check in progress
     let again = false;
     let changing = Promise.resolve();    // changes to machines go one after the other
@@ -374,9 +376,20 @@ function createLinuxRegister({ pool, getModules, selfName = os.userInfo().userna
         const order = unique(changes.map((c) => c.machineId)).sort((a, b) => (byId.get(a).role === 'mff' ? -1 : 0) - (byId.get(b).role === 'mff' ? -1 : 0));
         const failed = new Map();      // name -> reason
         const made = new Map();        // name -> [machine]
+        // switching off: the job system goes first, and until it has, nothing is switched off
+        for (const name of unique(changes.filter((c) => !c.enabled).map((c) => c.name))) {
+            const record = rows.find((r) => r.name === name);
+            if (!beforeDisable || !record || record.user_id === null) continue;
+            try {
+                await beforeDisable(Number(record.user_id));
+            } catch (err) {
+                failed.set(name, short(err));
+            }
+        }
+        const held = new Set(failed.keys());
         for (const machineId of order) {
             const machine = byId.get(machineId);
-            const todo = changes.filter((c) => c.machineId === machineId && !(c.enabled && failed.has(c.name)));
+            const todo = changes.filter((c) => c.machineId === machineId && !held.has(c.name) && !(c.enabled && failed.has(c.name)));
             if (!todo.length) continue;
             const names = new Set(todo.map((c) => c.name));
             let answer = null, broke = null;
@@ -501,6 +514,28 @@ function createLinuxRegister({ pool, getModules, selfName = os.userInfo().userna
         try {
             if (provider() && (await run("SELECT 1 FROM setup_linux_accounts WHERE user_id = ? AND kind = 'outside'", [userId])).length) sync();
         } catch (_) { /* the next regular compare does it */ }
+    }
+
+    // Where each of these people's accounts is on the servers: userId -> { recorded, wanted, name, machines:
+    // [{ name, role, mode, has }] }, has null where the machine could not be read.
+    async function onServers(userIds) {
+        const [list, rows] = await Promise.all([machines(), records()]);
+        const there = (m, name) => {
+            if (m.state !== 'ready' || !m.plan) return null;
+            const entry = (m.plan.accounts || []).find((a) => a.name === name);
+            if (!entry) return false;
+            return ['ok', 'directory'].includes(entry.result)
+                || (entry.result === 'change' && (entry.actions || []).every((a) => a.do === 'record'));
+        };
+        const found = new Map();
+        for (const id of userIds) {
+            const r = rows.find((x) => Number(x.user_id) === Number(id));
+            found.set(Number(id), !r ? { recorded: false, wanted: false, machines: [] } : {
+                recorded: true, wanted: enabledNow(r), name: r.name,
+                machines: list.filter((m) => SERVERS.includes(m.role)).map((m) => ({ name: m.name, role: m.role, mode: m.mode, has: there(m, r.name) }))
+            });
+        }
+        return found;
     }
 
     // ── what each account is on the servers ────────────────────────────────
@@ -721,7 +756,8 @@ function createLinuxRegister({ pool, getModules, selfName = os.userInfo().userna
 
     return {
         registerProvider, available: () => !!provider(), settings, saveSettings, machines, wantedFor, check, checking, start,
-        overview, candidate, add, change, setGrant, setMode, apply, sync, setSignInRule, setSignIn, passwordChanged
+        overview, candidate, add, change, setGrant, setMode, apply, sync, setSignInRule, setSignIn, passwordChanged,
+        onServers, logChange, setBeforeDisable
     };
 }
 

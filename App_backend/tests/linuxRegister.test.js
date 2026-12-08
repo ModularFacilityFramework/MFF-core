@@ -201,4 +201,142 @@ d('Linux account register (real SQL)', () => {
         expect(problem.status).toBe(409);
         expect(problem.message).toMatch(/Linux account "out1"/);
     });
+
+    describe('changing machines', () => {
+        let calls, fail;
+        const changing = {
+            ...provider,
+            plan: async (id, wanted) => {
+                asked[id] = wanted;
+                return {
+                    accounts: wanted.accounts.map((a) => {
+                        const there = reports[id].accounts.find((x) => x.name === a.name);
+                        const as = { name: a.name, uid: a.uid };
+                        if (!there) return a.enabled ? { ...as, result: 'change', actions: [{ do: 'create' }] } : { ...as, result: 'ok' };
+                        if (!a.takeOver && !there.managed) return { ...as, result: 'take-over' };
+                        return !!there.expired === !a.enabled ? { ...as, result: 'ok' } : { ...as, result: 'change', actions: [{ do: a.enabled ? 'enable' : 'disable' }] };
+                    })
+                };
+            },
+            apply: async (id, wanted, { actor }) => {
+                calls.push({ id, actor, accounts: wanted.accounts.map((a) => `${a.name}:${a.enabled ? 'on' : 'off'}`) });
+                return {
+                    accounts: wanted.accounts.map((a) => {
+                        if (fail.includes(`${id}:${a.name}`)) return { name: a.name, done: false, error: 'disk full' };
+                        reports[id].accounts = [...reports[id].accounts.filter((x) => x.name !== a.name), account(a.name, a.uid, { managed: true, expired: !a.enabled })];
+                        return { name: a.name, done: true, error: null };
+                    })
+                };
+            }
+        };
+        const setMode = (id, mode) => put(`/linux/machines/${id}`, { mode });
+        const apply = async () => {
+            await linux.sync();     // the compare that follows every change, finished
+            return post('/linux/apply', { expect: (await overview()).pending.hash });
+        };
+        const ready = async () => {
+            linux.registerProvider('machines', changing);
+            machines = [
+                { id: '1', name: 'main', role: 'mff', state: 'ready', applyEnabled: true },
+                { id: '2', name: 'compute', role: 'server', state: 'ready', applyEnabled: true },
+                { id: '3', name: 'spare', role: 'workstation', state: 'ready', applyEnabled: true }
+            ];
+            reports = { 1: { accounts: [] }, 2: { accounts: [] }, 3: { accounts: [] } };
+            await compare();
+            await put('/linux/settings', { homeBase: '/home', orgGroup: { name: 'staff', gid: 5000 } });
+        };
+        const addPerson = async () => {
+            await post('/linux/accounts', { userId: ids.new1, kind: 'university', uid: 41000 });
+            await linux.sync();
+        };
+        beforeEach(async () => {
+            calls = [];
+            fail = [];
+            registry.registerModule({ id: 'machines', label: 'Machines', version: '1.0.0', mountPath: '/machines' });
+        });
+        const settled = () => linux.sync();
+
+        it('changes nothing until a machine is switched on, and a test machine comes first', async () => {
+            await ready();
+            await addPerson();
+            expect(calls).toEqual([]);
+            expect((await overview()).pending.changes).toEqual([]);
+            expect((await setMode('1', 'on')).body.message).toBe('Try it on a test machine first.');
+            machines[2].applyEnabled = false;
+            await compare();
+            expect((await setMode('3', 'test')).statusCode).toBe(409);
+            machines[2].applyEnabled = true;
+            await compare();
+            expect((await setMode('3', 'test')).statusCode).toBe(200);
+            await settled();
+            expect(calls).toEqual([]);     // listed, waiting for the yes
+            expect((await overview()).pending.changes).toMatchObject([{ name: 'new1', machine: 'spare', actions: ['create'] }]);
+        });
+
+        it('does what was seen after a yes, then catches up by itself, and closes without a second yes', async () => {
+            await ready();
+            await addPerson();
+            await setMode('3', 'test');
+            await settled();
+            expect((await post('/linux/apply', { expect: 'something else' })).statusCode).toBe(409);
+            expect((await apply()).body.message).toBe('The changes were made.');
+            expect(calls).toEqual([{ id: '3', actor: 'adm', accounts: ['new1:on'] }]);
+            expect((await overview()).testPassed).toBe(true);
+
+            calls = [];
+            await setMode('1', 'on');
+            await settled();
+            expect(calls).toEqual([{ id: '1', actor: 'automatic', accounts: ['new1:on'] }]);
+
+            calls = [];
+            const id = (await recorded('new1')).id;
+            await put(`/linux/accounts/${id}`, { wanted: false });
+            await settled();
+            expect(calls).toEqual([{ id: '1', actor: 'automatic', accounts: ['new1:off'] }]);
+            const log = await pool.query("SELECT actor, machine, actions, ok FROM core_linux_log WHERE account = 'new1' ORDER BY id");
+            expect(log.map((l) => [l.actor, l.machine, l.actions, l.ok])).toEqual([
+                ['adm', 'spare', 'create', 1], ['automatic', 'main', 'create', 1], ['automatic', 'main', 'disable', 1]]);
+        });
+
+        it('makes nothing anywhere when one machine would refuse, and closes what a failure left behind', async () => {
+            await ready();
+            await setMode('3', 'test');
+            await post('/linux/accounts', { userId: ids.old1, kind: 'university', uid: 42000 });
+            await apply();
+            await setMode('1', 'on');
+            await setMode('2', 'on');
+            await settled();
+            calls = [];
+
+            await post('/linux/accounts', { userId: ids.new1, kind: 'university', uid: 41000 });
+            await settled();
+            reports[2].accounts.push(account('new1', 41000));     // then made by hand on one machine: not handed over
+            await settled();
+            let { pending } = await overview();
+            expect(pending.changes).toEqual([]);
+            expect(pending.blocked).toMatchObject([{ name: 'new1', reason: expect.stringContaining('compute') }]);
+            expect(calls).toEqual([]);
+
+            reports[2].accounts = reports[2].accounts.filter((a) => a.name !== 'new1');
+            await compare();
+            fail = ['2:new1'];
+            const res = await apply();
+            expect(res.body.failed).toEqual([{ name: 'new1', reason: 'compute: disk full' }]);
+            expect(reports[1].accounts.find((a) => a.name === 'new1').expired).toBe(true);
+            calls = [];
+            await settled();     // no yes any more: not tried again by itself
+            expect(calls.flatMap((c) => c.accounts).filter((a) => a === 'new1:on')).toEqual([]);
+        });
+
+        it('sends no outside person to a machine yet', async () => {
+            await ready();
+            await setMode('3', 'test');
+            await post('/linux/accounts', { userId: ids.out1, kind: 'outside' });
+            await settled();
+            const { pending } = await overview();
+            expect(pending.changes).toEqual([]);
+            expect(pending.blocked).toMatchObject([{ name: 'out1' }]);
+            expect(calls).toEqual([]);
+        });
+    });
 });

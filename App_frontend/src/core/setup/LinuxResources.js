@@ -7,8 +7,8 @@ import { formatDateTime } from '../dates';
 import { HelpTip } from '../userHelp/HelpIcon';
 
 // The Linux account parts of Users & Groups -> Resources: what each account is on the servers, adding or handing over
-// one, the machines and the settings. Only shown where a module that manages machines is installed. Nothing here
-// changes a machine: MFF compares.
+// one, the machines, the changes waiting for a yes and the settings. Only shown where a module that manages machines is
+// installed. A machine is changed only where it has been switched on here, a test machine first.
 
 const REAL = { __realToken: true };
 const cell = { textAlign: 'left', padding: '6px 8px', borderBottom: '1px solid var(--line)', verticalAlign: 'top' };
@@ -204,8 +204,10 @@ export function ServiceAccounts({ accounts, search, busy, onChange }) {
 }
 
 const ROLE_WORDS = { mff: 'this app\'s server', server: 'server', workstation: 'workstation' };
+const MODE_WORDS = { off: 'no, compare only', test: 'yes, as the test machine', on: 'yes' };
 const MACHINE_COLUMNS = {
     name: (m) => m.name,
+    mode: (m) => MODE_WORDS[m.mode],
     role: (m) => ROLE_WORDS[m.role] || m.role,
     state: (m) => m.state,
     accounts: { value: (m) => m.accounts, type: 'number' },
@@ -256,18 +258,68 @@ function LinuxSettings({ settings, busy, onChange }) {
     );
 }
 
+const CHANGE_COLUMNS = {
+    name: (c) => c.name,
+    machine: (c) => c.machine,
+    what: (c) => c.actions.join(', ')
+};
+
+// What would be done, for whom, on which machines - and the yes.
+function PendingChanges({ pending, busy, onChange }) {
+    const table = useSortedRows(pending.changes, CHANGE_COLUMNS, { rememberAs: 'core.resources.linuxChanges' });
+    if (!pending.changes.length && !pending.blocked.length) return null;
+    const machines = [...new Set(pending.changes.map((c) => c.machine))];
+    const apply = () => {
+        if (window.confirm(`Make ${pending.changes.length} change(s) on ${machines.join(', ')} now? Keep an administrator session open on a machine being tried for the first time.`)) {
+            onChange(() => api.post('/resources/linux/apply', { expect: pending.hash }, REAL));
+        }
+    };
+    return (
+        <div style={{ marginTop: '8px' }}>
+            {pending.changes.length > 0 && (
+                <>
+                    <strong>Changes waiting for your yes</strong>
+                    <table style={{ borderCollapse: 'collapse', margin: '4px 0' }}>
+                        <thead>
+                            <tr>
+                                <SortHeader table={table} column="name" style={cell}>Account</SortHeader>
+                                <SortHeader table={table} column="machine" style={cell}>Machine</SortHeader>
+                                <SortHeader table={table} column="what" style={cell}>What would be done</SortHeader>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            {table.rows.map((c) => (
+                                <tr key={`${c.name}:${c.machineId}`}>
+                                    <td style={cell}>{c.name}</td>
+                                    <td style={cell}>{c.machine}</td>
+                                    <td style={cell}>{c.actions.map((a) => ACTION_WORDS[a] || a).join(', ')}</td>
+                                </tr>
+                            ))}
+                        </tbody>
+                    </table>
+                    <button type="button" disabled={busy} onClick={apply}>Make these changes</button>
+                </>
+            )}
+            {pending.blocked.map((b) => <div key={b.name} style={note}>Held back: {b.name} - {b.reason}</div>)}
+        </div>
+    );
+}
+
 export function LinuxMachines({ linux, busy, onChange }) {
     const [open, setOpen] = usePageState('core.resources.linux.machinesOpen', false, (s) => typeof s === 'boolean');
     const table = useSortedRows(linux.machines, MACHINE_COLUMNS, { rememberAs: 'core.resources.machines' });
     return (
         <div style={{ border: '1px solid var(--line)', borderRadius: '4px', padding: '8px 10px', marginBottom: '12px' }}>
             <div style={{ display: 'flex', gap: '10px', alignItems: 'center', flexWrap: 'wrap' }}>
-                <span>Linux accounts are only <strong>compared</strong>: MFF changes no machine yet.</span>
+                {linux.machines.some((m) => m.mode !== 'off')
+                    ? <span>MFF creates and disables Linux accounts on: <strong>{linux.machines.filter((m) => m.mode !== 'off').map((m) => (m.mode === 'test' ? `${m.name} (test)` : m.name)).join(', ')}</strong>.</span>
+                    : <span>Linux accounts are only <strong>compared</strong>: MFF changes no machine.</span>}
                 <button type="button" aria-expanded={open} onClick={() => setOpen(!open)}>Machines and settings</button>
                 <button type="button" disabled={busy || linux.checking} onClick={() => onChange(() => api.post('/resources/linux/check', {}, REAL))}>
                     {linux.checking ? 'Checking…' : 'Check machines now'}
                 </button>
             </div>
+            <PendingChanges pending={linux.pending} busy={busy} onChange={onChange} />
             {open && (
                 <>
                     <div style={{ overflowX: 'auto' }}>
@@ -279,10 +331,13 @@ export function LinuxMachines({ linux, busy, onChange }) {
                                     <SortHeader table={table} column="state" style={cell}>State</SortHeader>
                                     <SortHeader table={table} column="accounts" style={cell}>Accounts</SortHeader>
                                     <SortHeader table={table} column="checked" style={cell}>Last read</SortHeader>
+                                    <SortHeader table={table} column="mode" label="May MFF change it" style={cell}>
+                                        <HelpTip module="core" tab="resources" tipKey="linux-change">May MFF change it</HelpTip>
+                                    </SortHeader>
                                 </tr>
                             </thead>
                             <tbody>
-                                {table.rows.length === 0 && <tr><td colSpan={5} style={cell}>No machine has been listed yet</td></tr>}
+                                {table.rows.length === 0 && <tr><td colSpan={6} style={cell}>No machine has been listed yet</td></tr>}
                                 {table.rows.map((m) => (
                                     <tr key={m.id}>
                                         <td style={cell}>{m.name}</td>
@@ -290,6 +345,19 @@ export function LinuxMachines({ linux, busy, onChange }) {
                                         <td style={cell}>{m.state}{m.error || m.reason ? <span style={note}>{m.error || m.reason}</span> : null}</td>
                                         <td style={cell}>{m.accounts ?? ''}</td>
                                         <td style={cell}>{formatDateTime(m.checkedAt, 'never')}</td>
+                                        <td style={cell}>
+                                            <select aria-label={`May MFF change ${m.name}`} value={m.mode} disabled={busy || (m.mode === 'off' && !m.helperApplies)}
+                                                onChange={(e) => {
+                                                    const mode = e.target.value;
+                                                    if (mode !== 'off' && !window.confirm(`Let MFF create and disable Linux accounts on ${m.name}? Keep an administrator session open on it.`)) return;
+                                                    onChange(() => api.put(`/resources/linux/machines/${encodeURIComponent(m.id)}`, { mode }, REAL));
+                                                }}>
+                                                <option value="off">{MODE_WORDS.off}</option>
+                                                <option value="test">{MODE_WORDS.test}</option>
+                                                <option value="on" disabled={!linux.testPassed}>{MODE_WORDS.on}{linux.testPassed ? '' : ' (after a test)'}</option>
+                                            </select>
+                                            {!m.helperApplies && <span style={note}>the machine only allows comparing</span>}
+                                        </td>
                                     </tr>
                                 ))}
                             </tbody>

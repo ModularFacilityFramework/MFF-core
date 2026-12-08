@@ -48,14 +48,14 @@ router.put('/storage', ...admins, answer('save the storage setting', async (req)
     return { changed };
 }));
 
-// ── Linux accounts (services/linuxRegisterService.js): only where a module that manages machines is installed. Core
-// compares; nothing on a machine is changed.
+// ── Linux accounts (services/linuxRegisterService.js): only where a module that manages machines is installed. A
+// machine is changed only where it has been switched on, and only after a yes.
 const withLinux = (req, res, next) => (linux.available()
     ? next()
     : res.status(404).json({ success: false, message: 'No installed module manages Linux accounts.' }));
 const idOrNull = (value) => (value === undefined || value === null || value === '' ? null : Number(value));
-// after a change, compare again without making the screen wait
-const compareAgain = () => { linux.check(); };
+// after a change, compare again (and close what was switched off) without making the screen wait
+const compareAgain = () => { linux.sync(); };
 
 router.get('/linux', ...admins, answer('read the Linux accounts', async () => (
     linux.available() ? { available: true, ...(await linux.overview()) } : { available: false }
@@ -77,6 +77,20 @@ router.put('/linux/accounts/:id', ...admins, withLinux, answer('save the account
     await linux.change(Number(req.params.id), req.body || {}, req.user);
     compareAgain();
     return {};
+}));
+router.put('/linux/machines/:id', ...admins, withLinux, answer('save the machine setting', async (req) => {
+    await linux.setMode(req.params.id, (req.body || {}).mode, req.user);
+    compareAgain();
+    return {};
+}));
+router.post('/linux/apply', ...admins, withLinux, answer('make the changes', async (req) => {
+    const result = await linux.apply((req.body || {}).expect, req.user);
+    return {
+        ...result,
+        message: result.failed.length
+            ? `Not all was done. ${result.failed.map((f) => `${f.name} (${f.reason})`).join('; ')}`
+            : 'The changes were made.'
+    };
 }));
 router.put('/linux/grants', ...admins, withLinux, answer('save the setting', async (req) => {
     const { kind, id, enabled } = req.body || {};

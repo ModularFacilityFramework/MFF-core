@@ -37,7 +37,8 @@ let linux, candidate;
 const withAccounts = () => ({
     available: true, checking: false, wishedBy: { 3: ['group Blue lab'] }, grants: { groups: [9], roles: [] },
     settings: { homeBase: '/home', orgGroup: null, managedGroups: [], protected: [] },
-    machines: [{ id: '1', name: 'main', role: 'mff', state: 'ready', reason: null, error: null, accounts: 2, checkedAt: '2026-12-08T09:30:00' }],
+    canApply: true, testPassed: false, pending: { changes: [], blocked: [], hash: '' },
+    machines: [{ id: '1', name: 'main', role: 'mff', state: 'ready', reason: null, error: null, accounts: 2, checkedAt: '2026-12-08T09:30:00', mode: 'off', helperApplies: true }],
     accounts: [
         { id: 70, userId: 2, name: 'ben', uid: 40001, group: 'staff', gid: 5000, kind: 'university', wanted: true, takenOver: true,
             status: { state: 'change', details: [{ machine: 'main', result: 'change', actions: ['make-home'] }] } },
@@ -167,7 +168,7 @@ test('shows each Linux account, what the servers would change, and who is still 
     await screen.findByRole('checkbox', { name: 'Linux account for Ben Own' });
     expect(box('Linux account for Ben Own').checked).toBe(true);
     expect(screen.getByText('to be added: group Blue lab')).toBeTruthy();
-    expect(screen.getByText(/MFF changes no machine yet/)).toBeTruthy();
+    expect(screen.getByText('compared')).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: 'Linux account details of Ben Own' }));
     expect(screen.getByText('main: to be done: would make the home folder')).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: 'Machines and settings' }));
@@ -198,4 +199,26 @@ test('the service accounts list is its own list and is remembered', async () => 
     view.unmount();
     render(<ResourcesTab />);
     expect(await screen.findByText('robot')).toBeTruthy();
+});
+
+test('changes wait for a yes, and a machine is switched on only on a yes', async () => {
+    linux = withAccounts();
+    linux.pending = { hash: 'abc', changes: [{ accountId: 70, name: 'ben', machineId: '1', machine: 'main', actions: ['create'], enabled: true }],
+        blocked: [{ accountId: 9, name: 'dora', reason: 'main: a conflict' }] };
+    render(<ResourcesTab />);
+    expect(await screen.findByText('Held back: dora - main: a conflict')).toBeTruthy();
+    expect(screen.getByText('create the account')).toBeTruthy();
+    window.confirm.mockReturnValueOnce(false);
+    fireEvent.click(screen.getByRole('button', { name: 'Make these changes' }));
+    expect(api.post).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: 'Make these changes' }));
+    await waitFor(() => expect(api.post).toHaveBeenCalledWith('/resources/linux/apply', { expect: 'abc' }, { __realToken: true }));
+
+    fireEvent.click(screen.getByRole('button', { name: 'Machines and settings' }));
+    const mode = screen.getByRole('combobox', { name: 'May MFF change main' });
+    expect(within(mode).getByRole('option', { name: 'yes (after a test)' }).disabled).toBe(true);
+    await waitFor(() => expect(mode.disabled).toBe(false));
+    fireEvent.change(mode, { target: { value: 'test' } });
+    expect(window.confirm).toHaveBeenLastCalledWith(expect.stringContaining('administrator session'));
+    await waitFor(() => expect(api.put).toHaveBeenCalledWith('/resources/linux/machines/1', { mode: 'test' }, { __realToken: true }));
 });

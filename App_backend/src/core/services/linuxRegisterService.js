@@ -1,11 +1,17 @@
 // The register of Linux accounts: who should have one, under which name and number, and what each machine says about
 // it. Core decides and remembers; a module that manages machines registers a provider
-// (coreApi.registerLinuxAccountsProvider) that reports what a machine has (check) and what it would change (plan).
-// Core only compares: nothing here changes a machine.
+// (coreApi.registerLinuxAccountsProvider) that reports what a machine has (check), what it would change (plan) and,
+// where allowed, does it (apply). Core never changes a machine itself.
+//
+// When a machine is changed: only one an administrator has switched to "test" or "on" here AND whose helper allows it
+// (both off to start with); a test machine first; a new or changed account only after the administrator has seen what
+// will be done and said yes (afterwards machines that were off catch up by themselves); switching an account off needs
+// no second yes. Accounts of outside people are not sent to a machine until sign-in rules exist.
 //
 // Rules: nothing existing is managed until an administrator hands it over; an existing account keeps its number; a
 // number is never reused (records are never deleted); a name that is protected is never recorded.
 const os = require('os');
+const crypto = require('crypto');
 
 const NAME_RULE = /^[a-z_][a-z0-9_.-]{0,31}$/;
 const GROUP_RULE = /^[A-Za-z_][A-Za-z0-9_.-]{0,31}$/;
@@ -16,6 +22,8 @@ const KINDS = ['university', 'outside', 'service'];
 const SERVERS = ['mff', 'server'];
 const TIMEOUT_MS = 60000;
 const DEFAULTS = { homeBase: '/home', orgGroup: null, managedGroups: [], protected: [] };
+const MODES = ['off', 'test', 'on'];
+const MAY_BE_APPLIED = ['university', 'service'];
 
 const TABLES = [
     `CREATE TABLE IF NOT EXISTS setup_linux_accounts (
@@ -56,7 +64,20 @@ const TABLES = [
     `CREATE TABLE IF NOT EXISTS core_linux_settings (
         id TINYINT NOT NULL PRIMARY KEY,
         value TEXT NOT NULL
-    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4`
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4`,
+    `CREATE TABLE IF NOT EXISTS core_linux_log (
+        id BIGINT AUTO_INCREMENT PRIMARY KEY,
+        done_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+        actor VARCHAR(50) NOT NULL,
+        account VARCHAR(32) NOT NULL,
+        machine VARCHAR(255) NOT NULL,
+        actions VARCHAR(255) NOT NULL,
+        ok TINYINT(1) NOT NULL,
+        error VARCHAR(500) NULL
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4`,
+    "ALTER TABLE setup_linux_accounts ADD COLUMN IF NOT EXISTS approved CHAR(40) NULL",
+    "ALTER TABLE core_linux_machines ADD COLUMN IF NOT EXISTS mode ENUM('off','test','on') NOT NULL DEFAULT 'off'",
+    "ALTER TABLE core_linux_machines ADD COLUMN IF NOT EXISTS helper_applies TINYINT(1) NOT NULL DEFAULT 0"
 ];
 
 async function ensureLinuxSchema(pool) {
@@ -79,6 +100,7 @@ function createLinuxRegister({ pool, getModules, selfName = os.userInfo().userna
     let registered = null;       // { moduleId, provider }
     let running = null;          // the check in progress
     let again = false;
+    let changing = Promise.resolve();    // changes to machines go one after the other
 
     function registerProvider(moduleId, provider) {
         if (!provider || ['machines', 'check', 'plan'].some((f) => typeof provider[f] !== 'function')) {
@@ -105,8 +127,16 @@ function createLinuxRegister({ pool, getModules, selfName = os.userInfo().userna
     // ── settings ───────────────────────────────────────────────────────────
     async function settings() {
         const [row] = await run('SELECT value FROM core_linux_settings WHERE id = 1');
-        return { ...DEFAULTS, ...(row ? parse(row.value) : null) };
+        const { testPassed, ...saved } = (row && parse(row.value)) || {};
+        return { ...DEFAULTS, ...saved };
     }
+
+    const stored = async () => {
+        const [row] = await run('SELECT value FROM core_linux_settings WHERE id = 1');
+        return (row && parse(row.value)) || {};
+    };
+    const store = (value) => run('INSERT INTO core_linux_settings (id, value) VALUES (1, ?) ON DUPLICATE KEY UPDATE value = VALUES(value)', [JSON.stringify(value)]);
+    const testPassed = async () => !!(await stored()).testPassed;
 
     async function saveSettings(input) {
         const group = (g) => g && GROUP_RULE.test(g.name) && Number.isInteger(g.gid) && g.gid >= 1000 && g.gid <= MAX_NUMBER;
@@ -120,7 +150,7 @@ function createLinuxRegister({ pool, getModules, selfName = os.userInfo().userna
         if (next.orgGroup && !group(next.orgGroup)) throw new LinuxError(400, 'The main group needs a name and a number of 1000 or more.');
         if (!next.managedGroups.every(group)) throw new LinuxError(400, 'Each extra group needs a name and a number of 1000 or more.');
         if (!next.protected.every((n) => NAME_RULE.test(n))) throw new LinuxError(400, 'A protected name is not a Linux name.');
-        await run('INSERT INTO core_linux_settings (id, value) VALUES (1, ?) ON DUPLICATE KEY UPDATE value = VALUES(value)', [JSON.stringify(next)]);
+        await store({ ...next, testPassed: await testPassed() });
         return next;
     }
 
@@ -131,7 +161,8 @@ function createLinuxRegister({ pool, getModules, selfName = os.userInfo().userna
         const rows = await run('SELECT * FROM core_linux_machines ORDER BY name');
         return rows.map((r) => ({
             id: r.machine_id, name: r.name, role: r.role, state: r.state, reason: r.reason, error: r.error,
-            checkedAt: r.checked_at, report: parse(r.report), plan: parse(r.plan)
+            checkedAt: r.checked_at, report: parse(r.report), plan: parse(r.plan),
+            mode: r.mode, helperApplies: !!r.helper_applies
         }));
     }
 
@@ -141,10 +172,11 @@ function createLinuxRegister({ pool, getModules, selfName = os.userInfo().userna
     // May this account be open? Its tick, and the person behind it still there and active.
     const enabledNow = (r) => !!r.wanted && (r.user_id === null || r.user_status === 'active');
 
-    // What one machine should have. Servers get every account; workstations none until sign-in rules exist.
+    // What one machine should have. Servers (and the test machine) get every account; other workstations none until
+    // sign-in rules exist.
     function wantedFor(machine, report, list, set) {
         const there = new Set(((report && report.accounts) || []).map((a) => a.name));
-        const accounts = !SERVERS.includes(machine.role) ? [] : list
+        const accounts = !SERVERS.includes(machine.role) && machine.mode !== 'test' ? [] : list
             .filter((r) => enabledNow(r) || there.has(r.name))
             .map((r) => ({
                 name: r.name,
@@ -163,11 +195,14 @@ function createLinuxRegister({ pool, getModules, selfName = os.userInfo().userna
         return { version: 1, protected: protectedNames(set), managedGroups: set.managedGroups, accounts };
     }
 
-    async function checkOne(api, machine, list, set) {
+    async function checkOne(api, listed, list, set) {
+        const [row] = await run('SELECT mode FROM core_linux_machines WHERE machine_id = ?', [String(listed.id)]);
+        const machine = { ...listed, mode: row ? row.mode : 'off' };
         const known = [machine.name || machine.id, machine.role, machine.state, machine.reason ? String(machine.reason).slice(0, 500) : null];
-        await run(`INSERT INTO core_linux_machines (machine_id, name, role, state, reason) VALUES (?, ?, ?, ?, ?)
-            ON DUPLICATE KEY UPDATE name = VALUES(name), role = VALUES(role), state = VALUES(state), reason = VALUES(reason)`,
-        [String(machine.id), ...known]);
+        await run(`INSERT INTO core_linux_machines (machine_id, name, role, state, reason, helper_applies) VALUES (?, ?, ?, ?, ?, ?)
+            ON DUPLICATE KEY UPDATE name = VALUES(name), role = VALUES(role), state = VALUES(state), reason = VALUES(reason),
+                helper_applies = VALUES(helper_applies)`,
+        [String(machine.id), ...known, machine.applyEnabled === true ? 1 : 0]);
         if (machine.state !== 'ready') return;     // what it said before is kept
         try {
             const report = await within(api.check(machine.id), `${machine.name} (check)`);
@@ -212,11 +247,156 @@ function createLinuxRegister({ pool, getModules, selfName = os.userInfo().userna
     function start(everyMs = 5 * 60 * 1000) {
         const timer = setInterval(async () => {
             try {
-                if (provider() && (await run('SELECT 1 FROM setup_linux_accounts LIMIT 1')).length) check();
+                if (provider() && (await run('SELECT 1 FROM setup_linux_accounts LIMIT 1')).length) await sync();
             } catch (_) { /* tried again next time */ }
         }, everyMs);
         timer.unref();
         return timer;
+    }
+
+    // ── changing machines ──────────────────────────────────────────────────
+    const mayChange = (machine) => machine.mode !== 'off' && machine.helperApplies && machine.state === 'ready' && !machine.error && !!machine.plan;
+    const signature = (r, set) => crypto.createHash('sha1').update(JSON.stringify(
+        [r.name, Number(r.uid), r.group_name, Number(r.gid), r.kind, enabledNow(r), r.kind === 'service' ? [] : set.managedGroups.map((g) => g.name), !!r.reopen]
+    )).digest('hex');
+
+    // What would be done now, and which accounts are held back and why.
+    function pendingOf(list, rows) {
+        const targets = list.filter(mayChange);
+        if (!targets.length) return { changes: [], blocked: [], hash: '' };
+        const asked = list.filter((m) => m.state === 'ready' && m.plan && (SERVERS.includes(m.role) || m.mode === 'test'));
+        const blocked = [];
+        const changes = [];
+        for (const record of rows) {
+            const entries = asked.map((m) => ({ m, entry: (m.plan.accounts || []).find((a) => a.name === record.name) })).filter((x) => x.entry);
+            const wanted = targets.map((m) => ({ m, entry: (m.plan.accounts || []).find((a) => a.name === record.name) }))
+                .filter((x) => x.entry && x.entry.result === 'change');
+            if (!wanted.length) continue;
+            let why = null;
+            if (enabledNow(record)) {
+                // every machine that is on is asked first: if one would refuse, nothing is made anywhere
+                const refusal = entries.find((x) => ['conflict', 'refused'].includes(x.entry.result) || (x.entry.result === 'take-over' && !record.taken_over));
+                if (refusal) why = `${refusal.m.name}: ${refusal.entry.reason || STOP_WORDS[refusal.entry.result]}`;
+                else if (!MAY_BE_APPLIED.includes(record.kind)) why = 'Accounts of outside people wait for the sign-in rules.';
+            }
+            if (why) { blocked.push({ accountId: Number(record.id), name: record.name, reason: why }); continue; }
+            for (const { m, entry } of wanted) {
+                changes.push({
+                    accountId: Number(record.id), name: record.name, machineId: m.id, machine: m.name,
+                    actions: (entry.actions || []).map((a) => a.do), enabled: enabledNow(record)
+                });
+            }
+        }
+        const hash = changes.length
+            ? crypto.createHash('sha1').update(JSON.stringify(changes.map((c) => [c.name, c.machineId, c.actions, c.enabled]).sort())).digest('hex')
+            : '';
+        return { changes, blocked, hash };
+    }
+    const STOP_WORDS = { conflict: 'a conflict', refused: 'a protected name', 'take-over': 'the account exists and has not been handed over' };
+
+    const logChange = (actor, change, ok, error) => run(
+        'INSERT INTO core_linux_log (actor, account, machine, actions, ok, error) VALUES (?, ?, ?, ?, ?, ?)',
+        [actor, change.name, change.machine, change.actions.join(',').slice(0, 255), ok ? 1 : 0, error ? String(error).slice(0, 500) : null]);
+
+    // Do these changes, the app's own server first (it makes the home folders). If an account fails somewhere, what
+    // was just made for it is switched off again.
+    async function perform(changes, actor) {
+        const api = provider();
+        if (!api || typeof api.apply !== 'function') throw new LinuxError(409, 'The machine module cannot make changes yet.');
+        const [list, rows, set] = await Promise.all([machines(), records(), settings()]);
+        const byId = new Map(list.map((m) => [m.id, m]));
+        const order = unique(changes.map((c) => c.machineId)).sort((a, b) => (byId.get(a).role === 'mff' ? -1 : 0) - (byId.get(b).role === 'mff' ? -1 : 0));
+        const failed = new Map();      // name -> reason
+        const made = new Map();        // name -> [machine]
+        for (const machineId of order) {
+            const machine = byId.get(machineId);
+            const todo = changes.filter((c) => c.machineId === machineId && !(c.enabled && failed.has(c.name)));
+            if (!todo.length) continue;
+            const names = new Set(todo.map((c) => c.name));
+            let answer = null, broke = null;
+            try {
+                answer = await within(api.apply(machineId, wantedFor(machine, machine.report, rows.filter((r) => names.has(r.name)), set), { actor }),
+                    `${machine.name} (change)`);
+            } catch (err) {
+                broke = short(err);
+            }
+            for (const change of todo) {
+                const entry = answer && (answer.accounts || []).find((a) => a.name === change.name);
+                const error = broke || (!entry ? 'No answer for this account' : entry.done === true && !entry.error ? null : entry.error || entry.reason || 'Not done');
+                await logChange(actor, change, !error, error);
+                if (error) failed.set(change.name, `${machine.name}: ${error}`);
+                else if (change.actions.includes('create')) made.set(change.name, [...(made.get(change.name) || []), machine]);
+            }
+        }
+        for (const name of failed.keys()) {
+            for (const machine of made.get(name) || []) {
+                const closed = wantedFor(machine, { accounts: [{ name }] }, rows.filter((r) => r.name === name).map((r) => ({ ...r, wanted: 0 })), set);
+                const change = { name, machine: machine.name, actions: ['disable'] };
+                try {
+                    await within(api.apply(machine.id, closed, { actor }), `${machine.name} (change)`);
+                    await logChange(actor, change, true, null);
+                } catch (err) {
+                    await logChange(actor, change, false, short(err));
+                }
+            }
+            await run('UPDATE setup_linux_accounts SET approved = NULL WHERE name = ?', [name]);
+        }
+        return { done: changes.filter((c) => !failed.has(c.name)).length, failed: [...failed].map(([name, reason]) => ({ name, reason })) };
+    }
+
+    const oneAtATime = (work) => {
+        const result = changing.then(work);
+        changing = result.catch(() => {});
+        return result;
+    };
+
+    // The administrator's yes to the changes listed under `expect` (the hash of what they saw).
+    function apply(expect, by) {
+        return oneAtATime(async () => {
+            await check();
+            const [list, rows, set] = await Promise.all([machines(), records(), settings()]);
+            const pending = pendingOf(list, rows);
+            if (!pending.hash || pending.hash !== expect) throw new LinuxError(409, 'The changes are no longer the ones you saw. Look at the list again.');
+            for (const id of unique(pending.changes.map((c) => c.accountId))) {
+                const record = rows.find((r) => Number(r.id) === id);
+                await run('UPDATE setup_linux_accounts SET approved = ? WHERE id = ?', [signature(record, set), id]);
+            }
+            const result = await perform(pending.changes, (by && by.username) || 'administrator');
+            const test = pending.changes.some((c) => list.find((m) => m.id === c.machineId).mode === 'test');
+            if (test && !result.failed.length) await store({ ...(await stored()), testPassed: true });
+            await check();
+            return result;
+        });
+    }
+
+    // Compare, then do on the machines switched "on" what already has its yes (a machine that was off, something
+    // changed by hand) and what only switches an account off.
+    function sync() {
+        return oneAtATime(async () => {
+            await check();
+            const api = provider();
+            if (!api || typeof api.apply !== 'function' || !(await testPassed())) return;
+            const [list, rows, set] = await Promise.all([machines(), records(), settings()]);
+            const on = new Set(list.filter((m) => m.mode === 'on').map((m) => m.id));
+            const approved = new Set(rows.filter((r) => r.approved && r.approved === signature(r, set)).map((r) => Number(r.id)));
+            const changes = pendingOf(list, rows).changes.filter((c) => on.has(c.machineId) && (!c.enabled || approved.has(c.accountId)));
+            if (!changes.length) return;
+            await perform(changes, 'automatic');
+            await check();
+        }).catch((err) => log().warn({ error: short(err) }, 'Linux accounts: could not bring the machines up to date'));
+    }
+
+    async function setMode(machineId, mode, by) {
+        if (!MODES.includes(mode)) throw new LinuxError(400, 'Unknown setting');
+        const machine = (await machines()).find((m) => m.id === String(machineId));
+        if (!machine) throw new LinuxError(404, 'That machine is not listed.');
+        if (mode !== 'off') {
+            if (!machine.helperApplies) throw new LinuxError(409, 'This machine does not allow changes yet (its helper is in compare-only mode).');
+            if (mode === 'on' && !(await testPassed())) throw new LinuxError(409, 'Try it on a test machine first.');
+        }
+        if (mode === 'test') await run("UPDATE core_linux_machines SET mode = 'off' WHERE mode = 'test'");
+        await run('UPDATE core_linux_machines SET mode = ? WHERE machine_id = ?', [mode, machine.id]);
+        await logChange((by && by.username) || 'administrator', { name: '-', machine: machine.name, actions: [`set ${mode}`] }, true, null);
     }
 
     // ── what each account is on the servers ────────────────────────────────
@@ -265,6 +445,9 @@ function createLinuxRegister({ pool, getModules, selfName = os.userInfo().userna
         return {
             checking: checking(),
             settings: set,
+            canApply: typeof provider()?.apply === 'function',
+            testPassed: await testPassed(),
+            pending: pendingOf(list, rows),
             machines: list.map(({ report, plan, ...m }) => ({ ...m, accounts: report ? (report.accounts || []).length : null })),
             accounts: rows.map((r) => ({
                 id: Number(r.id), userId: r.user_id === null ? null : Number(r.user_id), name: r.name, uid: Number(r.uid),
@@ -418,7 +601,7 @@ function createLinuxRegister({ pool, getModules, selfName = os.userInfo().userna
 
     return {
         registerProvider, available: () => !!provider(), settings, saveSettings, machines, wantedFor, check, checking, start,
-        overview, candidate, add, change, setGrant
+        overview, candidate, add, change, setGrant, setMode, apply, sync
     };
 }
 

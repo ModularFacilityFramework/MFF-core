@@ -6,6 +6,9 @@ The format is based on Keep a Changelog, and this project adheres to Semantic Ve
 
 ## [Unreleased]
 ### Added
+- **Creating and disabling Linux accounts** (v0.1.332), switched off everywhere to start with. A machine is changed only when it is set to "test" or "on" on Resources and its own helper allows it; a test machine must succeed first. New accounts are listed with what would be done on which machine and wait for a yes; machines that were off then catch up by themselves; switching an account off needs no second yes. If one machine would refuse, nothing is made anywhere; if a change fails part way, what was made is switched off. Every change is logged (`core_linux_log`). Accounts of outside people are not sent to any machine yet. The provider's `apply(machineId, wanted, { actor })` answers per account with `done` and `error`.
+
+### Added
 - **Linux accounts, compared only** (v0.1.331). With a module that manages machines, Users & Groups → Resources has a Linux account column, a Service accounts list, the machines and their settings. MFF records who should have which account and number, hands over an existing account only on a yes, never reuses a number, and shows what each server would change. **No machine is changed.** A user name with a Linux account cannot be renamed. New tables `setup_linux_accounts`, `setup_linux_grants`, `core_linux_machines`, `core_linux_settings` (made at startup).
 - `coreApi.registerLinuxAccountsProvider({ key, machines(), check(machineId), plan(machineId, wanted) })` (v0.1.331), for the one module that manages machines; absent on an older core.
 

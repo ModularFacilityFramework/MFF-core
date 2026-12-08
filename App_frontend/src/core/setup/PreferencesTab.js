@@ -5,7 +5,7 @@ import api, { buildFileUrl, buildPublicAssetUrl, errorMessage } from '../api/cli
 import { getConfigSync } from '../config/appConfig';
 import { getModules, onModulesChanged } from '../config/modules';
 import { useModulesUnreachable } from '../hooks/useModulesStatus';
-import AccessSummary from './access/AccessSummary';
+import AccessSummary, { PageAccessSummary } from './access/AccessSummary';
 import AccessEditor from './access/AccessEditor';
 import { useRoles, canListUsers } from '../hooks/useRoles';
 import { usePageState } from '../hooks/usePageState';
@@ -447,6 +447,8 @@ function PreferencesTab({ userData, accessiblePages = {} }) {
     const [moduleEditorVersion, setModuleEditorVersion] = useState(0);
     const [modulePages, setModulePages] = useState([]);
     const [modulePagesSummary, setModulePagesSummary] = useState({});
+    // what everyone else with the module has on each page: { pageKey: 'none' | 'read' | 'write' }
+    const [modulePagesEveryone, setModulePagesEveryone] = useState({});
     const [modulePagesLoading, setModulePagesLoading] = useState(false);
     const [pageEditing, setPageEditing] = useState(null);
     const [pageEditorVersion, setPageEditorVersion] = useState(0);
@@ -460,9 +462,10 @@ function PreferencesTab({ userData, accessiblePages = {} }) {
             .then(res => {
                 setModulePages(res.data?.pages || []);
                 setModulePagesSummary(res.data?.summary || {});
+                setModulePagesEveryone(res.data?.everyone || {});
                 setLockedRoles(res.data?.lockedRoles || []);
             })
-            .catch(() => { setModulePages([]); setModulePagesSummary({}); })
+            .catch(() => { setModulePages([]); setModulePagesSummary({}); setModulePagesEveryone({}); })
             .finally(() => setModulePagesLoading(false));
     }, [activeSubTab, accessModuleTab]);
 
@@ -2259,7 +2262,8 @@ function PreferencesTab({ userData, accessiblePages = {} }) {
                                             <td style={{ padding: '10px 12px', borderBottom: '1px solid var(--line)' }}>
                                                 {mod.private ? <PrivateAccess /> : (
                                                     <>
-                                                        <AccessSummary granted={modulePagesSummary[page.key]} lockedRoles={lockedRoles} emptyLabel={page.openByDefault ? '🌐 Everyone with module access' : '🔒 Developer/administrator only - grant a role to open it'} />
+                                                        <PageAccessSummary granted={modulePagesSummary[page.key]} lockedRoles={lockedRoles}
+                                                            everyone={modulePagesEveryone[page.key] || (page.openByDefault ? 'write' : 'none')} />
                                                         {mod.restrictedPages?.includes(page.key) && <ModuleLimitNote what="page" />}
                                                     </>
                                                 )}
@@ -2286,6 +2290,7 @@ function PreferencesTab({ userData, accessiblePages = {} }) {
                                                         pageKey={page.key}
                                                         pageLabel={page.label}
                                                         openByDefault={page.openByDefault === true}
+                                                        adminPage={page.admin === true}
                                                         lockedRoles={lockedRoles}
                                                         onClose={() => setPageEditorVersion(v => v + 1)}
                                                         onSaved={(message, savedGrant) => {
@@ -2293,7 +2298,10 @@ function PreferencesTab({ userData, accessiblePages = {} }) {
                                                             setPageEditing(null);
                                                             setModulePagesSummary(prev => ({ ...prev, [page.key]: savedGrant }));
                                                             api.get(`/modules-management/${moduleId}/pages`)
-                                                                .then(res => setModulePagesSummary(res.data?.summary || {}))
+                                                                .then(res => {
+                                                                    setModulePagesSummary(res.data?.summary || {});
+                                                                    setModulePagesEveryone(res.data?.everyone || {});
+                                                                })
                                                                 .catch(() => {});
                                                             setModuleActionError('');
                                                             setModuleActionMessage(message);

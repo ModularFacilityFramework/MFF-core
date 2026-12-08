@@ -884,9 +884,12 @@ router.get('/:id/pages', ...staffOnly, async (req, res) => {
         return res.status(404).json({ success: false, message: `'${id}' is not an installed module` });
     }
     try {
+        const everyone = {};
+        for (const page of declaredPages) everyone[page.key] = (await moduleAccess.describePage(id, page.key)).everyoneElse;
         res.json({
             success: true,
             pages: declaredPages,
+            everyone,
             summary: await moduleAccess.getPageSummary(id),
             lockedRoles: moduleAccess.getLockedRoles()
         });
@@ -906,9 +909,12 @@ router.get('/:id/pages/:pageKey/access', ...staffOnly, async (req, res) => {
         return res.status(404).json({ success: false, message: `'${pageKey}' is not a declared page of '${id}'` });
     }
     try {
+        const rules = await moduleAccess.describePage(id, pageKey);
         res.json({
             success: true,
             ...(await moduleAccess.getGrantedPage(id, pageKey)),
+            everyone: { stored: rules.stored, now: rules.everyoneElse },
+            accessLevels: !!getModules().find((m) => m.id === id).accessLevels,
             allRoles: await moduleAccess.listRoles(),
             lockedRoles: moduleAccess.getLockedRoles()
         });

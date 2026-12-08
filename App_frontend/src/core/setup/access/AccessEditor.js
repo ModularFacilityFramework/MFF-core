@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { userOptionLabel, sortUsersByName } from '../../userOptions';
 import api from '../../api/client';
-import { TYPE_ICON, LOCK_ICON } from './types';
+import { TYPE_ICON, LOCK_ICON, levelLabel, startingLevel } from './types';
 
 // Who may see/use one module, one page within it, or one Core page (Setup -> Preferences
 // -> 🔐 Access). One "Has access" box and one "No access" box - roles, groups and users
@@ -16,8 +16,9 @@ import { TYPE_ICON, LOCK_ICON } from './types';
 //   modulePage -> GET /modules-management/:moduleId/pages/:pageKey/access, PATCH /modules-management/grants
 //   corePage   -> GET /page-access/:corePageId/access, PATCH /page-access/:corePageId
 //                 {allowed_roles, is_enabled} - roles only, no groups/users.
-// A module or page save sends only what was added and taken away here, never the whole list: what was changed in the
-// meantime on Users & Groups -> Resources (or by someone else) stays.
+// A module or page save sends only what was changed here, never the whole list: what was changed in the meantime on
+// Users & Groups -> Resources (or by someone else) stays. A page also has a level for each one named (change, look
+// only where the module knows levels, or none) and one for "everyone else with the module".
 
 // Access administration is developer/administrator tooling, not part of what a previewed ("view as") person sees:
 // every request this editor makes - the grants, and the catalog of groups/users it picks from - goes out as the
@@ -82,7 +83,7 @@ function ChipArea({ title, color, items, onDropItem, onClickItem, emptyText, dra
 }
 
 // What is granted is read afresh each time the editor opens; the parent's list (AccessSummary) gets it back on save.
-export default function AccessEditor({ mode, moduleId, moduleLabel, pageKey, pageLabel, openByDefault = false, corePageId, corePageLabel, lockedRoles: lockedRolesProp, onClose, onSaved }) {
+export default function AccessEditor({ mode, moduleId, moduleLabel, pageKey, pageLabel, openByDefault = false, adminPage = false, corePageId, corePageLabel, lockedRoles: lockedRolesProp, onClose, onSaved }) {
     const loadUrl = mode === 'corePage'
         ? `/page-access/${corePageId}/access`
         : mode === 'modulePage'
@@ -97,11 +98,13 @@ export default function AccessEditor({ mode, moduleId, moduleLabel, pageKey, pag
     const [allGroups, setAllGroups] = useState([]);
     const [allUsers, setAllUsers] = useState([]);
     const [lockedRoleNames, setLockedRoleNames] = useState([]);
-    const [roleIds, setRoleIds] = useState([]);
-    const [groupIds, setGroupIds] = useState([]);
-    const [userIds, setUserIds] = useState([]);
-    // as loaded: { 'user:5': 'write' | 'read', ... }
+    // who is named: { 'user:5': 'write' | 'read' | 'none', ... } - as it is now on screen, and as loaded
+    const [named, setNamed] = useState({});
     const [loaded, setLoaded] = useState({});
+    // a page's "everyone else with the module": '' = nothing stored
+    const [others, setOthers] = useState('');
+    const [loadedOthers, setLoadedOthers] = useState('');
+    const [accessLevels, setAccessLevels] = useState(false);
     const [isEnabled, setIsEnabled] = useState(true);
     const [loading, setLoading] = useState(true);
     const [saving, setSaving] = useState(false);
@@ -117,12 +120,10 @@ export default function AccessEditor({ mode, moduleId, moduleLabel, pageKey, pag
                     const data = res.data || {};
                     setAllRoles(data.allRoles || []);
                     setLockedRoleNames(data.lockedRoles || []);
-                    setRoleIds((data.roles || []).map(r => Number(r.id)));
+                    setNamed(Object.fromEntries((data.roles || []).map(r => [`role:${Number(r.id)}`, 'write'])));
                     setIsEnabled(data.isEnabled !== false);
                     setAllGroups([]);
                     setAllUsers([]);
-                    setGroupIds([]);
-                    setUserIds([]);
                 } else {
                     const [access, groups, users] = await Promise.all([
                         api.get(loadUrl, REAL),
@@ -132,9 +133,7 @@ export default function AccessEditor({ mode, moduleId, moduleLabel, pageKey, pag
                     if (cancelled) return;
                     const data = access.data || {};
                     const locked = lockedRolesProp || data.lockedRoles || [];
-                    // a page grant of level "none" is a refusal: it is listed under "No access"
-                    const has = (list) => (list || []).filter((item) => item.level !== 'none');
-                    const currentlyGranted = { roles: has(data.roles).filter(r => !locked.includes(r.name)), groups: has(data.groups), users: has(data.users) };
+                    const currentlyGranted = { roles: (data.roles || []).filter(r => !locked.includes(r.name)), groups: data.groups || [], users: data.users || [] };
                     const groupList = Array.isArray(groups.data) ? groups.data : [];
                     const userList = Array.isArray(users.data) ? users.data : (users.data?.users || []);
                     setAllGroups(groupList.filter(g => !g.archived_at).map(g => ({ id: Number(g.id), name: g.group_name })));
@@ -142,12 +141,15 @@ export default function AccessEditor({ mode, moduleId, moduleLabel, pageKey, pag
                         .map(u => ({ id: Number(u.id), name: userOptionLabel(u) })));
                     setAllRoles((data.allRoles || []).map(r => ({ id: Number(r.id), name: r.name })));
                     setLockedRoleNames(locked);
-                    setRoleIds(currentlyGranted.roles.map(r => Number(r.id)));
-                    setGroupIds(currentlyGranted.groups.map(g => Number(g.id)));
-                    setUserIds(currentlyGranted.users.map(u => Number(u.id)));
-                    setLoaded(Object.fromEntries(['role', 'group', 'user'].flatMap((type) => (
+                    const asLoaded = Object.fromEntries(['role', 'group', 'user'].flatMap((type) => (
                         currentlyGranted[`${type}s`].map((item) => [`${type}:${Number(item.id)}`, item.level || 'write'])
-                    ))));
+                    )));
+                    setNamed(asLoaded);
+                    setLoaded(asLoaded);
+                    const stored = (data.everyone && data.everyone.stored) || '';
+                    setOthers(stored);
+                    setLoadedOthers(stored);
+                    setAccessLevels(!!data.accessLevels);
                 }
             } catch (err) {
                 if (!cancelled) setError(err.response?.data?.message || err.message || 'Failed to load access settings');
@@ -159,20 +161,31 @@ export default function AccessEditor({ mode, moduleId, moduleLabel, pageKey, pag
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [mode, moduleId, pageKey, corePageId]);
 
-    const grantedItems = [
-        ...allRoles.filter(r => roleIds.includes(r.id)).map(r => ({ type: 'role', id: r.id, name: r.name })),
-        ...allGroups.filter(g => groupIds.includes(g.id)).map(g => ({ type: 'group', id: g.id, name: g.name })),
-        ...allUsers.filter(u => userIds.includes(u.id)).map(u => ({ type: 'user', id: u.id, name: u.name }))
+    const everyone = [
+        ...allRoles.filter(r => !lockedRoleNames.includes(r.name)).map(r => ({ type: 'role', id: r.id, name: r.name })),
+        ...allGroups.map(g => ({ type: 'group', id: g.id, name: g.name })),
+        ...allUsers.map(u => ({ type: 'user', id: u.id, name: u.name }))
     ];
-    const availableItems = [
-        ...allRoles.filter(r => !lockedRoleNames.includes(r.name) && !roleIds.includes(r.id)).map(r => ({ type: 'role', id: r.id, name: r.name })),
-        ...allGroups.filter(g => !groupIds.includes(g.id)).map(g => ({ type: 'group', id: g.id, name: g.name })),
-        ...allUsers.filter(u => !userIds.includes(u.id)).map(u => ({ type: 'user', id: u.id, name: u.name }))
-    ];
+    const keyOf = (item) => `${item.type}:${item.id}`;
+    // a "none" is a refusal: it is listed under "No access"
+    const grantedItems = everyone.filter(item => named[keyOf(item)] && named[keyOf(item)] !== 'none');
+    const availableItems = everyone.filter(item => !grantedItems.includes(item));
 
-    const setForType = (type) => (type === 'role' ? setRoleIds : type === 'group' ? setGroupIds : setUserIds);
-    const grant = (type, id) => setForType(type)(prev => (prev.includes(id) ? prev : [...prev, id]));
-    const revoke = (type, id) => setForType(type)(prev => prev.filter(x => x !== id));
+    const grant = (type, id) => setNamed(prev => {
+        const key = `${type}:${id}`;
+        if (prev[key] && prev[key] !== 'none') return prev;
+        return { ...prev, [key]: loaded[key] && loaded[key] !== 'none' ? loaded[key] : 'write' };
+    });
+    const revoke = (type, id) => setNamed(prev => {
+        const next = { ...prev };
+        delete next[`${type}:${id}`];
+        return next;
+    });
+    const setLevel = (key, level) => setNamed(prev => {
+        const next = { ...prev };
+        if (level) next[key] = level; else delete next[key];
+        return next;
+    });
 
     const lockedChips = lockedRoleNames.length > 0 && (
         <div>
@@ -190,22 +203,21 @@ export default function AccessEditor({ mode, moduleId, moduleLabel, pageKey, pag
         try {
             let res;
             if (mode === 'corePage') {
-                const roleNames = allRoles.filter(r => roleIds.includes(r.id)).map(r => r.name);
+                const roleNames = grantedItems.map(r => r.name);
                 res = await api.patch(`/page-access/${corePageId}`, {
                     allowed_roles: roleNames.length ? roleNames.join(',') : null,
                     is_enabled: isEnabled ? 1 : 0
                 }, REAL);
             } else {
-                const now = ['role', 'group', 'user'].flatMap((type) => (
-                    (type === 'role' ? roleIds : type === 'group' ? groupIds : userIds).map((id) => `${type}:${id}`)
-                ));
+                const base = { moduleId, ...(mode === 'modulePage' ? { pageKey } : {}) };
                 const change = (key, level) => {
                     const [subjectType, id] = key.split(':');
-                    return { moduleId, ...(mode === 'modulePage' ? { pageKey } : {}), subjectType, subjectId: Number(id), level };
+                    return { ...base, subjectType, subjectId: Number(id), level };
                 };
                 const changes = [
-                    ...now.filter((key) => !loaded[key]).map((key) => change(key, 'write')),
-                    ...Object.keys(loaded).filter((key) => !now.includes(key)).map((key) => change(key, null))
+                    ...everyone.map(keyOf).filter((key) => named[key] && named[key] !== loaded[key]).map((key) => change(key, named[key])),
+                    ...Object.keys(loaded).filter((key) => !named[key]).map((key) => change(key, null)),
+                    ...(others !== loadedOthers ? [{ ...base, subjectType: 'everyone', level: others || null }] : [])
                 ];
                 res = changes.length
                     ? await api.patch('/modules-management/grants', { changes }, REAL)
@@ -214,13 +226,9 @@ export default function AccessEditor({ mode, moduleId, moduleLabel, pageKey, pag
             // Hand the parent back exactly what was just saved - {id,name} objects, same
             // shape as its own summary state - so it can update its list state directly
             // instead of firing a second request to ask the server what it just wrote.
-            const saved = (type, all, ids) => all.filter(x => ids.includes(x.id))
-                .map(x => (loaded[`${type}:${x.id}`] === 'read' ? { ...x, level: 'read' } : x));
-            const savedGrant = {
-                roles: saved('role', allRoles, roleIds),
-                groups: saved('group', allGroups, groupIds),
-                users: saved('user', allUsers, userIds)
-            };
+            const saved = (type) => grantedItems.filter(x => x.type === type)
+                .map(x => ({ id: x.id, name: x.name, ...(named[keyOf(x)] === 'read' ? { level: 'read' } : {}) }));
+            const savedGrant = { roles: saved('role'), groups: saved('group'), users: saved('user') };
             onSaved(res.data?.message || `${scopeWord === 'module' ? 'Module' : 'Page'} access saved.`, savedGrant);
         } catch (err) {
             setError(err.response?.data?.message || err.message || 'Failed to save');
@@ -228,9 +236,40 @@ export default function AccessEditor({ mode, moduleId, moduleLabel, pageKey, pag
         }
     };
 
-    const restricted = roleIds.length + groupIds.length + userIds.length > 0;
-    // nothing granted: a module, or a page that is not openByDefault, is closed to everyone but developer/administrator
-    const lockedDefault = !restricted && (mode === 'module' || (mode === 'modulePage' && !openByDefault));
+    const restricted = Object.keys(named).length > 0;
+    // what everyone else with the module gets on this page, as it would be after saving
+    const unstored = restricted ? 'none' : startingLevel({ admin: adminPage, openByDefault, accessLevels });
+    const rest = mode === 'modulePage' ? others || unstored : null;
+    // nothing granted: a module, or a page nobody else gets, is closed to everyone but developer/administrator
+    const lockedDefault = !restricted && (mode === 'module' || rest === 'none');
+    const warns = restricted || lockedDefault || rest === 'read';
+
+    let summary;
+    if (mode === 'modulePage' && rest !== 'none') {
+        if (restricted) {
+            summary = `What is listed below has what is chosen for it (developer/administrator everything). Everyone else with the module: ${levelLabel(rest, accessLevels)}.`;
+        } else if (rest === 'read') {
+            summary = 'Everyone with the module can look at this page, not change it: nothing is granted for it specifically.';
+        } else {
+            summary = 'Open to everyone who already has access to this module: nothing is granted for this page specifically.';
+        }
+    } else if (restricted) {
+        summary = `Restricted: only what's listed below (and developer/administrator) has access. Everyone else ${scopeWord === 'module' ? 'has no menu entry for it' : "can't open it"}.`;
+    } else if (mode === 'corePage') {
+        summary = 'Open to everyone: no role is listed for this page.';
+    } else if (mode === 'module') {
+        summary = 'Developer/administrator only: nothing is granted, so only developer/administrator can see this module. Grant roles, groups or users below to open it.';
+    } else {
+        summary = 'Locked: nothing is granted for this page, so only developer/administrator can open it. Grant a role, group or user below to open it to them.';
+    }
+
+    const levelOptions = (
+        <>
+            <option value="none">None</option>
+            {accessLevels && <option value="read">Look only</option>}
+            <option value="write">{levelLabel('write', accessLevels)}</option>
+        </>
+    );
 
     return (
         <div style={{ border: '1px solid var(--line)', borderRadius: '4px', padding: '14px', marginTop: '10px', backgroundColor: 'var(--surface)' }}>
@@ -250,17 +289,9 @@ export default function AccessEditor({ mode, moduleId, moduleLabel, pageKey, pag
             ) : (
                 <div style={{
                     fontSize: '13px', padding: '8px 10px', marginBottom: '14px', borderRadius: '4px',
-                    backgroundColor: restricted || lockedDefault ? '#fff3cd' : '#e8f5e9', color: restricted || lockedDefault ? '#856404' : '#2e7d32'
+                    backgroundColor: warns ? '#fff3cd' : '#e8f5e9', color: warns ? '#856404' : '#2e7d32'
                 }}>
-                    {restricted
-                        ? `Restricted: only what's listed below (and developer/administrator) has access. Everyone else ${scopeWord === 'module' ? 'has no menu entry for it' : "can't open it"}.`
-                        : mode === 'corePage'
-                            ? 'Open to everyone: no role is listed for this page.'
-                        : scopeWord === 'module'
-                            ? 'Developer/administrator only: nothing is granted, so only developer/administrator can see this module. Grant roles, groups or users below to open it.'
-                            : mode === 'modulePage' && !openByDefault
-                                ? 'Locked: nothing is granted for this page, so only developer/administrator can open it. Grant a role, group or user below to open it to them.'
-                                : 'Open to everyone who already has access to this module: nothing is granted for this page specifically.'}
+                    {summary}
                 </div>
             )}
 
@@ -278,6 +309,26 @@ export default function AccessEditor({ mode, moduleId, moduleLabel, pageKey, pag
                         items={availableItems} onClickItem={grant} onDropItem={revoke}
                         emptyText="Everyone is already granted"
                     />
+                </div>
+            )}
+
+            {!loading && mode === 'modulePage' && (
+                <div style={{ marginBottom: '14px', fontSize: '13px' }}>
+                    {everyone.filter(item => named[keyOf(item)]).map(item => (
+                        <label key={keyOf(item)} style={{ display: 'flex', gap: '8px', alignItems: 'center', marginBottom: '4px' }}>
+                            <span style={{ minWidth: '220px' }}>{TYPE_ICON[item.type]} {item.name}</span>
+                            <select aria-label={`Level for ${item.name}`} value={named[keyOf(item)]} onChange={(e) => setLevel(keyOf(item), e.target.value)}>
+                                {levelOptions}
+                            </select>
+                        </label>
+                    ))}
+                    <label style={{ display: 'flex', gap: '8px', alignItems: 'center', marginTop: '8px' }}>
+                        <span style={{ minWidth: '220px', fontWeight: 'bold' }}>Everyone else with the module</span>
+                        <select aria-label="Everyone else with the module" value={others} onChange={(e) => setOthers(e.target.value)}>
+                            <option value="">Not set ({levelLabel(unstored, accessLevels)})</option>
+                            {levelOptions}
+                        </select>
+                    </label>
                 </div>
             )}
 

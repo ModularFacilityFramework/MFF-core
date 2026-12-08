@@ -337,6 +337,16 @@ function createModuleAccessService(deps = {}) {
 
     const canAccessPage = async (user, moduleId, pageKey) => (await pageLevel(user, moduleId, pageKey)) !== 'none';
 
+    // What is set on one page, for the screens that show and edit it: the grants by user id, group id and role name,
+    // the stored "everyone else" value (or null) and what everyone else gets now.
+    async function describePage(moduleId, pageKey) {
+        const rules = (await loadPageRules()).get(pageCacheKey(moduleId, pageKey));
+        return {
+            users: rules ? rules.users : new Map(), groups: rules ? rules.groups : new Map(), roles: rules ? rules.roles : new Map(),
+            stored: (rules && rules.everyone) || null, everyoneElse: everyoneElse(rules, moduleId, pageKey)
+        };
+    }
+
     // { pageKey: 'read' | 'write' } of the declared pages this user can open. null for a module that declares none.
     async function pageLevelsFor(user, moduleId, declaredPageKeys) {
         if (!Array.isArray(declaredPageKeys) || declaredPageKeys.length === 0) return null;
@@ -736,7 +746,7 @@ function createModuleAccessService(deps = {}) {
     return {
         canAccess, canActFor, isRestricted, filterModulesFor, anonymousModules, visiblePages, moduleAccessGate, getLockedRoles,
         getGranted, listRoles, lockedRolesAmong, getSummary, findMissingSubjects, applyGrants, deleteRules, invalidate,
-        canAccessPage, pageLevel, pageLevelsFor, allowedPagesFor, mayChange, requirePage, getGrantedPage, getPageSummary, deletePageRules
+        canAccessPage, describePage, pageLevel, pageLevelsFor, allowedPagesFor, mayChange, requirePage, getGrantedPage, getPageSummary, deletePageRules
     };
 }
 

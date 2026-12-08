@@ -318,7 +318,15 @@ CREATE TABLE IF NOT EXISTS setup_module_levels (
   pinned_at TIMESTAMP NULL DEFAULT NULL
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 
--- Every change of a module or page grant.
+-- Storage given to a group or role: every member has it (a person's own is setup_users.workspace_storage_enabled).
+CREATE TABLE IF NOT EXISTS setup_storage_grants (
+  subject_type ENUM('group','role') NOT NULL,
+  subject_id BIGINT NOT NULL,
+  created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (subject_type, subject_id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+-- Every change of a module or page grant (and of storage, module_id 'core:storage').
 CREATE TABLE IF NOT EXISTS core_grant_changes (
   id BIGINT AUTO_INCREMENT PRIMARY KEY,
   changed_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,

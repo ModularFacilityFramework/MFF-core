@@ -5,16 +5,10 @@ const pool = require('../../config/database');
 const moduleAccessService = require('../../services/moduleAccessService');
 const { FIXED_ACCESS_MESSAGE } = require('../../services/fixedRoles');
 
-// A core page: developer/administrator always; anyone else only while it is enabled, and then by its role list
-// (none = everyone).
+const { splitRoles, mayOpenCorePage } = require('../../services/corePages');
+
 const roleNamesOf = (user) => (user.roles || []).map((r) => (typeof r === 'string' ? r : r.role)).filter(Boolean);
-const splitRoles = (text) => String(text || '').split(',').map((r) => r.trim()).filter(Boolean);
-const mayOpen = (page, roleNames) => {
-    if (roleNames.some((r) => moduleAccessService.getLockedRoles().includes(r))) return true;
-    if (!page.is_enabled) return false;
-    const allowed = splitRoles(page.allowed_roles);
-    return allowed.length === 0 || roleNames.some((r) => allowed.includes(r));
-};
+const mayOpen = (page, roleNames) => mayOpenCorePage(page, roleNames, moduleAccessService.getLockedRoles());
 
 // Get all pages with their access configuration
 router.get('/', authenticateToken, async (req, res) => {

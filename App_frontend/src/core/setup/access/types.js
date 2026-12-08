@@ -4,3 +4,16 @@
 export const TYPE_ICON = { role: '🏷️', group: '👥', user: '👤' };
 export const TYPE_LABEL = { role: 'Role', group: 'Group', user: 'User' };
 export const LOCK_ICON = '🔒';
+
+// A page grant's level in plain words. A module without "accessLevels" only opens or does not.
+export const levelLabel = (level, accessLevels) => {
+    if (level === 'write') return accessLevels ? 'Change' : 'Open';
+    return level === 'read' ? 'Look only' : 'None';
+};
+
+// What everyone with the module has on a page nobody is named on and nothing is stored for (the server's rule).
+export const startingLevel = ({ admin, openByDefault, accessLevels }) => {
+    if (admin && accessLevels) return 'none';
+    if (openByDefault) return 'write';
+    return accessLevels ? 'read' : 'none';
+};

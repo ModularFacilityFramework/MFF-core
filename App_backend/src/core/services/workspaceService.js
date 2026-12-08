@@ -22,9 +22,9 @@ const WORKSPACE_BASE_DIR = process.env.WORKSPACE_BASE_DIR || null;
  * own route handler can turn this straight into a clean response to ITS caller with
  * no try/catch of its own (same convention as coreApi.callModule).
  *
- * Access is per-individual-user, not role-derived — an administrator ticks a
- * checkbox for each user in Users & Groups management (setup_users.workspace_storage_enabled),
- * the same way they toggle a user's status.
+ * An administrator gives storage in Users & Groups -> Resources: to a person
+ * (setup_users.workspace_storage_enabled), or to a group or role, which counts for every
+ * member (setup_storage_grants).
  *
  * @param {import('mariadb').Pool} pool
  * @param {{ id: number }} user — typically req.user, as populated by
@@ -33,8 +33,8 @@ const WORKSPACE_BASE_DIR = process.env.WORKSPACE_BASE_DIR || null;
  * @returns {Promise<{ active: boolean, path: string|null, reason: string|null }>}
  *   reason, when active is false, is one of:
  *     'not_configured' — WORKSPACE_BASE_DIR is unset in this deployment's .env
- *     'forbidden'       — this user's workspace_storage_enabled flag is off (or
- *                         the user doesn't exist, or a filesystem error occurred)
+ *     'forbidden'       — this user has no storage (or the user doesn't exist,
+ *                         or a filesystem error occurred)
  */
 async function getUserWorkspacePath(pool, user) {
     if (!WORKSPACE_BASE_DIR) {
@@ -47,11 +47,16 @@ async function getUserWorkspacePath(pool, user) {
     let conn;
     try {
         conn = await pool.getConnection();
+        // their own tick, or their group's or one of their roles' (Users & Groups -> Resources)
         const rows = await conn.query(
-            'SELECT workspace_storage_enabled FROM setup_users WHERE id = ? LIMIT 1',
+            `SELECT (u.workspace_storage_enabled = 1
+                OR EXISTS (SELECT 1 FROM setup_storage_grants s WHERE s.subject_type = 'group' AND s.subject_id = u.group_id)
+                OR EXISTS (SELECT 1 FROM setup_storage_grants s JOIN setup_user_roles ur ON ur.role_id = s.subject_id
+                           WHERE s.subject_type = 'role' AND ur.user_id = u.id)) AS storage
+             FROM setup_users u WHERE u.id = ? LIMIT 1`,
             [user.id]
         );
-        if (rows.length === 0 || !rows[0].workspace_storage_enabled) {
+        if (rows.length === 0 || !Number(rows[0].storage)) {
             return { active: false, path: null, reason: 'forbidden' };
         }
 

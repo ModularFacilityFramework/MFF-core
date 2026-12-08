@@ -47,3 +47,23 @@ export default function AccessSummary({ granted, lockedRoles = [], emptyLabel = 
         </span>
     );
 }
+
+const noteStyle = { fontSize: '12px', color: 'var(--ink-muted)', fontStyle: 'italic' };
+const NOBODY_ELSE = {
+    write: '🌐 Everyone with module access',
+    read: '👁 Everyone with module access can look',
+    none: '🔒 Developer/administrator only - grant a role to open it'
+};
+const AND_THE_REST = { write: 'and everyone else with the module', read: 'and everyone else with the module can look' };
+
+// One page of a module: who is named on it, and what everyone else with the module has (`everyone`: none/read/write).
+export function PageAccessSummary({ granted, lockedRoles = [], everyone = 'none' }) {
+    const named = ['roles', 'groups', 'users'].some((kind) => (granted?.[kind] || [])
+        .some((item) => item.level !== 'none' && !lockedRoles.includes(item.name)));
+    return (
+        <>
+            <AccessSummary granted={granted} lockedRoles={lockedRoles} emptyLabel={NOBODY_ELSE[everyone]} />
+            {named && AND_THE_REST[everyone] && <span style={{ ...noteStyle, marginLeft: '6px' }}>{AND_THE_REST[everyone]}</span>}
+        </>
+    );
+}

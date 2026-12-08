@@ -58,8 +58,7 @@ const USER_COLUMNS = {
     jobPosition: text((u) => u.job_position),
     role: text((u) => (u.roles || []).map((r) => r.role)),
     registered: { value: (u) => u.created_at, type: 'date' },
-    lastLogin: { value: (u) => u.last_login, type: 'date' },
-    storage: (u) => !!u.workspace_storage_enabled
+    lastLogin: { value: (u) => u.last_login, type: 'date' }
 };
 const storedRoleOf = (user) => (user.roles && user.roles[0] && user.roles[0].role) || '';
 // For the lists: every stored role, or an honest "(no role)" - never a guess.
@@ -329,16 +328,6 @@ function UsersManagement({ userData }) {
         } catch (err) {
             setError(err.response?.data?.message || 'Failed to activate user. Please try again.');
             console.error('Error activating user:', err);
-        }
-    };
-
-    const handleToggleWorkspaceStorage = async (userId, currentValue) => {
-        try {
-            await api.put(`/users/${userId}/workspace-storage`, { enabled: !currentValue });
-            fetchUsers(true);
-        } catch (err) {
-            setError(err.response?.data?.message || 'Failed to update workspace storage access. Please try again.');
-            console.error('Error updating workspace storage access:', err);
         }
     };
 
@@ -790,14 +779,13 @@ function UsersManagement({ userData }) {
                             <SortHeader table={pendingTable} column="jobPosition" style={{ textAlign: 'left', padding: '8px', borderBottom: '1px solid var(--line)' }}>Job position</SortHeader>
                             <SortHeader table={pendingTable} column="role" style={{ textAlign: 'left', padding: '8px', borderBottom: '1px solid var(--line)' }}>Requested Role</SortHeader>
                             <SortHeader table={pendingTable} column="registered" style={{ textAlign: 'left', padding: '8px', borderBottom: '1px solid var(--line)' }}>Date Registered</SortHeader>
-                            <SortHeader table={pendingTable} column="storage" label="Server Storage" style={{ textAlign: 'center', padding: '8px', borderBottom: '1px solid var(--line)' }}><HelpTip module="core" tab="users" tipKey="server-storage">Server Storage</HelpTip></SortHeader>
                             <th style={{ textAlign: 'left', padding: '8px', borderBottom: '1px solid var(--line)' }}>Actions</th>
                         </tr>
                     </thead>
                     <tbody>
                         {foundPending.length === 0 ? (
                             <tr>
-                                <td colSpan={mayApprove ? 11 : 10} style={{ textAlign: 'center', padding: '8px' }}>{searching && pendingUsers.length > 0 ? 'No pending users match the search' : 'No pending users'}</td>
+                                <td colSpan={mayApprove ? 10 : 9} style={{ textAlign: 'center', padding: '8px' }}>{searching && pendingUsers.length > 0 ? 'No pending users match the search' : 'No pending users'}</td>
                             </tr>
                         ) : (
                             pendingTable.rows.map(user => (
@@ -818,14 +806,6 @@ function UsersManagement({ userData }) {
                                     {jobPositionCell(user)}
                                     <td style={{ padding: '8px', borderBottom: '1px solid var(--line)' }}>{rolesLabel(user)}</td>
                                     <td style={{ padding: '8px', borderBottom: '1px solid var(--line)' }}>{formatDate(user.created_at)}</td>
-                                    <td style={{ padding: '8px', borderBottom: '1px solid var(--line)', textAlign: 'center' }}>
-                                        <input
-                                            type="checkbox"
-                                            checked={!!user.workspace_storage_enabled}
-                                            disabled={!canEditUsers}
-                                            onChange={() => handleToggleWorkspaceStorage(user.id, user.workspace_storage_enabled)}
-                                        />
-                                    </td>
                                     <td style={{ padding: '8px', borderBottom: '1px solid var(--line)' }}>
                                         {canMergeUsers && canBeMerged(user) && (
                                             <button onClick={() => openMerge(user)} style={mergeButton}
@@ -885,14 +865,13 @@ function UsersManagement({ userData }) {
                             <SortHeader table={activeTable} column="jobPosition" style={{ textAlign: 'left', padding: '8px', borderBottom: '1px solid var(--line)' }}>Job position</SortHeader>
                             <SortHeader table={activeTable} column="role" style={{ textAlign: 'left', padding: '8px', borderBottom: '1px solid var(--line)' }}>Role</SortHeader>
                             <SortHeader table={activeTable} column="lastLogin" style={{ textAlign: 'left', padding: '8px', borderBottom: '1px solid var(--line)' }}>Last Login</SortHeader>
-                            <SortHeader table={activeTable} column="storage" label="Server Storage" style={{ textAlign: 'center', padding: '8px', borderBottom: '1px solid var(--line)' }}><HelpTip module="core" tab="users" tipKey="server-storage">Server Storage</HelpTip></SortHeader>
                             <th style={{ textAlign: 'left', padding: '8px', borderBottom: '1px solid var(--line)' }}>Actions</th>
                         </tr>
                     </thead>
                     <tbody>
                         {foundActive.length === 0 ? (
                             <tr>
-                                <td colSpan="10" style={{ textAlign: 'center', padding: '8px' }}>{searching && activeUsers.length > 0 ? 'No active users match the search' : 'No active users'}</td>
+                                <td colSpan="9" style={{ textAlign: 'center', padding: '8px' }}>{searching && activeUsers.length > 0 ? 'No active users match the search' : 'No active users'}</td>
                             </tr>
                         ) : (
                             activeTable.rows.map(user => (
@@ -905,14 +884,6 @@ function UsersManagement({ userData }) {
                                     {jobPositionCell(user)}
                                     <td style={{ padding: '8px', borderBottom: '1px solid var(--line)' }}>{rolesLabel(user)}</td>
                                     <td style={{ padding: '8px', borderBottom: '1px solid var(--line)' }}>{formatDate(user.last_login, 'Never')}</td>
-                                    <td style={{ padding: '8px', borderBottom: '1px solid var(--line)', textAlign: 'center' }}>
-                                        <input
-                                            type="checkbox"
-                                            checked={!!user.workspace_storage_enabled}
-                                            disabled={!canEditUsers}
-                                            onChange={() => handleToggleWorkspaceStorage(user.id, user.workspace_storage_enabled)}
-                                        />
-                                    </td>
                                     <td style={{ padding: '8px', borderBottom: '1px solid var(--line)' }}>
                                         {canEditUsers && (
                                             <>
@@ -959,14 +930,13 @@ function UsersManagement({ userData }) {
                             <SortHeader table={inactiveTable} column="jobPosition" style={{ textAlign: 'left', padding: '8px', borderBottom: '1px solid var(--line)' }}>Job position</SortHeader>
                             <SortHeader table={inactiveTable} column="role" style={{ textAlign: 'left', padding: '8px', borderBottom: '1px solid var(--line)' }}>Role</SortHeader>
                             <SortHeader table={inactiveTable} column="lastLogin" style={{ textAlign: 'left', padding: '8px', borderBottom: '1px solid var(--line)' }}>Last Login</SortHeader>
-                            <SortHeader table={inactiveTable} column="storage" label="Server Storage" style={{ textAlign: 'center', padding: '8px', borderBottom: '1px solid var(--line)' }}><HelpTip module="core" tab="users" tipKey="server-storage">Server Storage</HelpTip></SortHeader>
                             <th style={{ textAlign: 'left', padding: '8px', borderBottom: '1px solid var(--line)' }}>Actions</th>
                         </tr>
                     </thead>
                     <tbody>
                         {foundInactive.length === 0 ? (
                             <tr>
-                                <td colSpan="10" style={{ textAlign: 'center', padding: '8px' }}>{searching && archivedUsers.length > 0 ? 'No inactive users match the search' : 'No inactive users'}</td>
+                                <td colSpan="9" style={{ textAlign: 'center', padding: '8px' }}>{searching && archivedUsers.length > 0 ? 'No inactive users match the search' : 'No inactive users'}</td>
                             </tr>
                         ) : (
                             inactiveTable.rows.map(user => (
@@ -979,14 +949,6 @@ function UsersManagement({ userData }) {
                                     {jobPositionCell(user)}
                                     <td style={{ padding: '8px', borderBottom: '1px solid var(--line)' }}>{rolesLabel(user)}</td>
                                     <td style={{ padding: '8px', borderBottom: '1px solid var(--line)' }}>{formatDate(user.last_login, 'Never')}</td>
-                                    <td style={{ padding: '8px', borderBottom: '1px solid var(--line)', textAlign: 'center' }}>
-                                        <input
-                                            type="checkbox"
-                                            checked={!!user.workspace_storage_enabled}
-                                            disabled={!canEditUsers}
-                                            onChange={() => handleToggleWorkspaceStorage(user.id, user.workspace_storage_enabled)}
-                                        />
-                                    </td>
                                     <td style={{ padding: '8px', borderBottom: '1px solid var(--line)' }}>
                                         {canMergeUsers && canBeMerged(user) && (
                                             <button onClick={() => openMerge(user)} style={mergeButton}

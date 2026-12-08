@@ -10,7 +10,7 @@ import AccessSummary from './AccessSummary';
 
 const ROLES = [{ id: 1, name: 'developer' }, { id: 2, name: 'administrator' }, { id: 3, name: 'facility_staff' }, { id: 4, name: 'facility_user' }];
 let seen;
-function installAdapter({ patchStatus = 200, users = [], groups = [], roles = [] } = {}) {
+function installAdapter({ patchStatus = 200, users = [], groups = [], roles = [], everyone, accessLevels } = {}) {
     seen = [];
     api.defaults.adapter = async (config) => {
         seen.push({ url: config.url, method: config.method, auth: config.headers.Authorization, data: config.data ? JSON.parse(config.data) : undefined });
@@ -20,7 +20,7 @@ function installAdapter({ patchStatus = 200, users = [], groups = [], roles = []
         };
         if (config.url === '/auth/view-as') return reply({ success: true, accessToken: 'VIEW' });
         if (config.method === 'patch') return reply(patchStatus === 200 ? { success: true, message: 'saved ok' } : { success: false, message: 'Some selected users, groups or roles no longer exist' }, patchStatus);
-        if (/\/access$/.test(config.url)) return reply({ success: true, users, groups, roles, allRoles: ROLES, lockedRoles: ['developer', 'administrator'] });
+        if (/\/access$/.test(config.url)) return reply({ success: true, users, groups, roles, allRoles: ROLES, lockedRoles: ['developer', 'administrator'], everyone, accessLevels });
         if (config.url === '/groups') return reply([{ id: 10, group_name: 'Lab A' }]);
         if (config.url === '/users') return reply({ success: true, users: [{ id: 5, status: 'active', first_name: 'Jane', last_name: 'Doe', username: 'jd' }] });
         return reply({});
@@ -55,7 +55,7 @@ test('module: loads the grants, grant a role + group + user, Save sends the ids 
 test('only what was added or taken away is sent: an untouched grant is not re-written, a refusal stays', async () => {
     installAdapter({ users: [{ id: 5, name: 'Jane Doe', level: 'none' }], groups: [{ id: 10, name: 'Lab A', level: 'read' }], roles: [{ id: 3, name: 'facility_staff' }] });
     const onSaved = mount({ mode: 'modulePage', pageKey: 'run', pageLabel: 'Run' });
-    fireEvent.click(await screen.findByText(/facility_staff/));
+    fireEvent.click((await screen.findAllByText(/facility_staff/))[0]);   // the chip
     fireEvent.click(screen.getByRole('button', { name: 'Save Changes' }));
     await waitFor(() => expect(onSaved).toHaveBeenCalled());
     expect(seen.find((r) => r.method === 'patch').data.changes).toEqual([{ moduleId: 'finance', pageKey: 'run', subjectType: 'role', subjectId: 3, level: null }]);
@@ -118,4 +118,31 @@ test('the access summary shows the two fixed roles even when nothing is granted'
     expect(screen.getByText(/🔒 developer/)).toBeInTheDocument();
     expect(screen.getByText(/🔒 administrator/)).toBeInTheDocument();
     expect(screen.getByText(/Open to everyone/)).toBeInTheDocument();
+});
+
+test('page: a level for each one named, and for everyone else, is saved', async () => {
+    installAdapter({ users: [{ id: 5, name: 'Jane Doe', level: 'write' }], everyone: { stored: null, now: 'none' }, accessLevels: true });
+    const onSaved = mount({ mode: 'modulePage', pageKey: 'run', pageLabel: 'Run' });
+    fireEvent.change(await screen.findByRole('combobox', { name: /Level for Jane Doe/ }), { target: { value: 'read' } });
+    fireEvent.change(screen.getByRole('combobox', { name: 'Everyone else with the module' }), { target: { value: 'write' } });
+    expect(screen.getByText(/Everyone else with the module: Change\./)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Save Changes' }));
+    await waitFor(() => expect(onSaved).toHaveBeenCalled());
+    expect(seen.find((r) => r.method === 'patch').data).toEqual({ changes: [
+        { moduleId: 'finance', pageKey: 'run', subjectType: 'user', subjectId: 5, level: 'read' },
+        { moduleId: 'finance', pageKey: 'run', subjectType: 'everyone', level: 'write' }
+    ] });
+});
+
+test('page: a module with levels lets everyone look at an ordinary page, and nobody at a setup page', async () => {
+    installAdapter({ accessLevels: true });
+    mount({ mode: 'modulePage', pageKey: 'run', pageLabel: 'Run' });
+    expect(await screen.findByText(/Everyone with the module can look at this page/)).toBeInTheDocument();
+});
+
+test('page: a setup page is locked until someone is named', async () => {
+    installAdapter({ accessLevels: true });
+    mount({ mode: 'modulePage', pageKey: 'setup', pageLabel: 'Setup', adminPage: true });
+    await screen.findByRole('combobox', { name: 'Everyone else with the module' });
+    expect(screen.getByText(/Locked: nothing is granted for this page/)).toBeInTheDocument();
 });

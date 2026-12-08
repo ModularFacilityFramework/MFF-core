@@ -201,6 +201,7 @@ app.use(`${config.apiBasePath}/feedback`, require('./routes/feedbackRoutes').cre
 // Page Access routes
 const pageAccessRoutes = require('./setup/routes/pageAccessRoutes');
 app.use(`${config.apiBasePath}/page-access`, pageAccessRoutes);
+app.use(`${config.apiBasePath}/resources`, require('./setup/routes/resourcesRoutes'));
 // Modules management routes (install/update — developer/administrator only)
 const modulesManagementRoutes = require('./setup/routes/modulesManagementRoutes');
 app.use(`${config.apiBasePath}/modules-management`, modulesManagementRoutes);
@@ -689,7 +690,8 @@ if (require.main === module) {
             ['suppliers', require('./services/suppliersService').ensureSuppliersSchema],
             ['feedback', require('./services/feedbackService').ensureFeedbackSchema],
             ['blocked user names', require('./services/reservedNames').ensureReservedNamesSchema],
-            ['user name changes', require('./services/usernameChange').ensureUsernameChangeSchema]
+            ['user name changes', require('./services/usernameChange').ensureUsernameChangeSchema],
+            ['storage grants', require('./services/resourcesService').ensureStorageGrantSchema]
         ]) {
             try {
                 await ensure(pool);

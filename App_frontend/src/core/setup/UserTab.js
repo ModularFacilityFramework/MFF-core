@@ -1,12 +1,26 @@
 import React from 'react';
 import UsersManagement from './UsersManagement';
 import GroupsTab from './GroupsTab';
+import ResourcesTab from './ResourcesTab';
 import UsersGroupsStats from './UsersGroupsStats';
 import { usePageState } from '../hooks/usePageState';
+import { useRoles } from '../hooks/useRoles';
+
+const tabStyle = (on) => ({
+    padding: '10px 20px',
+    cursor: 'pointer',
+    backgroundColor: on ? '#ffffff' : 'transparent',
+    fontWeight: on ? 'bold' : 'normal',
+    border: on ? '1px solid var(--line)' : 'none',
+    borderBottom: on ? 'none' : '1px solid var(--line)'
+});
 
 function UserTab({ userData }) {
+    // Resources: developer and administrator only (the server refuses anyone else)
+    const mayGive = useRoles(userData).hasAnyRole(['developer', 'administrator']);
+    const tabs = [['users', 'Users'], ['groups', 'Groups'], ...(mayGive ? [['resources', 'Resources']] : []), ['stats', 'Statistics']];
     // Remembered per user (pageState.js)
-    const [activeUserTab, setActiveUserTab] = usePageState('core.users.tab', 'users', ['users', 'groups', 'stats']);
+    const [activeUserTab, setActiveUserTab] = usePageState('core.users.tab', 'users', tabs.map(([key]) => key));
 
     return (
         <div>
@@ -17,45 +31,11 @@ function UserTab({ userData }) {
                 marginBottom: '20px',
                 backgroundColor: 'var(--surface-alt)'
             }}>
-                <div 
-                    onClick={() => setActiveUserTab('users')}
-                    style={{ 
-                        padding: '10px 20px', 
-                        cursor: 'pointer',
-                        backgroundColor: activeUserTab === 'users' ? '#ffffff' : 'transparent',
-                        fontWeight: activeUserTab === 'users' ? 'bold' : 'normal',
-                        border: activeUserTab === 'users' ? '1px solid var(--line)' : 'none',
-                        borderBottom: activeUserTab === 'users' ? 'none' : '1px solid var(--line)'
-                    }}
-                >
-                    Users
-                </div>
-                <div 
-                    onClick={() => setActiveUserTab('groups')}
-                    style={{ 
-                        padding: '10px 20px', 
-                        cursor: 'pointer',
-                        backgroundColor: activeUserTab === 'groups' ? '#ffffff' : 'transparent',
-                        fontWeight: activeUserTab === 'groups' ? 'bold' : 'normal',
-                        border: activeUserTab === 'groups' ? '1px solid var(--line)' : 'none',
-                        borderBottom: activeUserTab === 'groups' ? 'none' : '1px solid var(--line)'
-                    }}
-                >
-                    Groups
-                </div>
-                <div 
-                    onClick={() => setActiveUserTab('stats')}
-                    style={{ 
-                        padding: '10px 20px', 
-                        cursor: 'pointer',
-                        backgroundColor: activeUserTab === 'stats' ? '#ffffff' : 'transparent',
-                        fontWeight: activeUserTab === 'stats' ? 'bold' : 'normal',
-                        border: activeUserTab === 'stats' ? '1px solid var(--line)' : 'none',
-                        borderBottom: activeUserTab === 'stats' ? 'none' : '1px solid var(--line)'
-                    }}
-                >
-                    Statistics
-                </div>
+                {tabs.map(([key, label]) => (
+                    <div key={key} onClick={() => setActiveUserTab(key)} style={tabStyle(activeUserTab === key)}>
+                        {label}
+                    </div>
+                ))}
             </div>
 
             {/* Tab Content */}
@@ -67,6 +47,8 @@ function UserTab({ userData }) {
                 {activeUserTab === 'groups' && (
                     <GroupsTab userData={userData} />
                 )}
+
+                {activeUserTab === 'resources' && <ResourcesTab />}
 
                 {activeUserTab === 'stats' && (
                     <UsersGroupsStats />

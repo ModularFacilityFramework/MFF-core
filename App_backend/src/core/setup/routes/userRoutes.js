@@ -5,10 +5,11 @@ const { authenticateToken, checkRole, USER_LIST_ROLES } = require('../../middlew
 const { sendEmail } = require('../../services/emailService');
 const cache = require('../../services/cache');
 const { ensureDefaultRole, setUserRole } = require('../../services/rolesService');
-const { loginUrl, escapeHtml, linkHtml } = require('../../utils/emailLinks');
+const { loginUrl, escapeHtml, linkHtml, resetUrl } = require('../../utils/emailLinks');
 const { listJobPositions } = require('../../services/jobPositionsService');
 const { ACCOUNT_TYPES, STATUSES, NO_LOGIN_HASH, PASSWORD_RULE, normalizeNoLoginInput, NO_LOGIN_OPTIONAL_FIELDS } = require('../../services/accountsService');
 const bcrypt = require('bcrypt');
+const crypto = require('crypto');
 const fs = require('fs');
 const path = require('path');
 const appConfig = require('../../config/app');
@@ -743,48 +744,70 @@ router.post('/:id/project-assignment', ...projectAdmins, projectStep('give the p
     return res.json({ success: true, ...(await service.applyAssignment(req.user, userId, req.body || {})) });
 }));
 
-// PUT /users/:id/workspace-storage - Toggle a user's own coreApi.getUserWorkspacePath
-// access on/off (admin/developer). Per-individual-user, not role-based - see workspaceService.js.
-router.put('/:id/workspace-storage', changesAccount, async (req, res) => {
-    const userId = parseInt(req.params.id);
-    const { enabled } = req.body;
-
-    if (typeof enabled !== 'boolean') {
-        return res.status(400).json({
-            success: false,
-            message: '"enabled" must be a boolean'
-        });
-    }
+// PUT /users/:id/login { enabled } - may this person sign in to the app? (Users & Groups -> Resources)
+// On: an account that can sign in, with no password yet, and an e-mail with a link to set one. Off: the password and
+// two-factor sign-in are removed and they are signed out everywhere. Never one's own account.
+const SET_PASSWORD_DAYS = 7;
+router.put('/:id/login', changesAccount, async (req, res) => {
+    const userId = Number(req.params.id);
+    const { enabled } = req.body || {};
+    if (typeof enabled !== 'boolean') return res.status(400).json({ success: false, message: '"enabled" must be a boolean' });
+    if (userId === Number(req.user.id)) return res.status(400).json({ success: false, message: 'You cannot change your own sign-in.' });
 
     let conn;
     try {
         conn = await pool.getConnection();
+        const [user] = await conn.query('SELECT account_type, status, registration_pending, email, first_name, last_name, username FROM setup_users WHERE id = ?', [userId]);
+        if (!user) return res.status(404).json({ success: false, message: 'User not found' });
+        if (user.registration_pending) return res.status(409).json({ success: false, message: 'This registration is waiting for approval: approve or reject it in the Users list.' });
+        if (enabled === (user.account_type === 'standard')) return res.json({ success: true, changed: false, message: 'Nothing to change.' });
 
-        const result = await conn.query(
-            'UPDATE setup_users SET workspace_storage_enabled = ? WHERE id = ?',
-            [enabled ? 1 : 0, userId]
-        );
-
-        if (Number(result.affectedRows) === 0) {
-            return res.status(404).json({
-                success: false,
-                message: 'User not found'
-            });
+        if (!enabled) {
+            await conn.query("UPDATE setup_users SET account_type = 'no_login', password_hash = ?, totp_enabled = 0, totp_secret = NULL WHERE id = ?", [NO_LOGIN_HASH, userId]);
+            await conn.query('UPDATE setup_password_resets SET used = 1 WHERE user_id = ?', [userId]);
+            await conn.query('UPDATE core_refresh_tokens SET revoked = 1 WHERE user_id = ?', [userId]);
+            signOutEvents.emit(userId, 'deactivated');
+            cache.del('users:all:default');
+            return res.json({ success: true, changed: true, message: `${user.username} can no longer sign in.` });
         }
 
-        try { cache.del('users:all:default'); } catch (_) {}
-
+        const refused = await reservedNames.refusedAccount(conn, userId);
+        if (refused) return res.status(refused.status).json({ success: false, message: refused.message });
+        if (!String(user.email || '').includes('@') || String(user.email).startsWith('~reg-')) {
+            return res.status(400).json({ success: false, message: 'This person has no e-mail address to send the link to. Add one first.' });
+        }
+        await accountMerge.releaseClaim(conn, userId);
+        await conn.query("UPDATE setup_users SET account_type = 'standard', password_hash = ? WHERE id = ?", [NO_LOGIN_HASH, userId]);
+        const token = crypto.randomBytes(32).toString('hex');
+        await conn.query('INSERT INTO setup_password_resets (user_id, token_hash, expires_at, used) VALUES (?, ?, ?, 0)',
+            [userId, crypto.createHash('sha256').update(token).digest('hex'), new Date(Date.now() + SET_PASSWORD_DAYS * 24 * 3600 * 1000)]);
+        cache.del('users:all:default');
+        let mailed = true;
+        try {
+            await sendEmail({
+                to: user.email,
+                subject: 'Set your password',
+                html: `<p>Hello ${escapeHtml(user.first_name)} ${escapeHtml(user.last_name)},</p>
+                    <p>You can now sign in. Your user name is <strong>${escapeHtml(user.username)}</strong>. Set your password with this link; it works for ${SET_PASSWORD_DAYS} days.</p>
+                    ${linkHtml('Set your password', resetUrl(token))}`
+            });
+        } catch (emailErr) {
+            mailed = false;
+            console.error('Could not send the set-your-password e-mail:', emailErr.message);
+        }
+        const inactive = user.status === 'active' ? '' : ' The account is inactive: activate it before they can sign in.';
         res.json({
-            success: true,
-            message: `Workspace storage access ${enabled ? 'enabled' : 'disabled'} for user ${userId}`
+            success: true, changed: true,
+            message: (mailed
+                ? `${user.username} can sign in. An e-mail with a link to set the password was sent.`
+                : `${user.username} can sign in, but the e-mail could not be sent: they can use "Forgot password" on the sign-in page.`) + inactive
         });
     } catch (err) {
-        console.error(`Error updating workspace storage access for user ${userId}:`, err);
-        res.status(500).json({
-            success: false,
-            message: 'Failed to update workspace storage access',
-            error: err.message
-        });
+        if (err instanceof accountMerge.MergeError) {
+            return res.status(err.status).json({ success: false, message: err.message, mergeRequired: err.mergeRequired });
+        }
+        console.error(`Error changing sign-in of user ${userId}:`, err.message);
+        res.status(500).json({ success: false, message: 'Could not change the sign-in. Reload the list to see what was saved.' });
     } finally {
         if (conn) conn.release();
     }

@@ -85,7 +85,7 @@ d('account security (real app)', () => {
             ['approve', () => post(`/users/${ids.dev}/approve`, {}, 'adm')],
             ['reject', () => post(`/users/${ids.dev}/reject`, {}, 'adm')],
             ['activate', () => post(`/users/${ids.dev}/activate`, {}, 'adm')],
-            ['switch workspace storage', () => put(`/users/${ids.dev}/workspace-storage`, { enabled: true }, 'adm')],
+            ['switch sign-in', () => put(`/users/${ids.dev}/login`, { enabled: false }, 'adm')],
             ['delete', () => del(`/users/${ids.dev}`, 'adm')]
         ];
 

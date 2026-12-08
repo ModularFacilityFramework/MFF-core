@@ -6,6 +6,13 @@ The format is based on Keep a Changelog, and this project adheres to Semantic Ve
 
 ## [Unreleased]
 ### Added
+- **Users & Groups → Resources** (v0.1.330, developer and administrator only): what each person, group or role gets. Module ticks and page levels are the same grants as on Setup; what comes from a group or role shows where it comes from. Server storage can now be given to a group or role too (it counts for every member; table `setup_storage_grants`, made at startup). Sign-in to the app can be switched off (password and two-factor removed, signed out everywhere) or on (an e-mail with a link to set a password).
+- The Setup Access page can set a level (none, look only, change) for each one named on a module page, and for "everyone else with the module".
+
+### Changed
+- The Server Storage column left the Users tables (v0.1.330): it is on Resources. `PUT /users/:id/workspace-storage` is gone. Today's ticks are kept; no files move.
+
+### Added
 - **Page access has levels: none, read, write** (v0.1.328). Grants made before are `write`, so nobody gains or loses anything (a copy is kept in `*_before_levels` tables; done at startup). Nothing changes for a module until its manifest says `"accessLevels": true`. Then: a page starts at **write** if it is `"openByDefault": true`, at **none** if it is `"admin": true`, otherwise at **read** (v0.1.329); `coreApi.requirePage` wants read to look (GET) and write to change (anything else); someone who may only look (read on an everyday page, write on none) cannot change anything in the module, while someone to whom no everyday page is open uses it as before (v0.1.329); list a POST or PUT that only looks under `"readRoutes": [{ "method": "POST", "path": "/search" }]`; and `requirePage(key, { level: 'write' })` guards a GET that changes something. Pages of a module already in use keep what they gave when it opts in.
 - `coreApi.hasPage(userOrId, pageKey, { level: 'write' })` and `coreApi.listPageUsers(pageKey, { level: 'write' })` ask for write (v0.1.329; an older core ignores the option, and there every holder may change).
 - `coreApi.pageLevel(userOrId, pageKey)` and `coreApi.pageLevels === true`; on the web, `coreApi.useModuleAccess(id)` also gives `levels` and `canWrite(pageKey)` (hide edit buttons when it is false). An older core has none of these.

@@ -768,6 +768,7 @@ router.put('/:id/login', changesAccount, async (req, res) => {
             await conn.query('UPDATE core_refresh_tokens SET revoked = 1 WHERE user_id = ?', [userId]);
             signOutEvents.emit(userId, 'deactivated');
             cache.del('users:all:default');
+            require('../../services/linuxRegisterService').passwordChanged(userId);
             return res.json({ success: true, changed: true, message: `${user.username} can no longer sign in.` });
         }
 

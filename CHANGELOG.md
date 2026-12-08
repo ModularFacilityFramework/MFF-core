@@ -6,6 +6,11 @@ The format is based on Keep a Changelog, and this project adheres to Semantic Ve
 
 ## [Unreleased]
 ### Added
+- **Outside people and workstation sign-in** (v0.1.333), core side. Resources has a Workstation sign-in column (a person, group or role per workstation) and each machine a sign-in rule that starts at "only report": it lists who would be let in or refused and changes nothing. "Enforce" needs the test machine to succeed first. Accounts of outside people may now be made, only on a machine whose helper keeps them to their local password; the password goes there as the hash MFF keeps, only where the person may sign in, and is never stored or shown. A password changed in MFF follows by itself. New table `setup_linux_signin`.
+- The Linux accounts provider may say `wantedVersion: 2` and `outsideRule: true` per machine (v0.1.333). It then receives `{ version: 2, signInRule: 'report'|'enforce', … }` with `signIn` per account (and `passwordHash` for an outside person who may sign in), and may answer `signIn: [{ name, allowed, allowedNow, reason }]`. A machine that says neither gets version 1, as before.
+- Resources no longer asks "are you sure": the button or tick does it. Only stopping someone's sign-in still asks, because it deletes their password and two-factor sign-in.
+
+### Added
 - **Creating and disabling Linux accounts** (v0.1.332), switched off everywhere to start with. A machine is changed only when it is set to "test" or "on" on Resources and its own helper allows it; a test machine must succeed first. New accounts are listed with what would be done on which machine and wait for a yes; machines that were off then catch up by themselves; switching an account off needs no second yes. If one machine would refuse, nothing is made anywhere; if a change fails part way, what was made is switched off. Every change is logged (`core_linux_log`). Accounts of outside people are not sent to any machine yet. The provider's `apply(machineId, wanted, { actor })` answers per account with `done` and `error`.
 
 ### Added

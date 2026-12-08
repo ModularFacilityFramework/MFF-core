@@ -37,8 +37,9 @@ let linux, candidate;
 const withAccounts = () => ({
     available: true, checking: false, wishedBy: { 3: ['group Blue lab'] }, grants: { groups: [9], roles: [] },
     settings: { homeBase: '/home', orgGroup: null, managedGroups: [], protected: [] },
-    canApply: true, testPassed: false, pending: { changes: [], blocked: [], hash: '' },
-    machines: [{ id: '1', name: 'main', role: 'mff', state: 'ready', reason: null, error: null, accounts: 2, checkedAt: '2026-12-08T09:30:00', mode: 'off', helperApplies: true }],
+    canApply: true, testPassed: false, signInTested: false, pending: { changes: [], blocked: [], hash: '' },
+    signInTicks: [], signInFrom: {}, signInReport: [],
+    machines: [{ id: '1', name: 'main', role: 'mff', state: 'ready', reason: null, error: null, accounts: 2, checkedAt: '2026-12-08T09:30:00', mode: 'off', helperApplies: true, wantedVersion: 1, signIn: 'report' }],
     accounts: [
         { id: 70, userId: 2, name: 'ben', uid: 40001, group: 'staff', gid: 5000, kind: 'university', wanted: true, takenOver: true,
             status: { state: 'change', details: [{ machine: 'main', result: 'change', actions: ['make-home'] }] } },
@@ -92,19 +93,21 @@ test('one tick changes one grant and reads the list again', async () => {
     await waitFor(() => expect(api.get.mock.calls.filter(([url]) => url === '/resources')).toHaveLength(2));
 });
 
-test('storage of a group asks first; sign-in of a person asks first', async () => {
+test('acts at once, asking only before sign-in is stopped (the password is deleted)', async () => {
     render(<ResourcesTab />);
     await screen.findByText('Dan Record');
     fireEvent.click(box('Sign-in for Dan Record'));
-    expect(window.confirm).toHaveBeenCalledWith(expect.stringContaining('set a password'));
     await waitFor(() => expect(api.put).toHaveBeenCalledWith('/users/4/login', { enabled: true }, { __realToken: true }));
     await screen.findByText('Done.');
+    await waitFor(() => expect(box('Sign-in for Ben Own').disabled).toBe(false));
+    expect(window.confirm).not.toHaveBeenCalled();
+    window.confirm.mockReturnValueOnce(false);
+    fireEvent.click(box('Sign-in for Ben Own'));
+    expect(window.confirm).toHaveBeenCalledWith(expect.stringContaining('deleted'));
+    expect(api.put).toHaveBeenCalledTimes(1);
 
     fireEvent.click(screen.getByRole('button', { name: 'Groups' }));
     await screen.findByRole('checkbox', { name: 'Server storage for Blue lab' });
-    window.confirm.mockReturnValueOnce(false);
-    fireEvent.click(box('Server storage for Blue lab'));
-    expect(api.put).toHaveBeenCalledTimes(1);
     fireEvent.click(box('Server storage for Blue lab'));
     await waitFor(() => expect(api.put).toHaveBeenCalledWith('/resources/storage', { kind: 'group', id: 9, enabled: true }, { __realToken: true }));
 });
@@ -175,16 +178,13 @@ test('shows each Linux account, what the servers would change, and who is still 
     expect(screen.getByText('08/12/2026 09:30')).toBeTruthy();
 });
 
-test('ticking someone with no account looks first; an existing account is taken over only on a yes', async () => {
+test('ticking someone with no account looks first; an existing account is taken over only by its button', async () => {
     linux = withAccounts();
     candidate = { name: 'cleo', found: [{ machine: 'main', uid: 40002, gid: 5000, group: 'staff', fullName: 'C. Group' }], problems: [], machinesRead: 1 };
     render(<ResourcesTab />);
     await screen.findByRole('checkbox', { name: 'Linux account for Cleo Group' });
     fireEvent.click(box('Linux account for Cleo Group'));
     expect(await screen.findByText('main: number 40002, group staff, full name "C. Group"')).toBeTruthy();
-    expect(api.post).not.toHaveBeenCalled();
-    window.confirm.mockReturnValueOnce(false);
-    fireEvent.click(screen.getByRole('button', { name: 'Take over' }));
     expect(api.post).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole('button', { name: 'Take over' }));
     await waitFor(() => expect(api.post).toHaveBeenCalledWith('/resources/linux/accounts',
@@ -201,15 +201,13 @@ test('the service accounts list is its own list and is remembered', async () => 
     expect(await screen.findByText('robot')).toBeTruthy();
 });
 
-test('changes wait for a yes, and a machine is switched on only on a yes', async () => {
+test('changes wait for their button, and no popup asks again', async () => {
     linux = withAccounts();
     linux.pending = { hash: 'abc', changes: [{ accountId: 70, name: 'ben', machineId: '1', machine: 'main', actions: ['create'], enabled: true }],
         blocked: [{ accountId: 9, name: 'dora', reason: 'main: a conflict' }] };
     render(<ResourcesTab />);
     expect(await screen.findByText('Held back: dora - main: a conflict')).toBeTruthy();
     expect(screen.getByText('create the account')).toBeTruthy();
-    window.confirm.mockReturnValueOnce(false);
-    fireEvent.click(screen.getByRole('button', { name: 'Make these changes' }));
     expect(api.post).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole('button', { name: 'Make these changes' }));
     await waitFor(() => expect(api.post).toHaveBeenCalledWith('/resources/linux/apply', { expect: 'abc' }, { __realToken: true }));
@@ -219,6 +217,35 @@ test('changes wait for a yes, and a machine is switched on only on a yes', async
     expect(within(mode).getByRole('option', { name: 'yes (after a test)' }).disabled).toBe(true);
     await waitFor(() => expect(mode.disabled).toBe(false));
     fireEvent.change(mode, { target: { value: 'test' } });
-    expect(window.confirm).toHaveBeenLastCalledWith(expect.stringContaining('administrator session'));
+    expect(window.confirm).not.toHaveBeenCalled();
     await waitFor(() => expect(api.put).toHaveBeenCalledWith('/resources/linux/machines/1', { mode: 'test' }, { __realToken: true }));
+});
+
+test('ticks the workstations one person may sign in to, and shows what comes from a group', async () => {
+    linux = withAccounts();
+    const desk = (id, name) => ({ ...linux.machines[0], id, name, role: 'workstation', wantedVersion: 2 });
+    linux.machines.push(desk('3', 'desk3'), desk('4', 'desk4'));
+    linux.signInFrom = { 3: { 4: ['group Blue lab'] } };
+    render(<ResourcesTab />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Workstations of Cleo Group' }));
+    expect(screen.getByRole('button', { name: 'Workstations of Cleo Group' }).textContent).toBe('1 of 2');
+    expect(box('Sign-in to desk4 for Cleo Group').checked).toBe(true);
+    expect(box('Sign-in to desk4 for Cleo Group').disabled).toBe(true);
+    fireEvent.click(box('Sign-in to desk3 for Cleo Group'));
+    await waitFor(() => expect(api.put).toHaveBeenCalledWith('/resources/linux/signin',
+        { kind: 'user', id: 3, machineId: '3', enabled: true }, { __realToken: true }));
+});
+
+test('enforces a sign-in rule only after a test, and lists what a reporting rule would change', async () => {
+    linux = withAccounts();
+    linux.machines = [{ ...linux.machines[0], mode: 'on', wantedVersion: 2 },
+        { ...linux.machines[0], id: '3', name: 'spare', role: 'workstation', mode: 'test', wantedVersion: 2 }];
+    linux.signInReport = [{ machine: 'main', name: 'ben', allowed: false, reason: null }];
+    render(<ResourcesTab />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Machines and settings' }));
+    expect(screen.getByText('be refused')).toBeTruthy();
+    const rule = (name) => screen.getByRole('combobox', { name: `Sign-in rule of ${name}` });
+    expect(within(rule('main')).getByRole('option', { name: /enforce/ }).disabled).toBe(true);
+    fireEvent.change(rule('spare'), { target: { value: 'enforce' } });
+    await waitFor(() => expect(api.put).toHaveBeenCalledWith('/resources/linux/machines/3', { signIn: 'enforce' }, { __realToken: true }));
 });

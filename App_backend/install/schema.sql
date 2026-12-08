@@ -366,7 +366,18 @@ CREATE TABLE IF NOT EXISTS core_linux_machines (
   error VARCHAR(500) NULL,
   checked_at DATETIME NULL,
   mode ENUM('off','test','on') NOT NULL DEFAULT 'off',
-  helper_applies TINYINT(1) NOT NULL DEFAULT 0
+  helper_applies TINYINT(1) NOT NULL DEFAULT 0,
+  wanted_version TINYINT NOT NULL DEFAULT 1,
+  outside_rule TINYINT(1) NOT NULL DEFAULT 0,
+  signin ENUM('report','enforce') NOT NULL DEFAULT 'report'
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+-- Who may sign in to which workstation (a person, or every member of a group or role).
+CREATE TABLE IF NOT EXISTS setup_linux_signin (
+  subject_type ENUM('user','group','role') NOT NULL,
+  subject_id BIGINT NOT NULL,
+  machine_id VARCHAR(64) NOT NULL,
+  PRIMARY KEY (subject_type, subject_id, machine_id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 
 CREATE TABLE IF NOT EXISTS core_linux_log (

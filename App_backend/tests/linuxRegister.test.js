@@ -92,7 +92,7 @@ d('Linux account register (real SQL)', () => {
         if (admin) { await admin.query(`DROP DATABASE IF EXISTS ${DB}`); await admin.end(); }
     });
     beforeEach(async () => {
-        for (const t of ['setup_linux_accounts', 'setup_linux_grants', 'core_linux_machines', 'core_linux_settings', 'core_grant_changes']) {
+        for (const t of ['setup_linux_accounts', 'setup_linux_grants', 'setup_linux_signin', 'core_linux_machines', 'core_linux_settings', 'core_grant_changes']) {
             await pool.query(`DELETE FROM ${t}`);
         }
         machines = [
@@ -328,7 +328,7 @@ d('Linux account register (real SQL)', () => {
             expect(calls.flatMap((c) => c.accounts).filter((a) => a === 'new1:on')).toEqual([]);
         });
 
-        it('sends no outside person to a machine yet', async () => {
+        it('sends no outside person to a machine without the rule', async () => {
             await ready();
             await setMode('3', 'test');
             await post('/linux/accounts', { userId: ids.out1, kind: 'outside' });
@@ -337,6 +337,95 @@ d('Linux account register (real SQL)', () => {
             expect(pending.changes).toEqual([]);
             expect(pending.blocked).toMatchObject([{ name: 'out1' }]);
             expect(calls).toEqual([]);
+        });
+
+        describe('signing in', () => {
+            const HASH = `$2b$10$${'a'.repeat(53)}`;
+            const rules = { ...changing,
+                plan: async (id, wanted) => {
+                    const answer = await changing.plan(id, wanted);
+                    return {
+                        ...answer, echo: wanted,     // a careless helper: no hash may be kept from this
+                        signIn: wanted.accounts.filter((a) => a.signIn !== undefined).map((a) => ({
+                            name: a.name, allowed: a.signIn, allowedNow: !!(reports[id].allowed || []).includes(a.name) }))
+                    };
+                },
+                apply: async (id, wanted, more) => {
+                    const answer = await changing.apply(id, wanted, more);
+                    if (wanted.signInRule === 'enforce') {
+                        reports[id].allowed = [...new Set([...(reports[id].allowed || []).filter((n) => !wanted.accounts.some((a) => a.name === n)),
+                            ...wanted.accounts.filter((a) => a.signIn).map((a) => a.name)])];
+                    }
+                    return answer;
+                } };
+            const v2 = async (outsideRule = true) => {
+                await ready();
+                linux.registerProvider('machines', rules);
+                machines = machines.map((m) => ({ ...m, wantedVersion: 2, outsideRule }));
+                await pool.query('UPDATE setup_users SET password_hash = ? WHERE id = ?', [HASH, ids.out1]);
+                await compare();
+            };
+            const sent = (id, name) => asked[id].accounts.find((a) => a.name === name);
+
+            it('lets anyone in on the app server, administrators on compute servers and the ticked on workstations', async () => {
+                await v2();
+                machines[2].role = 'workstation';
+                await post('/linux/accounts', { userId: ids.out1, kind: 'outside' });
+                await post('/linux/accounts', { userId: ids.adm, kind: 'university', uid: 43000 });
+                await settled();
+                expect([sent('1', 'out1').signIn, sent('2', 'out1').signIn, sent('2', 'adm').signIn]).toEqual([true, false, true]);
+                expect(sent('1', 'out1').passwordHash).toBe(HASH);
+                expect(sent('2', 'out1').passwordHash).toBeUndefined();
+                expect(sent('1', 'adm').passwordHash).toBeUndefined();     // university people keep their university password
+                expect(asked['3']).toMatchObject({ version: 2, signInRule: 'report', accounts: [] });
+
+                expect((await put('/linux/signin', { kind: 'user', id: ids.out1, machineId: '1', enabled: true })).statusCode).toBe(404);
+                await put('/linux/signin', { kind: 'user', id: ids.out1, machineId: '3', enabled: true });
+                await settled();
+                expect(sent('3', 'out1')).toMatchObject({ signIn: true, passwordHash: HASH });
+                const kept = await pool.query('SELECT plan, report FROM core_linux_machines');
+                expect(JSON.stringify(kept)).not.toContain(HASH);
+                expect(JSON.stringify(await overview())).not.toContain(HASH);
+            });
+
+            it('only reports the rule until it is enforced, a test machine first', async () => {
+                await v2();
+                machines[2].role = 'workstation';
+                await post('/linux/accounts', { userId: ids.new1, kind: 'university', uid: 41000 });
+                await settled();
+                expect((await overview()).signInReport).toContainEqual({ machine: 'main', name: 'new1', allowed: true, reason: null });
+                const rule = (id, signIn) => put(`/linux/machines/${id}`, { signIn });
+                expect((await rule('1', 'enforce')).body.message).toBe('Let MFF change this machine first.');
+                await setMode('3', 'test');
+                await put('/linux/signin', { kind: 'user', id: ids.new1, machineId: '3', enabled: true });
+                await apply();
+                await setMode('1', 'on');
+                expect((await rule('1', 'enforce')).body.message).toBe('Try the sign-in rule on the test machine first.');
+                expect((await rule('3', 'enforce')).statusCode).toBe(200);
+                await settled();
+                expect((await overview()).pending.changes).toMatchObject([{ machine: 'spare', actions: ['allow-sign-in'] }]);
+                expect((await apply()).body.failed).toEqual([]);
+                expect((await rule('1', 'enforce')).statusCode).toBe(200);
+            });
+
+            it('asks again for a new workstation tick', async () => {
+                await v2();
+                machines[2].role = 'workstation';
+                machines.push({ id: '4', name: 'desk4', role: 'workstation', state: 'ready', applyEnabled: true, wantedVersion: 2, outsideRule: true });
+                reports['4'] = { accounts: [] };
+                await settled();
+                await setMode('3', 'test');
+                await post('/linux/accounts', { userId: ids.new1, kind: 'university', uid: 41000 });
+                await apply();
+                await setMode('4', 'on');
+                calls = [];
+                await put('/linux/signin', { kind: 'group', id: groupId, machineId: '4', enabled: true });
+                await settled();
+                expect(calls).toEqual([]);
+                expect((await overview()).pending.changes).toMatchObject([{ name: 'new1', machine: 'desk4', actions: ['create'] }]);
+                await apply();
+                expect(calls.map((c) => [c.id, c.accounts])).toEqual([['4', ['new1:on']]]);
+            });
         });
     });
 });

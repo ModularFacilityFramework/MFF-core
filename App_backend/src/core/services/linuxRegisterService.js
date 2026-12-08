@@ -6,7 +6,12 @@
 // When a machine is changed: only one an administrator has switched to "test" or "on" here AND whose helper allows it
 // (both off to start with); a test machine first; a new or changed account only after the administrator has seen what
 // will be done and said yes (afterwards machines that were off catch up by themselves); switching an account off needs
-// no second yes. Accounts of outside people are not sent to a machine until sign-in rules exist.
+// no second yes.
+//
+// Signing in: the app's own server, anyone with an account; compute servers, administrators; workstations, who is
+// ticked. A machine only reports what its sign-in rule would change until it is switched to "enforce" (tried on the
+// test machine first). An outside person's password goes to a machine only where they sign in, as the hash the app
+// itself keeps, and no outside account goes to a machine without the rule that keeps it to its local password.
 //
 // Rules: nothing existing is managed until an administrator hands it over; an existing account keeps its number; a
 // number is never reused (records are never deleted); a name that is protected is never recorded.
@@ -23,7 +28,10 @@ const SERVERS = ['mff', 'server'];
 const TIMEOUT_MS = 60000;
 const DEFAULTS = { homeBase: '/home', orgGroup: null, managedGroups: [], protected: [] };
 const MODES = ['off', 'test', 'on'];
-const MAY_BE_APPLIED = ['university', 'service'];
+const SIGNIN = ['report', 'enforce'];
+const ADMIN_ROLES = ['developer', 'administrator'];
+// never keep or show a password hash that a machine's answer should not have held
+const noHashes = (text) => String(text).replace(/\$2[aby]\$\d\d\$[./A-Za-z0-9]{53}/g, '[hidden]');
 
 const TABLES = [
     `CREATE TABLE IF NOT EXISTS setup_linux_accounts (
@@ -77,7 +85,16 @@ const TABLES = [
     ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4`,
     "ALTER TABLE setup_linux_accounts ADD COLUMN IF NOT EXISTS approved CHAR(40) NULL",
     "ALTER TABLE core_linux_machines ADD COLUMN IF NOT EXISTS mode ENUM('off','test','on') NOT NULL DEFAULT 'off'",
-    "ALTER TABLE core_linux_machines ADD COLUMN IF NOT EXISTS helper_applies TINYINT(1) NOT NULL DEFAULT 0"
+    "ALTER TABLE core_linux_machines ADD COLUMN IF NOT EXISTS helper_applies TINYINT(1) NOT NULL DEFAULT 0",
+    "ALTER TABLE core_linux_machines ADD COLUMN IF NOT EXISTS wanted_version TINYINT NOT NULL DEFAULT 1",
+    "ALTER TABLE core_linux_machines ADD COLUMN IF NOT EXISTS outside_rule TINYINT(1) NOT NULL DEFAULT 0",
+    "ALTER TABLE core_linux_machines ADD COLUMN IF NOT EXISTS signin ENUM('report','enforce') NOT NULL DEFAULT 'report'",
+    `CREATE TABLE IF NOT EXISTS setup_linux_signin (
+        subject_type ENUM('user','group','role') NOT NULL,
+        subject_id BIGINT NOT NULL,
+        machine_id VARCHAR(64) NOT NULL,
+        PRIMARY KEY (subject_type, subject_id, machine_id)
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4`
 ];
 
 async function ensureLinuxSchema(pool) {
@@ -90,7 +107,7 @@ class LinuxError extends Error {
 
 const parse = (text) => { try { return text ? JSON.parse(text) : null; } catch (_) { return null; } };
 const unique = (list) => [...new Set(list)];
-const short = (err) => String((err && err.message) || err).split('\n')[0].slice(0, 500);
+const short = (err) => noHashes(String((err && err.message) || err).split('\n')[0]).slice(0, 500);
 // A full name goes into the account list on a machine, where ':' and ',' have their own meaning.
 const plainName = (text) => String(text || '').replace(/[:,=\r\n]/g, ' ').trim().slice(0, 100);
 
@@ -127,7 +144,7 @@ function createLinuxRegister({ pool, getModules, selfName = os.userInfo().userna
     // ── settings ───────────────────────────────────────────────────────────
     async function settings() {
         const [row] = await run('SELECT value FROM core_linux_settings WHERE id = 1');
-        const { testPassed, ...saved } = (row && parse(row.value)) || {};
+        const { testPassed, signInTested, ...saved } = (row && parse(row.value)) || {};
         return { ...DEFAULTS, ...saved };
     }
 
@@ -137,6 +154,8 @@ function createLinuxRegister({ pool, getModules, selfName = os.userInfo().userna
     };
     const store = (value) => run('INSERT INTO core_linux_settings (id, value) VALUES (1, ?) ON DUPLICATE KEY UPDATE value = VALUES(value)', [JSON.stringify(value)]);
     const testPassed = async () => !!(await stored()).testPassed;
+    // the settings with who is ticked to sign in where
+    const setup = async () => ({ ...(await settings()), ticks: await run('SELECT subject_type, subject_id, machine_id FROM setup_linux_signin') });
 
     async function saveSettings(input) {
         const group = (g) => g && GROUP_RULE.test(g.name) && Number.isInteger(g.gid) && g.gid >= 1000 && g.gid <= MAX_NUMBER;
@@ -150,7 +169,8 @@ function createLinuxRegister({ pool, getModules, selfName = os.userInfo().userna
         if (next.orgGroup && !group(next.orgGroup)) throw new LinuxError(400, 'The main group needs a name and a number of 1000 or more.');
         if (!next.managedGroups.every(group)) throw new LinuxError(400, 'Each extra group needs a name and a number of 1000 or more.');
         if (!next.protected.every((n) => NAME_RULE.test(n))) throw new LinuxError(400, 'A protected name is not a Linux name.');
-        await store({ ...next, testPassed: await testPassed() });
+        const before = await stored();
+        await store({ ...next, testPassed: !!before.testPassed, signInTested: !!before.signInTested });
         return next;
     }
 
@@ -162,53 +182,87 @@ function createLinuxRegister({ pool, getModules, selfName = os.userInfo().userna
         return rows.map((r) => ({
             id: r.machine_id, name: r.name, role: r.role, state: r.state, reason: r.reason, error: r.error,
             checkedAt: r.checked_at, report: parse(r.report), plan: parse(r.plan),
-            mode: r.mode, helperApplies: !!r.helper_applies
+            mode: r.mode, helperApplies: !!r.helper_applies,
+            wantedVersion: Number(r.wanted_version), outsideRule: !!r.outside_rule, signIn: r.signin
         }));
     }
 
-    const records = () => run(`SELECT a.*, u.status AS user_status, u.first_name, u.last_name, u.username, u.id AS person_id
+    const records = () => run(`SELECT a.*, u.status AS user_status, u.first_name, u.last_name, u.username, u.id AS person_id,
+            u.group_id, u.account_type, u.password_hash,
+            (SELECT GROUP_CONCAT(ur.role_id) FROM setup_user_roles ur WHERE ur.user_id = u.id) AS role_ids,
+            EXISTS (SELECT 1 FROM setup_user_roles ur JOIN setup_roles r ON r.id = ur.role_id
+                    WHERE ur.user_id = u.id AND r.role IN ('${ADMIN_ROLES.join("','")}')) AS is_admin
         FROM setup_linux_accounts a LEFT JOIN setup_users u ON u.id = a.user_id ORDER BY a.name`);
 
     // May this account be open? Its tick, and the person behind it still there and active.
     const enabledNow = (r) => !!r.wanted && (r.user_id === null || r.user_status === 'active');
 
-    // What one machine should have. Servers (and the test machine) get every account; other workstations none until
-    // sign-in rules exist.
+    // The workstations this account is ticked to sign in to (its own, its group's, its roles').
+    function tickedFor(r, ticks) {
+        if (r.user_id === null) return [];
+        const roles = String(r.role_ids || '').split(',').map(Number);
+        return unique(ticks.filter((t) => (t.subject_type === 'user' && Number(t.subject_id) === Number(r.user_id))
+            || (t.subject_type === 'group' && Number(t.subject_id) === Number(r.group_id))
+            || (t.subject_type === 'role' && roles.includes(Number(t.subject_id)))).map((t) => t.machine_id)).sort();
+    }
+
+    // May this account sign in on this machine? Service accounts never.
+    function signsIn(r, machine, ticks) {
+        if (r.kind === 'service' || !enabledNow(r)) return false;
+        if (machine.role === 'mff') return true;
+        if (machine.role === 'server') return !!Number(r.is_admin);
+        return tickedFor(r, ticks).includes(String(machine.id));
+    }
+
+    // What one machine should have. Servers (and the test machine) get every account; a workstation those ticked for
+    // it, and those already there.
     function wantedFor(machine, report, list, set) {
         const there = new Set(((report && report.accounts) || []).map((a) => a.name));
-        const accounts = !SERVERS.includes(machine.role) && machine.mode !== 'test' ? [] : list
-            .filter((r) => enabledNow(r) || there.has(r.name))
-            .map((r) => ({
-                name: r.name,
-                uid: Number(r.uid),
-                kind: r.kind,
-                group: { name: r.group_name, gid: Number(r.gid) },
-                groups: r.kind === 'service' ? [] : set.managedGroups.map((g) => g.name),
-                enabled: enabledNow(r),
-                takeOver: !!r.taken_over,
-                reopen: !!r.reopen,
-                fullName: plainName(`${r.first_name || ''} ${r.last_name || ''}`),
-                shell: r.kind === 'service' ? '/usr/sbin/nologin' : '/bin/bash',
-                home: `${set.homeBase}/${r.name}`,
-                makeHome: machine.role === 'mff' && r.kind !== 'service'
-            }));
-        return { version: 1, protected: protectedNames(set), managedGroups: set.managedGroups, accounts };
+        const everyone = SERVERS.includes(machine.role) || machine.mode === 'test';
+        const v2 = Number(machine.wantedVersion) >= 2;
+        const accounts = list
+            .filter((r) => there.has(r.name) || (enabledNow(r) && (everyone || signsIn(r, machine, set.ticks))))
+            .map((r) => {
+                const signIn = signsIn(r, machine, set.ticks);
+                const password = r.kind === 'outside' && signIn && r.account_type === 'standard' && String(r.password_hash || '').startsWith('$2');
+                return {
+                    name: r.name,
+                    uid: Number(r.uid),
+                    kind: r.kind,
+                    group: { name: r.group_name, gid: Number(r.gid) },
+                    groups: r.kind === 'service' ? [] : set.managedGroups.map((g) => g.name),
+                    enabled: enabledNow(r),
+                    takeOver: !!r.taken_over,
+                    reopen: !!r.reopen,
+                    fullName: plainName(`${r.first_name || ''} ${r.last_name || ''}`),
+                    shell: r.kind === 'service' ? '/usr/sbin/nologin' : '/bin/bash',
+                    home: `${set.homeBase}/${r.name}`,
+                    makeHome: machine.role === 'mff' && r.kind !== 'service',
+                    ...(v2 ? { signIn } : {}),
+                    ...(v2 && password ? { passwordHash: r.password_hash } : {})
+                };
+            });
+        return {
+            version: v2 ? 2 : 1, protected: protectedNames(set), managedGroups: set.managedGroups, accounts,
+            ...(v2 ? { signInRule: machine.signIn || 'report' } : {})
+        };
     }
 
     async function checkOne(api, listed, list, set) {
-        const [row] = await run('SELECT mode FROM core_linux_machines WHERE machine_id = ?', [String(listed.id)]);
-        const machine = { ...listed, mode: row ? row.mode : 'off' };
+        const [row] = await run('SELECT mode, signin FROM core_linux_machines WHERE machine_id = ?', [String(listed.id)]);
+        const machine = { ...listed, mode: row ? row.mode : 'off', signIn: row ? row.signin : 'report' };
         const known = [machine.name || machine.id, machine.role, machine.state, machine.reason ? String(machine.reason).slice(0, 500) : null];
-        await run(`INSERT INTO core_linux_machines (machine_id, name, role, state, reason, helper_applies) VALUES (?, ?, ?, ?, ?, ?)
+        await run(`INSERT INTO core_linux_machines (machine_id, name, role, state, reason, helper_applies, wanted_version, outside_rule)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?)
             ON DUPLICATE KEY UPDATE name = VALUES(name), role = VALUES(role), state = VALUES(state), reason = VALUES(reason),
-                helper_applies = VALUES(helper_applies)`,
-        [String(machine.id), ...known, machine.applyEnabled === true ? 1 : 0]);
+                helper_applies = VALUES(helper_applies), wanted_version = VALUES(wanted_version), outside_rule = VALUES(outside_rule)`,
+        [String(machine.id), ...known, machine.applyEnabled === true ? 1 : 0, Number(machine.wantedVersion) >= 2 ? 2 : 1, machine.outsideRule === true ? 1 : 0]);
         if (machine.state !== 'ready') return;     // what it said before is kept
         try {
             const report = await within(api.check(machine.id), `${machine.name} (check)`);
             const plan = await within(api.plan(machine.id, wantedFor(machine, report, list, set)), `${machine.name} (compare)`);
             await run('UPDATE core_linux_machines SET report = ?, plan = ?, error = NULL, checked_at = NOW() WHERE machine_id = ?',
-                [JSON.stringify(report), JSON.stringify(plan), String(machine.id)]);
+                [noHashes(JSON.stringify(report)), noHashes(JSON.stringify(plan, (key, value) => (key === 'passwordHash' ? undefined : value))), String(machine.id)]);
         } catch (err) {
             await run('UPDATE core_linux_machines SET error = ? WHERE machine_id = ?', [short(err), String(machine.id)]);
         }
@@ -219,7 +273,7 @@ function createLinuxRegister({ pool, getModules, selfName = os.userInfo().userna
         if (!api) return;
         const listed = await within(api.machines(), 'The list of machines');
         const list = await records();
-        const set = await settings();
+        const set = await setup();
         for (const machine of listed) await checkOne(api, machine, list, set);
         // a machine no longer listed is remembered: accounts may be on it
         const ids = new Set(listed.map((m) => String(m.id)));
@@ -256,34 +310,46 @@ function createLinuxRegister({ pool, getModules, selfName = os.userInfo().userna
 
     // ── changing machines ──────────────────────────────────────────────────
     const mayChange = (machine) => machine.mode !== 'off' && machine.helperApplies && machine.state === 'ready' && !machine.error && !!machine.plan;
+    // What a yes was given for: a new tick for a workstation needs a new one; a new password does not.
     const signature = (r, set) => crypto.createHash('sha1').update(JSON.stringify(
-        [r.name, Number(r.uid), r.group_name, Number(r.gid), r.kind, enabledNow(r), r.kind === 'service' ? [] : set.managedGroups.map((g) => g.name), !!r.reopen]
+        [r.name, Number(r.uid), r.group_name, Number(r.gid), r.kind, enabledNow(r), r.kind === 'service' ? [] : set.managedGroups.map((g) => g.name), !!r.reopen,
+            tickedFor(r, set.ticks)]
     )).digest('hex');
 
     // What would be done now, and which accounts are held back and why.
     function pendingOf(list, rows) {
         const targets = list.filter(mayChange);
         if (!targets.length) return { changes: [], blocked: [], hash: '' };
-        const asked = list.filter((m) => m.state === 'ready' && m.plan && (SERVERS.includes(m.role) || m.mode === 'test'));
+        const asked = list.filter((m) => m.state === 'ready' && m.plan);
         const blocked = [];
         const changes = [];
         for (const record of rows) {
             const entries = asked.map((m) => ({ m, entry: (m.plan.accounts || []).find((a) => a.name === record.name) })).filter((x) => x.entry);
-            const wanted = targets.map((m) => ({ m, entry: (m.plan.accounts || []).find((a) => a.name === record.name) }))
-                .filter((x) => x.entry && x.entry.result === 'change');
+            const wanted = targets.map((m) => {
+                const entry = (m.plan.accounts || []).find((a) => a.name === record.name);
+                const actions = entry && entry.result === 'change' ? (entry.actions || []).map((a) => a.do) : [];
+                // where the sign-in rule is enforced, letting in or shutting out is a change of its own
+                const rule = m.signIn === 'enforce' && (m.plan.signIn || []).find((s) => s.name === record.name && s.allowed !== s.allowedNow);
+                if (rule) actions.push(rule.allowed ? 'allow-sign-in' : 'refuse-sign-in');
+                return { m, actions };
+            }).filter((x) => x.actions.length);
             if (!wanted.length) continue;
             let why = null;
             if (enabledNow(record)) {
                 // every machine that is on is asked first: if one would refuse, nothing is made anywhere
                 const refusal = entries.find((x) => ['conflict', 'refused'].includes(x.entry.result) || (x.entry.result === 'take-over' && !record.taken_over));
                 if (refusal) why = `${refusal.m.name}: ${refusal.entry.reason || STOP_WORDS[refusal.entry.result]}`;
-                else if (!MAY_BE_APPLIED.includes(record.kind)) why = 'Accounts of outside people wait for the sign-in rules.';
             }
             if (why) { blocked.push({ accountId: Number(record.id), name: record.name, reason: why }); continue; }
-            for (const { m, entry } of wanted) {
+            for (const { m, actions } of wanted) {
+                // an outside account never reaches a machine that could open it with someone else's university password
+                if (record.kind === 'outside' && enabledNow(record) && !(m.outsideRule && m.wantedVersion >= 2)) {
+                    blocked.push({ accountId: Number(record.id), name: record.name, reason: `${m.name}: outside accounts need the sign-in rule there first.` });
+                    continue;
+                }
                 changes.push({
                     accountId: Number(record.id), name: record.name, machineId: m.id, machine: m.name,
-                    actions: (entry.actions || []).map((a) => a.do), enabled: enabledNow(record)
+                    actions, enabled: enabledNow(record)
                 });
             }
         }
@@ -303,7 +369,7 @@ function createLinuxRegister({ pool, getModules, selfName = os.userInfo().userna
     async function perform(changes, actor) {
         const api = provider();
         if (!api || typeof api.apply !== 'function') throw new LinuxError(409, 'The machine module cannot make changes yet.');
-        const [list, rows, set] = await Promise.all([machines(), records(), settings()]);
+        const [list, rows, set] = await Promise.all([machines(), records(), setup()]);
         const byId = new Map(list.map((m) => [m.id, m]));
         const order = unique(changes.map((c) => c.machineId)).sort((a, b) => (byId.get(a).role === 'mff' ? -1 : 0) - (byId.get(b).role === 'mff' ? -1 : 0));
         const failed = new Map();      // name -> reason
@@ -354,7 +420,7 @@ function createLinuxRegister({ pool, getModules, selfName = os.userInfo().userna
     function apply(expect, by) {
         return oneAtATime(async () => {
             await check();
-            const [list, rows, set] = await Promise.all([machines(), records(), settings()]);
+            const [list, rows, set] = await Promise.all([machines(), records(), setup()]);
             const pending = pendingOf(list, rows);
             if (!pending.hash || pending.hash !== expect) throw new LinuxError(409, 'The changes are no longer the ones you saw. Look at the list again.');
             for (const id of unique(pending.changes.map((c) => c.accountId))) {
@@ -362,8 +428,10 @@ function createLinuxRegister({ pool, getModules, selfName = os.userInfo().userna
                 await run('UPDATE setup_linux_accounts SET approved = ? WHERE id = ?', [signature(record, set), id]);
             }
             const result = await perform(pending.changes, (by && by.username) || 'administrator');
-            const test = pending.changes.some((c) => list.find((m) => m.id === c.machineId).mode === 'test');
-            if (test && !result.failed.length) await store({ ...(await stored()), testPassed: true });
+            const tried = unique(pending.changes.map((c) => c.machineId)).map((id) => list.find((m) => m.id === id)).filter((m) => m.mode === 'test');
+            if (tried.length && !result.failed.length) {
+                await store({ ...(await stored()), testPassed: true, ...(tried.some((m) => m.signIn === 'enforce') ? { signInTested: true } : {}) });
+            }
             await check();
             return result;
         });
@@ -376,7 +444,7 @@ function createLinuxRegister({ pool, getModules, selfName = os.userInfo().userna
             await check();
             const api = provider();
             if (!api || typeof api.apply !== 'function' || !(await testPassed())) return;
-            const [list, rows, set] = await Promise.all([machines(), records(), settings()]);
+            const [list, rows, set] = await Promise.all([machines(), records(), setup()]);
             const on = new Set(list.filter((m) => m.mode === 'on').map((m) => m.id));
             const approved = new Set(rows.filter((r) => r.approved && r.approved === signature(r, set)).map((r) => Number(r.id)));
             const changes = pendingOf(list, rows).changes.filter((c) => on.has(c.machineId) && (!c.enabled || approved.has(c.accountId)));
@@ -397,6 +465,42 @@ function createLinuxRegister({ pool, getModules, selfName = os.userInfo().userna
         if (mode === 'test') await run("UPDATE core_linux_machines SET mode = 'off' WHERE mode = 'test'");
         await run('UPDATE core_linux_machines SET mode = ? WHERE machine_id = ?', [mode, machine.id]);
         await logChange((by && by.username) || 'administrator', { name: '-', machine: machine.name, actions: [`set ${mode}`] }, true, null);
+    }
+
+    async function setSignInRule(machineId, rule, by) {
+        if (!SIGNIN.includes(rule)) throw new LinuxError(400, 'Unknown setting');
+        const machine = (await machines()).find((m) => m.id === String(machineId));
+        if (!machine) throw new LinuxError(404, 'That machine is not listed.');
+        if (rule === 'enforce') {
+            if (machine.wantedVersion < 2) throw new LinuxError(409, 'This machine cannot apply sign-in rules yet.');
+            if (machine.mode === 'off') throw new LinuxError(409, 'Let MFF change this machine first.');
+            if (machine.mode !== 'test' && !(await stored()).signInTested) throw new LinuxError(409, 'Try the sign-in rule on the test machine first.');
+        }
+        await run('UPDATE core_linux_machines SET signin = ? WHERE machine_id = ?', [rule, machine.id]);
+        await logChange((by && by.username) || 'administrator', { name: '-', machine: machine.name, actions: [`sign-in ${rule}`] }, true, null);
+    }
+
+    // May this person, group or role sign in to this workstation?
+    async function setSignIn(kind, id, machineId, enabled, by) {
+        const table = { user: 'setup_users', group: 'setup_groups', role: 'setup_roles' }[kind];
+        if (!table || !Number.isInteger(id) || typeof enabled !== 'boolean') throw new LinuxError(400, 'kind, id, machine and enabled are needed');
+        const machine = (await machines()).find((m) => m.id === String(machineId) && m.role === 'workstation');
+        if (!machine) throw new LinuxError(404, 'That is not a listed workstation.');
+        if (enabled && !(await run(`SELECT 1 FROM ${table} WHERE id = ?`, [id])).length) throw new LinuxError(404, `That ${kind} no longer exists.`);
+        const result = await run(enabled
+            ? 'INSERT IGNORE INTO setup_linux_signin (subject_type, subject_id, machine_id) VALUES (?, ?, ?)'
+            : 'DELETE FROM setup_linux_signin WHERE subject_type = ? AND subject_id = ? AND machine_id = ?', [kind, id, machine.id]);
+        if (!result.affectedRows) return false;
+        await audit(by, kind, id, enabled ? null : 'signin', enabled ? 'signin' : null);
+        await logChange((by && by.username) || 'administrator', { name: `${kind} ${id}`, machine: machine.name, actions: [enabled ? 'ticked sign-in' : 'unticked sign-in'] }, true, null);
+        return true;
+    }
+
+    // A password changed in the app: an outside person's machines get the new one without waiting.
+    async function passwordChanged(userId) {
+        try {
+            if (provider() && (await run("SELECT 1 FROM setup_linux_accounts WHERE user_id = ? AND kind = 'outside'", [userId])).length) sync();
+        } catch (_) { /* the next regular compare does it */ }
     }
 
     // ── what each account is on the servers ────────────────────────────────
@@ -435,8 +539,17 @@ function createLinuxRegister({ pool, getModules, selfName = os.userInfo().userna
         ]);
         const groups = grants.filter((g) => g.subject_type === 'group').map((g) => Number(g.subject_id));
         const roles = grants.filter((g) => g.subject_type === 'role').map((g) => Number(g.subject_id));
+        const ticks = (await setup()).ticks.map((x) => ({ kind: x.subject_type, id: Number(x.subject_id), machineId: x.machine_id }));
         const wishedBy = {};
+        const signInFrom = {};      // userId -> machineId -> which group or role lets them in
         for (const p of people) {
+            for (const x of ticks) {
+                const label = (x.kind === 'group' && p.group_id !== null && x.id === Number(p.group_id) && `group ${p.group_name}`)
+                    || (x.kind === 'role' && p.role_id !== null && x.id === Number(p.role_id) && `role ${p.role}`);
+                if (!label) continue;
+                const mine = (signInFrom[p.id] = signInFrom[p.id] || {});
+                mine[x.machineId] = unique([...(mine[x.machineId] || []), label]);
+            }
             const from = [];
             if (p.group_id !== null && groups.includes(Number(p.group_id))) from.push(`group ${p.group_name}`);
             if (p.role_id !== null && roles.includes(Number(p.role_id))) from.push(`role ${p.role}`);
@@ -447,7 +560,14 @@ function createLinuxRegister({ pool, getModules, selfName = os.userInfo().userna
             settings: set,
             canApply: typeof provider()?.apply === 'function',
             testPassed: await testPassed(),
+            signInTested: !!(await stored()).signInTested,
             pending: pendingOf(list, rows),
+            signInTicks: ticks,
+            signInFrom,
+            // what the sign-in rule would change, on the machines that only report it
+            signInReport: list.filter((m) => m.signIn !== 'enforce' && m.plan).flatMap((m) => (m.plan.signIn || [])
+                .filter((x) => x.allowed !== x.allowedNow)
+                .map((x) => ({ machine: m.name, name: x.name, allowed: !!x.allowed, reason: x.reason || null }))),
             machines: list.map(({ report, plan, ...m }) => ({ ...m, accounts: report ? (report.accounts || []).length : null })),
             accounts: rows.map((r) => ({
                 id: Number(r.id), userId: r.user_id === null ? null : Number(r.user_id), name: r.name, uid: Number(r.uid),
@@ -601,7 +721,7 @@ function createLinuxRegister({ pool, getModules, selfName = os.userInfo().userna
 
     return {
         registerProvider, available: () => !!provider(), settings, saveSettings, machines, wantedFor, check, checking, start,
-        overview, candidate, add, change, setGrant, setMode, apply, sync
+        overview, candidate, add, change, setGrant, setMode, apply, sync, setSignInRule, setSignIn, passwordChanged
     };
 }
 

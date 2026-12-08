@@ -79,7 +79,9 @@ router.put('/linux/accounts/:id', ...admins, withLinux, answer('save the account
     return {};
 }));
 router.put('/linux/machines/:id', ...admins, withLinux, answer('save the machine setting', async (req) => {
-    await linux.setMode(req.params.id, (req.body || {}).mode, req.user);
+    const { mode, signIn } = req.body || {};
+    if (signIn !== undefined) await linux.setSignInRule(req.params.id, signIn, req.user);
+    else await linux.setMode(req.params.id, mode, req.user);
     compareAgain();
     return {};
 }));
@@ -91,6 +93,12 @@ router.post('/linux/apply', ...admins, withLinux, answer('make the changes', asy
             ? `Not all was done. ${result.failed.map((f) => `${f.name} (${f.reason})`).join('; ')}`
             : 'The changes were made.'
     };
+}));
+router.put('/linux/signin', ...admins, withLinux, answer('save the sign-in setting', async (req) => {
+    const { kind, id, machineId, enabled } = req.body || {};
+    const changed = await linux.setSignIn(kind, Number(id), machineId, enabled, req.user);
+    compareAgain();
+    return { changed };
 }));
 router.put('/linux/grants', ...admins, withLinux, answer('save the setting', async (req) => {
     const { kind, id, enabled } = req.body || {};

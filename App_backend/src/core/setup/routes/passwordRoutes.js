@@ -130,6 +130,7 @@ router.post(
       const { saltRounds } = require('../../config/app');
       const hashed = await bcrypt.hash(password, saltRounds);
       await conn.query('UPDATE setup_users SET password_hash = ? WHERE id = ?', [hashed, rec.user_id]);
+      require('../../services/linuxRegisterService').passwordChanged(rec.user_id);
 
       // Revoke all refresh tokens for user
       await conn.query('UPDATE core_refresh_tokens SET revoked = 1 WHERE user_id = ?', [rec.user_id]);

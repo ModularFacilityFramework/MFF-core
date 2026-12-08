@@ -5,7 +5,7 @@ import { useSortedRows } from '../tables/useSortedRows';
 import { usePageState } from '../hooks/usePageState';
 import { HelpIcon, HelpTip } from '../userHelp/HelpIcon';
 import { levelLabel } from './access/types';
-import { LinuxPanel, ServiceAccounts, LinuxMachines, STATE_WORDS } from './LinuxResources';
+import { LinuxPanel, ServiceAccounts, LinuxMachines, SignInPanel, STATE_WORDS } from './LinuxResources';
 
 // Users & Groups -> Resources (developer/administrator): what one person, group or role gets. The same grants as the
 // Setup screens (Modules and Access), seen the other way round. Each tick changes one grant, then the list is read
@@ -17,6 +17,7 @@ const LISTS = [['users', 'Users', 'user'], ['groups', 'Groups', 'group'], ['role
 const APP_PAGES = 'core:pages';
 const LINUX = 'core:linux';
 const SERVICE = 'service';      // the fourth list, only with Linux accounts
+const SIGNIN = 'core:signin';
 
 const cell = { textAlign: 'left', padding: '8px', borderBottom: '1px solid var(--line)', verticalAlign: 'top' };
 const middle = { ...cell, textAlign: 'center' };
@@ -29,9 +30,10 @@ const hasModule = (row, moduleId) => {
 };
 const hasStorage = (row) => row.storage.own || row.storage.from.length > 0;
 
-function columnsFor(list, modules, linuxOf) {
+function columnsFor(list, modules, linuxOf, workstationsOf) {
     return {
         ...(linuxOf ? { linux: linuxOf } : {}),
+        ...(workstationsOf ? { workstations: { value: workstationsOf, type: 'number' } } : {}),
         name: (r) => r.name,
         ...(list === 'users'
             ? { group: (r) => r.group, login: (r) => r.login.enabled }
@@ -155,10 +157,14 @@ function ResourcesTab() {
     const linuxTick = (row) => (row.kind === 'user'
         ? !!accountOf(row)?.wanted
         : withLinux && linux.grants[`${row.kind}s`].includes(row.id));
-    const table = useSortedRows(found, columnsFor(list, modules, withLinux ? linuxTick : null), { rememberAs: `core.resources.${list}` });
+    const workstations = withLinux ? linux.machines.filter((m) => m.role === 'workstation') : [];
+    const signInCount = (row) => workstations.filter((m) => linux.signInTicks.some((x) => x.kind === row.kind && x.id === row.id && x.machineId === m.id)
+        || (row.kind === 'user' && linux.signInFrom[row.id]?.[m.id])).length;
+    const table = useSortedRows(found, columnsFor(list, modules, withLinux ? linuxTick : null, workstations.length ? signInCount : null),
+        { rememberAs: `core.resources.${list}` });
 
     // The open pages of one row: read again whenever the list is.
-    const openKey = open && ![APP_PAGES, LINUX].includes(open.module) ? `${open.kind}:${open.id}:${open.module}` : '';
+    const openKey = open && ![APP_PAGES, LINUX, SIGNIN].includes(open.module) ? `${open.kind}:${open.id}:${open.module}` : '';
     useEffect(() => {
         if (!openKey || !data) return undefined;
         let wantedStill = true;
@@ -188,17 +194,11 @@ function ResourcesTab() {
         changes: [{ moduleId, ...(pageKey ? { pageKey } : {}), subjectType: row.kind, subjectId: row.id, level }]
     }, REAL));
 
-    const setStorage = (row, enabled) => {
-        if (row.kind !== 'user' && !window.confirm(
-            `${enabled ? 'Give server storage to' : 'Take server storage from'} every member of the ${row.kind} "${row.name}" (${row.members} now)?` +
-            (enabled ? '' : ' No files are deleted.'))) return;
-        change(() => api.put('/resources/storage', { kind: row.kind, id: row.id, enabled }, REAL));
-    };
+    const setStorage = (row, enabled) => change(() => api.put('/resources/storage', { kind: row.kind, id: row.id, enabled }, REAL));
 
     const setLogin = (row, enabled) => {
-        if (!window.confirm(enabled
-            ? `Let ${row.name} sign in? They get an e-mail with a link to set a password.`
-            : `Stop ${row.name} signing in? Their password and two-factor sign-in are removed and they are signed out everywhere.`)) return;
+        // the one thing here that cannot be got back
+        if (!enabled && !window.confirm(`Stop ${row.name} signing in? Their password and two-factor sign-in are deleted and they are signed out everywhere.`)) return;
         change(() => api.put(`/users/${row.id}/login`, { enabled }, REAL));
     };
 
@@ -212,7 +212,6 @@ function ResourcesTab() {
             setOpen({ kind: row.kind, id: row.id, module: LINUX });
             return;
         }
-        if (!enabled && !window.confirm(`Switch off the Linux account of ${row.name}? Nothing is deleted.`)) return;
         change(() => api.put(`/resources/linux/accounts/${account.id}`, { wanted: enabled }, REAL));
     };
 
@@ -222,7 +221,7 @@ function ResourcesTab() {
     };
     const isOpen = (row) => !!open && open.kind === row.kind && open.id === row.id;
 
-    const columnCount = 3 + (list === 'users' ? 1 : 0) + (list === 'roles' ? 1 : 0) + (withLinux ? 1 : 0) + modules.length;
+    const columnCount = 3 + (list === 'users' ? 1 : 0) + (list === 'roles' ? 1 : 0) + (withLinux ? 1 : 0) + (workstations.length ? 1 : 0) + modules.length;
     const lists = withLinux ? [...LISTS, [SERVICE, 'Service accounts']] : LISTS;
 
     return (
@@ -270,6 +269,11 @@ function ResourcesTab() {
                                 {withLinux && (
                                     <SortHeader table={table} column="linux" label="Linux account" style={middle}>
                                         <HelpTip module="core" tab="resources" tipKey="linux-account">Linux account</HelpTip>
+                                    </SortHeader>
+                                )}
+                                {workstations.length > 0 && (
+                                    <SortHeader table={table} column="workstations" label="Workstation sign-in" style={middle}>
+                                        <HelpTip module="core" tab="resources" tipKey="workstation-sign-in">Workstation sign-in</HelpTip>
                                     </SortHeader>
                                 )}
                                 {list === 'users' && (
@@ -348,6 +352,14 @@ function ResourcesTab() {
                                                     )}
                                                 </td>
                                             )}
+                                            {workstations.length > 0 && (
+                                                <td style={middle}>
+                                                    <button type="button" style={small} aria-expanded={isOpen(row) && open.module === SIGNIN}
+                                                        aria-label={`Workstations of ${row.name}`} onClick={() => toggleOpen(row, SIGNIN)}>
+                                                        {signInCount(row)} of {workstations.length}
+                                                    </button>
+                                                </td>
+                                            )}
                                             {list === 'users' && (
                                                 <td style={middle}>
                                                     <input type="checkbox" aria-label={`Sign-in for ${row.name}`} checked={row.login.enabled}
@@ -370,6 +382,13 @@ function ResourcesTab() {
                                             <tr>
                                                 <td colSpan={columnCount} style={{ ...cell, background: 'var(--surface-alt)' }}>
                                                     <LinuxPanel subject={{ userId: row.id }} label={row.name} account={accountOf(row)} busy={busy} onChange={change} />
+                                                </td>
+                                            </tr>
+                                        )}
+                                        {workstations.length > 0 && isOpen(row) && open.module === SIGNIN && (
+                                            <tr>
+                                                <td colSpan={columnCount} style={{ ...cell, background: 'var(--surface-alt)' }}>
+                                                    <SignInPanel row={row} linux={linux} busy={busy} onChange={change} />
                                                 </td>
                                             </tr>
                                         )}

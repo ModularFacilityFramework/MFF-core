@@ -25,7 +25,9 @@ export const STATE_WORDS = {
 };
 const ACTION_WORDS = {
     create: 'create the account', 'make-home': 'make the home folder', 'add-group': 'add to a group', 'remove-group': 'remove from a group',
-    disable: 'disable', enable: 'enable', record: 'note that MFF manages it'
+    disable: 'disable', enable: 'enable', record: 'note that MFF manages it',
+    'allow-sign-in': 'let them sign in', 'refuse-sign-in': 'stop them signing in',
+    'set-password': 'set the password', 'lock-password': 'lock the password'
 };
 const KIND_WORDS = { university: 'University person', outside: 'Outside person', service: 'Service account' };
 
@@ -75,18 +77,12 @@ export function LinuxPanel({ subject, label, account, onChange, busy }) {
                 </div>
                 <MachineStates details={account.status.details} />
                 {state === 'take-over' && (
-                    <button type="button" disabled={busy} onClick={() => {
-                        if (window.confirm(`The account "${account.name}" is already on a server. Let MFF take it over?`)) {
-                            onChange(() => api.put(`/resources/linux/accounts/${account.id}`, { takeOver: true }, REAL));
-                        }
-                    }}>Take over</button>
+                    <button type="button" disabled={busy}
+                        onClick={() => onChange(() => api.put(`/resources/linux/accounts/${account.id}`, { takeOver: true }, REAL))}>Take over</button>
                 )}
                 {state === 'conflict' && account.wanted && (
-                    <button type="button" disabled={busy} onClick={() => {
-                        if (window.confirm(`If "${account.name}" was closed by hand on a machine, allow MFF to open it again?`)) {
-                            onChange(() => api.put(`/resources/linux/accounts/${account.id}`, { reopen: true }, REAL));
-                        }
-                    }}>Allow re-opening</button>
+                    <button type="button" disabled={busy} title="For an account that was closed by hand on a machine: MFF may open it again"
+                        onClick={() => onChange(() => api.put(`/resources/linux/accounts/${account.id}`, { reopen: true }, REAL))}>Allow re-opening</button>
                 )}
             </div>
         );
@@ -98,15 +94,12 @@ export function LinuxPanel({ subject, label, account, onChange, busy }) {
     const exists = looked.found.length > 0;
     const blocked = looked.problems.length > 0 || looked.machinesRead === 0;
     const needsNumber = !exists && kind === 'university';
-    const add = () => {
-        if (exists && !window.confirm(`Take over the existing account "${looked.name}" (number ${looked.found[0].uid}) for ${label}?`)) return;
-        onChange(() => api.post('/resources/linux/accounts', {
-            ...(service ? { name: looked.name } : { userId: subject.userId }),
-            kind,
-            ...(needsNumber ? { uid: Number(uid) } : {}),
-            ...(exists ? { takeOver: true } : {})
-        }, REAL));
-    };
+    const add = () => onChange(() => api.post('/resources/linux/accounts', {
+        ...(service ? { name: looked.name } : { userId: subject.userId }),
+        kind,
+        ...(needsNumber ? { uid: Number(uid) } : {}),
+        ...(exists ? { takeOver: true } : {})
+    }, REAL));
 
     return (
         <div>
@@ -205,8 +198,10 @@ export function ServiceAccounts({ accounts, search, busy, onChange }) {
 
 const ROLE_WORDS = { mff: 'this app\'s server', server: 'server', workstation: 'workstation' };
 const MODE_WORDS = { off: 'no, compare only', test: 'yes, as the test machine', on: 'yes' };
+const RULE_WORDS = { report: 'only report', enforce: 'enforce' };
 const MACHINE_COLUMNS = {
     name: (m) => m.name,
+    signIn: (m) => RULE_WORDS[m.signIn],
     mode: (m) => MODE_WORDS[m.mode],
     role: (m) => ROLE_WORDS[m.role] || m.role,
     state: (m) => m.state,
@@ -268,12 +263,7 @@ const CHANGE_COLUMNS = {
 function PendingChanges({ pending, busy, onChange }) {
     const table = useSortedRows(pending.changes, CHANGE_COLUMNS, { rememberAs: 'core.resources.linuxChanges' });
     if (!pending.changes.length && !pending.blocked.length) return null;
-    const machines = [...new Set(pending.changes.map((c) => c.machine))];
-    const apply = () => {
-        if (window.confirm(`Make ${pending.changes.length} change(s) on ${machines.join(', ')} now? Keep an administrator session open on a machine being tried for the first time.`)) {
-            onChange(() => api.post('/resources/linux/apply', { expect: pending.hash }, REAL));
-        }
-    };
+    const apply = () => onChange(() => api.post('/resources/linux/apply', { expect: pending.hash }, REAL));
     return (
         <div style={{ marginTop: '8px' }}>
             {pending.changes.length > 0 && (
@@ -298,9 +288,71 @@ function PendingChanges({ pending, busy, onChange }) {
                         </tbody>
                     </table>
                     <button type="button" disabled={busy} onClick={apply}>Make these changes</button>
+                    <span style={note}>On a machine being tried for the first time, keep an administrator session open.</span>
                 </>
             )}
             {pending.blocked.map((b) => <div key={b.name} style={note}>Held back: {b.name} - {b.reason}</div>)}
+        </div>
+    );
+}
+
+const REPORT_COLUMNS = {
+    name: (r) => r.name,
+    machine: (r) => r.machine,
+    would: (r) => r.allowed
+};
+
+// Where a sign-in rule that only reports would change who gets in.
+function SignInReport({ report }) {
+    const table = useSortedRows(report, REPORT_COLUMNS, { rememberAs: 'core.resources.signInReport' });
+    if (!report.length) return null;
+    return (
+        <div style={{ marginTop: '10px' }}>
+            <strong>What the sign-in rules would change</strong>
+            <table style={{ borderCollapse: 'collapse', margin: '4px 0' }}>
+                <thead>
+                    <tr>
+                        <SortHeader table={table} column="name" style={cell}>Account</SortHeader>
+                        <SortHeader table={table} column="machine" style={cell}>Machine</SortHeader>
+                        <SortHeader table={table} column="would" style={cell}>Would then</SortHeader>
+                    </tr>
+                </thead>
+                <tbody>
+                    {table.rows.map((r) => (
+                        <tr key={`${r.name}:${r.machine}`}>
+                            <td style={cell}>{r.name}</td>
+                            <td style={cell}>{r.machine}</td>
+                            <td style={cell}>{r.allowed ? 'be let in' : 'be refused'}{r.reason ? <span style={note}>{r.reason}</span> : null}</td>
+                        </tr>
+                    ))}
+                </tbody>
+            </table>
+        </div>
+    );
+}
+
+// Which workstations one person, group or role may sign in to.
+export function SignInPanel({ row, linux, busy, onChange }) {
+    const workstations = linux.machines.filter((m) => m.role === 'workstation');
+    const own = (id) => linux.signInTicks.some((t) => t.kind === row.kind && t.id === row.id && t.machineId === id);
+    const from = (id) => (row.kind === 'user' && linux.signInFrom[row.id]?.[id]) || [];
+    return (
+        <div>
+            <strong>Workstations {row.name} may sign in to</strong>
+            <ul style={{ margin: '4px 0', listStyle: 'none', paddingLeft: 0 }}>
+                {workstations.map((m) => (
+                    <li key={m.id}>
+                        <label>
+                            <input type="checkbox" aria-label={`Sign-in to ${m.name} for ${row.name}`} checked={own(m.id) || from(m.id).length > 0}
+                                disabled={busy || (!own(m.id) && from(m.id).length > 0)}
+                                onChange={(e) => onChange(() => api.put('/resources/linux/signin',
+                                    { kind: row.kind, id: row.id, machineId: m.id, enabled: e.target.checked }, REAL))} />
+                            {' '}{m.name}
+                        </label>
+                        {!own(m.id) && from(m.id).length > 0 && <span style={{ ...note, display: 'inline', marginLeft: '8px' }}>from {from(m.id).join(', ')}</span>}
+                    </li>
+                ))}
+            </ul>
         </div>
     );
 }
@@ -334,10 +386,13 @@ export function LinuxMachines({ linux, busy, onChange }) {
                                     <SortHeader table={table} column="mode" label="May MFF change it" style={cell}>
                                         <HelpTip module="core" tab="resources" tipKey="linux-change">May MFF change it</HelpTip>
                                     </SortHeader>
+                                    <SortHeader table={table} column="signIn" label="Sign-in rule" style={cell}>
+                                        <HelpTip module="core" tab="resources" tipKey="sign-in-rule">Sign-in rule</HelpTip>
+                                    </SortHeader>
                                 </tr>
                             </thead>
                             <tbody>
-                                {table.rows.length === 0 && <tr><td colSpan={6} style={cell}>No machine has been listed yet</td></tr>}
+                                {table.rows.length === 0 && <tr><td colSpan={7} style={cell}>No machine has been listed yet</td></tr>}
                                 {table.rows.map((m) => (
                                     <tr key={m.id}>
                                         <td style={cell}>{m.name}</td>
@@ -349,7 +404,6 @@ export function LinuxMachines({ linux, busy, onChange }) {
                                             <select aria-label={`May MFF change ${m.name}`} value={m.mode} disabled={busy || (m.mode === 'off' && !m.helperApplies)}
                                                 onChange={(e) => {
                                                     const mode = e.target.value;
-                                                    if (mode !== 'off' && !window.confirm(`Let MFF create and disable Linux accounts on ${m.name}? Keep an administrator session open on it.`)) return;
                                                     onChange(() => api.put(`/resources/linux/machines/${encodeURIComponent(m.id)}`, { mode }, REAL));
                                                 }}>
                                                 <option value="off">{MODE_WORDS.off}</option>
@@ -358,11 +412,26 @@ export function LinuxMachines({ linux, busy, onChange }) {
                                             </select>
                                             {!m.helperApplies && <span style={note}>the machine only allows comparing</span>}
                                         </td>
+                                        <td style={cell}>
+                                            <select aria-label={`Sign-in rule of ${m.name}`} value={m.signIn} disabled={busy || m.wantedVersion < 2}
+                                                onChange={(e) => {
+                                                    const signIn = e.target.value;
+                                                    onChange(() => api.put(`/resources/linux/machines/${encodeURIComponent(m.id)}`, { signIn }, REAL));
+                                                }}>
+                                                <option value="report">{RULE_WORDS.report}</option>
+                                                <option value="enforce" disabled={m.mode === 'off' || (m.mode !== 'test' && !linux.signInTested)}>
+                                                    {RULE_WORDS.enforce}{m.mode !== 'test' && !linux.signInTested ? ' (after a test)' : ''}
+                                                </option>
+                                            </select>
+                                            {m.wantedVersion < 2 && <span style={note}>the machine cannot do this yet</span>}
+                                        </td>
                                     </tr>
                                 ))}
                             </tbody>
                         </table>
                     </div>
+                    <span style={note}>Before letting MFF change a machine or enforcing a sign-in rule there, keep an administrator session open on it.</span>
+                    <SignInReport report={linux.signInReport} />
                     <LinuxSettings settings={linux.settings} busy={busy} onChange={onChange} />
                 </>
             )}

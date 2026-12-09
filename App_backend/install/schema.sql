@@ -510,6 +510,16 @@ CREATE TABLE IF NOT EXISTS core_settings (
   updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 
+-- What a module's pages set and only that module's backend reads back (a password, a key): encrypted with
+-- DATA_ENCRYPTION_KEY (see services/moduleSecretsService.js, coreApi.secrets).
+CREATE TABLE IF NOT EXISTS core_module_secrets (
+  module_id VARCHAR(64) NOT NULL,
+  secret_key VARCHAR(64) NOT NULL,
+  value_enc TEXT NOT NULL,
+  updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  PRIMARY KEY (module_id, secret_key)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
 -- ── core domain: files, announcements, tickets, notifications, comments, shares ──
 
 CREATE TABLE IF NOT EXISTS core_refresh_tokens (

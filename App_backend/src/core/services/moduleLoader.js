@@ -175,7 +175,7 @@ function loadModule(app, coreApi, entry, loadedIds) {
     const register = require(path.join(moduleDir, manifest.backendEntry));
     // `_background` is core's internal service (takes the caller as a parameter): never handed to a module, which
     // only gets the versions bound to its own id below.
-    const { _background, _upgrade, _projects, _notify, _pages, _identify, _serviceTokens, _nucleo, _screens, _serverFolders, _apps, _help, _updateSteps, ...publicApi } = coreApi;
+    const { _background, _upgrade, _projects, _notify, _pages, _identify, _serviceTokens, _nucleo, _screens, _serverFolders, _apps, _help, _updateSteps, _secrets, ...publicApi } = coreApi;
     // Paths this module may sign in itself (moduleIdentify.js). Read before register(), which registers them.
     const identifiedRoutes = normalizeIdentifiedRoutes(manifest.identifiedRoutes, manifest.id);
     // Those of them flagged "origin": "apps" are served on the apps origin only (appsOrigin.js).
@@ -200,6 +200,8 @@ function loadModule(app, coreApi, entry, loadedIds) {
       getModuleConfig: () => getModuleConfig(manifest.id),
       // Nucleo, the facility's job service: submit / status / latest / list / cancel / quick / training, bound to this module's id.
       ...(_nucleo ? { nucleo: _nucleo.forModule(manifest.id) } : {}),
+      // Secrets this module's pages set (a password, a key): set / get / has / delete / keys, encrypted, its own namespace.
+      ...(_secrets ? { secrets: _secrets.forModule(manifest.id) } : {}),
       // The server's folders under /home, to pick one: list / check / route(pageKey) - only this module's own pages.
       ...(_serverFolders ? { serverFolders: _serverFolders.forModule(manifest.id, declaredPages.map((p) => p.key)) } : {}),
       // Projects (services/projectsService.js): the module that owns them registers the server provider (bound to its

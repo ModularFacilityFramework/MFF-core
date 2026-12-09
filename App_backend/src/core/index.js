@@ -355,6 +355,11 @@ const moduleCoreApi = {
     // Jobs on Nucleo (services/nucleoService.js; NUCLEO_* in App_backend/.env). A module gets coreApi.nucleo, bound to
     // its own id, never the address or the token.
     _nucleo: nucleoService,
+    // coreApi.secrets (services/moduleSecretsService.js), bound to the calling module by moduleLoader.js.
+    _secrets: require('./services/moduleSecretsService').createModuleSecretsService({
+        run: runSql, encrypt: require('./services/cryptoService').encrypt, decrypt: require('./services/cryptoService').decrypt,
+        logger: require('./services/logger').getLogger('secrets')
+    }),
     // Screens generated from a program's .ui files (services/screensService.js): the routes are mounted below.
     _screens: screensService,
     // The server's folders under /home (services/serverFoldersService.js). A module gets coreApi.serverFolders.
@@ -700,6 +705,13 @@ if (require.main === module) {
             await ensureNucleoSchema(runSql);
         } catch (err) {
             logger.warn({ err: err.message }, 'Could not ensure the Nucleo jobs schema');
+        }
+
+        // Module secrets table (core_module_secrets): create on a deployment that predates it. Never blocks startup.
+        try {
+            await require('./services/moduleSecretsService').ensureModuleSecretsSchema(runSql);
+        } catch (err) {
+            logger.warn({ err: err.message }, 'Could not ensure the module secrets schema');
         }
 
         // Per-user page state table (core_page_state): create on a deployment that predates it. Never blocks startup.

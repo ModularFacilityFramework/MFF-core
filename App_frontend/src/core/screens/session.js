@@ -48,9 +48,10 @@ export class ScreenSession {
    * @param {function} [o.confirm] (text) => Promise<boolean>
    * @param {function} [o.onClientAction] (action, step, ctx) => Promise|any for the actions only the host can do (openScreen...)
    */
-  constructor({ module, app, top, client, store = null, confirm = null, onClientAction = null, pollMs = 0 }) {
+  constructor({ module, app, top, client, store = null, confirm = null, onClientAction = null, pollMs = 0, stats = null }) {
     this.module = module;
     this.app = app;
+    this.stats = stats;                  // screenStats.js: timings of what a person does (optional)
     this.top = top;
     this.client = client;
     this.store = store;
@@ -88,6 +89,7 @@ export class ScreenSession {
 
   dispose() {
     this.disposed = true;
+    if (this.stats) this.stats.finish();
     this.timers.forEach((t) => clearInterval(t));
     this.timers.clear();
     this.players.forEach((t) => clearInterval(t));
@@ -134,8 +136,13 @@ export class ScreenSession {
   }
 
   /** One quick request of a screen, made in the name of its window. */
-  quick(screen, { name, args, project }) {
-    return this.client.quick(this.module, this.app, { screen, top: this.topOf(screen), name, args, project });
+  quick(screen, { name, args, project }, kind = 'step') {
+    const finish = this.stats ? this.stats.request(kind, name) : null;
+    if (!finish) return this.client.quick(this.module, this.app, { screen, top: this.topOf(screen), name, args, project });
+    let meta = {};
+    return this.client.quick(this.module, this.app, { screen, top: this.topOf(screen), name, args, project, onMeta: (m) => { meta = m || {}; } })
+      .then((answer) => { finish({ ok: !!answer && answer.ok !== false, ...meta }); return answer; },
+        (err) => { finish({ ok: false }); throw err; });
   }
 
   // ── keyboard ─────────────────────────────────────────────────────────
@@ -337,7 +344,7 @@ export class ScreenSession {
     this.sequence.set(key, mine);
     const previous = (this.snapshot.reads[screen] || {})[name] || IDLE;
     this.setRead(screen, name, { status: 'loading', value: previous.value, error: null });
-    const answer = await this.quick(screen, { name: spec.quick, args, project: project || undefined });
+    const answer = await this.quick(screen, { name: spec.quick, args, project: project || undefined }, 'read');
     if (this.disposed || this.sequence.get(key) !== mine) return;   // a newer request was made: this answer is old
     if (!answer || answer.ok === false) {
       const error = (answer && answer.message) || 'The request failed';
@@ -389,6 +396,11 @@ export class ScreenSession {
    */
   runSteps(screen, steps, extra = {}) {
     const list = Array.isArray(steps) ? steps : [];
+    // a person's action starts here: the stats log times what it asks for and what is drawn after it
+    if (this.stats) {
+      const first = list.find((s) => s && typeof s.quick === 'string');
+      this.stats.start(screen, first ? first.quick : (extra.event || ''), extra.event || '');
+    }
     const writes = list.some((s) => s && ((s.quick !== undefined && s.writes === true) || s.submit !== undefined || s.command !== undefined));
     if (!writes) return this.executeSteps(screen, list, extra);
     const run = this.queue.then(() => this.executeSteps(screen, list, extra));

@@ -23,11 +23,30 @@ export const screensClient = {
     } catch (err) { return failure(err); }
   },
   /** The program's answer { ok, message, errors, result, events }; a refusal by core is ok: false with a message. */
-  async quick(module, app, { screen, top, name, args = {}, project }) {
+  async quick(module, app, { screen, top, name, args = {}, project, onMeta }) {
     try {
       const res = await api.post(`/screens/${seg(module)}/${seg(app)}/quick`, { screen, name, args, ...(top ? { top } : {}), ...(project ? { project } : {}) });
+      if (onMeta) {
+        // what the stats log wants to know of the answer: its size and core's Server-Timing
+        const length = Number(res.headers && res.headers['content-length']);
+        onMeta({ bytes: Number.isFinite(length) && length > 0 ? length : JSON.stringify(res.data || '').length, serverTiming: res.headers && res.headers['server-timing'] });
+      }
       return res.data;
     } catch (err) { return failure(err); }
+  },
+  /** One batch of measured actions for the server's stats log. keepalive: the page is closing. Never throws. */
+  async sendStats(entries, { keepalive = false } = {}) {
+    try {
+      if (keepalive && typeof fetch === 'function') {
+        const token = getEffectiveToken();
+        await fetch(`${getBaseURL()}/screens/stats`, {
+          method: 'POST', keepalive: true, headers: { 'Content-Type': 'application/json', ...(token ? { Authorization: `Bearer ${token}` } : {}) },
+          body: JSON.stringify({ entries })
+        });
+        return;
+      }
+      await api.post('/screens/stats', { entries });
+    } catch (_) { /* a batch that cannot be sent is dropped */ }
   },
   /** A picture or PDF of one of the screen's file roots, as a URL for <img>/<object> (the token goes in the query). */
   fileUrl(module, app, { screen, top, root, path, max }) {

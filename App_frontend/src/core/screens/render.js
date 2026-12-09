@@ -309,7 +309,7 @@ function useCallbackEvent(ctx, binding, event) {
   return useCallback((extra = {}) => {
     const steps = binding.on && binding.on[event];
     if (!steps) return Promise.resolve({ ok: true });
-    return ctx.session.runSteps(ctx.screenId, steps, { names: { ...(ctx.names || {}), ...extra }, it: ctx.it });
+    return ctx.session.runSteps(ctx.screenId, steps, { names: { ...(ctx.names || {}), ...extra }, it: ctx.it, event });
   }, [ctx, binding, event]);
 }
 
@@ -379,7 +379,7 @@ function CustomWidget({ Component, ctx, node, binding, scope, flags }) {
   // emit('clicked', { x, y }): runs the steps the binding lists under that event. The data is $event (ui-screens.md §4.1)
   const emit = useCallback((event, data = null) => {
     const steps = binding.on && binding.on[event];
-    return steps ? ctx.session.runSteps(ctx.screenId, steps, { names: { ...(ctx.names || {}), event: data }, it: ctx.it }) : Promise.resolve({ ok: true });
+    return steps ? ctx.session.runSteps(ctx.screenId, steps, { names: { ...(ctx.names || {}), event: data }, it: ctx.it, event }) : Promise.resolve({ ok: true });
   }, [ctx, binding]);
   const min = (node.size && node.size.min) || [0, 0];
   return (

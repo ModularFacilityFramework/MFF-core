@@ -1,7 +1,7 @@
 // The leaf widgets of a generated screen: one React component per Qt class. Every one draws in the MFF theme (compact
 // density, theme variables), never with Qt's styling. render.js decides where they go (layouts, containers, includes).
 // Component props: { ctx, node, binding, scope, flags: { enabled, role }, children }.
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { evalCondition, evalValue, interpolate } from './expressions';
 import { plainText, readBinding, useEvent, useInputValue, useKeyBinding, useSnapshot } from './hooks';
 import { useSortedRows } from '../tables/useSortedRows';
@@ -106,6 +106,33 @@ export function Swatch({ colour }) {
   return colour ? <span className={styles.swatch} style={{ background: colour }} data-colour={colour} aria-hidden="true" /> : null;
 }
 
+/**
+ * A picture of a screen. While a person's action is open, the stats log (screenStats.js) is told when it started to load
+ * and when it was drawn, with its size and core's Server-Timing from the browser's own resource timing. Never the address.
+ */
+function TrackedImage({ session, src, ...rest }) {
+  const finish = useRef(null);
+  useLayoutEffect(() => { finish.current = session.stats ? session.stats.image() : null; }, [session, src]);
+  const done = (ok) => (event) => {
+    const end = finish.current;
+    finish.current = null;
+    if (!end) return;
+    let bytes; let cached; let serverTiming;
+    try {
+      const url = event.currentTarget.currentSrc || src;
+      const entry = performance.getEntriesByName(url).pop();
+      if (entry) {
+        bytes = entry.encodedBodySize || entry.transferSize || undefined;
+        if (entry.transferSize !== undefined) cached = entry.transferSize === 0;
+        serverTiming = entry.serverTiming;
+      }
+    } catch (_) { /* no resource timing: the time of the drawing alone */ }
+    end({ ok, bytes, cached, serverTiming });
+  };
+  // eslint-disable-next-line jsx-a11y/alt-text
+  return <img src={src} onLoad={done(true)} onError={done(false)} {...rest} />;
+}
+
 /** The address of a binding's "image" {root, path, max}; '' while there is none. */
 function imageUrl(ctx, binding, scope) {
   const image = binding.image;
@@ -138,7 +165,7 @@ export function Button({ ctx, node, binding, scope, flags }) {
   return (
     <button type="button" className={cls(styles.button, node.class === 'QToolButton' && styles.toolButton, binding.image && styles.pictureButton, isChecked && styles.buttonOn, roleClass(flags.role))}
       disabled={!flags.enabled} aria-pressed={checkable ? isChecked : undefined} style={fill ? { background: fill, color: textOn(fill) } : undefined} title={(node.props && node.props.toolTip) || undefined} onClick={onClick}>
-      {picture ? <img className={styles.picture} src={picture} alt={text || plainText(node.props && node.props.toolTip) || node.name} /> : null}
+      {picture ? <TrackedImage session={ctx.session} className={styles.picture} src={picture} alt={text || plainText(node.props && node.props.toolTip) || node.name} /> : null}
       {swatch ? <Swatch colour={swatch} /> : null}
       {text}
     </button>
@@ -198,7 +225,7 @@ export function Label({ ctx, node, binding, scope, flags }) {
   if (props.frameShape === 'HLine' || props.frameShape === 'VLine') return <div className={props.frameShape === 'HLine' ? styles.hline : styles.vline} role="separator" />;
   const text = binding.format === 'html' && binding.shows !== undefined ? richText(displayValue(binding.shows, scope)) : textOf(node, binding, scope);
   const picture = imageUrl(ctx, binding, scope);
-  if (picture) return <img className={styles.picture} src={picture} alt={plainText(props.toolTip) || node.name} title={props.toolTip || undefined} />;
+  if (picture) return <TrackedImage session={ctx.session} className={styles.picture} src={picture} alt={plainText(props.toolTip) || node.name} title={props.toolTip || undefined} />;
   const align = typeof props.alignment === 'string' && /right/i.test(props.alignment) ? 'right' : (/hcenter|center/i.test(String(props.alignment || '')) ? 'center' : 'left');
   const fill = binding.colour !== undefined ? dataColour(evalValue(binding.colour, scope)) : null;
   const swatch = binding.colour_swatch !== undefined ? dataColour(evalValue(binding.colour_swatch, scope)) : null;
@@ -422,7 +449,7 @@ export function Table({ ctx, node, binding, scope, flags }) {
     }
     const steps = column.editor.on && column.editor.on.changed;
     if (!steps) return true;
-    const done = await session.runSteps(screenId, steps, { names: { ...(ctx.names || {}), row: updated, value, item: updated }, it: ctx.it });
+    const done = await session.runSteps(screenId, steps, { names: { ...(ctx.names || {}), row: updated, value, item: updated }, it: ctx.it, event: 'edited' });
     return done.ok;
   };
   const seen = new Set();

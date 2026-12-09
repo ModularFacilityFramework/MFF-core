@@ -101,6 +101,17 @@ const formatProblem = (data) => {
 
 const clean = (text) => String(text || '').slice(0, MAX_MESSAGE);
 
+// Adds the time a step of the request took to timing[field] (ms), when the caller wants it (the Server-Timing header).
+async function timed(timing, field, fn) {
+    if (!timing) return fn();
+    const start = performance.now();
+    try {
+        return await fn();
+    } finally {
+        timing[field] = (timing[field] || 0) + (performance.now() - start);
+    }
+}
+
 function createScreensService({ nucleo, canAccess, canAccessPage, logger = console, now = () => Date.now() }) {
     const declared = new Map();      // moduleId -> [{ app, screens, page }]
     const cache = new Map();         // "app/screen" -> { at, data }
@@ -130,14 +141,14 @@ function createScreensService({ nucleo, canAccess, canAccessPage, logger = conso
     }
 
     // The description and bindings of one screen, as Nucleo serves them for the program version it runs now.
-    async function fetchScreen(user, app, screen, top = screen) {
+    async function fetchScreen(user, app, screen, top = screen, timing = null) {
         const key = `${screenTag(app, screen)}@${top}`;
         const hit = cache.get(key);
         if (hit && now() - hit.at < SCREEN_TTL_MS) return hit.data;
         const cfg = I.config();
         const behalf = await I.submitterName(user.id);
-        const answer = await I.call(cfg, behalf, 'GET', `${I.appPath(app)}/screens/${encodeURIComponent(screen)}`, undefined,
-            { timeout: I.quickTimeoutMs, maxBytes: 16 * 1024 * 1024, screen: screenTag(app, top), headers: I.roleHeaders(user.roles) });
+        const answer = await timed(timing, 'screenMs', () => I.call(cfg, behalf, 'GET', `${I.appPath(app)}/screens/${encodeURIComponent(screen)}`, undefined,
+            { timeout: I.quickTimeoutMs, maxBytes: 16 * 1024 * 1024, screen: screenTag(app, top), headers: I.roleHeaders(user.roles) }));
         if (!answer || typeof answer !== 'object' || !answer.description || !answer.bindings) {
             throw new ScreenError(502, 'bad_screen', 'Nucleo gave a screen that cannot be read');
         }
@@ -156,7 +167,7 @@ function createScreensService({ nucleo, canAccess, canAccessPage, logger = conso
 
     // One quick request of a screen: a read, or a step that asks the program to do something. The answer is the
     // program's {ok, message, errors, result, events}.
-    async function quick(user, moduleId, app, screen, name, args, project, top) {
+    async function quick(user, moduleId, app, screen, name, args, project, top, timing = null) {
         await authorize(user, moduleId, app, screen);
         const shownIn = await windowOf(user, moduleId, app, screen, top);
         if (typeof name !== 'string' || !NAME.test(name.replace(/\./g, '_'))) throw new ScreenError(400, 'bad_request', 'A request has a name');
@@ -166,7 +177,7 @@ function createScreensService({ nucleo, canAccess, canAccessPage, logger = conso
         if (project !== undefined && project !== null && (typeof project !== 'string' || !/^[A-Za-z0-9_][A-Za-z0-9_.-]{0,127}$/.test(project))) {
             throw new ScreenError(400, 'bad_request', 'Not a project name');
         }
-        const data = await fetchScreen(user, app, screen, shownIn);
+        const data = await fetchScreen(user, app, screen, shownIn, timing);
         if (data.notice) throw new ScreenError(409, 'format', 'This program\'s screen needs a different MFF version');
         if (!isOffered(data.bindings, name, args, project === undefined ? null : project)) {
             throw new ScreenError(403, 'not_in_bindings', `${app}/${screen} does not offer "${name}" with these arguments`);
@@ -176,8 +187,8 @@ function createScreensService({ nucleo, canAccess, canAccessPage, logger = conso
         const query = project ? `?project=${encodeURIComponent(project)}` : '';
         let result;
         try {
-            result = await I.call(cfg, behalf, 'POST', `${I.appPath(app)}/quick/${encodeURIComponent(name)}${query}`, args,
-                { timeout: I.quickTimeoutMs, maxBytes: 32 * 1024 * 1024, screen: screenTag(app, shownIn), headers: I.roleHeaders(user.roles) });
+            result = await timed(timing, 'nucleoMs', () => I.call(cfg, behalf, 'POST', `${I.appPath(app)}/quick/${encodeURIComponent(name)}${query}`, args,
+                { timeout: I.quickTimeoutMs, maxBytes: 32 * 1024 * 1024, screen: screenTag(app, shownIn), headers: I.roleHeaders(user.roles) }));
         } catch (err) {
             if (err && err.reason) return { ok: false, reason: err.reason, message: clean(err.message) };
             throw err;
@@ -189,19 +200,19 @@ function createScreensService({ nucleo, canAccess, canAccessPage, logger = conso
     }
 
     // A picture or PDF of one of the screen's file roots, read in the user's name.
-    async function file(user, moduleId, app, screen, root, filePath, max, top) {
+    async function file(user, moduleId, app, screen, root, filePath, max, top, timing = null) {
         await authorize(user, moduleId, app, screen);
         const shownIn = await windowOf(user, moduleId, app, screen, top);
         const parts = readFilePath(filePath);
         if (!parts || typeof root !== 'string' || !NAME.test(root)) throw new ScreenError(400, 'bad_request', 'Not a file path');
         if (max !== undefined && max !== null && !IMAGE_SIZES.includes(String(max))) throw new ScreenError(400, 'bad_request', `max must be one of ${IMAGE_SIZES.join(', ')}`);
-        const data = await fetchScreen(user, app, screen, shownIn);
+        const data = await fetchScreen(user, app, screen, shownIn, timing);
         const roots = Array.isArray(data.bindings.roots) ? data.bindings.roots : [];
         if (!roots.includes(root)) throw new ScreenError(403, 'not_in_bindings', `${app}/${screen} does not offer the file root "${root}"`);
         const cfg = I.config();
         const behalf = await I.submitterName(user.id);
         const url = `${I.appPath(app)}/files/${encodeURIComponent(root)}/${parts.map(encodeURIComponent).join('/')}${max ? `?max=${max}` : ''}`;
-        const got = await I.call(cfg, behalf, 'GET', url, undefined, { binary: true, maxBytes: MAX_FILE_BYTES, timeout: I.quickTimeoutMs, screen: screenTag(app, shownIn), headers: I.roleHeaders(user.roles) });
+        const got = await timed(timing, 'nucleoMs', () => I.call(cfg, behalf, 'GET', url, undefined, { binary: true, maxBytes: MAX_FILE_BYTES, timeout: I.quickTimeoutMs, screen: screenTag(app, shownIn), headers: I.roleHeaders(user.roles) }));
         if (!FILE_TYPES.includes(got.type) || !got.bytes.length) throw new ScreenError(502, 'bad_file', 'Nucleo did not answer with a picture or a PDF');
         return got;
     }

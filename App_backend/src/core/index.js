@@ -77,7 +77,7 @@ app.set('trust proxy', 1);
 const allowedOrigins = (process.env.CORS_ORIGINS || '').split(',').map(s => s.trim()).filter(Boolean);
 app.use(cors((req, done) => {
     const { origin } = req.headers;
-    if (!origin || allowedOrigins.length === 0 || allowedOrigins.includes(origin)) return done(null, { origin: true });
+    if (!origin || allowedOrigins.length === 0 || allowedOrigins.includes(origin)) return done(null, { origin: true, exposedHeaders: ['Server-Timing'] });
     // A sandboxed page (a module's report, say) sends "Origin: null" on its own scripts and fetches. A read of a
     // module's public route needs no sign-in, so it goes through; core adds no CORS header, so the module decides
     // who may read the answer. Everything else from an unlisted origin is still refused.
@@ -311,8 +311,13 @@ const nucleoService = createNucleoService({ run: runSql, logger: require('./serv
 const screensService = createScreensService({
     nucleo: nucleoService, canAccess: moduleAccess.canAccess, canAccessPage: moduleAccess.canAccessPage, logger: require('./services/logger').getLogger('screens')
 });
+const screenStatsService = require('./services/screenStatsService').createScreenStatsService({
+    authorize: (user, moduleId, app, screen) => screensService.authorize(user, moduleId, app, screen),
+    dir: process.env.SCREEN_STATS_DIR || path.join(__dirname, '..', '..', 'logs'),
+    logger: require('./services/logger').getLogger('screens')
+});
 app.use(`${config.apiBasePath}/screens`, createScreensRouter({
-    service: screensService, authenticate: authenticateToken, authenticateFromQuery: authenticateTokenFromHeaderOrQuery,
+    service: screensService, stats: screenStatsService, authenticate: authenticateToken, authenticateFromQuery: authenticateTokenFromHeaderOrQuery,
     logger: require('./services/logger').getLogger('screens')
 }));
 // The module `help` holds the help (and its staff's articles) and takes what readers say (coreApi.registerHelpProvider).

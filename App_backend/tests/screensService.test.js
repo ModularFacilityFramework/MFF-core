@@ -177,3 +177,24 @@ describe('screens service', () => {
         stop();
     });
 });
+
+describe('timing for the Server-Timing header', () => {
+    test('quick and file fill in the time spent on Nucleo, and on fetching the screen only when it was not known', async () => {
+        const { service } = setup();
+        const first = {};
+        await service.quick(user, 'crystaleye', 'crystaleye', 'main', 'plates.list', {}, undefined, undefined, first);
+        expect(first.nucleoMs).toBeGreaterThanOrEqual(0);
+        expect(first.screenMs).toBeGreaterThanOrEqual(0);
+        const second = {};
+        await service.quick(user, 'crystaleye', 'crystaleye', 'main', 'plates.list', {}, undefined, undefined, second);
+        expect(second.nucleoMs).toBeGreaterThanOrEqual(0);
+        expect(second.screenMs).toBeUndefined();                      // the screen was already known
+        const filed = {};
+        await service.file(user, 'crystaleye', 'crystaleye', 'main', 'wellimages', 'a/b.jpg', undefined, undefined, filed);
+        expect(filed.nucleoMs).toBeGreaterThanOrEqual(0);
+    });
+    test('without a timing object nothing changes', async () => {
+        const { service } = setup();
+        expect(await service.quick(user, 'crystaleye', 'crystaleye', 'main', 'plates.list', {})).toMatchObject({ ok: true });
+    });
+});

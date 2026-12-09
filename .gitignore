@@ -83,3 +83,4 @@ CLAUDE.local.md
 App_backend/.install-choices
 App_backend/.env.bak-*
 App_backend/.install-answers
+App_backend/logs/

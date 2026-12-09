@@ -3,13 +3,22 @@
 //   GET  screen/:screen   the description + bindings (+ the formats this core draws, and a notice if they do not fit)
 //   POST quick            one quick request the screen's bindings offer: { screen, name, args, project? }
 //   GET  file             a picture or PDF of a file root the screen names: ?screen=&root=&path=&max=
+//   POST stats            the browser's timings of what a person did on a screen, one line each in a log (screenStatsService.js)
 //   GET  events           Server-Sent Events: what changed in the program, for this user's open screen
 // Every route needs a signed-in user with the module, and the program's page (Access page). The file and events routes
 // also take the token as ?token= because <img>, <embed> and EventSource cannot send a header.
 const express = require('express');
 const { ScreenError } = require('../services/screensService');
 
-function createScreensRouter({ service, authenticate, authenticateFromQuery, logger = console }) {
+// Server-Timing: how long core took for one request and how much of it was Nucleo (the browser's stats log reads it).
+function serverTiming(res, started, timing) {
+    const parts = [`core;dur=${(performance.now() - started).toFixed(1)}`];
+    if (timing.nucleoMs !== undefined) parts.push(`nucleo;dur=${timing.nucleoMs.toFixed(1)}`);
+    if (timing.screenMs !== undefined) parts.push(`screen;dur=${timing.screenMs.toFixed(1)}`);
+    res.set('Server-Timing', parts.join(', '));
+}
+
+function createScreensRouter({ service, authenticate, authenticateFromQuery, stats = null, logger = console }) {
     const router = express.Router({ mergeParams: true });
     const fail = (res, err) => {
         if (err instanceof ScreenError) return res.status(err.status).json({ ok: false, reason: err.reason, error: err.message });
@@ -33,14 +42,31 @@ function createScreensRouter({ service, authenticate, authenticateFromQuery, log
     router.post('/:module/:app/quick', authenticate, express.json({ limit: '256kb' }), async (req, res) => {
         try {
             const body = req.body || {};
-            const answer = await service.quick(req.user, req.params.module, req.params.app, body.screen, body.name, body.args, body.project, body.top);
+            const started = performance.now();
+            const timing = {};
+            const answer = await service.quick(req.user, req.params.module, req.params.app, body.screen, body.name, body.args, body.project, body.top, timing);
+            serverTiming(res, started, timing);
             return res.json(answer);
         } catch (err) { return fail(res, err); }
     });
 
+    // One batch of measured actions; always answers ok (a screen must not be affected by its own measuring).
+    router.post('/stats', authenticate, express.json({ limit: '128kb' }), async (req, res) => {
+        try {
+            const result = stats ? await stats.record(req.user, req.body) : { accepted: 0 };
+            return res.json({ ok: true, ...result });
+        } catch (err) {
+            logger.warn && logger.warn({ error: String(err && err.message) }, 'screens: stats were not recorded');
+            return res.json({ ok: true, accepted: 0 });
+        }
+    });
+
     router.get('/:module/:app/file', authenticateFromQuery, async (req, res) => {
         try {
-            const got = await service.file(req.user, req.params.module, req.params.app, req.query.screen, req.query.root, req.query.path, req.query.max, req.query.top);
+            const started = performance.now();
+            const timing = {};
+            const got = await service.file(req.user, req.params.module, req.params.app, req.query.screen, req.query.root, req.query.path, req.query.max, req.query.top, timing);
+            serverTiming(res, started, timing);
             res.set('Content-Type', got.type).set('Cache-Control', 'private, max-age=300').set('X-Content-Type-Options', 'nosniff');
             // a PDF is shown by the page, never run as a page of this origin
             res.set('Content-Security-Policy', "sandbox; default-src 'none'; style-src 'unsafe-inline'; img-src data:");

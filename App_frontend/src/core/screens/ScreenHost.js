@@ -12,6 +12,7 @@ import { getPageState, setPageState } from '../pageState';
 import theme from '../theme';
 import { ScreenSession } from './session';
 import screensClient from './screensClient';
+import { createScreenStats } from './screenStats';
 import { ScreenProblem, ScreenView } from './render';
 import { plainText, useSnapshot } from './hooks';
 import styles from './screens.module.css';
@@ -42,7 +43,9 @@ export default function ScreenHost({ module, app, screen, client = screensClient
     const key = `screens.${app}.${screen}`;
     const store = { get: () => getPageState(key), set: (value) => setPageState(key, value) };
     const confirm = (text) => new Promise((resolve) => setAsked({ text, resolve }));
-    const s = new ScreenSession({ module: moduleId, app, top: screen, client, store, confirm });
+    // the timings of what a person does here go to the server's stats log (only with a client that can send them)
+    const stats = typeof client.sendStats === 'function' ? createScreenStats({ module: moduleId, app, send: (entries, options) => client.sendStats(entries, options) }) : null;
+    const s = new ScreenSession({ module: moduleId, app, top: screen, client, store, confirm, stats });
     return s;
   }, [moduleId, app, screen, client]);
 
@@ -72,6 +75,14 @@ export default function ScreenHost({ module, app, screen, client = screensClient
   }, [session, screen]);
 
   useEffect(() => { session.start(); session.loadScreen(screen); return () => session.dispose(); }, [session, screen]);
+
+  // Hidden or closing page: the timings still held are sent now
+  useEffect(() => {
+    if (!session.stats) return undefined;
+    const onHide = () => { if (document.visibilityState === 'hidden') session.stats.finish({ keepalive: true }); };
+    document.addEventListener('visibilitychange', onHide);
+    return () => document.removeEventListener('visibilitychange', onHide);
+  }, [session]);
 
   // Keys: one listener for the page; the session decides which binding takes it
   useEffect(() => {

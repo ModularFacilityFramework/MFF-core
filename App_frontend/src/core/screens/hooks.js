@@ -88,7 +88,7 @@ export function useEvent(ctx, binding, event) {
   return useLatest((extra = {}) => {
     const steps = binding.on && binding.on[event];
     if (!steps) return Promise.resolve({ ok: true });
-    return session.runSteps(screenId, steps, { names: { ...(names || {}), ...extra }, it });
+    return session.runSteps(screenId, steps, { names: { ...(names || {}), ...extra }, it, event });
   });
 }
 

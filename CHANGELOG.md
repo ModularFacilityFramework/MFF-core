@@ -26,6 +26,7 @@ The format is based on Keep a Changelog, and this project adheres to Semantic Ve
 - **Nothing in core opens a new browser tab or window** (v0.1.341): web links in help and supplier lists are plain links, attached and uploaded files download without leaving the page, and a ticket's e-mail button starts the mail program directly. Only the Desk module may open a new tab; every other module must not.
 
 ### Added
+- **`coreApi.nucleo.address()`** (v0.1.346): returns core's `NUCLEO_URL` (the address only, no trailing `/` or `/api/v1`), or `''` when it is not set or not a plain http(s) address. Never the token, and it works without `NUCLEO_TOKEN`. For a module that talks to Nucleo itself with a credential of its own (TemControl, whose instrument routes refuse a service token), so it no longer needs its own copy of the address. Feature test: `typeof coreApi.nucleo?.address === 'function'`.
 - A switched-off Linux account that is still signed in somewhere shows where, with "End their open sessions" (v0.1.340). Removed machines that still hold accounts are listed under the machines.
 - For the machine module: `machines()` may say `canEndSessions: true`; a plan entry may carry `sessions: N`; only on that button does `apply` receive the one account with `enabled: false, endSessions: true`; `removed()` (optional) answers `[{ name, removedAt, accounts: [{ name, uid, enabled }] }]`.
 

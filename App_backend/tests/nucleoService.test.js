@@ -158,6 +158,23 @@ describe('X-Nucleo-Roles', () => {
     });
 });
 
+describe('coreApi.nucleo.address()', () => {
+    const untouched = () => { throw new Error('must not be reached'); };
+    const address = (env) => createNucleoService({ run: untouched, env, fetchImpl: untouched, logger: quiet() }).forModule('temcontrol').address();
+
+    test('the address as set, without a trailing slash or /api/v1, and never the token', () => {
+        expect(address({ NUCLEO_URL: 'http://127.0.0.1:8740/', NUCLEO_TOKEN: TOKEN })).toBe('http://127.0.0.1:8740');
+        expect(address({ NUCLEO_URL: 'https://nucleo.example.org/api/v1/', NUCLEO_TOKEN: TOKEN })).toBe('https://nucleo.example.org');
+        expect(address({ NUCLEO_URL: 'http://127.0.0.1:8740' })).toBe('http://127.0.0.1:8740');   // no token needed
+        expect(address({ NUCLEO_URL: 'http://127.0.0.1:8740', NUCLEO_TOKEN: TOKEN })).not.toContain(TOKEN);
+    });
+    test('an empty string when it is not set or not a plain http(s) address', () => {
+        for (const url of [undefined, '', '   ', 'ftp://x', 'not a url', 'http://user:pw@host', 'http://host?x=1']) {
+            expect(address({ NUCLEO_URL: url, NUCLEO_TOKEN: TOKEN })).toBe('');
+        }
+    });
+});
+
 describe('calls refused before anything is sent (no database, no Nucleo)', () => {
     const untouched = () => { throw new Error('must not be reached'); };
     const make = (env) => {

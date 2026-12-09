@@ -1,6 +1,7 @@
 // Nucleo (the facility's job service, 0.10.0 or later): a module asks it to run a task, reads its state and cancels
 // it, or (0.15.0 or later) asks it a "quick request" and gets the answer at once (coreApi.nucleo). Core alone knows
-// where Nucleo is and signs in to it; a module never sees the address or the token.
+// where Nucleo is and signs in to it; a module never sees the token. It may read the address (coreApi.nucleo.address())
+// to reach Nucleo with a credential of its own, e.g. an instrument client; core's token is never shared.
 //
 // Configuration, in App_backend/.env only:
 //   NUCLEO_URL      e.g. http://127.0.0.1:8740
@@ -133,6 +134,15 @@ const invalid = (message) => new NucleoError('invalid_params', message);
 const failure = (err, extra = {}) => ({ ok: false, reason: err.reason, error: err.message, ...(err.jobId ? { jobId: err.jobId } : {}), ...extra });
 
 // Read on every call, so a test (or a later change of the environment) is seen.
+// NUCLEO_URL as a plain http(s) address without a trailing "/" or "/api/v1", or '' (not set, or not usable).
+function readAddress(env) {
+    const url = String(env.NUCLEO_URL || '').trim().replace(/\/+$/, '').replace(/\/api\/v1$/, '');
+    if (!url) return '';
+    let parsed;
+    try { parsed = new URL(url); } catch (_) { parsed = null; }
+    return parsed && /^https?:$/.test(parsed.protocol) && !parsed.username && !parsed.password && !parsed.search && !parsed.hash ? url : '';
+}
+
 function readConfig(env) {
     const url = String(env.NUCLEO_URL || '').trim().replace(/\/+$/, '').replace(/\/api\/v1$/, '');
     const token = String(env.NUCLEO_TOKEN || '').trim();
@@ -835,6 +845,9 @@ function createNucleoService({
         // coreApi.nucleo of one module: every call is bound to its id.
         forModule: (moduleId) => Object.freeze({
             configured: () => !readConfig(env).problem,
+            // NUCLEO_URL (the address only, never the token), '' when it is not set or not usable. For a module that
+            // talks to Nucleo itself with a credential of its own (e.g. an instrument client); core's token is never shared.
+            address: () => readAddress(env),
             submit: (request) => calls.submit(moduleId, request),
             status: (ids) => calls.status(moduleId, ids),
             latest: (keys) => calls.latest(moduleId, keys),

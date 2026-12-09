@@ -12,7 +12,7 @@ const config = require('./config/app');
 const bigIntSerializer = require('./middleware/bigIntSerializer');
 const { initializeUploadsDirectory, initializePublicUploadsDirectory, getPublicUploadsDir, setUploadedFileHeaders } = require('./services/fileService');
 const { getModules } = require('./services/moduleRegistry');
-const { loadModules, loadModulesSteadily, moduleFolders, getDeclaredPagesLive } = require('./services/moduleLoader');
+const { loadModules, loadModulesSteadily, moduleFolders, getDeclaredPagesLive, modulesDir } = require('./services/moduleLoader');
 const { createStartupGate } = require('./services/startupGate');
 const { createProjectsService } = require('./services/projectsService');
 const { createProjectSettingsService } = require('./services/projectSettingsService');
@@ -330,6 +330,15 @@ app.use(`${config.apiBasePath}/user-help`, createHelpRouter({
 // The modules' routes are mounted here, in this place among core's, whenever they are loaded.
 const moduleRoutes = express.Router();
 app.use(moduleRoutes);
+// coreApi.docs reads the installed help module's docs/ folder first, then this checkout's own docs link (development).
+const docsLogger = require('./services/logger').getLogger('docs');
+const docsService = createDocsService({
+    logger: docsLogger,
+    candidates: [
+        { label: 'the installed help module', dir: path.join(modulesDir(), 'help', 'docs') },
+        { label: "this checkout's docs link", dir: path.join(__dirname, '..', '..', '..', 'docs') }
+    ]
+});
 const moduleCoreApi = {
     _upgrade: upgradeService,
     _identify: identifyService,
@@ -382,7 +391,7 @@ const moduleCoreApi = {
     chartResponse: require('./utils/chartData').chartResponse,
     getUserWorkspacePath: (user) => getUserWorkspacePath(pool, user),
     // Read-only shared documentation (services/docsService.js): available() / list() / read(name). Never a path.
-    docs: createDocsService({ logger: require('./services/logger').getLogger('docs') }),
+    docs: docsService,
     callModule,
     // Internal (stripped by moduleLoader.js, never reaches a module): the background identity service. A module only
     // gets callModuleAsUser / getUserWorkspacePathForUserId bound to its own id. See services/moduleBackground.js.
@@ -801,6 +810,8 @@ if (require.main === module) {
 
         startup.ready();
         logger.info({ modules: getModules().length, seconds: Math.round(process.uptime() * 10) / 10 }, 'All modules loaded');
+        // Once, now that every module (the help module included) is on disk: where coreApi.docs reads from, or why nowhere.
+        docsLogger.info(docsService.describe());
 
         // the update steps of the modules the last job touched, now that their new code is loaded and served
         require('./services/moduleFinalizeJob').getFinalizeJob().runUpdateSteps()

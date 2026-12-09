@@ -6,6 +6,7 @@ The format is based on Keep a Changelog, and this project adheres to Semantic Ve
 
 ## [Unreleased]
 ### Fixed
+- **The AI could not read the MFF documentation in production** (v0.1.345): `coreApi.docs` read only this checkout's `docs` link, which points at a sibling repository that exists on development machines only, so in production it answered "not available" without saying why. It now reads the `docs/` folder of the installed `help` module first (wherever the module loader put it), then the checkout's `docs` link as the development fallback. A help module with an empty `docs/` does not hide the fallback, and a help module installed while the backend runs is noticed. The start-up log says once which folder is used (`docs: using ...`), or that none was found and where it looked.
 - **The backend answers within seconds of starting** (v0.1.344).
   - **Why it was slow:** `require()` read the program's files one at a time, and on a busy disk they are no longer in memory by the next restart. Core now keeps the list of what a start loaded (`App_backend/.startup-files.json`) and reads those files all at once first. The first start after this update has no list yet and is as slow as before.
   - **Listening first:** the server listens before the modules are loaded, then loads them one at a time. Until the last is loaded, health, sign-in, page state and the state of an update job work; every other request is answered 503 `{ starting: true }` and pages ask again by themselves.

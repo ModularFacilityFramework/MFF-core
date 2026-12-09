@@ -18,7 +18,7 @@ const EMPTY = { type: 'suggestion', category: 'general', title: '', description:
 const stars = (n) => '★★★★★'.slice(0, n) + '☆☆☆☆☆'.slice(0, 5 - n);
 const options = (list) => Object.entries(list).map(([value, label]) => <option key={value} value={value}>{label}</option>);
 
-const COLUMNS = {
+export const COLUMNS = {
     date: { value: (f) => f.created_at, type: 'date' },
     type: (f) => TYPES[f.type] || f.type,
     category: (f) => CATEGORIES[f.category] || f.category,

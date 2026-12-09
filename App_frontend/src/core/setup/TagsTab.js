@@ -8,7 +8,7 @@ import { SortHeader } from '../tables/SortHeader';
 import { HelpIcon, HelpTip } from '../userHelp/HelpIcon';
 import { button, cell, danger, errorBox, field, primary, serverMessage } from '../components/plainStyles';
 
-const COLUMNS = {
+export const COLUMNS = {
     name: (t) => t.name,
     by: (t) => t.created_by_name,
     created: { value: (t) => t.created_at, type: 'date' }

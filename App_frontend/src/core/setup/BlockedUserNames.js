@@ -10,7 +10,7 @@ import { HelpTip } from '../userHelp/HelpIcon';
 
 const cell = { textAlign: 'left', padding: '6px 8px', borderBottom: '1px solid var(--line)' };
 const serverMessage = (err, fallback) => (err && err.response && err.response.data && err.response.data.message) || fallback;
-const COLUMNS = {
+export const COLUMNS = {
     name: { value: (n) => n.username, type: 'text' },
     by: { value: (n) => n.added_by_username, type: 'text' },
     added: { value: (n) => n.added_at, type: 'date' }

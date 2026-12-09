@@ -19,7 +19,8 @@ router.get('/', authenticateToken, async (req, res) => {
         const conn = await pool.getConnection();
         const groups = await conn.query(`
             SELECT g.id, g.group_name, g.pi_name, g.pi_email, g.created_at, g.archived_at,
-                   (SELECT COUNT(*) FROM setup_users u WHERE u.group_id = g.id) AS member_count
+                   (SELECT COUNT(*) FROM setup_users u WHERE u.group_id = g.id) AS member_count,
+                   (SELECT MAX(u.last_login) FROM setup_users u WHERE u.group_id = g.id) AS last_login
             FROM setup_groups g
             ORDER BY g.group_name ASC
         `);

@@ -11,8 +11,9 @@ import { HelpIcon } from '../userHelp/HelpIcon';
 const pisText = (group) => ((group.pis || []).length === 0
     ? (group.pi_name || '')
     : group.pis.map(p => (p.is_primary ? `${p.name} (primary)` : p.name)).join(', '));
-const latestLogin = (group) => (group.users && group.users.length > 0 ? group.users[0].last_login : null);
-const GROUP_COLUMNS = {
+// The server gives the latest sign-in of any member as last_login (MAX over the group's users).
+const latestLogin = (group) => group.last_login || null;
+export const GROUP_COLUMNS = {
     name: { value: (g) => g.group_name, type: 'text' },
     pis: { value: pisText, type: 'text' },
     email: { value: (g) => g.pi_email, type: 'text' },

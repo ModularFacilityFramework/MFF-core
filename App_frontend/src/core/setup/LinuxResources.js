@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import api from '../api/client';
 import SortHeader from '../tables/SortHeader';
 import { useSortedRows } from '../tables/useSortedRows';
+import { sortRows } from '../tables/naturalSort';
 import { usePageState } from '../hooks/usePageState';
 import { formatDateTime } from '../dates';
 import { HelpTip } from '../userHelp/HelpIcon';
@@ -211,7 +212,7 @@ export function ServiceAccounts({ accounts, search, busy, onChange }) {
 const ROLE_WORDS = { mff: 'this app\'s server', server: 'server', workstation: 'workstation' };
 const MODE_WORDS = { off: 'no, compare only', test: 'yes, as the test machine', on: 'yes' };
 const RULE_WORDS = { report: 'only report', enforce: 'enforce' };
-const MACHINE_COLUMNS = {
+export const MACHINE_COLUMNS = {
     name: (m) => m.name,
     signIn: (m) => RULE_WORDS[m.signIn],
     mode: (m) => MODE_WORDS[m.mode],
@@ -220,6 +221,9 @@ const MACHINE_COLUMNS = {
     accounts: { value: (m) => m.accounts, type: 'number' },
     checked: { value: (m) => m.checkedAt, type: 'date' }
 };
+
+// The removed machines, the most recently removed first, by the real date (an unknown date last).
+export const newestRemovedFirst = (list) => sortRows(list, { removed: { value: (m) => m.removedAt, type: 'date' } }, { column: 'removed', direction: 'desc' });
 
 const asText = (groups) => groups.map((g) => `${g.name}:${g.gid}`).join(', ');
 const asGroup = (text) => {
@@ -447,7 +451,7 @@ export function LinuxMachines({ linux, busy, onChange }) {
                         <div style={{ marginTop: '10px' }}>
                             <strong>Removed machines that still hold accounts</strong>
                             <ul style={{ margin: '4px 0' }}>
-                                {linux.removedMachines.map((m) => (
+                                {newestRemovedFirst(linux.removedMachines).map((m) => (
                                     <li key={`${m.name}:${m.removedAt}`}>
                                         {m.name}, removed {formatDateTime(m.removedAt, 'on an unknown date')}:{' '}
                                         {(m.accounts || []).map((a) => `${a.name}${a.enabled ? '' : ' (switched off)'}`).join(', ')}

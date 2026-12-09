@@ -49,7 +49,7 @@ const mergeButton = { marginRight: '5px', padding: '5px 10px', backgroundColor: 
 // What is really stored: the first role's name, or '' when the user has none.
 // What each sortable column of the user tables sorts by (the raw values, not the formatted cell text).
 const text = (value) => ({ value, type: 'text' });
-const USER_COLUMNS = {
+export const USER_COLUMNS = {
     id: { value: (u) => u.id, type: 'number' },
     username: text(shownUsername),
     name: text((u) => `${u.first_name || ''} ${u.last_name || ''}`),

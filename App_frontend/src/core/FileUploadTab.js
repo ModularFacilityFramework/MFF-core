@@ -9,7 +9,7 @@ import { useHoldReload } from './hooks/useHoldReload';
 import { HelpIcon, HelpTip } from './userHelp/HelpIcon';
 
 // What each sortable column of the file list sorts by: the raw size and time, not the formatted text.
-const FILE_COLUMNS = {
+export const FILE_COLUMNS = {
     name: { value: (f) => f.original_name, type: 'text' },
     description: { value: (f) => f.description, type: 'text' },
     category: { value: (f) => f.file_category, type: 'text' },

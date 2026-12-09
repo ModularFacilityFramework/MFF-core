@@ -133,6 +133,11 @@ export function sortKey(raw, type = 'auto') {
         const n = parseNumber(text, { exponent: type === 'number' });
         if (n !== null) return { kind: NUMBER, value: n };
     }
+    // a date column that holds milliseconds as text (a BIGINT the driver gave as a string) is still a moment
+    if (type === 'date') {
+        const n = parseNumber(text);
+        if (n !== null) return { kind: DATE, value: n };
+    }
     if (type === 'auto' || type === 'date') {
         const t = parseDate(text);
         if (t !== null) return { kind: DATE, value: t };

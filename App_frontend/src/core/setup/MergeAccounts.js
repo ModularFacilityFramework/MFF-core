@@ -25,7 +25,7 @@ const FIELD_COLUMNS = {
     registration: text((f) => f.registration),
     result: text((f) => f.result)
 };
-const LOG_COLUMNS = {
+export const LOG_COLUMNS = {
     when: { value: (e) => e.created_at, type: 'date' },
     who: text((e) => e.performed_by_username || `#${e.performed_by}`),
     action: text((e) => actionLabel(e.action)),

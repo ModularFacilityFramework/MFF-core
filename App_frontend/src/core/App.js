@@ -23,6 +23,7 @@ import ProjectTask from './components/ProjectTask';
 import { notifyProjectsChanged, useProjectStatus } from './projectsClient';
 import ShareDialog from './components/ShareDialog';
 import UserPicker from './components/UserPicker';
+import PeopleAndEmails from './components/PeopleAndEmails';
 import GroupPicker from './components/GroupPicker';
 import JobPositionPicker from './components/JobPositionPicker';
 import ServerFolderPicker from './components/ServerFolderPicker';
@@ -95,7 +96,7 @@ loadModules({
     // ui.TagPicker / ui.SupplierPicker: core's shared tags and suppliers (backend: coreApi.tags, coreApi.suppliers)
     ui: { TagPicker, SupplierPicker, HelpIcon, HelpTip, HelpMarkdown,
         // true: HelpMarkdown takes module, page and onLink(module, page, anchor) (core v0.1.321)
-        helpMarkdownOnLink: true, HelpContent, ScreenHost, ProjectTabs, ProjectTask, ProjectLockedBanner, ProjectPicker, ShareDialog, UserPicker, GroupPicker, JobPositionPicker, SortHeader, ServerFolderPicker, DateInput, DateTimeInput,
+        helpMarkdownOnLink: true, HelpContent, ScreenHost, ProjectTabs, ProjectTask, ProjectLockedBanner, ProjectPicker, ShareDialog, UserPicker, PeopleAndEmails, GroupPicker, JobPositionPicker, SortHeader, ServerFolderPicker, DateInput, DateTimeInput,
         // true: the two date boxes call onChange on every text change while there is no date (core v0.1.248), so a page
         // can tell an emptied box from a wrong date. v0.1.247 has the boxes without this.
         dateInputReportsText: true },

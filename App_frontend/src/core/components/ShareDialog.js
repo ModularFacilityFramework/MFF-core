@@ -4,15 +4,23 @@
 //   <coreApi.ui.ShareDialog title="Share P-0001" levels={[{value:'read',label:'Read'},{value:'write',label:'Write'}]}
 //       loadGrants={() => [{type:'user'|'group', id, label, level}]}  (sync or async)
 //       onGrant={({type, id, level}) => Promise}  onRevoke={({type, id}) => Promise}  onClose={() => ...} />
-// The list reloads after every change. Rejections show the server message inside the dialog.
+// The list reloads after every change. Rejections show the server message inside the dialog: the message of a failed
+// request, else the message of the Error the module's own onGrant/onRevoke threw (core v0.1.349; before, any Error that
+// was not a failed request showed "The change was not saved.").
+// More props (core v0.1.349), all optional:
+//   candidateFilter  (type 'user'|'group', candidate {id, label, ...}) => boolean   who may be offered under "Add"
+//                    (e.g. only people with an account in the program shared with). People already shared with stay listed.
+//   showGroups       false = no groups are offered (default true)
+//   inline           true = a panel inside the page (no overlay, no close button); onClose is not used
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import api from '../api/client';
 import { usePageState } from '../hooks/usePageState';
 
 const DEFAULT_LEVELS = [{ value: 'read', label: 'Read' }, { value: 'write', label: 'Write' }];
-const errText = (err, fallback) => (err && err.response && err.response.data && (err.response.data.message || err.response.data.error)) || fallback;
+const errText = (err, fallback) => (err && err.response && err.response.data && (err.response.data.message || err.response.data.error))
+    || (err && !err.isAxiosError && typeof err.message === 'string' && err.message.trim() ? err.message : fallback);
 
-export default function ShareDialog({ title = 'Share', levels = DEFAULT_LEVELS, loadGrants, onGrant, onRevoke, onClose, rememberAs = 'core.shareDialog' }) {
+export default function ShareDialog({ title = 'Share', levels = DEFAULT_LEVELS, loadGrants, onGrant, onRevoke, onClose, rememberAs = 'core.shareDialog', candidateFilter, showGroups = true, inline = false }) {
     const [grants, setGrants] = useState([]);
     const [loadError, setLoadError] = useState('');
     const [error, setError] = useState('');
@@ -56,12 +64,17 @@ export default function ShareDialog({ title = 'Share', levels = DEFAULT_LEVELS, 
         </li>
     );
 
-    return (
-        <div role="dialog" aria-modal="true" aria-label={title} style={{ position: 'fixed', inset: 0, backgroundColor: 'rgba(0,0,0,0.4)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 1000 }}>
-            <div style={{ backgroundColor: 'var(--surface)', borderRadius: '8px', padding: '16px', width: 'min(560px, 94vw)', maxHeight: '86vh', overflow: 'auto' }}>
+    const offered = (type, list) => (typeof candidateFilter === 'function' ? list.filter((c) => { try { return !!candidateFilter(type, c); } catch (_) { return false; } }) : list);
+    const offeredGroups = showGroups ? offered('group', candidates.groups) : [];
+    const offeredUsers = offered('user', candidates.users);
+
+    const panel = (
+            <div style={inline
+                ? { backgroundColor: 'var(--surface)', borderRadius: '8px', padding: '12px', border: '1px solid var(--line)' }
+                : { backgroundColor: 'var(--surface)', borderRadius: '8px', padding: '16px', width: 'min(560px, 94vw)', maxHeight: '86vh', overflow: 'auto' }}>
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '10px' }}>
                     <h3 style={{ margin: 0 }}>{title}</h3>
-                    <button type="button" onClick={onClose} aria-label="Close" style={{ border: 'none', background: 'transparent', fontSize: '20px', cursor: 'pointer' }}>×</button>
+                    {!inline && <button type="button" onClick={onClose} aria-label="Close" style={{ border: 'none', background: 'transparent', fontSize: '20px', cursor: 'pointer' }}>×</button>}
                 </div>
 
                 {error && <div role="alert" style={{ color: 'var(--danger)', fontSize: '13px', marginBottom: '8px' }}>{error}</div>}
@@ -84,17 +97,22 @@ export default function ShareDialog({ title = 'Share', levels = DEFAULT_LEVELS, 
 
                 <h4 style={{ margin: '14px 0 4px' }}>Add people or groups</h4>
                 <div style={{ display: 'flex', gap: '8px', marginBottom: '6px' }}>
-                    <input type="search" value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Search name or group" aria-label="Search people and groups" style={{ flex: 1, padding: '6px' }} />
+                    <input type="search" value={search} onChange={(e) => setSearch(e.target.value)} placeholder={showGroups ? 'Search name or group' : 'Search name'} aria-label={showGroups ? 'Search people and groups' : 'Search people'} style={{ flex: 1, padding: '6px' }} />
                     <select aria-label="Access level for new shares" value={level} onChange={(e) => setLevel(e.target.value)}>
                         {levels.map((l) => <option key={l.value} value={l.value}>{l.label}</option>)}
                     </select>
                 </div>
                 <ul style={{ listStyle: 'none', margin: 0, padding: 0, maxHeight: '200px', overflow: 'auto' }}>
-                    {candidates.groups.map((c) => candidateRow('group', c))}
-                    {candidates.users.map((c) => candidateRow('user', c))}
+                    {offeredGroups.map((c) => candidateRow('group', c))}
+                    {offeredUsers.map((c) => candidateRow('user', c))}
                 </ul>
-                {candidates.users.length === 0 && candidates.groups.length === 0 && <div style={{ color: 'var(--ink-muted)', fontSize: '13px' }}>No match.</div>}
+                {offeredUsers.length === 0 && offeredGroups.length === 0 && <div style={{ color: 'var(--ink-muted)', fontSize: '13px' }}>No match.</div>}
             </div>
+    );
+    if (inline) return <div role="group" aria-label={title}>{panel}</div>;
+    return (
+        <div role="dialog" aria-modal="true" aria-label={title} style={{ position: 'fixed', inset: 0, backgroundColor: 'rgba(0,0,0,0.4)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 1000 }}>
+            {panel}
         </div>
     );
 }

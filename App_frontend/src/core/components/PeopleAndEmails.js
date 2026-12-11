@@ -10,7 +10,9 @@
 //                with rememberAs, remembered per user (page state)
 //   onChange     ({ userIds, emails }) => void, called with the whole new value
 //   label        text above the box; peopleLabel / emailLabel: the two sub-labels
-//   includeNoLogin, disabled, placeholder: as UserPicker (placeholder is the people search box)
+//   disabled, placeholder: as UserPicker (placeholder is the people search box). People are always picked for e-mail
+//                (UserPicker forMail): every active account with an address, no-login contacts included; includeNoLogin is
+//                accepted and no longer needed
 //   maxEmails    default 20 (what coreApi.notify takes as extraTo)
 //   rememberAs   page-state key
 // An address is added when the person presses Enter, comma or space, leaves the box, or pastes a list; a text that is not
@@ -40,7 +42,7 @@ export function readAddresses(text, already = []) {
 
 export default function PeopleAndEmails({
     value, onChange, label, peopleLabel = 'People with an account', emailLabel = 'E-mail addresses (people without an account)',
-    includeNoLogin = false, disabled = false, placeholder = 'Search people', maxEmails = 20, rememberAs
+    disabled = false, placeholder = 'Search people', maxEmails = 20, rememberAs
 }) {
     const [saved, setSaved] = usePageState(rememberAs ? `${rememberAs}.value` : 'core.peopleAndEmails.unused', { userIds: [], emails: [] });
     const [local, setLocal] = useState({ userIds: [], emails: [] });
@@ -86,7 +88,7 @@ export default function PeopleAndEmails({
     return (
         <div>
             {label && <div style={{ fontWeight: 600, marginBottom: '6px' }}>{label}</div>}
-            <UserPicker mode="multi" label={peopleLabel} placeholder={placeholder} includeNoLogin={includeNoLogin} disabled={disabled}
+            <UserPicker mode="multi" label={peopleLabel} placeholder={placeholder} forMail disabled={disabled}
                 value={userIds} onChange={(ids) => change({ userIds: ids, emails })} />
             <div style={{ marginTop: '10px' }}>
                 <div style={{ fontSize: '13px', marginBottom: '4px' }}>{emailLabel}</div>

@@ -9,6 +9,9 @@
 //   value           user id (single) / array of ids (multi); null/'' = nobody
 //   onChange        (id | ids, user | users) => void; single: (null, null) when cleared
 //   includeNoLogin  also offer active no-login contacts (PIs, students who never log in); default false = accounts that can log in
+//   forMail         for choosing people to E-MAIL or notify (an "e-mail me when it ends" list): offers every active account
+//                   that has an e-mail address, whatever its type (no-login contacts included, marked), and nobody without
+//                   one. It makes includeNoLogin unnecessary; coreApi.notify() mails them all the same.
 //   placeholder     text of the search box; label  optional text shown above
 //   showUsername    default true = "First Last (username)"; false = "First Last" in the rows, the chip and its Remove label
 //                   (the " - no login" / " (inactive)" tags stay; the search still matches the username). A user with no name still shows the username.
@@ -27,7 +30,7 @@ import { userOptionLabel, userDisplayName, sortUsersByName } from '../userOption
 const NO_LOGIN = ' - no login';
 const labelOf = (u, showUsername = true) => `${showUsername ? userOptionLabel(u) : userDisplayName(u)}${u.account_type === 'no_login' ? NO_LOGIN : ''}${u.inactive ? ' (inactive)' : ''}`;
 
-export default function UserPicker({ mode = 'single', value, onChange, includeNoLogin = false, placeholder = 'Search people', label, disabled = false, rememberAs, allowFreeText = false, text, onTextChange, showUsername = true }) {
+export default function UserPicker({ mode = 'single', value, onChange, includeNoLogin = false, forMail = false, placeholder = 'Search people', label, disabled = false, rememberAs, allowFreeText = false, text, onTextChange, showUsername = true }) {
     const multi = mode === 'multi';
     const [saved, setSaved] = usePageState(rememberAs || 'core.userPicker.unused', multi ? [] : null);
     const [local, setLocal] = useState(multi ? [] : null);   // used when the parent gives no `value` and no rememberAs
@@ -59,7 +62,7 @@ export default function UserPicker({ mode = 'single', value, onChange, includeNo
         const mine = ++seq.current;
         const t = setTimeout(async () => {
             try {
-                const res = await api.get('/directory', { params: { search: search.trim(), type: 'users', includeNoLogin: includeNoLogin ? 1 : 0 } });
+                const res = await api.get('/directory', { params: { search: search.trim(), type: 'users', includeNoLogin: includeNoLogin ? 1 : 0, ...(forMail ? { forMail: 1 } : {}) } });
                 if (mine !== seq.current) return;
                 setOptions(sortUsersByName(res.data.users || []));
                 setError('');
@@ -68,7 +71,7 @@ export default function UserPicker({ mode = 'single', value, onChange, includeNo
             }
         }, search ? 250 : 0);
         return () => clearTimeout(t);
-    }, [open, search, includeNoLogin]);
+    }, [open, search, includeNoLogin, forMail]);
 
     // the labels of what is selected (looked up by id: a stored value may be outside the current search, or disabled since)
     useEffect(() => {

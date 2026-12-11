@@ -21,6 +21,7 @@ jest.mock('../src/core/config/database', () => ({
     end: async () => {}
 }));
 jest.mock('../src/core/services/emailService', () => ({ sendEmail: jest.fn().mockResolvedValue(true), sendLocalMail: jest.fn().mockResolvedValue(true) }));
+const emailService = require('../src/core/services/emailService');
 
 const d = enabled ? describe : describe.skip;
 if (!enabled) console.warn('directory.test.js real-SQL tests skipped: set MFF_TEST_DB_SOCKET');
@@ -57,6 +58,9 @@ d('GET /directory (real SQL)', () => {
         await mk('pct', 'P%t', 'Odd');
         await mk('nolog', 'Nora', 'Nologin', { account_type: 'no_login' });
         await mk('nolog_off', 'Nick', 'Disabled', { account_type: 'no_login', status: 'inactive' });
+        await mk('paola', 'Paola', 'Rossi', { account_type: 'no_login' });
+        await mk('noaddr', 'Nadia', 'Noaddress', { account_type: 'no_login' });
+        await pool.query("UPDATE setup_users SET email = '' WHERE username = 'noaddr'");
         await pool.query("INSERT INTO setup_groups (group_name) VALUES ('Smith lab'), ('Jones lab')");
         await pool.query("INSERT INTO setup_groups (group_name, archived_at) VALUES ('Old lab', NOW())");
     });
@@ -154,6 +158,35 @@ d('GET /directory (real SQL)', () => {
         expect(names).not.toContain('contact_x');
         expect(withNl.body.users.find((u) => u.username === 'nolog').account_type).toBe('no_login');
         expect(withNl.body.groups).toBeUndefined();   // type=users leaves the groups out
+    });
+    test('forMail=1 (people to e-mail): every active account with an address is found, no-login included; nobody without an address', async () => {
+        const find = async (search) => (await request(app).get(`${API}/directory`).query({ type: 'users', forMail: 1, search }).set(as('ann'))).body.users;
+        const paola = await find('paol');                                  // by first name, no includeNoLogin needed
+        expect(paola.map((u) => u.username)).toEqual(['paola']);
+        expect(paola[0].account_type).toBe('no_login');
+        expect((await find('Rossi')).map((u) => u.username)).toEqual(['paola']);          // by last name
+        expect((await find('paola')).map((u) => u.username)).toEqual(['paola']);          // by username
+        expect((await find('Paola Rossi')).map((u) => u.username)).toEqual(['paola']);    // by full name
+        const all = (await find('')).map((u) => u.username);
+        expect(all).toEqual(expect.arrayContaining(['ann', 'bob', 'nolog', 'contact', 'paola']));
+        for (const never of ['noaddr', 'nolog_off', 'inactive', 'pending']) expect(all).not.toContain(never);   // no address / disabled / awaiting approval
+        // without forMail a no-login contact is still not offered (access and grant pickers are unchanged)
+        const plain = await request(app).get(`${API}/directory`).query({ type: 'users', search: 'paol' }).set(as('ann'));
+        expect(plain.body.users).toEqual([]);
+    });
+    test('notify() e-mails a no-login account at its own address, like a sign-in account; a disabled one is skipped', async () => {
+        const { createModuleNotifyService } = require('../src/core/services/moduleNotifyService');
+        const runSql = async (sql, params) => pool.query(sql, params);
+        const service = createModuleNotifyService({ run: runSql, sendEmail: emailService.sendEmail, logger: { error: jest.fn() } });
+        emailService.sendEmail.mockClear();
+        const done = await service.notify('cryoem', [ids.paola, ids.ann, ids.nolog_off], { title: 'Your job ended', message: 'Done.' });
+        expect(done).toMatchObject({ ok: true, notified: 2, emailed: 2 });
+        expect(emailService.sendEmail.mock.calls.map((c) => c[0].to).sort()).toEqual(['ann@example.org', 'paola@example.org']);
+        // the shared (cc / extraTo) form takes her address too
+        emailService.sendEmail.mockClear();
+        const shared = await service.notify('cryoem', [ids.paola], { title: 'Ended', cc: [ids.bob] });
+        expect(shared).toMatchObject({ ok: true, emailed: 2 });
+        expect(emailService.sendEmail.mock.calls[0][0].to).toEqual(['paola@example.org']);
     });
     test('users come sorted by first name, then last name', async () => {
         const res = await request(app).get(`${API}/directory`).query({ type: 'users', includeNoLogin: 1 }).set(as('ann'));

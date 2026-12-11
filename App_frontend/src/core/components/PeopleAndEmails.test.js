@@ -150,4 +150,11 @@ describe('ShareDialog for a module\'s own page', () => {
         await add();
         await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent('The change was not saved.'));
     });
+
+    test('the people are picked for e-mail: the directory is asked for every account with an address (no-login contacts too)', async () => {
+        render(<PeopleAndEmails value={{ userIds: [], emails: [] }} onChange={() => {}} />);
+        fireEvent.focus(screen.getByLabelText('People with an account'));
+        await screen.findAllByRole('option');
+        expect(api.get).toHaveBeenCalledWith('/directory', { params: expect.objectContaining({ forMail: 1, type: 'users' }) });
+    });
 });

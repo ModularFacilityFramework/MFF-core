@@ -87,10 +87,12 @@ function createModuleNotifyService({ run, sendEmail, logger = console }) {
             const path = link === undefined || link === null || link === '' ? null : appPath(link);
             if (link && !path) return result(false, 0, 0, 'The link must be a path inside the app, starting with "/"');
 
+            // Every active account is told at its own address, whatever its account_type: a no-login contact (it cannot sign
+            // in, but has an address) is e-mailed like anyone else. Only a disabled or removed account is skipped.
             const allIds = [...toIds, ...ccIds];
             const found = allIds.length ? await run(
                 `SELECT id, email, first_name FROM setup_users
-                 WHERE id IN (${allIds.map(() => '?').join(', ')}) AND status = 'active' AND account_type = 'standard'`,
+                 WHERE id IN (${allIds.map(() => '?').join(', ')}) AND status = 'active'`,
                 allIds
             ) : [];
             const users = found.slice().sort((a, b) => allIds.indexOf(Number(a.id)) - allIds.indexOf(Number(b.id)));

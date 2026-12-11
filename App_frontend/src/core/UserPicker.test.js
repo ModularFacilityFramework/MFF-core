@@ -33,7 +33,7 @@ beforeEach(() => {
         }
         if (url === '/directory') {
             const q = String(params.search || '').toLowerCase();
-            return { data: { users: people.filter((p) => !p.inactive && (params.includeNoLogin === 1 || p.account_type === 'standard') && `${p.first_name} ${p.last_name} ${p.username}`.toLowerCase().includes(q)) } };
+            return { data: { users: people.filter((p) => !p.inactive && (params.includeNoLogin === 1 || params.forMail === 1 || p.account_type === 'standard') && `${p.first_name} ${p.last_name} ${p.username}`.toLowerCase().includes(q)) } };
         }
         if (url === '/directory/groups') return { data: { groups: [{ id: 5, label: 'Smith lab' }, { id: 6, label: 'Jones lab' }] } };
         if (url === '/directory/job-positions') return { data: { jobPositions: [{ id: 1, name: 'PhD student' }, { id: 3, name: 'PI' }] } };
@@ -48,6 +48,13 @@ describe('UserPicker', () => {
         fireEvent.focus(screen.getByLabelText('Search people'));
         const options = await screen.findAllByRole('option');
         expect(options.map((o) => o.textContent)).toEqual(['Ann Adams (aadams)', 'Ann Baker (abaker)', 'Zoe Young (zyoung)']);
+    });
+    test('forMail asks for the people to e-mail: every account with an address, whatever its type', async () => {
+        render(<UserPicker forMail onChange={() => {}} />);
+        fireEvent.focus(screen.getByLabelText('Search people'));
+        const options = await screen.findAllByRole('option');
+        expect(options.map((o) => o.textContent)).toContain('Nora Nologin (nnologin) - no login');
+        expect(api.get).toHaveBeenCalledWith('/directory', { params: expect.objectContaining({ forMail: 1, type: 'users' }) });
     });
     test('includeNoLogin also offers active no-login contacts, marked; a disabled one is never offered', async () => {
         render(<UserPicker includeNoLogin onChange={() => {}} />);

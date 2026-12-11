@@ -342,7 +342,8 @@ describe('coreApi.notify', () => {
         const { service, inserted, sendEmail, run } = make([{ id: 1, email: 'a@x.org', first_name: '<b>A</b>' }, { id: 2, email: '' }]);
         const done = await service.notify('science', [1, '1', 2, -4, 'x'], { title: 'Approved\r\nBcc: x', message: '<script>', link: '/dashboard?tab=science' });
         expect(done).toEqual({ ok: true, notified: 2, emailed: 1, error: null });
-        expect(run.mock.calls[0][0]).toMatch(/status = 'active' AND account_type = 'standard'/);
+        expect(run.mock.calls[0][0]).toMatch(/status = 'active'/);
+        expect(run.mock.calls[0][0]).not.toMatch(/account_type/);      // a no-login account is told like any other
         expect(inserted[0][1]).toBe('module:science');
         expect(JSON.parse(inserted[0][2])).toEqual({ title: 'Approved Bcc: x', message: '<script>', link: '/dashboard?tab=science', module_id: 'science' });
         const mail = sendEmail.mock.calls[0][0];
@@ -458,7 +459,8 @@ describe('coreApi.notify', () => {
             expect(await service.notify('cryoem', 1, { title: 'x', cc: 3 })).toEqual({ ok: true, notified: 2, emailed: 0, error: null });
             const many = Array.from({ length: 101 }, (_, i) => i + 1);
             expect(await service.notify('cryoem', many, { title: 'x', cc: Array.from({ length: 100 }, (_, i) => i + 500) })).toMatchObject({ ok: false, notified: 0 });
-            expect(run.mock.calls[0][0]).toMatch(/status = 'active' AND account_type = 'standard'/);
+            expect(run.mock.calls[0][0]).toMatch(/status = 'active'/);
+            expect(run.mock.calls[0][0]).not.toMatch(/account_type/);
             expect(await service.notify('cryoem', [], { title: 'x', cc: [3] })).toMatchObject({ ok: false });
         });
 

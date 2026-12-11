@@ -1,12 +1,15 @@
 // Who/what can be picked in the shared pickers (coreApi.ui.UserPicker, GroupPicker, JobPositionPicker, ShareDialog).
 // Any logged-in user may call these (a project owner or a facility applicant who is not an administrator still has to pick
 // colleagues), so they return only what a picker needs: no email, no roles, no group/PI details.
-//   GET /directory?search=&limit=&includeNoLogin=1&type=users&ids=1,2
+//   GET /directory?search=&limit=&includeNoLogin=1&forMail=1&type=users&ids=1,2
 //        -> { users: [{ id, username, first_name, last_name, account_type, inactive, label }], groups: [{ id, label }] }
 //     Default: active accounts that can log in (account_type 'standard'), non-archived groups. includeNoLogin=1 also
 //     offers active no-login contacts (PIs, students who never log in). Self-registrations awaiting approval are never
 //     offered. type=users leaves the groups out. ids=... looks those users up whatever their status/type (so a stored
 //     value that was disabled since can still be shown; `inactive: true`), still never a pending registration.
+//     forMail=1 is for a picker of people to E-MAIL or notify: every active account that has an e-mail address, whatever
+//     its account_type (no-login contacts included, found by first name, last name or username), and nobody without an
+//     address; it overrides includeNoLogin. (coreApi.notify() e-mails them the same way.)
 //     No row cap: with no `limit` every matching user/group is returned (A to Z); `limit=N` is honoured only if asked.
 //   GET /directory/groups          -> { groups: [{ id, label }] }                non-archived groups
 //   GET /directory/job-positions   -> { jobPositions: [{ id, name }] }
@@ -31,7 +34,7 @@ const userRow = (u) => ({
     label: `${[u.first_name, u.last_name].filter(Boolean).join(' ').trim() || u.username} (${u.username})`
 });
 
-async function searchDirectory(db, { search = '', limit = null, includeNoLogin = false, ids = null, groups = true } = {}) {
+async function searchDirectory(db, { search = '', limit = null, includeNoLogin = false, forMail = false, ids = null, groups = true } = {}) {
     const n = parseLimit(limit);
     const term = String(search || '').trim().slice(0, 100);
     const like = `%${escapeLike(term)}%`;
@@ -48,8 +51,8 @@ async function searchDirectory(db, { search = '', limit = null, includeNoLogin =
             : '';
         users = await db.query(
             `SELECT u.id, u.username, u.first_name, u.last_name, u.status, u.account_type FROM setup_users u
-             WHERE u.status = 'active' AND ${includeNoLogin ? "u.account_type IN ('standard','no_login')" : "u.account_type = 'standard'"}
-               AND u.registration_pending = 0 ${userWhere}
+             WHERE u.status = 'active' AND ${includeNoLogin || forMail ? "u.account_type IN ('standard','no_login')" : "u.account_type = 'standard'"}
+               AND u.registration_pending = 0 ${forMail ? "AND u.email IS NOT NULL AND TRIM(u.email) <> ''" : ''} ${userWhere}
              ORDER BY u.first_name, u.last_name, u.username, u.id${limitSql(n)}`,
             term ? [like, like, like, like] : []
         );
@@ -77,6 +80,7 @@ router.get('/', authenticateToken, async (req, res) => {
             ...(await searchDirectory(pool, {
                 search: req.query.search, limit: req.query.limit, ids,
                 includeNoLogin: req.query.includeNoLogin === '1' || req.query.includeNoLogin === 'true',
+                forMail: req.query.forMail === '1' || req.query.forMail === 'true',
                 groups: req.query.type !== 'users'
             }))
         });

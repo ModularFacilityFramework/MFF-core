@@ -67,6 +67,27 @@ test('history replaced on origin: reset to it, the old position kept, files git 
     expect(await pullModule(clone)).toMatchObject({ ok: true, output: 'Already up to date.' });
 });
 
+test('only the commit messages were rewritten on origin (same files, new hashes): Update moves to them, nothing of the folder changes', async () => {
+    put(work, 'code.js', 'two\n'); commit(work, 'two\n\nCo-Authored-By: Someone <someone@example.org>'); git(work, 'push', '-q', 'origin', 'main');
+    await pullModule(clone);
+    const before = git(clone, 'rev-parse', 'HEAD');
+    put(clone, 'node_modules/dep/index.js', 'built here\n');         // ignored by the module's own .gitignore in real life; untracked here
+    git(work, 'tag', 'v1');
+    execFileSync('git', ['-C', work, '-c', 'user.name=t', '-c', 'user.email=t@t', 'filter-branch', '-f', '--msg-filter', "grep -v '^Co-Authored-By' || true", '--tag-name-filter', 'cat', '--', '--all'],
+        { env: { ...process.env, FILTER_BRANCH_SQUELCH_WARNING: '1' }, stdio: 'ignore' });
+    git(work, 'push', '-qf', 'origin', 'main');
+    expect(git(work, 'rev-parse', 'HEAD')).not.toBe(before);
+    expect(() => git(clone, 'pull', '-q')).toThrow();                 // a plain pull cannot do it
+    const r = await pullModule(clone);
+    expect(r).toMatchObject({ ok: true, reset: { branch: 'origin/main', setAside: 1 } });
+    expect(git(clone, 'rev-parse', 'HEAD')).toBe(git(work, 'rev-parse', 'HEAD'));
+    expect(git(clone, 'diff', before, 'HEAD')).toBe('');              // the same files
+    expect(git(clone, 'log', '-1', '--format=%B')).not.toMatch(/Co-Authored-By/);
+    expect(git(clone, 'rev-parse', r.reset.backupRef)).toBe(before);
+    expect(read(clone, 'node_modules/dep/index.js')).toBe('built here\n');
+    expect(await pullModule(clone)).toMatchObject({ ok: true, output: 'Already up to date.' });
+});
+
 test('history replaced and a tracked file edited here: refused by name, nothing touched', async () => {
     const before = git(clone, 'rev-parse', 'HEAD');
     put(clone, 'code.js', 'edited on the server\n');

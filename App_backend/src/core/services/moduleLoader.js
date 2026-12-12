@@ -208,7 +208,7 @@ function loadModule(app, coreApi, entry, loadedIds) {
       // own id; core serves it at /api/projects to every signed-in user), and any module asks "may this user read or
       // write this project?" with coreApi.projects.access(req.user or a user id, projectId).
       ...(_projects ? {
-        projects: _projects.publicApi,
+        projects: _projects.publicApiFor(manifest.id),
         registerProjectsProvider: (provider) => _projects.register(manifest.id, provider)
       } : {}),
       // User help (services/helpProvider.js): only the module `help` gives core its staff's articles and takes what

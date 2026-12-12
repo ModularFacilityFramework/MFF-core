@@ -191,6 +191,56 @@ describe('coreApi.projects (membership checks for other modules)', () => {
     });
 });
 
+describe('coreApi.projects.createFor (a project owned by somebody else)', () => {
+    function creating(createFor) {
+        const provider = ownerModule();
+        provider.createFor = jest.fn(createFor || (async (acting, ownerId, { title }) => ({
+            id: 9, number: 'P-0009', title, access: 'admin', can_write: true, folder_path: '/secret'
+        })));
+        return { provider, ...setup(provider) };
+    }
+    const refused = (promise, status, message) => expect(promise).rejects.toMatchObject({ status, message: expect.stringMatching(message) });
+
+    test('an administrator, as req.user or by id, gets the flat project; the provider is given the owner', async () => {
+        const { service, provider } = creating();
+        const made = await service.publicApi.createFor(USERS.admin, 2, { title: '  Theirs  ' });
+        expect(made).toMatchObject({ id: 9, number: 'P-0009', title: 'Theirs', can_write: true });
+        expect(made.folder_path).toBeUndefined();
+        expect(provider.createFor).toHaveBeenLastCalledWith(USERS.admin, 2, { title: 'Theirs', description: '' }, { via: '' });
+        await service.publicApi.createFor(4, 3, { title: 'By id', description: ' d ' }, { via: 'cryoEM' });
+        expect(provider.createFor).toHaveBeenLastCalledWith(USERS.admin, 3, { title: 'By id', description: 'd' }, { via: 'cryoEM' });
+    });
+
+    test('a module that names no via is recorded by its id', async () => {
+        const { service, provider } = creating();
+        const api = service.publicApiFor('cryoem');
+        expect(typeof api.createFor).toBe('function');
+        await api.createFor(USERS.admin, 2, { title: 'x' });
+        expect(provider.createFor.mock.calls[0][3]).toEqual({ via: 'cryoem' });
+        await api.createFor(USERS.admin, 2, { title: 'x' }, { via: 'cryoEM' });
+        expect(provider.createFor.mock.calls[1][3]).toEqual({ via: 'cryoEM' });
+    });
+
+    test('anyone else is refused before the provider is asked', async () => {
+        const { service, provider } = creating();
+        await refused(service.publicApi.createFor(USERS.owner, 2, { title: 'x' }), 403, /administrators and developers/);
+        await refused(service.publicApi.createFor({ ...USERS.admin, roles: ['facility_user'] }, 2, { title: 'x' }), 403, /administrators/);
+        await refused(service.publicApi.createFor(999, 2, { title: 'x' }), 404, /not a known person/);
+        expect(provider.createFor).not.toHaveBeenCalled();
+    });
+
+    test('no way to do it is 501; a provider 4xx keeps its message; anything else hides it', async () => {
+        await refused(setup(null).service.publicApi.createFor(USERS.admin, 2, { title: 'x' }), 501, /No installed module/);
+        await refused(setup().service.publicApi.createFor(USERS.admin, 2, { title: 'x' }), 501, /No installed module/);
+        const noLogin = creating(async () => { throw Object.assign(new Error('That person cannot sign in'), { status: 400 }); });
+        await refused(noLogin.service.publicApi.createFor(USERS.admin, 2, { title: 'x' }), 400, /^That person cannot sign in$/);
+        const broken = creating(async () => { throw new Error('ER_ACCESS_DENIED password=hunter2'); });
+        await refused(broken.service.publicApi.createFor(USERS.admin, 2, { title: 'x' }), 500, /^The project could not be created$/);
+        const silent = creating(async () => null);
+        await refused(silent.service.publicApi.createFor(USERS.admin, 2, { title: 'x' }), 500, /did not return the new project/);
+    });
+});
+
 describe('registration', () => {
     test('shape is checked, a second module cannot take over, a skipped module is removed', () => {
         const { service, provider } = setup();

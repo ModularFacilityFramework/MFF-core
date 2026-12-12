@@ -20,6 +20,9 @@
 //     get(user, id)                                  -> Project | null   (null: absent OR not readable by this user)
 //     // everything below is optional
 //     create(user, { title, description })           -> Project
+//     createFor(acting, ownerUserId, { title, description }, { via }) -> Project as the acting person sees it. Answers
+//                  coreApi.projects.createFor (a module making a project owned by somebody else). Refuses with an Error
+//                  with a 4xx .status and a plain message, having written nothing.
 //     canCreate(user)                                -> boolean     (the provider's own reason to refuse; default true)
 //     createsDirectly(user)                          -> boolean     (default false: may create with no project and no request)
 //     status(user)    -> { has_project?, can_request?, is_approver?, pending_request?: { id, title, created_at }, request_link? }
@@ -121,11 +124,11 @@ function createProjectsService({ loadUserById, canAccessModule, settings, logger
 
     function register(moduleId, provider) {
         const ok = provider && isFn(provider.list) && isFn(provider.get)
-            && ['create', 'canCreate', 'createsDirectly', 'status', 'items'].every((n) => provider[n] === undefined || isFn(provider[n]))
+            && ['create', 'createFor', 'canCreate', 'createsDirectly', 'status', 'items'].every((n) => provider[n] === undefined || isFn(provider[n]))
             && optionalFns(provider.requests, ['create', 'mine', 'cancel'])
             && optionalFns(provider.assignment, ['options', 'apply']);
         if (!ok) {
-            throw new Error('registerProjectsProvider: provider needs list(user, options), get(user, id); optional: create, canCreate, createsDirectly, status, items, '
+            throw new Error('registerProjectsProvider: provider needs list(user, options), get(user, id); optional: create, createFor, canCreate, createsDirectly, status, items, '
                 + 'requests { create, mine, cancel }, assignment { options, apply }');
         }
         if (owner && owner.moduleId !== moduleId) {
@@ -376,6 +379,32 @@ function createProjectsService({ loadUserById, canAccessModule, settings, logger
         };
     }
 
+    // coreApi.projects.createFor: an administrator or developer creates a project that somebody else owns. Unlike the
+    // questions below it throws: the module shows the message to the user, and err.status says which kind it is. The
+    // provider decides about the owner and the title; its 4xx keeps its message, anything else is only logged.
+    async function createFor(actingUserOrId, ownerUserId, { title, description } = {}, { via } = {}) {
+        try {
+            const actor = await resolveUser(actingUserOrId);
+            if (!actor) throw new ProjectsError(404, 'The person creating the project is not a known person');
+            // Asked here too: a developer viewing as a role keeps their own id, and only req.user.roles says so.
+            if (!isAdmin(actor)) {
+                throw new ProjectsError(403, 'Only administrators and developers can create a project for somebody else');
+            }
+            if (!owner || !owner.provider.createFor) {
+                throw new ProjectsError(501, 'No installed module can create a project for somebody else');
+            }
+            const made = toProject(await owner.provider.createFor(actor, ownerUserId,
+                { title: String(title || '').trim(), description: String(description || '').trim() },
+                { via: String(via || '').slice(0, 100) }));
+            if (!made) throw new ProjectsError(500, 'The project module did not return the new project');
+            return made;
+        } catch (err) {
+            if (err instanceof ProjectsError || (err && err.status >= 400 && err.status < 500)) throw err;
+            logger.error(`projects: createFor failed: ${err && err.message}`);
+            throw new ProjectsError(500, 'The project could not be created');
+        }
+    }
+
     // The membership/role question modules ask. Never throws; anything unexpected means "no access" with ok:false.
     async function access(userOrId, projectId) {
         const none = (ok, error = null) => ({
@@ -419,12 +448,20 @@ function createProjectsService({ loadUserById, canAccessModule, settings, logger
         status: (userOrId) => forUser(userOrId, null, 'status', status),
         // For a server-side gate on a project task: true only when it is known that they have one.
         hasWritableProject: (userOrId) => forUser(userOrId, false, 'hasWritableProject', async (user) => (await hasWritableProject(user)) === true),
-        mayCreate: (userOrId) => forUser(userOrId, false, 'mayCreate', (user) => mayCreate(user))
+        mayCreate: (userOrId) => forUser(userOrId, false, 'mayCreate', (user) => mayCreate(user)),
+        // Does throw (see createFor above).
+        createFor
     };
+
+    // The same for one module: a project it creates for somebody is recorded as made through it, unless it says otherwise.
+    const publicApiFor = (moduleId) => ({
+        ...publicApi,
+        createFor: (acting, ownerUserId, details, { via } = {}) => createFor(acting, ownerUserId, details, { via: via || moduleId })
+    });
 
     return {
         register, unregisterModule, providerInfo, status, list, get, create, access, mayCreate, hasWritableProject,
-        createRequest, myRequests, cancelRequest, items, assignmentOptions, applyAssignment, publicApi
+        createRequest, myRequests, cancelRequest, items, assignmentOptions, applyAssignment, publicApi, publicApiFor
     };
 }
 

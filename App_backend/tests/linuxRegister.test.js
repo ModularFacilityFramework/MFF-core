@@ -229,7 +229,7 @@ d('Linux account register (real SQL)', () => {
                 };
             }
         };
-        const setMode = (id, mode) => put(`/linux/machines/${id}`, { mode });
+        const testOn = (id, testMachine = true) => put(`/linux/machines/${id}`, { testMachine });
         const apply = async () => {
             await linux.sync();     // the compare that follows every change, finished
             return post('/linux/apply', { expect: (await overview()).pending.hash });
@@ -256,18 +256,18 @@ d('Linux account register (real SQL)', () => {
         });
         const settled = () => linux.sync();
 
-        it('changes nothing until a machine is switched on, and a test machine comes first', async () => {
+        it('changes nothing until a test machine is chosen, and then only that one', async () => {
             await ready();
             await addPerson();
             expect(calls).toEqual([]);
             expect((await overview()).pending.changes).toEqual([]);
-            expect((await setMode('1', 'on')).body.message).toBe('Try it on a test machine first.');
+            expect((await put('/linux/machines/1', { mode: 'on' })).statusCode).toBe(400);     // there is no such setting
             machines[2].applyEnabled = false;
             await compare();
-            expect((await setMode('3', 'test')).statusCode).toBe(409);
+            expect((await testOn('3')).statusCode).toBe(409);
             machines[2].applyEnabled = true;
             await compare();
-            expect((await setMode('3', 'test')).statusCode).toBe(200);
+            expect((await testOn('3')).statusCode).toBe(200);
             await settled();
             expect(calls).toEqual([]);     // listed, waiting for the yes
             expect((await overview()).pending.changes).toMatchObject([{ name: 'new1', machine: 'spare', actions: ['create'] }]);
@@ -276,7 +276,7 @@ d('Linux account register (real SQL)', () => {
         it('does what was seen after a yes, then catches up by itself, and closes without a second yes', async () => {
             await ready();
             await addPerson();
-            await setMode('3', 'test');
+            await testOn('3');
             await settled();
             expect((await post('/linux/apply', { expect: 'something else' })).statusCode).toBe(409);
             expect((await apply()).body.message).toBe('The changes were made.');
@@ -284,27 +284,25 @@ d('Linux account register (real SQL)', () => {
             expect((await overview()).testPassed).toBe(true);
 
             calls = [];
-            await setMode('1', 'on');
-            await settled();
-            expect(calls).toEqual([{ id: '1', actor: 'automatic', accounts: ['new1:on'] }]);
+            await settled();     // every other machine that allows it, with nothing to switch on
+            expect(calls).toEqual([{ id: '1', actor: 'automatic', accounts: ['new1:on'] }, { id: '2', actor: 'automatic', accounts: ['new1:on'] }]);
 
             calls = [];
             const id = (await recorded('new1')).id;
             await put(`/linux/accounts/${id}`, { wanted: false });
             await settled();
-            expect(calls).toEqual([{ id: '1', actor: 'automatic', accounts: ['new1:off'] }]);
+            expect(calls).toEqual([{ id: '1', actor: 'automatic', accounts: ['new1:off'] }, { id: '2', actor: 'automatic', accounts: ['new1:off'] }]);
             const log = await pool.query("SELECT actor, machine, actions, ok FROM core_linux_log WHERE account = 'new1' ORDER BY id");
             expect(log.map((l) => [l.actor, l.machine, l.actions, l.ok])).toEqual([
-                ['adm', 'spare', 'create', 1], ['automatic', 'main', 'create', 1], ['automatic', 'main', 'disable', 1]]);
+                ['adm', 'spare', 'create', 1], ['automatic', 'main', 'create', 1], ['automatic', 'compute', 'create', 1],
+                ['automatic', 'main', 'disable', 1], ['automatic', 'compute', 'disable', 1]]);
         });
 
         it('makes nothing anywhere when one machine would refuse, and closes what a failure left behind', async () => {
             await ready();
-            await setMode('3', 'test');
+            await testOn('3');
             await post('/linux/accounts', { userId: ids.old1, kind: 'university', uid: 42000 });
             await apply();
-            await setMode('1', 'on');
-            await setMode('2', 'on');
             await settled();
             calls = [];
 
@@ -330,7 +328,7 @@ d('Linux account register (real SQL)', () => {
 
         it('sends no outside person to a machine without the rule', async () => {
             await ready();
-            await setMode('3', 'test');
+            await testOn('3');
             await post('/linux/accounts', { userId: ids.out1, kind: 'outside' });
             await settled();
             const { pending } = await overview();
@@ -356,7 +354,7 @@ d('Linux account register (real SQL)', () => {
             });
             machines = machines.map((m) => ({ ...m, canEndSessions: m.id === '3' }));
             await compare();
-            await setMode('3', 'test');
+            await testOn('3');
             await post('/linux/accounts', { userId: ids.new1, kind: 'university', uid: 41000 });
             await apply();
             const { id } = await recorded('new1');
@@ -408,7 +406,7 @@ d('Linux account register (real SQL)', () => {
                 await settled();
                 expect([sent('1', 'out1').signIn, sent('2', 'out1').signIn, sent('2', 'adm').signIn]).toEqual([true, false, true]);
                 expect(sent('1', 'out1').passwordHash).toBeUndefined();     // compare only: no password leaves
-                await setMode('1', 'test');
+                await testOn('1');
                 await settled();
                 expect(sent('1', 'out1').passwordHash).toBe(HASH);
                 expect(sent('2', 'out1').passwordHash).toBeUndefined();
@@ -417,7 +415,7 @@ d('Linux account register (real SQL)', () => {
 
                 expect((await put('/linux/signin', { kind: 'user', id: ids.out1, machineId: '1', enabled: true })).statusCode).toBe(404);
                 await put('/linux/signin', { kind: 'user', id: ids.out1, machineId: '3', enabled: true });
-                expect((await setMode('3', 'test')).statusCode).toBe(200);
+                expect((await testOn('3')).statusCode).toBe(200);
                 await settled();
                 expect(sent('3', 'out1')).toMatchObject({ signIn: true, passwordHash: HASH });
                 const kept = await pool.query('SELECT plan, report FROM core_linux_machines');
@@ -428,7 +426,7 @@ d('Linux account register (real SQL)', () => {
             it('sends no password to a machine without the outside rule', async () => {
                 await v2(false);
                 await post('/linux/accounts', { userId: ids.out1, kind: 'outside' });
-                await setMode('1', 'test');
+                await testOn('1');
                 await settled();
                 expect(sent('1', 'out1')).toMatchObject({ signIn: true });
                 expect(sent('1', 'out1').passwordHash).toBeUndefined();
@@ -441,16 +439,17 @@ d('Linux account register (real SQL)', () => {
                 await settled();
                 expect((await overview()).signInReport).toContainEqual({ machine: 'main', name: 'new1', allowed: true, reason: null });
                 const rule = (id, signIn) => put(`/linux/machines/${id}`, { signIn });
-                expect((await rule('1', 'enforce')).body.message).toBe('Let MFF change this machine first.');
-                await setMode('3', 'test');
+                expect((await rule('1', 'enforce')).body.message).toBe('Try the sign-in rule on the test machine first.');
+                await testOn('3');
                 await put('/linux/signin', { kind: 'user', id: ids.new1, machineId: '3', enabled: true });
                 await apply();
-                await setMode('1', 'on');
                 expect((await rule('1', 'enforce')).body.message).toBe('Try the sign-in rule on the test machine first.');
                 expect((await rule('3', 'enforce')).statusCode).toBe(200);
                 await settled();
                 expect((await overview()).pending.changes).toMatchObject([{ machine: 'spare', actions: ['allow-sign-in'] }]);
                 expect((await apply()).body.failed).toEqual([]);
+                // both tests passed: the test machine is a machine like the others
+                expect((await overview()).machines.find((m) => m.id === '3')).toMatchObject({ mode: 'on', testMachine: true });
                 expect((await rule('1', 'enforce')).statusCode).toBe(200);
             });
 
@@ -458,13 +457,12 @@ d('Linux account register (real SQL)', () => {
                 await v2();
                 machines[2].role = 'workstation';
                 await post('/linux/accounts', { userId: ids.new1, kind: 'university', uid: 41000 });
-                await setMode('3', 'test');
+                await testOn('3');
                 await put('/linux/signin', { kind: 'user', id: ids.new1, machineId: '3', enabled: true });
                 await apply();
                 await put('/linux/machines/3', { signIn: 'enforce' });
                 await apply();
                 reports['2'].allowed = ['new1'];      // not an administrator, yet can get into the compute server today
-                await setMode('2', 'on');
                 await settled();
                 calls = [];
                 expect((await put('/linux/machines/2', { signIn: 'enforce' })).statusCode).toBe(200);
@@ -481,10 +479,10 @@ d('Linux account register (real SQL)', () => {
                 machines.push({ id: '4', name: 'desk4', role: 'workstation', state: 'ready', applyEnabled: true, wantedVersion: 2, outsideRule: true });
                 reports['4'] = { accounts: [] };
                 await settled();
-                await setMode('3', 'test');
+                await testOn('3');
                 await post('/linux/accounts', { userId: ids.new1, kind: 'university', uid: 41000 });
                 await apply();
-                await setMode('4', 'on');
+                await settled();
                 calls = [];
                 await put('/linux/signin', { kind: 'group', id: groupId, machineId: '4', enabled: true });
                 await settled();

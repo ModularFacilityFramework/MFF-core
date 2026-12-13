@@ -3,10 +3,10 @@
 // (coreApi.registerLinuxAccountsProvider) that reports what a machine has (check), what it would change (plan) and,
 // where allowed, does it (apply). Core never changes a machine itself.
 //
-// When a machine is changed: only one an administrator has switched to "test" or "on" here AND whose helper allows it
-// (both off to start with); a test machine first; a new or changed account only after the administrator has seen what
-// will be done and said yes (afterwards machines that were off catch up by themselves); switching an account off needs
-// no second yes.
+// When a machine is changed: every machine whose helper allows it, with no setting of its own here; a test machine
+// first (until a change has worked there, no other machine is changed); a new or changed account only after the
+// administrator has seen what will be done and said yes (afterwards machines that were off catch up by themselves);
+// switching an account off needs no second yes.
 //
 // Signing in: the app's own server, anyone with an account; compute servers, administrators; workstations, who is
 // ticked. A machine only reports what its sign-in rule would change until it is switched to "enforce" (tried on the
@@ -27,7 +27,14 @@ const KINDS = ['university', 'outside', 'service'];
 const SERVERS = ['mff', 'server'];
 const TIMEOUT_MS = 60000;
 const DEFAULTS = { homeBase: '/home', orgGroup: null, managedGroups: [], protected: [] };
-const MODES = ['off', 'test', 'on'];
+// What MFF may do with a machine: 'test' (the chosen test machine, until both tests have passed), 'on' (every other
+// machine once a test has passed) or 'off' (its helper only compares, or no test has passed yet). Not a setting: the
+// column "mode" only remembers which machine is the test machine ('test').
+const modeOf = (kept, helperApplies, tests) => {
+    if (!helperApplies) return 'off';
+    if (kept === 'test' && !(tests.testPassed && tests.signInTested)) return 'test';
+    return tests.testPassed ? 'on' : 'off';
+};
 const SIGNIN = ['report', 'enforce'];
 const NEEDED_TO_RUN = ['create', 'enable', 'add-group', 'make-home'];
 const ADMIN_ROLES = ['developer', 'administrator'];
@@ -183,10 +190,11 @@ function createLinuxRegister({ pool, getModules, selfName = os.userInfo().userna
     // ── machines ───────────────────────────────────────────────────────────
     async function machines() {
         const rows = await run('SELECT * FROM core_linux_machines ORDER BY name');
+        const tests = await stored();
         return rows.map((r) => ({
             id: r.machine_id, name: r.name, role: r.role, state: r.state, reason: r.reason, error: r.error,
             checkedAt: r.checked_at, report: parse(r.report), plan: parse(r.plan),
-            mode: r.mode, helperApplies: !!r.helper_applies,
+            mode: modeOf(r.mode, !!r.helper_applies, tests), testMachine: r.mode === 'test', helperApplies: !!r.helper_applies,
             wantedVersion: Number(r.wanted_version), outsideRule: !!r.outside_rule, signIn: r.signin,
             canEndSessions: !!r.can_end_sessions
         }));
@@ -257,7 +265,8 @@ function createLinuxRegister({ pool, getModules, selfName = os.userInfo().userna
 
     async function checkOne(api, listed, list, set) {
         const [row] = await run('SELECT mode, signin FROM core_linux_machines WHERE machine_id = ?', [String(listed.id)]);
-        const machine = { ...listed, mode: row ? row.mode : 'off', signIn: row ? row.signin : 'report' };
+        const mode = modeOf(row && row.mode, listed.applyEnabled === true, await stored());
+        const machine = { ...listed, mode, signIn: row ? row.signin : 'report' };
         const known = [machine.name || machine.id, machine.role, machine.state, machine.reason ? String(machine.reason).slice(0, 500) : null];
         await run(`INSERT INTO core_linux_machines (machine_id, name, role, state, reason, helper_applies, wanted_version, outside_rule, can_end_sessions)
             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
@@ -457,7 +466,7 @@ function createLinuxRegister({ pool, getModules, selfName = os.userInfo().userna
         });
     }
 
-    // Compare, then do on the machines switched "on" what already has its yes (a machine that was off, something
+    // Compare, then do on the machines that are "on" (modeOf) what already has its yes (a machine that was off, something
     // changed by hand) and what only switches an account off. Shutting someone out of a machine they can use now is
     // never done by itself: switching a rule to "enforce" must not lock anyone out before the list has had its yes.
     function sync() {
@@ -476,17 +485,16 @@ function createLinuxRegister({ pool, getModules, selfName = os.userInfo().userna
         }).catch((err) => log().warn({ error: short(err) }, 'Linux accounts: could not bring the machines up to date'));
     }
 
-    async function setMode(machineId, mode, by) {
-        if (!MODES.includes(mode)) throw new LinuxError(400, 'Unknown setting');
+    // Which machine changes are tried on first. There is one at most.
+    const COMPARE_ONLY = 'This machine does not allow changes yet (its helper is in compare-only mode).';
+    async function setTestMachine(machineId, chosen, by) {
+        if (typeof chosen !== 'boolean') throw new LinuxError(400, 'Unknown setting');
         const machine = (await machines()).find((m) => m.id === String(machineId));
         if (!machine) throw new LinuxError(404, 'That machine is not listed.');
-        if (mode !== 'off') {
-            if (!machine.helperApplies) throw new LinuxError(409, 'This machine does not allow changes yet (its helper is in compare-only mode).');
-            if (mode === 'on' && !(await testPassed())) throw new LinuxError(409, 'Try it on a test machine first.');
-        }
-        if (mode === 'test') await run("UPDATE core_linux_machines SET mode = 'off' WHERE mode = 'test'");
-        await run('UPDATE core_linux_machines SET mode = ? WHERE machine_id = ?', [mode, machine.id]);
-        await logChange((by && by.username) || 'administrator', { name: '-', machine: machine.name, actions: [`set ${mode}`] }, true, null);
+        if (chosen && !machine.helperApplies) throw new LinuxError(409, COMPARE_ONLY);
+        if (chosen) await run("UPDATE core_linux_machines SET mode = 'off' WHERE mode = 'test'");
+        await run('UPDATE core_linux_machines SET mode = ? WHERE machine_id = ?', [chosen ? 'test' : 'off', machine.id]);
+        await logChange((by && by.username) || 'administrator', { name: '-', machine: machine.name, actions: [chosen ? 'set test' : 'unset test'] }, true, null);
     }
 
     async function setSignInRule(machineId, rule, by) {
@@ -495,7 +503,7 @@ function createLinuxRegister({ pool, getModules, selfName = os.userInfo().userna
         if (!machine) throw new LinuxError(404, 'That machine is not listed.');
         if (rule === 'enforce') {
             if (machine.wantedVersion < 2) throw new LinuxError(409, 'This machine cannot apply sign-in rules yet.');
-            if (machine.mode === 'off') throw new LinuxError(409, 'Let MFF change this machine first.');
+            if (!machine.helperApplies) throw new LinuxError(409, COMPARE_ONLY);
             if (machine.mode !== 'test' && !(await stored()).signInTested) throw new LinuxError(409, 'Try the sign-in rule on the test machine first.');
         }
         await run('UPDATE core_linux_machines SET signin = ? WHERE machine_id = ?', [rule, machine.id]);
@@ -827,7 +835,7 @@ function createLinuxRegister({ pool, getModules, selfName = os.userInfo().userna
 
     return {
         registerProvider, available: () => !!provider(), settings, saveSettings, machines, wantedFor, check, checking, start,
-        overview, candidate, add, change, setGrant, setMode, apply, sync, setSignInRule, setSignIn, passwordChanged,
+        overview, candidate, add, change, setGrant, setTestMachine, apply, sync, setSignInRule, setSignIn, passwordChanged,
         onServers, logChange, setBeforeDisable, endSessions
     };
 }

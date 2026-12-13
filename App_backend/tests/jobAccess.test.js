@@ -196,7 +196,7 @@ d('job system access (real SQL)', () => {
         expect((await put('/jobs/draining', { enabled: true })).statusCode).toBe(200);
         await jobs.sync();
         expect(calls).toEqual([]);                       // a machine MFF may not change is not drained
-        await put('/linux/machines/2', { mode: 'test' });
+        await put('/linux/machines/2', { testMachine: true });
         await linux.sync();
         await jobs.sync();
         expect(calls).toEqual(['drain node1 core', 'add amy blue']);
@@ -232,7 +232,7 @@ d('job system access (real SQL)', () => {
         machines = [{ id: '2', name: 'node1', role: 'server', state: 'ready', applyEnabled: true }];
         onMachine = { 2: [] };
         await linux.sync();
-        await put('/linux/machines/2', { mode: 'test' });
+        await put('/linux/machines/2', { testMachine: true });
         await linuxAccount('amy', 41000);
         await put('/jobs/draining', { enabled: true });
         await want('amy', { wanted: true, account: 'blue' });
@@ -250,7 +250,7 @@ d('job system access (real SQL)', () => {
         machines = [{ id: '1', name: 'main', role: 'mff', state: 'ready', applyEnabled: true }];
         onMachine = { 1: [] };
         await linux.sync();
-        await put('/linux/machines/1', { mode: 'test' });
+        await put('/linux/machines/1', { testMachine: true });
         await linuxAccount('amy', 41000);
         await applyLinux();
         await want('amy', { wanted: true, account: 'blue' });

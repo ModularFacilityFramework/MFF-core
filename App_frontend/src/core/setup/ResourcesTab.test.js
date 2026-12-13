@@ -39,7 +39,7 @@ const withAccounts = () => ({
     settings: { homeBase: '/home', orgGroup: null, managedGroups: [], protected: [] },
     canApply: true, testPassed: false, signInTested: false, pending: { changes: [], blocked: [], hash: '' },
     signInTicks: [], signInFrom: {}, signInReport: [],
-    machines: [{ id: '1', name: 'main', role: 'mff', state: 'ready', reason: null, error: null, accounts: 2, checkedAt: '2026-12-08T09:30:00', mode: 'off', helperApplies: true, wantedVersion: 1, signIn: 'report' }],
+    machines: [{ id: '1', name: 'main', role: 'mff', state: 'ready', reason: null, error: null, accounts: 2, checkedAt: '2026-12-08T09:30:00', mode: 'off', testMachine: false, helperApplies: true, wantedVersion: 1, signIn: 'report' }],
     accounts: [
         { id: 70, userId: 2, name: 'ben', uid: 40001, group: 'staff', gid: 5000, kind: 'university', wanted: true, takenOver: true,
             status: { state: 'change', details: [{ machine: 'main', result: 'change', actions: ['make-home'] }] } },
@@ -215,12 +215,22 @@ test('changes wait for their button, and no popup asks again', async () => {
     await waitFor(() => expect(api.post).toHaveBeenCalledWith('/resources/linux/apply', { expect: 'abc' }, { __realToken: true }));
 
     fireEvent.click(screen.getByRole('button', { name: 'Machines and settings' }));
-    const mode = screen.getByRole('combobox', { name: 'May MFF change main' });
-    expect(within(mode).getByRole('option', { name: 'yes (after a test)' }).disabled).toBe(true);
-    await waitFor(() => expect(mode.disabled).toBe(false));
-    fireEvent.change(mode, { target: { value: 'test' } });
+    expect(screen.queryByText('May MFF change it')).toBeNull();
+    const tick = screen.getByRole('checkbox', { name: 'Test machine main' });
+    await waitFor(() => expect(tick.disabled).toBe(false));
+    fireEvent.click(tick);
     expect(window.confirm).not.toHaveBeenCalled();
-    await waitFor(() => expect(api.put).toHaveBeenCalledWith('/resources/linux/machines/1', { mode: 'test' }, { __realToken: true }));
+    await waitFor(() => expect(api.put).toHaveBeenCalledWith('/resources/linux/machines/1', { testMachine: true }, { __realToken: true }));
+});
+
+test('once both tests have passed there is nothing to set per machine but the sign-in rule', async () => {
+    linux = { ...withAccounts(), testPassed: true, signInTested: true };
+    linux.machines = [{ ...linux.machines[0], mode: 'on' }];
+    render(<ResourcesTab />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Machines and settings' }));
+    expect(screen.getByRole('combobox', { name: 'Sign-in rule of main' })).toBeTruthy();
+    expect(screen.queryByRole('checkbox', { name: 'Test machine main' })).toBeNull();
+    expect(screen.queryByText('Test machine')).toBeNull();
 });
 
 test('ticks the workstations one person may sign in to, and shows what comes from a group', async () => {
@@ -241,7 +251,7 @@ test('ticks the workstations one person may sign in to, and shows what comes fro
 test('enforces a sign-in rule only after a test, and lists what a reporting rule would change', async () => {
     linux = withAccounts();
     linux.machines = [{ ...linux.machines[0], mode: 'on', wantedVersion: 2 },
-        { ...linux.machines[0], id: '3', name: 'spare', role: 'workstation', mode: 'test', wantedVersion: 2 }];
+        { ...linux.machines[0], id: '3', name: 'spare', role: 'workstation', mode: 'test', testMachine: true, wantedVersion: 2 }];
     linux.signInReport = [{ machine: 'main', name: 'ben', allowed: false, reason: null }];
     render(<ResourcesTab />);
     fireEvent.click(await screen.findByRole('button', { name: 'Machines and settings' }));

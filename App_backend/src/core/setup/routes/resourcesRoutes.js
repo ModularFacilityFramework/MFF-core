@@ -89,9 +89,9 @@ router.post('/linux/accounts/:id/end-sessions', ...admins, withLinux, answer('en
     };
 }));
 router.put('/linux/machines/:id', ...admins, withLinux, answer('save the machine setting', async (req) => {
-    const { mode, signIn } = req.body || {};
+    const { testMachine, signIn } = req.body || {};
     if (signIn !== undefined) await linux.setSignInRule(req.params.id, signIn, req.user);
-    else await linux.setMode(req.params.id, mode, req.user);
+    else await linux.setTestMachine(req.params.id, testMachine, req.user);
     compareAgain();
     return {};
 }));

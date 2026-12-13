@@ -210,12 +210,11 @@ export function ServiceAccounts({ accounts, search, busy, onChange }) {
 }
 
 const ROLE_WORDS = { mff: 'this app\'s server', server: 'server', workstation: 'workstation' };
-const MODE_WORDS = { off: 'no, compare only', test: 'yes, as the test machine', on: 'yes' };
 const RULE_WORDS = { report: 'only report', enforce: 'enforce' };
 export const MACHINE_COLUMNS = {
     name: (m) => m.name,
     signIn: (m) => RULE_WORDS[m.signIn],
-    mode: (m) => MODE_WORDS[m.mode],
+    testMachine: (m) => (m.testMachine ? 'yes' : 'no'),
     role: (m) => ROLE_WORDS[m.role] || m.role,
     state: (m) => m.state,
     accounts: { value: (m) => m.accounts, type: 'number' },
@@ -376,6 +375,8 @@ export function SignInPanel({ row, linux, busy, onChange }) {
 export function LinuxMachines({ linux, busy, onChange }) {
     const [open, setOpen] = usePageState('core.resources.linux.machinesOpen', false, (s) => typeof s === 'boolean');
     const table = useSortedRows(linux.machines, MACHINE_COLUMNS, { rememberAs: 'core.resources.machines' });
+    // a test machine is only asked for while a change or the sign-in rule has still to be tried
+    const testing = !(linux.testPassed && linux.signInTested);
     return (
         <div style={{ border: '1px solid var(--line)', borderRadius: '4px', padding: '8px 10px', marginBottom: '12px' }}>
             <div style={{ display: 'flex', gap: '10px', alignItems: 'center', flexWrap: 'wrap' }}>
@@ -399,35 +400,38 @@ export function LinuxMachines({ linux, busy, onChange }) {
                                     <SortHeader table={table} column="state" style={cell}>State</SortHeader>
                                     <SortHeader table={table} column="accounts" style={cell}>Accounts</SortHeader>
                                     <SortHeader table={table} column="checked" style={cell}>Last read</SortHeader>
-                                    <SortHeader table={table} column="mode" label="May MFF change it" style={cell}>
-                                        <HelpTip module="core" tab="resources" tipKey="linux-change">May MFF change it</HelpTip>
-                                    </SortHeader>
+                                    {testing && (
+                                        <SortHeader table={table} column="testMachine" label="Test machine" style={cell}>
+                                            <HelpTip module="core" tab="resources" tipKey="linux-change">Test machine</HelpTip>
+                                        </SortHeader>
+                                    )}
                                     <SortHeader table={table} column="signIn" label="Sign-in rule" style={cell}>
                                         <HelpTip module="core" tab="resources" tipKey="sign-in-rule">Sign-in rule</HelpTip>
                                     </SortHeader>
                                 </tr>
                             </thead>
                             <tbody>
-                                {table.rows.length === 0 && <tr><td colSpan={7} style={cell}>No machine has been listed yet</td></tr>}
+                                {table.rows.length === 0 && <tr><td colSpan={testing ? 7 : 6} style={cell}>No machine has been listed yet</td></tr>}
                                 {table.rows.map((m) => (
                                     <tr key={m.id}>
                                         <td style={cell}>{m.name}</td>
                                         <td style={cell}>{ROLE_WORDS[m.role] || m.role}</td>
-                                        <td style={cell}>{m.state}{m.error || m.reason ? <span style={note}>{m.error || m.reason}</span> : null}</td>
-                                        <td style={cell}>{m.accounts ?? ''}</td>
-                                        <td style={cell}>{formatDateTime(m.checkedAt, 'never')}</td>
                                         <td style={cell}>
-                                            <select aria-label={`May MFF change ${m.name}`} value={m.mode} disabled={busy || (m.mode === 'off' && !m.helperApplies)}
-                                                onChange={(e) => {
-                                                    const mode = e.target.value;
-                                                    onChange(() => api.put(`/resources/linux/machines/${encodeURIComponent(m.id)}`, { mode }, REAL));
-                                                }}>
-                                                <option value="off">{MODE_WORDS.off}</option>
-                                                <option value="test">{MODE_WORDS.test}</option>
-                                                <option value="on" disabled={!linux.testPassed}>{MODE_WORDS.on}{linux.testPassed ? '' : ' (after a test)'}</option>
-                                            </select>
+                                            {m.state}{m.error || m.reason ? <span style={note}>{m.error || m.reason}</span> : null}
                                             {!m.helperApplies && <span style={note}>the machine only allows comparing</span>}
                                         </td>
+                                        <td style={cell}>{m.accounts ?? ''}</td>
+                                        <td style={cell}>{formatDateTime(m.checkedAt, 'never')}</td>
+                                        {testing && (
+                                            <td style={cell}>
+                                                <input type="checkbox" aria-label={`Test machine ${m.name}`} checked={!!m.testMachine}
+                                                    disabled={busy || (!m.testMachine && !m.helperApplies)}
+                                                    onChange={(e) => {
+                                                        const testMachine = e.target.checked;
+                                                        onChange(() => api.put(`/resources/linux/machines/${encodeURIComponent(m.id)}`, { testMachine }, REAL));
+                                                    }} />
+                                            </td>
+                                        )}
                                         <td style={cell}>
                                             <select aria-label={`Sign-in rule of ${m.name}`} value={m.signIn} disabled={busy || m.wantedVersion < 2}
                                                 onChange={(e) => {
@@ -435,7 +439,7 @@ export function LinuxMachines({ linux, busy, onChange }) {
                                                     onChange(() => api.put(`/resources/linux/machines/${encodeURIComponent(m.id)}`, { signIn }, REAL));
                                                 }}>
                                                 <option value="report">{RULE_WORDS.report}</option>
-                                                <option value="enforce" disabled={m.mode === 'off' || (m.mode !== 'test' && !linux.signInTested)}>
+                                                <option value="enforce" disabled={!m.helperApplies || (m.mode !== 'test' && !linux.signInTested)}>
                                                     {RULE_WORDS.enforce}{m.mode !== 'test' && !linux.signInTested ? ' (after a test)' : ''}
                                                 </option>
                                             </select>
@@ -446,7 +450,7 @@ export function LinuxMachines({ linux, busy, onChange }) {
                             </tbody>
                         </table>
                     </div>
-                    <span style={note}>Before letting MFF change a machine or enforcing a sign-in rule there, keep an administrator session open on it.</span>
+                    <span style={note}>Before trying a change on a test machine or enforcing a sign-in rule, keep an administrator session open on that machine.</span>
                     {(linux.removedMachines || []).length > 0 && (
                         <div style={{ marginTop: '10px' }}>
                             <strong>Removed machines that still hold accounts</strong>

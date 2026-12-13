@@ -5,6 +5,9 @@ All notable changes to this project will be documented in this file.
 The format is based on Keep a Changelog, and this project adheres to Semantic Versioning.
 
 ## [Unreleased]
+### Changed
+- **The per-machine "May MFF change it" setting is gone** (v0.1.354): Users & Groups → Resources changes every machine whose helper allows it. Kept: the list of changes that wait for a yes, the per-machine sign-in rule, and the test-machine step, now a **Test machine** tick that shows only until a change and the sign-in rule have been tried.
+
 ### Added
 - **A module can create a project owned by somebody else** (v0.1.353): `coreApi.projects.createFor(actingUserOrId, ownerUserId, { title, description }, { via })` returns the new flat `Project`. The acting person (`req.user` or a user id, so it works with no request) must be an administrator or developer. `via` goes into the project's history and defaults to the calling module's id. Unlike the other `coreApi.projects` calls it **throws**, with `err.status` and a message made to be shown: 403 (not allowed), 404 (unknown person), 501 (the project module cannot do it), 500 (failed; the cause is in the log only), and whatever 4xx the project module refuses with (title, description, owner), its message kept. Feature test: `typeof coreApi.projects.createFor === 'function'`. After success call `coreApi.notifyProjectsChanged()` in the browser so project lists refresh.
   - **Project module:** provide `createFor(acting, ownerUserId, { title, description }, { via })` in `registerProjectsProvider`.

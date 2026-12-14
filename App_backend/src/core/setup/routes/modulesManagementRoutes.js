@@ -30,7 +30,7 @@ const { getModuleHealth, headOf } = require('../../services/moduleHealth');
 const { ensureModuleConfig } = require('../../services/moduleConfigService');
 const { getFinalizeJob, sourceNewerThanBuild } = require('../../services/moduleFinalizeJob');
 const moduleAccess = require('../../services/moduleAccessService');
-const { normalizeRequires, getRequirementsFor } = require('../../services/moduleManifestFetcher');
+const { normalizeRequires, requirementsFrom, getRequirementsFor } = require('../../services/moduleManifestFetcher');
 const { normalizeParent, parentProblem, withParent } = require('../../services/moduleParent');
 const { discoverModules } = require('../../services/moduleDiscovery');
 const hygiene = require('../../services/moduleInstallHygiene');
@@ -124,11 +124,15 @@ function finalizeMessage() {
 // Update instead of Install for exactly that stuck state.
 router.get('/available', ...staffOnly, async (req, res) => {
     try {
-        const { modules: registry, skipped, reposSeen, error: discoveryError } = await discoverModules();
+        // asked of GitHub on every load of the page: nothing here comes from an earlier one
+        const { modules: registry, skipped, unread = [], reposSeen, error } = await discoverModules();
+        const discoveryError = error || (unread.length
+            ? `${unread.length} repo(s) could not be read, so the list may be incomplete: ${unread.map((u) => u.repo).join(', ')}. ${unread[0].reason}`
+            : null);
         const installedIds = new Set(getModules().map((m) => m.id));
         const available = registry
             .filter((m) => !installedIds.has(m.id))
-            .map((m) => {
+            .map(({ manifest, ...m }) => {
                 const alreadyCloned = fs.existsSync(path.join(modulesDir(), m.id));
                 // Having this module's MODULE_<ID>_DB_* credentials in core's own
                 // App_backend/.env means database provisioning already finished -
@@ -138,7 +142,7 @@ router.get('/available', ...staffOnly, async (req, res) => {
                 // pending, which is an acceptable cosmetic false positive since
                 // both Update and Reset stay available either way.
                 const pendingRestart = alreadyCloned && !!readModuleDbCredentials(m.id);
-                const found = getRequirementsFor(m);
+                const found = requirementsFrom(manifest || {}, m.id);
                 const parent = found.parent || null;
                 // the module it installs into counts as something that must be there first
                 const requires = found.requires ? withParent(found.requires, parent) : found.requires;
@@ -146,10 +150,7 @@ router.get('/available', ...staffOnly, async (req, res) => {
                 const missingRequirements = requires ? requires.filter((r) => !installedIds.has(r)) : [];
                 return { ...m, alreadyCloned, pendingRestart, parent, requires, requirementsError, missingRequirements };
             });
-        // discoveryError means the org-level GitHub listing itself failed (e.g.
-        // no GITHUB_TOKEN) - the list served is whatever was last cached (maybe
-        // empty), and the frontend needs to know it may be stale/incomplete
-        // rather than assume it's a genuinely empty "nothing available".
+        // discoveryError: GitHub did not answer in full; the page shows it, over whatever was read just now.
         res.json({ success: true, available, discoveryError, skippedRepos: skipped || [], reposSeen: reposSeen || [] });
     } catch (err) {
         res.status(500).json({ success: false, message: 'Failed to discover available modules', error: err.message });
@@ -353,11 +354,7 @@ router.post('/:id/install', ...staffOnly, async (req, res) => {
 
     let entry;
     try {
-        // forceRefresh: Install is rare/consequential enough that trusting up
-        // to 10 minutes of staleness on "does this module still exist on
-        // GitHub" isn't worth it - same reasoning already applied to the
-        // requirements check just below.
-        const { modules, error: discoveryError } = await discoverModules({ forceRefresh: true });
+        const { modules, error: discoveryError } = await discoverModules();
         if (discoveryError) {
             return res.status(500).json({ success: false, message: `Failed to discover modules from GitHub: ${discoveryError}` });
         }
@@ -385,12 +382,8 @@ router.post('/:id/install', ...staffOnly, async (req, res) => {
         return res.status(404).json({ success: false, message: `'${id}' was not found among this org's module repos on GitHub` });
     }
 
-    // Bypasses the cache (forceRefresh) - Install is a rarer, consequential
-    // action (clone + npm install + database provisioning), so trusting data
-    // that could be up to 10 minutes stale to gate it is a worse trade-off
-    // than one extra fresh shallow clone. Runs before anything touches disk,
-    // so a refusal here leaves nothing to clean up.
-    const { requires, parent, error: requirementsError } = getRequirementsFor(entry, { forceRefresh: true });
+    // Runs before anything touches disk, so a refusal here leaves nothing to clean up.
+    const { requires, parent, error: requirementsError } = getRequirementsFor(entry);
     if (requirementsError) {
         return res.status(409).json({
             success: false,

@@ -8,9 +8,6 @@ const fs = require('fs');
 const path = require('path');
 const { spawnSync } = require('child_process');
 
-const CACHE_TTL_MS = 10 * 60 * 1000;
-const cache = new Map(); // repo name -> { fetchedAt, requires, error } (keyed by repo: two repos may declare the same module id)
-
 // Same "core is implicit, never declared" reasoning as moduleLoader.js's
 // 'example' sentinel check - "core" can never be a real registry/getModules()
 // id, so treating it as a real requirement would make it permanently
@@ -62,30 +59,26 @@ function fetchRemoteManifest(repoUrl, { timeoutMs = 15000 } = {}) {
     }
 }
 
-// TTL-cached: this is a staffOnly, infrequently-visited admin page - without
-// this, every page load/Sync click would shallow-clone every not-yet-
-// installed registry entry. A failed fetch is cached too, at the same
-// cadence as a success, so a broken/renamed repo doesn't get retried faster
-// than a working one just because it errors.
-function getRequirementsFor({ id, repo }, { forceRefresh = false } = {}) {
-    const cached = cache.get(repo);
-    if (!forceRefresh && cached && (Date.now() - cached.fetchedAt) < CACHE_TTL_MS) {
-        return cached;
-    }
-
-    const repoUrl = `git@github.com:ModularFacilityFramework/${repo}.git`;
-    let entry;
+// What a manifest needs installed first. Fails closed, not open: requires: null (not []) tells the caller this could
+// not be verified, distinct from a real, confirmed [].
+function requirementsFrom(manifest, id) {
     try {
-        const manifest = fetchRemoteManifest(repoUrl);
-        entry = { fetchedAt: Date.now(), requires: normalizeRequires(manifest.requires, { selfId: id }), parent: normalizeParent(manifest, id), error: null };
+        return { requires: normalizeRequires(manifest.requires, { selfId: id }), parent: normalizeParent(manifest, id), error: null };
     } catch (err) {
-        // Fail closed, not open: absence of information is not evidence of
-        // no requirements. requires: null (not []) is what tells the caller
-        // this couldn't be verified, distinct from a real, confirmed [].
-        entry = { fetchedAt: Date.now(), requires: null, parent: null, error: err.message };
+        return { requires: null, parent: null, error: err.message };
     }
-    cache.set(repo, entry);
-    return entry;
+}
+
+// The same, read now from the repo itself over SSH: what Install checks before it touches disk, which also shows
+// that this server can clone the repo.
+function getRequirementsFor({ id, repo }) {
+    let manifest;
+    try {
+        manifest = fetchRemoteManifest(`git@github.com:ModularFacilityFramework/${repo}.git`);
+    } catch (err) {
+        return { requires: null, parent: null, error: err.message };
+    }
+    return requirementsFrom(manifest, id);
 }
 
 // manifest "optionalCalls": modules this one may call on a user's behalf like a requirement, without needing them
@@ -110,4 +103,4 @@ function normalizeOptionalCalls(raw, { selfId, requires = [], pageKeys = [] } = 
     });
 }
 
-module.exports = { fetchRemoteManifest, normalizeRequires, normalizeOptionalCalls, getRequirementsFor };
+module.exports = { fetchRemoteManifest, normalizeRequires, normalizeOptionalCalls, requirementsFrom, getRequirementsFor };

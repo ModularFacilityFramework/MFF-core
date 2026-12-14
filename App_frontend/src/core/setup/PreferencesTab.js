@@ -798,13 +798,19 @@ function PreferencesTab({ userData, accessiblePages = {} }) {
     const fetchAvailableModules = () => {
         if (!canManageModules) return;
         setAvailableLoading(true);
+        setDiscoveryError('');
         api.get('/modules-management/available')
             .then(res => {
                 setAvailableModules(res.data?.available || []);
                 setSkippedRepos(res.data?.skippedRepos || []);
                 setDiscoveryError(res.data?.discoveryError || '');
             })
-            .catch(err => setModuleActionError(err.response?.data?.message || err.message))
+            .catch(err => {
+                // never leave an earlier list on screen as if it were this one
+                setAvailableModules([]);
+                setSkippedRepos([]);
+                setDiscoveryError(err.response?.data?.error || err.response?.data?.message || err.message);
+            })
             .finally(() => setAvailableLoading(false));
     };
 

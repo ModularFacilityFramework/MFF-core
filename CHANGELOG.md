@@ -6,6 +6,7 @@ The format is based on Keep a Changelog, and this project adheres to Semantic Ve
 
 ## [Unreleased]
 ### Changed
+- **The install list is read from GitHub on every opening of Setup → Preferences → Modules** (v0.1.356): no 10-minute cache. If GitHub fails or rate-limits, the page shows the error instead of an earlier list. Requirements come from the manifests just read; Install still checks them by cloning.
 - **The per-machine "May MFF change it" setting is gone** (v0.1.354): Users & Groups → Resources changes every machine whose helper allows it. Kept: the list of changes that wait for a yes, the per-machine sign-in rule, and the test-machine step, now a **Test machine** tick that shows only until a change and the sign-in rule have been tried.
 
 ### Added

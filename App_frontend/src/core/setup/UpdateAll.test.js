@@ -162,3 +162,35 @@ test('a poll that fails during the build is not called a restart', async () => {
     expect(screen.getByText(/Building the frontend/)).toBeInTheDocument();
     expect(screen.queryByText(/Restarting the backend/)).toBeNull();
 }, 15000);
+
+// the list is answered by `available`; the override is in place before the page asks
+function openWithList(available) {
+    api.get.mockImplementation(async (url) => {
+        if (url === '/modules-management/available') return available();
+        if (url === '/modules-management/job') return { data: { job: null } };
+        if (url === '/modules-management/health') return { data: { modules: [] } };
+        return { data: [] };
+    });
+    setPageState('core.preferences.tab', 'modules');
+    return render(<PreferencesTab userData={dev} accessiblePages={{}} />);
+}
+
+test('every opening of the page asks for the install list again, and a failure shows on the page with no earlier list', async () => {
+    const answers = [
+        { data: { available: [{ id: 'bindcraft', repo: 'MFF-Module-BindCraft', label: 'BindCraft', requires: [] }] } },
+        { data: { available: [], discoveryError: 'GitHub API 403: API rate limit exceeded' } }
+    ];
+    const first = openWithList(() => answers.shift());
+    expect(await screen.findByText('repo: MFF-Module-BindCraft')).toBeInTheDocument();
+    first.unmount();
+    openWithList(() => answers.shift());
+    expect(await screen.findByText(/Could not list modules from GitHub: GitHub API 403: API rate limit exceeded/)).toBeInTheDocument();
+    expect(screen.queryByText('repo: MFF-Module-BindCraft')).not.toBeInTheDocument();
+    expect(api.get.mock.calls.filter(([url]) => url === '/modules-management/available')).toHaveLength(2);
+});
+
+test('the server failing to answer for the list is shown on the page too', async () => {
+    openWithList(() => { throw Object.assign(new Error('Request failed'), { response: { data: { message: 'Failed to discover available modules', error: 'boom' } } }); });
+    expect(await screen.findByText(/Could not list modules from GitHub: boom/)).toBeInTheDocument();
+    expect(screen.getByText('Nothing to show — see the error above.')).toBeInTheDocument();
+});

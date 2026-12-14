@@ -5,13 +5,14 @@
 // it is called. A repo is a module candidate when its default branch has a valid module.manifest.json (with an "id");
 // a repo without one is skipped and logged by name. Nothing is de-duplicated: two repos declaring the same manifest id
 // are both listed, each with its repo name and duplicateId: true, and Install targets the repo that was chosen.
+//
+// Nothing is kept: every call asks GitHub again, so a repo added, moved or changed is seen on the next page load, and
+// a GitHub failure or rate limit is reported instead of an older list.
 const GITHUB_ORG = 'ModularFacilityFramework';
 const PER_PAGE = 100;
 const MAX_PAGES = 50;          // safety stop: 5000 repos
 const MANIFEST_CONCURRENCY = 8; // manifests are read a few at a time (GitHub's secondary rate limit dislikes 100 at once)
-const CACHE_TTL_MS = 10 * 60 * 1000;
-
-let cache = null; // { fetchedAt, modules, skipped, reposSeen, error }
+const REQUEST_TIMEOUT_MS = 15000;
 
 class GithubHttpError extends Error {
     constructor(status, url, body) {
@@ -29,6 +30,7 @@ async function githubApiFetch(url) {
         );
     }
     const res = await fetch(url, {
+        signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
         headers: {
             Authorization: `Bearer ${token}`,
             Accept: 'application/vnd.github+json',
@@ -72,16 +74,13 @@ async function mapLimit(items, limit, fn) {
 }
 
 /**
- * @returns {Promise<{ fetchedAt: number, modules: Array<{id, repo, label, duplicateId: boolean, archived: boolean}>,
- *   skipped: Array<{repo, reason}>, reposSeen: string[], error: string|null }>}
- *   error is set only when the org-level listing itself failed (e.g. no/bad GITHUB_TOKEN). A repo with no manifest or
- *   an unreadable one is not an error: it is left out of `modules`, named in `skipped` with the reason, and logged.
+ * @returns {Promise<{ modules: Array<{id, repo, label, duplicateId: boolean, archived: boolean, manifest: object}>,
+ *   skipped: Array<{repo, reason}>, unread: Array<{repo, reason}>, reposSeen: string[], error: string|null }>}
+ *   error: the org listing itself failed (no/bad GITHUB_TOKEN, rate limit...), and nothing is listed. unread: repos
+ *   whose manifest GitHub did not give (rate limit, server error, no answer), so they may be modules. skipped: repos
+ *   that really have no usable manifest. None of these is silent: each is logged.
  */
-async function discoverModules({ forceRefresh = false } = {}) {
-    if (!forceRefresh && cache && (Date.now() - cache.fetchedAt) < CACHE_TTL_MS) {
-        return cache;
-    }
-
+async function discoverModules() {
     try {
         const repos = await listOrgRepos();
         const reposSeen = repos.map((r) => r.name);
@@ -89,17 +88,18 @@ async function discoverModules({ forceRefresh = false } = {}) {
         const results = await mapLimit(repos, MANIFEST_CONCURRENCY, async (r) => {
             try {
                 const manifest = await fetchManifest(r.name);
-                if (!manifest || typeof manifest.id !== 'string' || !manifest.id) throw new Error('module.manifest.json has no "id" field');
-                return { module: { id: manifest.id, repo: r.name, label: manifest.label || manifest.id, archived: !!r.archived } };
+                if (!manifest || typeof manifest.id !== 'string' || !manifest.id) return { skipped: { repo: r.name, reason: 'module.manifest.json has no "id" field' } };
+                return { module: { id: manifest.id, repo: r.name, label: manifest.label || manifest.id, archived: !!r.archived, manifest } };
             } catch (err) {
                 if (err instanceof GithubHttpError && err.status === 404) return { skipped: { repo: r.name, reason: 'no module.manifest.json on the default branch' } };
                 if (err instanceof SyntaxError) return { skipped: { repo: r.name, reason: 'module.manifest.json is not valid JSON' } };
-                return { skipped: { repo: r.name, reason: err.message } };
+                return { unread: { repo: r.name, reason: err.message } };
             }
         });
 
         const found = results.filter((x) => x.module).map((x) => x.module);
         const skipped = results.filter((x) => x.skipped).map((x) => x.skipped);
+        const unread = results.filter((x) => x.unread).map((x) => x.unread);
         const idCount = new Map();
         found.forEach((m) => idCount.set(m.id, (idCount.get(m.id) || 0) + 1));
         const modules = found.map((m) => ({ ...m, duplicateId: idCount.get(m.id) > 1 }));
@@ -110,21 +110,15 @@ async function discoverModules({ forceRefresh = false } = {}) {
             `Skipped (${skipped.length}): [${skipped.map((s) => `${s.repo}: ${s.reason}`).join('; ')}]`
         );
         skipped.forEach((s) => console.warn(`moduleDiscovery: skipped repo '${s.repo}': ${s.reason}`));
+        unread.forEach((s) => console.warn(`moduleDiscovery: could not read repo '${s.repo}': ${s.reason}`));
         const dupIds = [...idCount].filter(([, n]) => n > 1).map(([id]) => id);
         if (dupIds.length) console.warn(`moduleDiscovery: more than one repo declares the module id(s): ${dupIds.join(', ')}`);
 
-        cache = { fetchedAt: Date.now(), modules, skipped, reposSeen, error: null };
+        return { modules, skipped, unread, reposSeen, error: null };
     } catch (err) {
-        // Fail closed but not silent: keep serving the last good list (if any) rather than an empty one, while
-        // surfacing the real error so an admin can see why the list might be stale instead of assuming it is current.
-        cache = {
-            fetchedAt: Date.now(), modules: cache ? cache.modules : [], skipped: cache ? cache.skipped : [],
-            reposSeen: cache ? cache.reposSeen : [], error: err.message
-        };
+        console.warn(`moduleDiscovery: ${err.message}`);
+        return { modules: [], skipped: [], unread: [], reposSeen: [], error: err.message };
     }
-    return cache;
 }
 
-function __resetDiscoveryCacheForTests() { cache = null; }
-
-module.exports = { discoverModules, __resetDiscoveryCacheForTests };
+module.exports = { discoverModules };

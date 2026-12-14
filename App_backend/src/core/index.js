@@ -288,7 +288,8 @@ app.upgradeService = upgradeService;
 const runSql = async (sql, params) => { let c; try { c = await pool.getConnection(); return await c.query(sql, params); } finally { if (c) c.release(); } };
 const projectSettings = createProjectSettingsService({ run: runSql });
 const projectsService = createProjectsService({
-    loadUserById, canAccessModule: moduleAccess.canAccess, settings: projectSettings, logger: require('./services/logger').getLogger('projects')
+    loadUserById, loadActiveUserById, canAccessModule: moduleAccess.canAccess, settings: projectSettings,
+    getWorkspacePath: (user) => getUserWorkspacePath(pool, user), logger: require('./services/logger').getLogger('projects')
 });
 app.projectsService = projectsService;
 app.use(`${config.apiBasePath}/projects`, createProjectsRouter({
@@ -400,6 +401,8 @@ const moduleCoreApi = {
     toChartSlices: require('./utils/chartData').toChartSlices,
     chartResponse: require('./utils/chartData').chartResponse,
     getUserWorkspacePath: (user) => getUserWorkspacePath(pool, user),
+    // Work inside a project: the OWNER's folder, for somebody who may write in it (services/projectsService.js).
+    getProjectWorkspace: (userOrId, projectId, options) => projectsService.workspace(userOrId, projectId, options),
     // Read-only shared documentation (services/docsService.js): available() / list() / read(name). Never a path.
     docs: docsService,
     callModule,

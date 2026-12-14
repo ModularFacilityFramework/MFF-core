@@ -37,7 +37,7 @@ const { AsyncLocalStorage } = require('async_hooks');
 
 const SCOPES = ['mine', 'shared', 'all'];
 const ADMIN_ROLES = ['administrator', 'developer'];
-const FIELDS = ['id', 'number', 'title', 'owner_label', 'access', 'item_count', 'updated_at'];
+const FIELDS = ['id', 'number', 'title', 'owner_id', 'owner_label', 'access', 'item_count', 'updated_at'];
 const REQUEST_FIELDS = ['id', 'title', 'description', 'group_id', 'group_label', 'pi_user_id', 'pi_label', 'status',
     'decision_note', 'project_id', 'created_at', 'decided_at'];
 const ITEM_FIELDS = ['id', 'module_id', 'item_type', 'item_id', 'title', 'status', 'created_by', 'created_by_label',
@@ -77,6 +77,9 @@ function toProject(p) {
     if (!p || typeof p !== 'object' || !present(p.id)) return null;
     if (p.access === 'none' || p.can_read === false) return null;
     const out = pick(p, FIELDS);
+    const ownerId = Number(out.owner_id);      // a user id, or not there at all
+    if (Number.isSafeInteger(ownerId) && ownerId > 0) out.owner_id = ownerId;
+    else delete out.owner_id;
     out.can_write = yes(p.can_write);
     out.can_manage = yes(p.can_manage);
     out.archived = yes(p.archived);
@@ -111,7 +114,7 @@ class ProjectsError extends Error {
 const isFn = (v) => typeof v === 'function';
 const optionalFns = (object, names) => object === undefined || (!!object && typeof object === 'object' && names.every((n) => isFn(object[n])));
 
-function createProjectsService({ loadUserById, canAccessModule, settings, logger = console } = {}) {
+function createProjectsService({ loadUserById, loadActiveUserById, canAccessModule, settings, getWorkspacePath, logger = console } = {}) {
     let owner = null; // { moduleId, provider }
 
     // A provider may ask core the same questions core is asking it (its status() calling coreApi.projects.mayCreate()
@@ -427,6 +430,33 @@ function createProjectsService({ loadUserById, canAccessModule, settings, logger
         }
     }
 
+    // coreApi.getProjectWorkspace: work inside a project is kept in the storage of the project's OWNER, so it is the
+    // owner who needs storage, never the person working. The folder is given only to somebody who may write in the
+    // project (forReading: who may read it). Never throws.
+    async function workspace(userOrId, projectId, { forReading = false } = {}) {
+        const out = { active: false, path: null, reason: null, owner_id: null, owner_label: null, can_write: false };
+        const refuse = (reason) => ({ ...out, reason });
+        try {
+            // an id stands for work with no live request: only somebody who can still sign in
+            const user = userOrId && typeof userOrId === 'object' ? userOrId
+                : (loadActiveUserById ? await loadActiveUserById(userOrId) : null);
+            if (!user) return refuse('no_access');
+            const answer = await access(user, projectId);
+            if (!answer.ok) return refuse('unavailable');
+            if (!answer.can_read) return refuse('no_access');
+            out.owner_id = answer.project.owner_id || null;
+            out.owner_label = answer.project.owner_label || null;
+            out.can_write = answer.can_write;
+            if (!answer.can_write && forReading !== true) return refuse('no_access');
+            if (!out.owner_id) return refuse('no_owner');
+            const storage = await getWorkspacePath({ id: out.owner_id });
+            return { ...out, active: storage.active, path: storage.path, reason: storage.reason };
+        } catch (err) {
+            logger.error(`projects: workspace failed: ${err.message}`);
+            return refuse('unavailable');
+        }
+    }
+
     // Run a question about a user (object or id) that must never throw.
     const forUser = async (userOrId, fallback, what, fn) => {
         try {
@@ -461,7 +491,7 @@ function createProjectsService({ loadUserById, canAccessModule, settings, logger
 
     return {
         register, unregisterModule, providerInfo, status, list, get, create, access, mayCreate, hasWritableProject,
-        createRequest, myRequests, cancelRequest, items, assignmentOptions, applyAssignment, publicApi, publicApiFor
+        createRequest, myRequests, cancelRequest, items, assignmentOptions, applyAssignment, publicApi, publicApiFor, workspace
     };
 }
 

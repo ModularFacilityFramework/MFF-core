@@ -259,3 +259,59 @@ describe('registration', () => {
         expect(toProject({ id: 1, can_read: false })).toBeNull();
     });
 });
+
+describe('coreApi.getProjectWorkspace (work in a project is kept in the owner\'s storage)', () => {
+    // the module says who owns each project; only the owner (user 1) has storage
+    const withOwner = (ownerId = 1) => {
+        const provider = ownerModule();
+        const get = provider.get.getMockImplementation();
+        provider.get.mockImplementation(async (user, id) => {
+            const p = await get(user, id);
+            return p && ownerId !== null ? { ...p, owner_id: ownerId } : p;
+        });
+        return provider;
+    };
+    const storage = jest.fn(async ({ id }) => (id === 1
+        ? { active: true, path: `/store/${id}`, reason: null }
+        : { active: false, path: null, reason: 'forbidden' }));
+    const make = (provider) => {
+        const byId = async (id) => Object.values(USERS).find((u) => u.id === Number(id)) || null;
+        const service = createProjectsService({
+            loadUserById: byId, loadActiveUserById: byId, getWorkspacePath: storage, logger: quiet
+        });
+        if (provider) service.register('science', provider);
+        return service;
+    };
+    beforeEach(() => storage.mockClear());
+
+    test('somebody who may write gets the owner\'s folder, never their own', async () => {
+        const service = make(withOwner());
+        for (const who of [USERS.owner, USERS.admin, 4]) {
+            expect(await service.workspace(who, 1)).toMatchObject({ active: true, path: '/store/1', reason: null, owner_id: 1, can_write: true });
+        }
+        expect(storage.mock.calls.every(([u]) => u.id === 1)).toBe(true);
+    });
+
+    test('a reader gets it only for reading; an outsider and an unknown id get nothing', async () => {
+        const service = make(withOwner());
+        expect(await service.workspace(USERS.member, 1)).toMatchObject({ active: false, path: null, reason: 'no_access', can_write: false });
+        expect(await service.workspace(USERS.member, 1, { forReading: true })).toMatchObject({ active: true, path: '/store/1', can_write: false });
+        for (const who of [USERS.outsider, 99, null]) {
+            expect(await service.workspace(who, 1, { forReading: true })).toMatchObject({ active: false, path: null, reason: 'no_access', owner_id: null });
+        }
+    });
+
+    test('an owner without storage, a module that names no owner, no module at all', async () => {
+        expect(await make(withOwner(3)).workspace(USERS.admin, 1)).toMatchObject({ active: false, path: null, reason: 'forbidden', owner_id: 3 });
+        expect(await make(withOwner(null)).workspace(USERS.owner, 1)).toMatchObject({ active: false, path: null, reason: 'no_owner' });
+        expect(await make(null).workspace(USERS.owner, 1)).toMatchObject({ active: false, path: null, reason: 'unavailable' });
+    });
+
+    test('a module sees the owner id on a project, and only a real one', async () => {
+        expect((await make(withOwner()).publicApi.get(USERS.owner, 1)).owner_id).toBe(1);
+        for (const bad of [0, -2, 'x', null, 1.5]) {
+            expect(toProject({ id: 1, owner_id: bad }).owner_id).toBeUndefined();
+        }
+        expect(toProject({ id: 1, owner_id: 7n }).owner_id).toBe(7);
+    });
+});

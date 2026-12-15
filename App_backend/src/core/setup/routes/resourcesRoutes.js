@@ -114,8 +114,8 @@ router.post('/linux/windows/apply', ...admins, withLinux, answer('make the chang
     };
 }));
 router.put('/linux/signin', ...admins, withLinux, answer('save the sign-in setting', async (req) => {
-    const { kind, id, machineId, enabled } = req.body || {};
-    const changed = await linux.setSignIn(kind, Number(id), machineId, enabled, req.user);
+    const { kind, id, machineId, enabled, uid } = req.body || {};
+    const changed = await linux.setSignIn(kind, Number(id), machineId, enabled, req.user, uid === undefined ? null : uid);
     compareAgain();
     return { changed };
 }));

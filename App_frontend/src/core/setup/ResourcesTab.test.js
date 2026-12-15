@@ -275,6 +275,20 @@ test('a Windows PC needs no Linux account: a person without one is ticked, an ou
     expect(screen.getByText(/a removal takes effect at the next sign-in/)).toBeTruthy();
 });
 
+test('a person with no account anywhere needs the University number typed to be ticked for a Windows PC', async () => {
+    linux = withAccounts();
+    linux.machines.push({ ...linux.machines[0], id: '5', name: 'pc1', role: 'workstation', os: 'windows', wantedVersion: 3, mode: 'off' });
+    linux.windowsNeedsNumber = [3];
+    render(<ResourcesTab />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Workstations of Cleo Group' }));
+    expect(box('Sign-in to pc1 for Cleo Group').disabled).toBe(true);
+    fireEvent.change(screen.getByLabelText('University number of Cleo Group'), { target: { value: '41555' } });
+    expect(box('Sign-in to pc1 for Cleo Group').disabled).toBe(false);
+    fireEvent.click(box('Sign-in to pc1 for Cleo Group'));
+    await waitFor(() => expect(api.put).toHaveBeenCalledWith('/resources/linux/signin',
+        { kind: 'user', id: 3, machineId: '5', enabled: true, uid: 41555 }, { __realToken: true }));
+});
+
 test('the yes for a Windows PC is its own button, and the Linux button is not used for it', async () => {
     linux = withAccounts();
     linux.machines.push({ ...linux.machines[0], id: '5', name: 'pc1', role: 'workstation', os: 'windows', wantedVersion: 3, mode: 'off' });

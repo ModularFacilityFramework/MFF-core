@@ -22,12 +22,14 @@ export const STATE_WORDS = {
     waiting: 'waiting',
     unchecked: 'not checked yet',
     conflict: 'conflict',
-    failed: 'failed'
+    failed: 'failed',
+    windows: 'Windows sign-in only'
 };
 const ACTION_WORDS = {
     create: 'create the account', 'make-home': 'make the home folder', 'add-group': 'add to a group', 'remove-group': 'remove from a group',
     disable: 'disable', enable: 'enable', record: 'note that MFF manages it',
     'allow-sign-in': 'let them sign in', 'refuse-sign-in': 'stop them signing in',
+    'make-windows-home': 'make the windows_home folder',
     'set-password': 'set the password', 'lock-password': 'lock the password', 'end-sessions': 'end open sessions'
 };
 const KIND_WORDS = { university: 'University person', outside: 'Outside person', service: 'Service account' };
@@ -74,7 +76,7 @@ export function LinuxPanel({ subject, label, account, onChange, busy }) {
                 <strong>Linux account of {label}</strong>
                 <div>
                     {account.name}, number {account.uid}, main group {account.group} ({account.gid}). {KIND_WORDS[account.kind]}.
-                    {account.takenOver ? ' Taken over.' : ''}{account.wanted ? '' : ' Switched off.'}
+                    {account.takenOver ? ' Taken over.' : ''}{account.windowsOnly ? ' Made for the Windows sign-in only: no Linux login (tick the Linux account to give it one).' : (account.wanted ? '' : ' Switched off.')}
                 </div>
                 <MachineStates details={account.status.details} />
                 {(account.sessions || []).length > 0 && (
@@ -342,7 +344,7 @@ function WindowsChanges({ pending, busy, onChange }) {
                         </tbody>
                     </table>
                     <button type="button" disabled={busy} onClick={apply}>Make these changes on the Windows PCs</button>
-                    <span style={note}>This yes is for these people on these Windows PCs only.</span>
+                    <span style={note}>This yes is for these people on these Windows PCs only. Where it says to make an account or folder, that is done first, on the app server only, and only if it is missing.</span>
                 </>
             )}
             {pending.blocked.map((b) => <div key={`${b.name}:${b.reason}`} style={note}>Held back: {b.name} - {b.reason}</div>)}
@@ -387,11 +389,14 @@ function SignInReport({ report }) {
 
 // Which workstations one person, group or role may sign in to.
 export function SignInPanel({ row, linux, busy, onChange }) {
+    const [number, setNumber] = useState('');
     const workstations = linux.machines.filter((m) => m.role === 'workstation');
     const own = (id) => linux.signInTicks.some((t) => t.kind === row.kind && t.id === row.id && t.machineId === id);
     const from = (id) => (row.kind === 'user' && linux.signInFrom[row.id]?.[id]) || [];
     // A Windows PC is signed in to with the campus login (the user name): an outside person has none, so no tick that does nothing.
     const noCampusLogin = row.kind === 'user' && (linux.accounts || []).some((a) => a.userId === row.id && a.kind === 'outside');
+    // nobody has an account for this person yet: their University number is typed once, when they are ticked for a Windows PC
+    const needsNumber = row.kind === 'user' && (linux.windowsNeedsNumber || []).includes(row.id);
     return (
         <div>
             <strong>Workstations {row.name} may sign in to</strong>
@@ -403,11 +408,19 @@ export function SignInPanel({ row, linux, busy, onChange }) {
                         ) : (
                         <label>
                             <input type="checkbox" aria-label={`Sign-in to ${m.name} for ${row.name}`} checked={own(m.id) || from(m.id).length > 0}
-                                disabled={busy || (!own(m.id) && from(m.id).length > 0)}
+                                disabled={busy || (!own(m.id) && from(m.id).length > 0) || (m.os === 'windows' && needsNumber && !own(m.id) && !number)}
                                 onChange={(e) => onChange(() => api.put('/resources/linux/signin',
-                                    { kind: row.kind, id: row.id, machineId: m.id, enabled: e.target.checked }, REAL))} />
+                                    { kind: row.kind, id: row.id, machineId: m.id, enabled: e.target.checked,
+                                        ...(m.os === 'windows' && needsNumber && e.target.checked ? { uid: Number(number) } : {}) }, REAL))} />
                             {' '}{m.name}
                         </label>
+                        )}
+                        {m.os === 'windows' && needsNumber && !own(m.id) && (
+                            <span style={{ marginLeft: '8px' }}>
+                                <input aria-label={`University number of ${row.name}`} inputMode="numeric" placeholder="University number" value={number}
+                                    onChange={(e) => setNumber(e.target.value.replace(/\D/g, ''))} />
+                                <span style={{ ...note, display: 'inline', marginLeft: '8px' }}>{row.name} has no account yet: type the University number to tick (a no-login account is made for the Windows sign-in)</span>
+                            </span>
                         )}
                         {m.os === 'windows' && noCampusLogin && own(m.id) && <span style={{ ...note, display: 'inline', marginLeft: '8px' }}>no campus login: this does nothing</span>}
                         {m.os === 'windows' && row.kind !== 'user' && <span style={{ ...note, display: 'inline', marginLeft: '8px' }}>only people with a campus login can sign in on a Windows PC</span>}

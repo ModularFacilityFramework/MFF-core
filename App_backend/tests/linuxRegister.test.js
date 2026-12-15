@@ -371,15 +371,27 @@ d('Linux account register (real SQL)', () => {
         });
 
         describe('a Windows PC', () => {
-            // A stand-in for the machine module: a Windows PC keeps only the list of campus logins that may sign in.
-            let stored, held, winCalls;     // the campus logins allowed, and those the PC holds but does not allow
+            // A stand-in for the machine module: a Windows PC keeps only the list of campus logins that may sign in, and the
+            // app server (id 1) can also make the account and windows_home of a person allowed on a PC.
+            let stored, held, winCalls, mffCalls, windowsHomes, homeFails, companion;
             const WIN = new Set(['5']);
+            const withHome = (a) => a.windowsHome === true;
             const standIn = {
                 ...changing,
                 check: async (id) => (WIN.has(id)
                     ? { accounts: [...stored[id].map((name) => ({ name, signIn: true })), ...held[id].map((name) => ({ name, signIn: false }))] }
                     : reports[id]),
                 plan: async (id, wanted) => {
+                    if (id === '1' && wanted.accounts.some(withHome)) {
+                        companion = wanted;
+                        return {
+                            accounts: wanted.accounts.map((a) => {
+                                const there = reports[id].accounts.find((x) => x.name === a.name);
+                                const actions = [...(there ? [] : [{ do: 'create' }, { do: 'make-home' }]), ...(windowsHomes.has(a.name) ? [] : [{ do: 'make-windows-home' }])];
+                                return actions.length ? { name: a.name, uid: a.uid, result: 'change', actions } : { name: a.name, uid: a.uid, result: 'ok' };
+                            })
+                        };
+                    }
                     if (!WIN.has(id)) return changing.plan(id, wanted);
                     asked[id] = wanted;
                     return {
@@ -391,6 +403,17 @@ d('Linux account register (real SQL)', () => {
                     };
                 },
                 apply: async (id, wanted, more) => {
+                    if (id === '1' && wanted.accounts.some(withHome)) {
+                        mffCalls.push({ actor: more.actor, accounts: wanted.accounts });
+                        return {
+                            accounts: wanted.accounts.map((a) => {
+                                if (homeFails.has(a.name)) return { name: a.name, done: false, error: 'home folder is not yours' };
+                                if (!reports[id].accounts.some((x) => x.name === a.name)) reports[id].accounts.push(account(a.name, a.uid, { shell: a.shell, managed: true }));
+                                windowsHomes.add(a.name);
+                                return { name: a.name, done: true, error: null, windowsHome: 'made' };
+                            })
+                        };
+                    }
                     if (!WIN.has(id)) return changing.apply(id, wanted, more);
                     winCalls.push({ actor: more.actor, list: wanted.accounts.map((a) => `${a.campusLogin}:${a.signIn ? 'in' : 'out'}`) });
                     stored[id] = wanted.accounts.filter((a) => a.signIn).map((a) => a.campusLogin);
@@ -398,51 +421,54 @@ d('Linux account register (real SQL)', () => {
                     return { accounts: wanted.accounts.map((a) => ({ name: a.campusLogin, done: true, error: null })) };
                 }
             };
-            const tick = (kind, id, enabled = true) => put('/linux/signin', { kind, id, machineId: '5', enabled });
+            const tick = (kind, id, enabled = true, uid) => put('/linux/signin', { kind, id, machineId: '5', enabled, ...(uid ? { uid } : {}) });
             const settings = async () => JSON.parse((await pool.query('SELECT value FROM core_linux_settings WHERE id = 1'))[0]?.value || '{}');
-            const accountRows = () => pool.query('SELECT id, name, uid, wanted, taken_over, approved FROM setup_linux_accounts ORDER BY id');
+            const accountRows = () => pool.query('SELECT id, user_id, name, uid, gid, group_name, wanted, taken_over, approved, windows_only FROM setup_linux_accounts ORDER BY id');
             const yes = async () => (await overview()).pending.windows;
             const applyPc = async () => {
                 await linux.sync();
                 return post('/linux/windows/apply', { expect: (await yes()).hash });
             };
-            // Linux machines that all allow changes, and one Windows PC; nothing is ticked, no Linux account is recorded
-            const withPc = async () => {
+            const others = () => calls.filter((c) => c.id !== '1');
+            // Linux machines that all allow changes, one Windows PC; the people already have an account on the app server
+            const withPc = async (onServer = ['new1', 'split', 'old1']) => {
                 await ready();
                 linux.registerProvider('machines', standIn);
                 stored = { 5: [] };
                 held = { 5: [] };
                 winCalls = [];
+                mffCalls = [];
+                windowsHomes = new Set();
+                homeFails = new Set();
+                companion = null;
+                machines[0].windowsHome = true;
                 machines.push({ id: '5', name: 'pc1', role: 'workstation', os: 'windows', state: 'ready', applyEnabled: true });
+                reports[1].accounts = onServer.map((n, i) => account(n, 41000 + i, { shell: '/bin/bash' }));
                 await compare();
                 calls = [];
             };
 
-            it('is sent only campus logins, with no number, home folder or password, and needs no Linux account or Linux check', async () => {
+            it('is sent only campus logins, with no number, home folder or password, and the app server is asked only about the folder', async () => {
                 await withPc();
                 expect((await tick('user', ids.new1)).statusCode).toBe(200);
                 await settled();
                 expect(asked['5']).toEqual({ version: 3, os: 'windows', accounts: [{ mffUserId: ids.new1, username: 'new1', campusLogin: 'new1', signIn: true }] });
                 expect((await overview()).machines.find((m) => m.id === '5')).toMatchObject({ role: 'workstation', os: 'windows', mode: 'off', testMachine: false });
+                // an account that is there is used as it is: its own number, group and shell, no takeover, and the folder asked for
+                expect(companion.accounts).toMatchObject([{ name: 'new1', uid: 41000, group: { name: 'staff', gid: 5000 }, shell: '/bin/bash', takeOver: false, enabled: true, makeHome: false, windowsHome: true }]);
                 expect(await accountRows()).toEqual([]);
-
-                // nothing else needed: not even a Linux machine in the list
-                await pool.query('DELETE FROM setup_linux_signin');
-                machines = [{ id: '5', name: 'pc1', role: 'workstation', os: 'windows', state: 'ready', applyEnabled: true }];
-                await compare();
-                expect((await tick('user', ids.new1)).statusCode).toBe(200);
-                await settled();
-                expect((await yes()).changes).toMatchObject([{ name: 'new1', machine: 'pc1', actions: ['allow-sign-in'] }]);
+                expect((await yes()).changes).toMatchObject([{ name: 'new1', machine: 'pc1', actions: ['make-windows-home', 'allow-sign-in'] }]);
             });
 
-            it('sends nothing to any Linux machine through the whole path, and changes neither the test state nor a Linux account', async () => {
+            it('sends nothing to any other Linux machine through the whole path, and changes neither the test state nor a Linux account', async () => {
                 await withPc();
-                await post('/linux/accounts', { userId: ids.split, kind: 'university', uid: 41001 });
+                await post('/linux/accounts', { userId: ids.split, kind: 'university', uid: 41001, takeOver: true });
                 await put(`/linux/accounts/${(await recorded('split')).id}`, { wanted: false });
                 await settled();
                 calls = [];
                 const rowsBefore = await accountRows();
                 const settingsBefore = await settings();
+                const nusbfBefore = JSON.stringify(reports[1].accounts);
 
                 await tick('user', ids.new1);
                 await tick('user', ids.split);                // has a Linux account that is switched off: still a campus login
@@ -462,17 +488,23 @@ d('Linux account register (real SQL)', () => {
                 await settled();
                 expect(stored['5']).toEqual([]);
 
-                expect(calls).toEqual([]);                    // not one change was sent to a Linux machine
-                expect(await accountRows()).toEqual(rowsBefore);     // no Linux account made, none changed
+                expect(calls).toEqual([]);                    // not one normal Linux change, on any machine
+                expect(others()).toEqual([]);
+                expect(mffCalls.length).toBe(1);              // the app server was asked once, for the folders only
+                expect(mffCalls[0].accounts.map((a) => a.name).sort()).toEqual(['new1', 'split']);
+                expect(JSON.stringify(reports[1].accounts)).toBe(nusbfBefore);     // the existing accounts are exactly as they were
+                expect(await accountRows()).toEqual(rowsBefore);
                 expect(await settings()).toEqual(settingsBefore);
                 expect(settingsBefore.testPassed).toBeFalsy();
                 expect(settingsBefore.signInTested).toBeFalsy();
                 expect((await overview()).machines.filter((m) => m.os !== 'windows').map((m) => m.mode)).toEqual(['off', 'off', 'off']);
+                expect(asked['2'].accounts.map((a) => a.name)).not.toContain('new1');
+                expect(asked['3'].accounts.map((a) => a.name)).not.toContain('new1');
             });
 
             it('does the same when the Linux machines are already switched on, and a Windows yes never counts for a Linux one', async () => {
                 await withPc();
-                await post('/linux/accounts', { userId: ids.old1, kind: 'university', uid: 41002 });
+                await post('/linux/accounts', { userId: ids.old1, kind: 'university', uid: 41002, takeOver: true });
                 await testOn('3');
                 await settled();
                 await post('/linux/apply', { expect: (await overview()).pending.hash });
@@ -494,14 +526,98 @@ d('Linux account register (real SQL)', () => {
                 expect(winCalls.length).toBe(2);
                 expect(calls).toEqual([]);                    // the Linux machines got nothing
                 expect(await accountRows()).toEqual(rowsBefore);
-                // the Windows yes left no Linux yes behind: someone with a Linux account waits for their own
-                expect(rowsBefore.find((r) => r.name === 'new1')).toBeUndefined();
-                // and the Linux "make these changes" does not touch a Windows PC
                 await tick('user', ids.new1);
                 await settled();
                 expect((await overview()).pending.changes).toEqual([]);
                 expect((await post('/linux/apply', { expect: '' })).statusCode).toBe(409);
                 expect(winCalls.length).toBe(2);
+            });
+
+            it('makes a new person a no-login account on the app server only, with their University number, and leaves it all in place on untick', async () => {
+                await withPc(['split']);
+                // nobody knows the number: say so, do nothing
+                const none = await tick('user', ids.new1);
+                expect([none.statusCode, /University number/.test(none.body.message)]).toEqual([409, true]);
+                expect(await accountRows()).toEqual([]);
+                expect((await overview()).windowsNeedsNumber).toContain(ids.new1);
+                expect((await tick('user', ids.new1, true, 120)).statusCode).toBe(409);       // not a University number
+                expect((await tick('user', ids.new1, true, 41555)).statusCode).toBe(200);
+                expect(await accountRows()).toMatchObject([{ name: 'new1', uid: 41555, gid: 5000, group_name: 'staff', wanted: 0, windows_only: 1 }]);
+                await settled();
+                expect((await yes()).changes).toMatchObject([{ name: 'new1', machine: 'pc1', actions: ['create', 'make-home', 'make-windows-home', 'allow-sign-in'] }]);
+                expect(winCalls).toEqual([]);                  // not before the yes
+
+                expect((await applyPc()).statusCode).toBe(200);
+                // the account and the folder come first, then the sign-in
+                expect(mffCalls).toHaveLength(1);
+                expect(mffCalls[0].accounts).toMatchObject([{ name: 'new1', uid: 41555, group: { name: 'staff', gid: 5000 }, shell: '/usr/sbin/nologin',
+                    makeHome: true, home: '/home/new1', takeOver: false, enabled: true, windowsHome: true }]);
+                expect(reports[1].accounts.find((a) => a.name === 'new1')).toMatchObject({ uid: 41555, shell: '/usr/sbin/nologin' });
+                expect(stored['5']).toEqual(['new1']);
+                expect(others()).toEqual([]);                  // no other Linux machine was asked to do anything
+                expect(reports[2]).toEqual({ accounts: [] });
+                expect(reports[3]).toEqual({ accounts: [] });
+                expect((await settings()).testPassed).toBeFalsy();
+                expect((await overview()).accounts.find((a) => a.name === 'new1')).toMatchObject({ windowsOnly: true, wanted: false, uid: 41555 });
+                await settled();
+                await settled();
+                expect((await yes()).changes).toEqual([]);
+                expect(asked['2'].accounts.map((a) => a.name)).not.toContain('new1');      // the Linux compare does not know them
+
+                // untick: only the sign-in goes; the account, the number, the folder stay
+                const calmBefore = JSON.stringify([await accountRows(), reports[1].accounts, [...windowsHomes]]);
+                mffCalls = [];
+                await tick('user', ids.new1, false);
+                await settled();
+                expect(stored['5']).toEqual([]);
+                expect(mffCalls).toEqual([]);
+                expect(JSON.stringify([await accountRows(), reports[1].accounts, [...windowsHomes]])).toBe(calmBefore);
+                expect(others()).toEqual([]);
+            });
+
+            it('turns the same account into a login account when Linux access is given later, with the same number', async () => {
+                await withPc(['split']);
+                await tick('user', ids.new1, true, 41555);
+                await settled();
+                await applyPc();
+                const row = (await accountRows()).find((r) => r.name === 'new1');
+                expect(row).toMatchObject({ uid: 41555, wanted: 0, windows_only: 1 });
+                expect((await put(`/linux/accounts/${row.id}`, { wanted: true })).statusCode).toBe(200);
+                expect((await accountRows()).find((r) => r.name === 'new1')).toMatchObject({ uid: 41555, gid: 5000, wanted: 1, windows_only: 0 });
+                await settled();
+                // now the Linux machines are asked for it like any other account
+                expect(asked['2'].accounts.find((a) => a.name === 'new1')).toMatchObject({ uid: 41555, enabled: true, shell: '/bin/bash', home: '/home/new1' });
+                expect(calls).toEqual([]);                     // and still nothing is done without the Linux yes
+            });
+
+            it('does not let a person in when their account or folder on the app server fails, and says why', async () => {
+                await withPc(['split']);
+                await tick('user', ids.new1, true, 41555);
+                await settled();
+                homeFails.add('new1');
+                const result = await applyPc();
+                expect(result.body.message).toMatch(/home folder is not yours/);
+                expect(winCalls).toEqual([]);                  // the PC was never asked
+                expect(stored['5']).toEqual([]);
+                expect((await pool.query('SELECT 1 FROM core_linux_windows_yes')).length).toBe(0);
+                expect((await yes()).changes).toMatchObject([{ name: 'new1', actions: expect.arrayContaining(['allow-sign-in']) }]);
+                homeFails.clear();
+                expect((await applyPc()).statusCode).toBe(200);
+                expect(stored['5']).toEqual(['new1']);
+                expect(others()).toEqual([]);
+            });
+
+            it('holds a person back, with the reason, until the app server can make the windows_home folder', async () => {
+                await withPc();
+                machines[0].windowsHome = false;
+                await compare();
+                await tick('user', ids.new1);
+                await settled();
+                expect((await yes()).changes).toEqual([]);
+                expect((await yes()).blocked).toMatchObject([{ name: 'new1', reason: expect.stringMatching(/cannot make the windows_home folder yet/) }]);
+                expect((await post('/linux/windows/apply', { expect: '' })).statusCode).toBe(409);
+                expect(winCalls).toEqual([]);
+                expect(mffCalls).toEqual([]);
             });
 
             it('is never the test machine, has no sign-in rule to switch, and a failed apply sets nothing', async () => {
@@ -539,13 +655,23 @@ d('Linux account register (real SQL)', () => {
                 await pool.query("UPDATE setup_users SET status = 'active' WHERE id = ?", [ids.old1]);
             });
 
+            it('holds back a member of a ticked group whose University number is not known, and asks for it', async () => {
+                await withPc(['new1']);
+                expect((await tick('group', groupId)).statusCode).toBe(200);     // old1 has no account anywhere
+                await settled();
+                const pending = await yes();
+                expect(pending.changes.map((c) => c.name)).toEqual(['new1']);
+                expect(pending.blocked).toMatchObject([{ name: 'old1', reason: expect.stringMatching(/University number is needed/) }]);
+                expect((await overview()).windowsNeedsNumber).toContain(ids.old1);
+            });
+
             it('asks for a yes before letting a person in, takes a person off without one, and a tick put back needs a new yes', async () => {
                 await withPc();
                 await tick('user', ids.new1);
                 await settled();
                 expect(winCalls).toEqual([]);
                 expect(stored['5']).toEqual([]);
-                expect((await yes()).changes).toMatchObject([{ name: 'new1', machine: 'pc1', actions: ['allow-sign-in'], os: 'windows' }]);
+                expect((await yes()).changes).toMatchObject([{ name: 'new1', machine: 'pc1', actions: ['make-windows-home', 'allow-sign-in'], os: 'windows' }]);
                 expect((await post('/linux/windows/apply', { expect: 'stale' })).statusCode).toBe(409);
                 await applyPc();
                 expect(stored['5']).toEqual(['new1']);
@@ -561,7 +687,7 @@ d('Linux account register (real SQL)', () => {
                 await tick('user', ids.new1);               // put back: a new yes is needed
                 await settled();
                 expect(stored['5']).toEqual([]);
-                expect((await yes()).changes).toMatchObject([{ name: 'new1', actions: ['allow-sign-in'] }]);
+                expect((await yes()).changes).toMatchObject([{ name: 'new1', actions: ['allow-sign-in'] }]);     // the folder is there already
             });
 
             it('keeps out a person the PC holds but does not allow, and never lets a person in through another person\'s change', async () => {

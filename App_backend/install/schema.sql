@@ -340,6 +340,7 @@ CREATE TABLE IF NOT EXISTS setup_linux_accounts (
   taken_over TINYINT(1) NOT NULL DEFAULT 0,
   reopen TINYINT(1) NOT NULL DEFAULT 0,
   approved CHAR(40) NULL,
+  windows_only TINYINT(1) NOT NULL DEFAULT 0,
   updated_by BIGINT NULL,
   created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
   updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
@@ -371,7 +372,9 @@ CREATE TABLE IF NOT EXISTS core_linux_machines (
   outside_rule TINYINT(1) NOT NULL DEFAULT 0,
   signin ENUM('report','enforce') NOT NULL DEFAULT 'report',
   can_end_sessions TINYINT(1) NOT NULL DEFAULT 0,
-  os VARCHAR(8) NOT NULL DEFAULT 'linux'
+  os VARCHAR(8) NOT NULL DEFAULT 'linux',
+  can_windows_home TINYINT(1) NOT NULL DEFAULT 0,
+  windows_plan MEDIUMTEXT NULL
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 
 -- Who may sign in to which workstation (a person, or every member of a group or role).

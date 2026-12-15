@@ -372,11 +372,13 @@ d('Linux account register (real SQL)', () => {
 
         describe('a Windows PC', () => {
             // A stand-in for the machine module: a Windows PC keeps only the list of campus logins that may sign in.
-            let stored, winCalls;
+            let stored, held, winCalls;     // the campus logins allowed, and those the PC holds but does not allow
             const WIN = new Set(['5']);
             const standIn = {
                 ...changing,
-                check: async (id) => (WIN.has(id) ? { accounts: stored[id].map((name) => ({ name })) } : reports[id]),
+                check: async (id) => (WIN.has(id)
+                    ? { accounts: [...stored[id].map((name) => ({ name, signIn: true })), ...held[id].map((name) => ({ name, signIn: false }))] }
+                    : reports[id]),
                 plan: async (id, wanted) => {
                     if (!WIN.has(id)) return changing.plan(id, wanted);
                     asked[id] = wanted;
@@ -384,7 +386,7 @@ d('Linux account register (real SQL)', () => {
                         accounts: wanted.accounts.map((a) => {
                             const now = stored[id].includes(a.campusLogin);
                             if (a.signIn === now) return { name: a.campusLogin, result: 'ok' };
-                            return { name: a.campusLogin, result: 'change', actions: [{ do: a.signIn ? 'allow-sign-in' : 'refuse-sign-in' }] };
+                            return { name: a.campusLogin, result: 'change', actions: [{ do: a.signIn ? 'add' : 'remove' }] };     // the machine module's own words
                         })
                     };
                 },
@@ -392,6 +394,7 @@ d('Linux account register (real SQL)', () => {
                     if (!WIN.has(id)) return changing.apply(id, wanted, more);
                     winCalls.push({ actor: more.actor, list: wanted.accounts.map((a) => `${a.campusLogin}:${a.signIn ? 'in' : 'out'}`) });
                     stored[id] = wanted.accounts.filter((a) => a.signIn).map((a) => a.campusLogin);
+                    held[id] = wanted.accounts.filter((a) => !a.signIn).map((a) => a.campusLogin);
                     return { accounts: wanted.accounts.map((a) => ({ name: a.campusLogin, done: true, error: null })) };
                 }
             };
@@ -401,6 +404,7 @@ d('Linux account register (real SQL)', () => {
                 await ready();
                 linux.registerProvider('machines', standIn);
                 stored = { 5: [] };
+                held = { 5: [] };
                 winCalls = [];
                 machines.push({ id: '5', name: 'pc1', role: 'workstation', os: 'windows', state: 'ready', applyEnabled: true });
                 await post('/linux/accounts', { userId: ids.new1, kind: 'university', uid: 41000 });
@@ -455,6 +459,28 @@ d('Linux account register (real SQL)', () => {
                 expect(stored['5']).toEqual([]);
                 expect(winCalls).toEqual([{ actor: 'automatic', list: ['new1:out'] }]);
                 expect(calls).toEqual([]);     // no Linux machine was touched
+            });
+
+            it('keeps out a person the PC holds but does not allow, when another person is taken off', async () => {
+                await withPc();
+                await post('/linux/accounts', { userId: ids.split, kind: 'university', uid: 41001 });
+                await tick('user', ids.new1);
+                await tick('user', ids.split);
+                await settled();
+                await apply();
+                expect(stored['5']).toEqual(['new1', 'split']);
+                await tick('user', ids.new1, false);
+                await settled();
+                expect([stored['5'], held['5']]).toEqual([['split'], ['new1']]);
+                // the same state a yes was once given for (a tick put back) is not asked for again, as on a Linux workstation;
+                // a person with no yes yet waits
+                await pool.query("UPDATE setup_linux_accounts SET approved = NULL WHERE name = 'new1'");
+                await tick('user', ids.new1);               // waits for a yes
+                await tick('user', ids.split, false);       // goes at once
+                await settled();
+                expect(winCalls[winCalls.length - 1].list.sort()).toEqual(['new1:out', 'split:out']);
+                expect(stored['5']).toEqual([]);
+                expect((await overview()).pending.changes).toMatchObject([{ name: 'new1', machine: 'pc1', actions: ['allow-sign-in'] }]);
             });
 
             it('never lets a person in through another person\'s change, and switches a person off at once', async () => {

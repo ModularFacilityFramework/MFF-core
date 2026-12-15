@@ -240,7 +240,7 @@ function createLinuxRegister({ pool, getModules, selfName = os.userInfo().userna
     // `hold`: names whose state on a Windows PC must stay as it is now (only the others are being changed).
     function wantedFor(machine, report, list, set, hold = null) {
         const there = new Set(((report && report.accounts) || []).map((a) => a.name));
-        if (machine.os === 'windows') return wantedForWindows(machine, there, list, set, hold);
+        if (machine.os === 'windows') return wantedForWindows(machine, report, list, set, hold);
         const everyone = SERVERS.includes(machine.role) || machine.mode === 'test';
         const v2 = Number(machine.wantedVersion) >= 2;
         const accounts = list
@@ -274,12 +274,16 @@ function createLinuxRegister({ pool, getModules, selfName = os.userInfo().userna
     }
 
     // A Windows PC is told who may sign in, by campus login. Only people with a campus login (a university account) are
-    // listed, and those who are listed and not allowed (or no longer allowed) are listed with signIn false.
-    function wantedForWindows(machine, there, list, set, hold) {
+    // listed, and those the machine holds but who are not allowed (or no longer allowed) are listed with signIn false.
+    // Its report lists everyone it holds; an entry with signIn false is held, not allowed.
+    function wantedForWindows(machine, report, list, set, hold) {
+        const held = ((report && report.accounts) || []);
+        const names = new Set(held.map((a) => a.name));
+        const allowedNow = new Set(held.filter((a) => a.signIn !== false).map((a) => a.name));
         const accounts = list.filter((r) => r.kind === 'university' && r.user_id !== null).map((r) => {
-            const signIn = hold && hold.has(r.name) ? there.has(r.name) : signsIn(r, machine, set.ticks);
+            const signIn = hold && hold.has(r.name) ? allowedNow.has(r.name) : signsIn(r, machine, set.ticks);
             return { r, signIn };
-        }).filter(({ r, signIn }) => signIn || there.has(r.name))
+        }).filter(({ r, signIn }) => signIn || names.has(r.name))
             .map(({ r, signIn }) => ({ mffUserId: Number(r.user_id), username: r.username, campusLogin: r.name, signIn }));
         return { version: 3, os: 'windows', accounts };
     }
@@ -357,7 +361,7 @@ function createLinuxRegister({ pool, getModules, selfName = os.userInfo().userna
     )).digest('hex');
 
     // What would be done now, and which accounts are held back and why.
-    function pendingOf(list, rows) {
+    function pendingOf(list, rows, set = null) {
         const targets = list.filter(mayChange);
         if (!targets.length) return { changes: [], blocked: [], hash: '' };
         const asked = list.filter((m) => m.state === 'ready' && m.plan);
@@ -367,7 +371,10 @@ function createLinuxRegister({ pool, getModules, selfName = os.userInfo().userna
             const entries = asked.map((m) => ({ m, entry: (m.plan.accounts || []).find((a) => a.name === record.name) })).filter((x) => x.entry);
             const wanted = targets.map((m) => {
                 const entry = (m.plan.accounts || []).find((a) => a.name === record.name);
-                const actions = entry && entry.result === 'change' ? (entry.actions || []).map((a) => a.do) : [];
+                let actions = entry && entry.result === 'change' ? (entry.actions || []).map((a) => a.do) : [];
+                // a Windows PC only has its list: a change is letting the person in or taking them off, whatever the
+                // machine module calls the step
+                if (m.os === 'windows' && set && entry && entry.result === 'change') actions = [signsIn(record, m, set.ticks) ? 'allow-sign-in' : 'refuse-sign-in'];
                 // where the sign-in rule is enforced, letting in or shutting out is a change of its own
                 const rule = m.signIn === 'enforce' && (m.plan.signIn || []).find((s) => s.name === record.name && s.allowed !== s.allowedNow);
                 if (rule) actions.push(rule.allowed ? 'allow-sign-in' : 'refuse-sign-in');
@@ -475,7 +482,7 @@ function createLinuxRegister({ pool, getModules, selfName = os.userInfo().userna
         return oneAtATime(async () => {
             await check();
             const [list, rows, set] = await Promise.all([machines(), records(), setup()]);
-            const pending = pendingOf(list, rows);
+            const pending = pendingOf(list, rows, set);
             if (!pending.hash || pending.hash !== expect) throw new LinuxError(409, 'The changes are no longer the ones you saw. Look at the list again.');
             for (const id of unique(pending.changes.map((c) => c.accountId))) {
                 const record = rows.find((r) => Number(r.id) === id);
@@ -504,7 +511,7 @@ function createLinuxRegister({ pool, getModules, selfName = os.userInfo().userna
             const approved = new Set(rows.filter((r) => r.approved && r.approved === signature(r, set)).map((r) => Number(r.id)));
             // Taking someone off a Windows PC's list needs no yes either (that list is the only thing it has).
             const takeOff = (c) => c.os === 'windows' && c.actions.every((a) => a === 'refuse-sign-in');
-            const changes = pendingOf(list, rows).changes.filter((c) => on.has(c.machineId)
+            const changes = pendingOf(list, rows, set).changes.filter((c) => on.has(c.machineId)
                 && (!c.enabled || takeOff(c) || (approved.has(c.accountId) && !c.actions.includes('refuse-sign-in'))));
             if (!changes.length) return;
             await perform(changes, 'automatic');
@@ -704,7 +711,7 @@ function createLinuxRegister({ pool, getModules, selfName = os.userInfo().userna
             canApply: typeof provider()?.apply === 'function',
             testPassed: await testPassed(),
             signInTested: !!(await stored()).signInTested,
-            pending: pendingOf(list, rows),
+            pending: pendingOf(list, rows, await setup()),
             signInTicks: ticks,
             signInFrom,
             // what the sign-in rule would change, on the machines that only report it

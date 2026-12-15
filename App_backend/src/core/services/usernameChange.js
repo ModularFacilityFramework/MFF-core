@@ -62,6 +62,14 @@ function createUsernameChanges({ logger, timeoutMs = TIMEOUT_MS, refused = refus
         // A Linux account is the user name: it cannot be renamed on the machines.
         const linux = await db.query('SELECT name FROM setup_linux_accounts WHERE user_id = ?', [userId]);
         if (linux.length) return { status: 409, message: `The user name was not changed: this person has the Linux account "${linux[0].name}", which cannot be renamed.` };
+        // a Windows PC knows the person by this name too (the campus login): ticked there, or held there
+        const pcs = await db.query("SELECT machine_id, name, report FROM core_linux_machines WHERE os = 'windows'");
+        for (const pc of pcs) {
+            let held = false;
+            try { held = ((JSON.parse(pc.report || 'null') || {}).accounts || []).some((x) => x.name === from); } catch (_) { held = false; }
+            const ticked = (await db.query("SELECT 1 FROM setup_linux_signin WHERE subject_type = 'user' AND subject_id = ? AND machine_id = ?", [userId, pc.machine_id])).length > 0;
+            if (held || ticked) return { status: 409, message: `The user name was not changed: it is this person's campus login on ${pc.name}. Take them off that PC first.` };
+        }
         // the job system knows people by their name too
         if ((await db.query('SELECT 1 FROM setup_job_access WHERE user_id = ?', [userId])).length) {
             return { status: 409, message: 'The user name was not changed: this person has been added to the job system under it.' };

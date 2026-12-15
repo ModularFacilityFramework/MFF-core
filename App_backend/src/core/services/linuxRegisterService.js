@@ -13,12 +13,13 @@
 // test machine first). An outside person's password goes to a machine only where they sign in, as the hash the app
 // itself keeps, and no outside account goes to a machine without the rule that keeps it to its local password.
 //
-// A Windows PC (the machine entry says os: 'windows'; always a workstation) has no account made on it: the machine
-// module only keeps the list of people who may sign in, and the sign-in itself is checked elsewhere. Core sends it
-// [{ mffUserId, username, campusLogin, signIn }] for the people with a campus login (a university account: the
-// Linux name is the campus login), no number, home folder or password. It is asked and told like a Linux
-// workstation (the same ticks, test machine and yes for a new tick), except that taking someone off the list needs no
-// second yes.
+// A Windows PC (the machine entry says os: 'windows'; always a workstation) is a separate path. It has no account made
+// on it and takes no part in anything Linux: it is never the test machine, a yes for it never sets "test passed" or
+// switches a Linux machine on, and a person allowed there gets no Linux account (none is read or written). The machine
+// module only keeps the list of people who may sign in; the sign-in itself is checked by the campus sign-in server.
+// Core sends it [{ mffUserId, username, campusLogin, signIn }] for the people ticked for it (the campus login is the
+// user name; an outside person has none), no number, home folder or password. Letting a person in needs the
+// administrator's yes for that person on that PC (core_linux_windows_yes); taking them off needs none.
 //
 // Rules: nothing existing is managed until an administrator hands it over; an existing account keeps its number; a
 // number is never reused (records are never deleted); a name that is protected is never recorded.
@@ -111,6 +112,13 @@ const TABLES = [
         subject_id BIGINT NOT NULL,
         machine_id VARCHAR(64) NOT NULL,
         PRIMARY KEY (subject_type, subject_id, machine_id)
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4`,
+    `CREATE TABLE IF NOT EXISTS core_linux_windows_yes (
+        machine_id VARCHAR(64) NOT NULL,
+        user_id BIGINT NOT NULL,
+        approved_by VARCHAR(50) NULL,
+        approved_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+        PRIMARY KEY (machine_id, user_id)
     ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4`
 ];
 
@@ -202,7 +210,9 @@ function createLinuxRegister({ pool, getModules, selfName = os.userInfo().userna
         return rows.map((r) => ({
             id: r.machine_id, name: r.name, role: r.role, state: r.state, reason: r.reason, error: r.error,
             checkedAt: r.checked_at, report: parse(r.report), plan: parse(r.plan),
-            mode: modeOf(r.mode, !!r.helper_applies, tests), testMachine: r.mode === 'test', helperApplies: !!r.helper_applies,
+            // a Windows PC is outside the Linux test and switch-on sequence: it is never on, never the test machine
+            mode: r.os === 'windows' ? 'off' : modeOf(r.mode, !!r.helper_applies, tests), testMachine: r.os !== 'windows' && r.mode === 'test',
+            helperApplies: !!r.helper_applies,
             wantedVersion: Number(r.wanted_version), outsideRule: !!r.outside_rule, signIn: r.signin,
             canEndSessions: !!r.can_end_sessions, os: r.os === 'windows' ? 'windows' : 'linux'
         }));
@@ -237,10 +247,8 @@ function createLinuxRegister({ pool, getModules, selfName = os.userInfo().userna
 
     // What one machine should have. Servers (and the test machine) get every account; a workstation those ticked for
     // it, and those already there.
-    // `hold`: names whose state on a Windows PC must stay as it is now (only the others are being changed).
-    function wantedFor(machine, report, list, set, hold = null) {
+    function wantedFor(machine, report, list, set) {
         const there = new Set(((report && report.accounts) || []).map((a) => a.name));
-        if (machine.os === 'windows') return wantedForWindows(machine, report, list, set, hold);
         const everyone = SERVERS.includes(machine.role) || machine.mode === 'test';
         const v2 = Number(machine.wantedVersion) >= 2;
         const accounts = list
@@ -273,22 +281,64 @@ function createLinuxRegister({ pool, getModules, selfName = os.userInfo().userna
         };
     }
 
-    // A Windows PC is told who may sign in, by campus login. Only people with a campus login (a university account) are
-    // listed, and those the machine holds but who are not allowed (or no longer allowed) are listed with signIn false.
-    // Its report lists everyone it holds; an entry with signIn false is held, not allowed.
-    function wantedForWindows(machine, report, list, set, hold) {
+    // ── Windows PCs ────────────────────────────────────────────────────────
+    // A Windows PC is a separate path: it never has a Linux account, a Linux number or the Linux test, and nothing here
+    // reads or writes setup_linux_accounts. Its sign-in is the person's campus login (their user name), checked by the
+    // campus sign-in server; MFF only says who may.
+    const peopleRows = () => run(`SELECT u.id AS user_id, u.username, u.group_id, u.status, u.registration_pending,
+            (SELECT GROUP_CONCAT(ur.role_id) FROM setup_user_roles ur WHERE ur.user_id = u.id) AS role_ids,
+            (SELECT a.kind FROM setup_linux_accounts a WHERE a.user_id = u.id) AS linux_kind
+        FROM setup_users u`);
+    // A person has a campus login unless their account here is an outside one (or a service).
+    const hasCampusLogin = (p) => p.status === 'active' && !Number(p.registration_pending) && !['outside', 'service'].includes(p.linux_kind);
+    const allowedOnPc = (p, machine, ticks) => hasCampusLogin(p) && tickedFor(p, ticks).includes(String(machine.id));
+    const byLogin = (people) => new Map(people.map((p) => [p.username, p]));
+    const mayChangeWindows = (machine) => machine.os === 'windows' && machine.helperApplies && machine.state === 'ready' && !machine.error && !!machine.plan;
+
+    // The whole list a PC should hold: those allowed, and those it holds but must not allow (signIn false). Whoever the
+    // PC holds that MFF does not know is handed back as it reported them. `hold`: logins whose state must stay as the
+    // PC has it now (only the others are being changed).
+    function wantedForWindows(machine, report, people, set, hold = null) {
         const held = ((report && report.accounts) || []);
         const names = new Set(held.map((a) => a.name));
         const allowedNow = new Set(held.filter((a) => a.signIn !== false).map((a) => a.name));
-        const accounts = list.filter((r) => r.kind === 'university' && r.user_id !== null).map((r) => {
-            const signIn = hold && hold.has(r.name) ? allowedNow.has(r.name) : signsIn(r, machine, set.ticks);
-            return { r, signIn };
-        }).filter(({ r, signIn }) => signIn || names.has(r.name))
-            .map(({ r, signIn }) => ({ mffUserId: Number(r.user_id), username: r.username, campusLogin: r.name, signIn }));
+        const known = byLogin(people);
+        const accounts = people.map((p) => ({ p, signIn: hold && hold.has(p.username) ? allowedNow.has(p.username) : allowedOnPc(p, machine, set.ticks) }))
+            .filter(({ p, signIn }) => signIn || names.has(p.username))
+            .map(({ p, signIn }) => ({ mffUserId: Number(p.user_id), username: p.username, campusLogin: p.username, signIn }))
+            .sort((a, b) => (a.campusLogin < b.campusLogin ? -1 : 1));
+        for (const a of held) {
+            if (!known.has(a.name)) {
+                accounts.push({ mffUserId: a.mffUserId === undefined ? null : a.mffUserId, username: a.username || a.name, campusLogin: a.campusLogin || a.name, signIn: a.signIn !== false });
+            }
+        }
         return { version: 3, os: 'windows', accounts };
     }
 
-    async function checkOne(api, listed, list, set) {
+    // What would be done on the Windows PCs: letting a person in, or taking them off. `yes`: "machine:user" the administrator
+    // has said yes to.
+    function windowsPendingOf(list, people, set, yes) {
+        const known = byLogin(people);
+        const changes = [];
+        const blocked = [];
+        for (const m of list.filter(mayChangeWindows)) {
+            for (const entry of (m.plan.accounts || [])) {
+                const p = known.get(entry.name);
+                if (!p) continue;
+                if (['refused', 'conflict'].includes(entry.result)) { blocked.push({ name: p.username, reason: `${m.name}: ${entry.reason || 'refused'}` }); continue; }
+                if (entry.result !== 'change') continue;
+                const enabled = allowedOnPc(p, m, set.ticks);
+                changes.push({ userId: Number(p.user_id), name: p.username, machineId: m.id, machine: m.name, actions: [enabled ? 'allow-sign-in' : 'refuse-sign-in'], enabled, os: 'windows', approved: yes.has(`${m.id}:${p.user_id}`) });
+            }
+        }
+        const hash = changes.length
+            ? crypto.createHash('sha1').update(JSON.stringify(changes.map((c) => [c.name, c.machineId, c.actions]).sort())).digest('hex')
+            : '';
+        return { changes, blocked, hash };
+    }
+    const windowsYes = async () => new Set((await run('SELECT machine_id, user_id FROM core_linux_windows_yes')).map((r) => `${r.machine_id}:${r.user_id}`));
+
+    async function checkOne(api, listed, list, set, people) {
         const [row] = await run('SELECT mode, signin FROM core_linux_machines WHERE machine_id = ?', [String(listed.id)]);
         const mode = modeOf(row && row.mode, listed.applyEnabled === true, await stored());
         const windows = listed.os === 'windows';
@@ -304,7 +354,8 @@ function createLinuxRegister({ pool, getModules, selfName = os.userInfo().userna
         if (machine.state !== 'ready') return;     // what it said before is kept
         try {
             const report = await within(api.check(machine.id), `${machine.name} (check)`);
-            const plan = await within(api.plan(machine.id, wantedFor(machine, report, list, set)), `${machine.name} (compare)`);
+            const wanted = windows ? wantedForWindows(machine, report, people, set) : wantedFor(machine, report, list, set);
+            const plan = await within(api.plan(machine.id, wanted), `${machine.name} (compare)`);
             await run('UPDATE core_linux_machines SET report = ?, plan = ?, error = NULL, checked_at = NOW() WHERE machine_id = ?',
                 [noHashes(JSON.stringify(report)), noHashes(JSON.stringify(plan, (key, value) => (key === 'passwordHash' ? undefined : value))), String(machine.id)]);
         } catch (err) {
@@ -318,7 +369,8 @@ function createLinuxRegister({ pool, getModules, selfName = os.userInfo().userna
         const listed = await within(api.machines(), 'The list of machines');
         const list = await records();
         const set = await setup();
-        for (const machine of listed) await checkOne(api, machine, list, set);
+        const people = await peopleRows();
+        for (const machine of listed) await checkOne(api, machine, list, set, people);
         // a machine no longer listed is remembered: accounts may be on it
         const ids = new Set(listed.map((m) => String(m.id)));
         for (const row of await run('SELECT machine_id FROM core_linux_machines')) {
@@ -345,7 +397,8 @@ function createLinuxRegister({ pool, getModules, selfName = os.userInfo().userna
     function start(everyMs = 5 * 60 * 1000) {
         const timer = setInterval(async () => {
             try {
-                if (provider() && (await run('SELECT 1 FROM setup_linux_accounts LIMIT 1')).length) await sync();
+                if (provider() && ((await run('SELECT 1 FROM setup_linux_accounts LIMIT 1')).length
+                    || (await run("SELECT 1 FROM core_linux_machines WHERE os = 'windows' LIMIT 1")).length)) await sync();
             } catch (_) { /* tried again next time */ }
         }, everyMs);
         timer.unref();
@@ -353,7 +406,7 @@ function createLinuxRegister({ pool, getModules, selfName = os.userInfo().userna
     }
 
     // ── changing machines ──────────────────────────────────────────────────
-    const mayChange = (machine) => machine.mode !== 'off' && machine.helperApplies && machine.state === 'ready' && !machine.error && !!machine.plan;
+    const mayChange = (machine) => machine.os !== 'windows' && machine.mode !== 'off' && machine.helperApplies && machine.state === 'ready' && !machine.error && !!machine.plan;
     // What a yes was given for: a new tick for a workstation needs a new one; a new password does not.
     const signature = (r, set) => crypto.createHash('sha1').update(JSON.stringify(
         [r.name, Number(r.uid), r.group_name, Number(r.gid), r.kind, enabledNow(r), r.kind === 'service' ? [] : set.managedGroups.map((g) => g.name), !!r.reopen,
@@ -361,10 +414,10 @@ function createLinuxRegister({ pool, getModules, selfName = os.userInfo().userna
     )).digest('hex');
 
     // What would be done now, and which accounts are held back and why.
-    function pendingOf(list, rows, set = null) {
+    function pendingOf(list, rows) {
         const targets = list.filter(mayChange);
         if (!targets.length) return { changes: [], blocked: [], hash: '' };
-        const asked = list.filter((m) => m.state === 'ready' && m.plan);
+        const asked = list.filter((m) => m.os !== 'windows' && m.state === 'ready' && m.plan);
         const blocked = [];
         const changes = [];
         for (const record of rows) {
@@ -372,9 +425,6 @@ function createLinuxRegister({ pool, getModules, selfName = os.userInfo().userna
             const wanted = targets.map((m) => {
                 const entry = (m.plan.accounts || []).find((a) => a.name === record.name);
                 let actions = entry && entry.result === 'change' ? (entry.actions || []).map((a) => a.do) : [];
-                // a Windows PC only has its list: a change is letting the person in or taking them off, whatever the
-                // machine module calls the step
-                if (m.os === 'windows' && set && entry && entry.result === 'change') actions = [signsIn(record, m, set.ticks) ? 'allow-sign-in' : 'refuse-sign-in'];
                 // where the sign-in rule is enforced, letting in or shutting out is a change of its own
                 const rule = m.signIn === 'enforce' && (m.plan.signIn || []).find((s) => s.name === record.name && s.allowed !== s.allowedNow);
                 if (rule) actions.push(rule.allowed ? 'allow-sign-in' : 'refuse-sign-in');
@@ -396,7 +446,7 @@ function createLinuxRegister({ pool, getModules, selfName = os.userInfo().userna
                 }
                 changes.push({
                     accountId: Number(record.id), name: record.name, machineId: m.id, machine: m.name,
-                    actions, enabled: enabledNow(record), os: m.os
+                    actions, enabled: enabledNow(record)
                 });
             }
         }
@@ -437,12 +487,10 @@ function createLinuxRegister({ pool, getModules, selfName = os.userInfo().userna
             const todo = changes.filter((c) => c.machineId === machineId && !held.has(c.name) && !(c.enabled && failed.has(c.name)));
             if (!todo.length) continue;
             const names = new Set(todo.map((c) => c.name));
-            // a Windows PC keeps one whole list: it is sent in full, and what is not being changed stays as it is
-            const windows = machine.os === 'windows';
-            const hold = windows ? new Set(rows.map((r) => r.name).filter((n) => !names.has(n))) : null;
+            if (machine.os === 'windows') continue;     // never: a Windows PC has its own path (performWindows)
             let answer = null, broke = null;
             try {
-                answer = await within(api.apply(machineId, wantedFor(machine, machine.report, windows ? rows : rows.filter((r) => names.has(r.name)), set, hold), { actor }),
+                answer = await within(api.apply(machineId, wantedFor(machine, machine.report, rows.filter((r) => names.has(r.name)), set), { actor }),
                     `${machine.name} (change)`);
             } catch (err) {
                 broke = short(err);
@@ -482,7 +530,7 @@ function createLinuxRegister({ pool, getModules, selfName = os.userInfo().userna
         return oneAtATime(async () => {
             await check();
             const [list, rows, set] = await Promise.all([machines(), records(), setup()]);
-            const pending = pendingOf(list, rows, set);
+            const pending = pendingOf(list, rows);
             if (!pending.hash || pending.hash !== expect) throw new LinuxError(409, 'The changes are no longer the ones you saw. Look at the list again.');
             for (const id of unique(pending.changes.map((c) => c.accountId))) {
                 const record = rows.find((r) => Number(r.id) === id);
@@ -498,21 +546,90 @@ function createLinuxRegister({ pool, getModules, selfName = os.userInfo().userna
         });
     }
 
+    // What a Windows PC is told, on the administrator's yes for that person on that PC (a yes for Linux is a different
+    // thing and is never given by this). Nothing here reaches a Linux machine, and the Linux test is not involved.
+    async function performWindows(changes, actor) {
+        const api = provider();
+        if (!api || typeof api.apply !== 'function') throw new LinuxError(409, 'The machine module cannot make changes yet.');
+        const [list, people, set] = await Promise.all([machines(), peopleRows(), setup()]);
+        const byId = new Map(list.map((m) => [m.id, m]));
+        const failed = [];
+        let done = 0;
+        for (const machineId of unique(changes.map((c) => c.machineId))) {
+            const machine = byId.get(machineId);
+            if (!machine || machine.os !== 'windows') continue;
+            const todo = changes.filter((c) => c.machineId === machineId);
+            const names = new Set(todo.map((c) => c.name));
+            // the PC keeps one whole list: it is sent in full, and what is not being changed stays as the PC has it
+            const hold = new Set(people.map((p) => p.username).filter((n) => !names.has(n)));
+            let answer = null, broke = null;
+            try {
+                answer = await within(api.apply(machineId, wantedForWindows(machine, machine.report, people, set, hold), { actor }), `${machine.name} (change)`);
+            } catch (err) {
+                broke = short(err);
+            }
+            for (const change of todo) {
+                const entry = answer && (answer.accounts || []).find((a) => a.name === change.name);
+                const error = broke || (!entry ? 'No answer for this account' : entry.done === true && !entry.error ? null : entry.error || entry.reason || 'Not done');
+                await logChange(actor, change, !error, error);
+                if (error) failed.push({ name: change.name, reason: `${machine.name}: ${error}` });
+                else done += 1;
+                // the yes lasts while the person is allowed there, and goes when they are taken off or it failed
+                if (error || !change.enabled) await run('DELETE FROM core_linux_windows_yes WHERE machine_id = ? AND user_id = ?', [machineId, change.userId]);
+            }
+        }
+        return { done, failed };
+    }
+
+    // The administrator's yes to the changes on the Windows PCs listed under `expect` (the hash of what they saw).
+    function applyWindows(expect, by) {
+        return oneAtATime(async () => {
+            await check();
+            const [list, people, set, yes] = await Promise.all([machines(), peopleRows(), setup(), windowsYes()]);
+            const pending = windowsPendingOf(list, people, set, yes);
+            if (!pending.hash || pending.hash !== expect) throw new LinuxError(409, 'The changes are no longer the ones you saw. Look at the list again.');
+            const actor = (by && by.username) || 'administrator';
+            for (const c of pending.changes.filter((x) => x.enabled)) {
+                await run('INSERT INTO core_linux_windows_yes (machine_id, user_id, approved_by) VALUES (?, ?, ?) ON DUPLICATE KEY UPDATE approved_by = VALUES(approved_by), approved_at = NOW()',
+                    [c.machineId, c.userId, actor]);
+            }
+            const result = await performWindows(pending.changes, actor);
+            await check();
+            return result;
+        });
+    }
+
+    // On the Windows PCs: taking someone off goes through at once, letting someone in only where the administrator has
+    // said yes for that person on that PC. True if something was sent.
+    async function syncWindows() {
+        const api = provider();
+        if (!api || typeof api.apply !== 'function') return false;
+        const [list, people, set, yes] = await Promise.all([machines(), peopleRows(), setup(), windowsYes()]);
+        const changes = windowsPendingOf(list, people, set, yes).changes.filter((c) => !c.enabled || c.approved);
+        if (!changes.length) return false;
+        await performWindows(changes, 'automatic');
+        return true;
+    }
+
     // Compare, then do on the machines that are "on" (modeOf) what already has its yes (a machine that was off, something
     // changed by hand) and what only switches an account off. Shutting someone out of a machine they can use now is
     // never done by itself: switching a rule to "enforce" must not lock anyone out before the list has had its yes.
+    // The Windows PCs come first and on their own (syncWindows): they do not depend on the Linux test.
     function sync() {
         return oneAtATime(async () => {
             await check();
+            try {
+                if (await syncWindows()) await check();
+            } catch (err) {
+                log().warn({ error: short(err) }, 'Linux accounts: could not bring the Windows PCs up to date');
+            }
             const api = provider();
             if (!api || typeof api.apply !== 'function' || !(await testPassed())) return;
             const [list, rows, set] = await Promise.all([machines(), records(), setup()]);
             const on = new Set(list.filter((m) => m.mode === 'on').map((m) => m.id));
             const approved = new Set(rows.filter((r) => r.approved && r.approved === signature(r, set)).map((r) => Number(r.id)));
-            // Taking someone off a Windows PC's list needs no yes either (that list is the only thing it has).
-            const takeOff = (c) => c.os === 'windows' && c.actions.every((a) => a === 'refuse-sign-in');
-            const changes = pendingOf(list, rows, set).changes.filter((c) => on.has(c.machineId)
-                && (!c.enabled || takeOff(c) || (approved.has(c.accountId) && !c.actions.includes('refuse-sign-in'))));
+            const changes = pendingOf(list, rows).changes.filter((c) => on.has(c.machineId)
+                && (!c.enabled || (approved.has(c.accountId) && !c.actions.includes('refuse-sign-in'))));
             if (!changes.length) return;
             await perform(changes, 'automatic');
             await check();
@@ -525,6 +642,7 @@ function createLinuxRegister({ pool, getModules, selfName = os.userInfo().userna
         if (typeof chosen !== 'boolean') throw new LinuxError(400, 'Unknown setting');
         const machine = (await machines()).find((m) => m.id === String(machineId));
         if (!machine) throw new LinuxError(404, 'That machine is not listed.');
+        if (machine.os === 'windows') throw new LinuxError(409, 'A Windows PC is never the test machine: it has its own list and does not take part in the Linux test.');
         if (chosen && !machine.helperApplies) throw new LinuxError(409, COMPARE_ONLY);
         if (chosen) await run("UPDATE core_linux_machines SET mode = 'off' WHERE mode = 'test'");
         await run('UPDATE core_linux_machines SET mode = ? WHERE machine_id = ?', [chosen ? 'test' : 'off', machine.id]);
@@ -535,6 +653,7 @@ function createLinuxRegister({ pool, getModules, selfName = os.userInfo().userna
         if (!SIGNIN.includes(rule)) throw new LinuxError(400, 'Unknown setting');
         const machine = (await machines()).find((m) => m.id === String(machineId));
         if (!machine) throw new LinuxError(404, 'That machine is not listed.');
+        if (machine.os === 'windows') throw new LinuxError(409, 'A Windows PC has no sign-in rule to switch: the campus sign-in server decides each time.');
         if (rule === 'enforce') {
             if (machine.wantedVersion < 2) throw new LinuxError(409, 'This machine cannot apply sign-in rules yet.');
             if (!machine.helperApplies) throw new LinuxError(409, COMPARE_ONLY);
@@ -551,14 +670,16 @@ function createLinuxRegister({ pool, getModules, selfName = os.userInfo().userna
         const machine = (await machines()).find((m) => m.id === String(machineId) && m.role === 'workstation');
         if (!machine) throw new LinuxError(404, 'That is not a listed workstation.');
         if (enabled && !(await run(`SELECT 1 FROM ${table} WHERE id = ?`, [id])).length) throw new LinuxError(404, `That ${kind} no longer exists.`);
-        if (enabled && machine.os === 'windows' && kind === 'user'
-            && !(await run("SELECT 1 FROM setup_linux_accounts WHERE user_id = ? AND kind = 'university'", [id])).length) {
-            throw new LinuxError(409, `This person has no campus login, so they cannot sign in on ${machine.name}.`);
+        // a Windows PC needs only the campus login (the user name): no Linux account, and none is made
+        if (enabled && machine.os === 'windows' && kind === 'user') {
+            const person = (await peopleRows()).find((p) => Number(p.user_id) === id);
+            if (!person || !hasCampusLogin(person)) throw new LinuxError(409, `This person has no campus login, so they cannot sign in on ${machine.name}.`);
         }
         const result = await run(enabled
             ? 'INSERT IGNORE INTO setup_linux_signin (subject_type, subject_id, machine_id) VALUES (?, ?, ?)'
             : 'DELETE FROM setup_linux_signin WHERE subject_type = ? AND subject_id = ? AND machine_id = ?', [kind, id, machine.id]);
         if (!result.affectedRows) return false;
+        if (!enabled && machine.os === 'windows' && kind === 'user') await run('DELETE FROM core_linux_windows_yes WHERE machine_id = ? AND user_id = ?', [machine.id, id]);
         await audit(by, kind, id, enabled ? null : 'signin', enabled ? 'signin' : null);
         await logChange((by && by.username) || 'administrator', { name: `${kind} ${id}`, machine: machine.name, actions: [enabled ? 'ticked sign-in' : 'unticked sign-in'] }, true, null);
         return true;
@@ -711,7 +832,7 @@ function createLinuxRegister({ pool, getModules, selfName = os.userInfo().userna
             canApply: typeof provider()?.apply === 'function',
             testPassed: await testPassed(),
             signInTested: !!(await stored()).signInTested,
-            pending: pendingOf(list, rows, await setup()),
+            pending: { ...pendingOf(list, rows), windows: windowsPendingOf(list, await peopleRows(), await setup(), await windowsYes()) },
             signInTicks: ticks,
             signInFrom,
             // what the sign-in rule would change, on the machines that only report it
@@ -873,7 +994,7 @@ function createLinuxRegister({ pool, getModules, selfName = os.userInfo().userna
 
     return {
         registerProvider, available: () => !!provider(), settings, saveSettings, machines, wantedFor, check, checking, start,
-        overview, candidate, add, change, setGrant, setTestMachine, apply, sync, setSignInRule, setSignIn, passwordChanged,
+        overview, candidate, add, change, setGrant, setTestMachine, apply, applyWindows, sync, setSignInRule, setSignIn, passwordChanged,
         onServers, logChange, setBeforeDisable, endSessions
     };
 }

@@ -382,6 +382,15 @@ CREATE TABLE IF NOT EXISTS setup_linux_signin (
   PRIMARY KEY (subject_type, subject_id, machine_id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 
+-- The administrator's yes for a person on a Windows PC (a yes for Linux is separate and never given by this).
+CREATE TABLE IF NOT EXISTS core_linux_windows_yes (
+  machine_id VARCHAR(64) NOT NULL,
+  user_id BIGINT NOT NULL,
+  approved_by VARCHAR(50) NULL,
+  approved_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (machine_id, user_id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
 -- The job system column of Users & Groups -> Resources (jobAccessService).
 CREATE TABLE IF NOT EXISTS setup_job_access (
   user_id BIGINT PRIMARY KEY,

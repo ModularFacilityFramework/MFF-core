@@ -312,6 +312,44 @@ function PendingChanges({ pending, busy, onChange }) {
     );
 }
 
+// The same for the Windows PCs: who would be let in or taken off, and the yes. It covers that person on that PC only and
+// never has anything to do with a Linux machine.
+function WindowsChanges({ pending, busy, onChange }) {
+    const table = useSortedRows((pending && pending.changes) || [], CHANGE_COLUMNS, { rememberAs: 'core.resources.windowsChanges' });
+    if (!pending || (!pending.changes.length && !pending.blocked.length)) return null;
+    const apply = () => onChange(() => api.post('/resources/linux/windows/apply', { expect: pending.hash }, REAL));
+    return (
+        <div style={{ marginTop: '8px' }}>
+            {pending.changes.length > 0 && (
+                <>
+                    <strong>Windows PCs: changes waiting for your yes</strong>
+                    <table style={{ borderCollapse: 'collapse', margin: '4px 0' }}>
+                        <thead>
+                            <tr>
+                                <SortHeader table={table} column="name" style={cell}>Person</SortHeader>
+                                <SortHeader table={table} column="machine" style={cell}>Windows PC</SortHeader>
+                                <SortHeader table={table} column="what" style={cell}>What would be done</SortHeader>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            {table.rows.map((c) => (
+                                <tr key={`${c.name}:${c.machineId}`}>
+                                    <td style={cell}>{c.name}</td>
+                                    <td style={cell}>{c.machine}</td>
+                                    <td style={cell}>{c.actions.map((a) => ACTION_WORDS[a] || a).join(', ')}</td>
+                                </tr>
+                            ))}
+                        </tbody>
+                    </table>
+                    <button type="button" disabled={busy} onClick={apply}>Make these changes on the Windows PCs</button>
+                    <span style={note}>This yes is for these people on these Windows PCs only.</span>
+                </>
+            )}
+            {pending.blocked.map((b) => <div key={`${b.name}:${b.reason}`} style={note}>Held back: {b.name} - {b.reason}</div>)}
+        </div>
+    );
+}
+
 const REPORT_COLUMNS = {
     name: (r) => r.name,
     machine: (r) => r.machine,
@@ -352,8 +390,8 @@ export function SignInPanel({ row, linux, busy, onChange }) {
     const workstations = linux.machines.filter((m) => m.role === 'workstation');
     const own = (id) => linux.signInTicks.some((t) => t.kind === row.kind && t.id === row.id && t.machineId === id);
     const from = (id) => (row.kind === 'user' && linux.signInFrom[row.id]?.[id]) || [];
-    // A Windows PC is signed in to with the campus login: a person without one cannot, so no tick that does nothing.
-    const noCampusLogin = row.kind === 'user' && !(linux.accounts || []).some((a) => a.userId === row.id && a.kind === 'university');
+    // A Windows PC is signed in to with the campus login (the user name): an outside person has none, so no tick that does nothing.
+    const noCampusLogin = row.kind === 'user' && (linux.accounts || []).some((a) => a.userId === row.id && a.kind === 'outside');
     return (
         <div>
             <strong>Workstations {row.name} may sign in to</strong>
@@ -398,6 +436,7 @@ export function LinuxMachines({ linux, busy, onChange }) {
                 </button>
             </div>
             <PendingChanges pending={linux.pending} busy={busy} onChange={onChange} />
+            <WindowsChanges pending={linux.pending.windows} busy={busy} onChange={onChange} />
             {open && (
                 <>
                     <div style={{ overflowX: 'auto' }}>
@@ -433,12 +472,13 @@ export function LinuxMachines({ linux, busy, onChange }) {
                                         <td style={cell}>{formatDateTime(m.checkedAt, 'never')}</td>
                                         {testing && (
                                             <td style={cell}>
+                                                {m.os === 'windows' ? <span style={note}>not for a Windows PC</span> : (
                                                 <input type="checkbox" aria-label={`Test machine ${m.name}`} checked={!!m.testMachine}
                                                     disabled={busy || (!m.testMachine && !m.helperApplies)}
                                                     onChange={(e) => {
                                                         const testMachine = e.target.checked;
                                                         onChange(() => api.put(`/resources/linux/machines/${encodeURIComponent(m.id)}`, { testMachine }, REAL));
-                                                    }} />
+                                                    }} />)}
                                             </td>
                                         )}
                                         <td style={cell}>

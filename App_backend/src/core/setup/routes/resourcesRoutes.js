@@ -104,6 +104,15 @@ router.post('/linux/apply', ...admins, withLinux, answer('make the changes', asy
             : 'The changes were made.'
     };
 }));
+router.post('/linux/windows/apply', ...admins, withLinux, answer('make the changes on the Windows PCs', async (req) => {
+    const result = await linux.applyWindows((req.body || {}).expect, req.user);
+    return {
+        ...result,
+        message: result.failed.length
+            ? `Not all was done. ${result.failed.map((f) => `${f.name} (${f.reason})`).join('; ')}`
+            : 'The changes were made.'
+    };
+}));
 router.put('/linux/signin', ...admins, withLinux, answer('save the sign-in setting', async (req) => {
     const { kind, id, machineId, enabled } = req.body || {};
     const changed = await linux.setSignIn(kind, Number(id), machineId, enabled, req.user);

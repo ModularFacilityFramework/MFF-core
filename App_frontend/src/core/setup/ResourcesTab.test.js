@@ -248,6 +248,23 @@ test('ticks the workstations one person may sign in to, and shows what comes fro
         { kind: 'user', id: 3, machineId: '3', enabled: true }, { __realToken: true }));
 });
 
+test('a Windows PC says who cannot sign in on it, instead of a tick that does nothing', async () => {
+    linux = withAccounts();
+    const pc = { ...linux.machines[0], id: '5', name: 'pc1', role: 'workstation', os: 'windows', wantedVersion: 3 };
+    linux.machines.push({ ...linux.machines[0], id: '3', name: 'desk3', role: 'workstation', wantedVersion: 2 }, pc);
+    render(<ResourcesTab />);
+    // Cleo has no campus login (no university account): a Linux desk keeps its tick, the Windows PC has none
+    fireEvent.click(await screen.findByRole('button', { name: 'Workstations of Cleo Group' }));
+    expect(box('Sign-in to desk3 for Cleo Group')).toBeTruthy();
+    expect(screen.queryByRole('checkbox', { name: 'Sign-in to pc1 for Cleo Group' })).toBeNull();
+    expect(screen.getByText(/has no campus login, so cannot sign in on this Windows PC/)).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Machines and settings' }));
+    expect(screen.getByText('Windows PC')).toBeTruthy();
+    expect(screen.queryByRole('combobox', { name: 'Sign-in rule of pc1' })).toBeNull();
+    expect(screen.getByRole('combobox', { name: 'Sign-in rule of main' })).toBeTruthy();
+    expect(screen.getByText(/a removal takes effect at the next sign-in/)).toBeTruthy();
+});
+
 test('enforces a sign-in rule only after a test, and lists what a reporting rule would change', async () => {
     linux = withAccounts();
     linux.machines = [{ ...linux.machines[0], mode: 'on', wantedVersion: 2 },

@@ -210,12 +210,13 @@ export function ServiceAccounts({ accounts, search, busy, onChange }) {
 }
 
 const ROLE_WORDS = { mff: 'this app\'s server', server: 'server', workstation: 'workstation' };
+const kindWords = (m) => (m.os === 'windows' ? 'Windows PC' : ROLE_WORDS[m.role] || m.role);
 const RULE_WORDS = { report: 'only report', enforce: 'enforce' };
 export const MACHINE_COLUMNS = {
     name: (m) => m.name,
     signIn: (m) => RULE_WORDS[m.signIn],
     testMachine: (m) => (m.testMachine ? 'yes' : 'no'),
-    role: (m) => ROLE_WORDS[m.role] || m.role,
+    role: kindWords,
     state: (m) => m.state,
     accounts: { value: (m) => m.accounts, type: 'number' },
     checked: { value: (m) => m.checkedAt, type: 'date' }
@@ -351,12 +352,17 @@ export function SignInPanel({ row, linux, busy, onChange }) {
     const workstations = linux.machines.filter((m) => m.role === 'workstation');
     const own = (id) => linux.signInTicks.some((t) => t.kind === row.kind && t.id === row.id && t.machineId === id);
     const from = (id) => (row.kind === 'user' && linux.signInFrom[row.id]?.[id]) || [];
+    // A Windows PC is signed in to with the campus login: a person without one cannot, so no tick that does nothing.
+    const noCampusLogin = row.kind === 'user' && !(linux.accounts || []).some((a) => a.userId === row.id && a.kind === 'university');
     return (
         <div>
             <strong>Workstations {row.name} may sign in to</strong>
             <ul style={{ margin: '4px 0', listStyle: 'none', paddingLeft: 0 }}>
                 {workstations.map((m) => (
                     <li key={m.id}>
+                        {m.os === 'windows' && noCampusLogin && !own(m.id) ? (
+                            <span>{m.name} <span style={{ ...note, display: 'inline', marginLeft: '8px' }}>{row.name} has no campus login, so cannot sign in on this Windows PC</span></span>
+                        ) : (
                         <label>
                             <input type="checkbox" aria-label={`Sign-in to ${m.name} for ${row.name}`} checked={own(m.id) || from(m.id).length > 0}
                                 disabled={busy || (!own(m.id) && from(m.id).length > 0)}
@@ -364,6 +370,9 @@ export function SignInPanel({ row, linux, busy, onChange }) {
                                     { kind: row.kind, id: row.id, machineId: m.id, enabled: e.target.checked }, REAL))} />
                             {' '}{m.name}
                         </label>
+                        )}
+                        {m.os === 'windows' && noCampusLogin && own(m.id) && <span style={{ ...note, display: 'inline', marginLeft: '8px' }}>no campus login: this does nothing</span>}
+                        {m.os === 'windows' && row.kind !== 'user' && <span style={{ ...note, display: 'inline', marginLeft: '8px' }}>only people with a campus login can sign in on a Windows PC</span>}
                         {!own(m.id) && from(m.id).length > 0 && <span style={{ ...note, display: 'inline', marginLeft: '8px' }}>from {from(m.id).join(', ')}</span>}
                     </li>
                 ))}
@@ -415,7 +424,7 @@ export function LinuxMachines({ linux, busy, onChange }) {
                                 {table.rows.map((m) => (
                                     <tr key={m.id}>
                                         <td style={cell}>{m.name}</td>
-                                        <td style={cell}>{ROLE_WORDS[m.role] || m.role}</td>
+                                        <td style={cell}>{kindWords(m)}</td>
                                         <td style={cell}>
                                             {m.state}{m.error || m.reason ? <span style={note}>{m.error || m.reason}</span> : null}
                                             {!m.helperApplies && <span style={note}>the machine only allows comparing</span>}
@@ -433,6 +442,7 @@ export function LinuxMachines({ linux, busy, onChange }) {
                                             </td>
                                         )}
                                         <td style={cell}>
+                                            {m.os === 'windows' ? <span>always applied<span style={note}>the sign-in is checked by the campus sign-in server; a removal takes effect at the next sign-in, not for a session already open</span></span> : (<>
                                             <select aria-label={`Sign-in rule of ${m.name}`} value={m.signIn} disabled={busy || m.wantedVersion < 2}
                                                 onChange={(e) => {
                                                     const signIn = e.target.value;
@@ -444,6 +454,7 @@ export function LinuxMachines({ linux, busy, onChange }) {
                                                 </option>
                                             </select>
                                             {m.wantedVersion < 2 && <span style={note}>the machine cannot do this yet</span>}
+                                            </>)}
                                         </td>
                                     </tr>
                                 ))}

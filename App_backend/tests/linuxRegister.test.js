@@ -665,6 +665,18 @@ d('Linux account register (real SQL)', () => {
                 expect((await overview()).windowsNeedsNumber).toContain(ids.old1);
             });
 
+            it('does not make an account with a wrong group: without the main group of university accounts nobody is created', async () => {
+                await withPc(['split']);
+                await put('/linux/settings', { homeBase: '/home', orgGroup: null });
+                const refused = await tick('user', ids.new1, true, 41555);
+                expect([refused.statusCode, /main group of university accounts/.test(refused.body.message)]).toEqual([409, true]);
+                expect(await accountRows()).toEqual([]);
+                expect((await tick('group', groupId)).statusCode).toBe(200);
+                await settled();
+                expect((await yes()).blocked).toMatchObject([{ reason: expect.stringMatching(/main group of university accounts is not set/) }, { reason: expect.stringMatching(/main group/) }]);
+                expect(mffCalls).toEqual([]);
+            });
+
             it('asks for a yes before letting a person in, takes a person off without one, and a tick put back needs a new yes', async () => {
                 await withPc();
                 await tick('user', ids.new1);

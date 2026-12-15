@@ -342,7 +342,7 @@ function createLinuxRegister({ pool, getModules, selfName = os.userInfo().userna
                 shell: there.shell || (record && Number(record.windows_only) ? '/usr/sbin/nologin' : '/bin/bash'), home: there.home || home, makeHome: false } };
         }
         if (record && !Number(record.windows_only)) return { why: `Their Linux account is not on ${mff.name} yet: make it with the Linux changes first.` };
-        if (!record) return { why: 'Their University number is needed first.' };
+        if (!record) return { why: `Their University number is needed first${set.orgGroup ? '' : ', and the main group of university accounts is not set (Linux settings)'}.` };
         return { entry: { ...base, uid: Number(record.uid), group: { name: record.group_name, gid: Number(record.gid) }, shell: '/usr/sbin/nologin', home, makeHome: true } };
     }
     const accountRequest = (mff, entries, set) => ({

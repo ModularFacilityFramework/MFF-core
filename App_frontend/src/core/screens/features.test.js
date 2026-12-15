@@ -7,6 +7,7 @@ import ScreenHost from './ScreenHost';
 import { registerWidget, clearRegistry } from './registry';
 import { registerBuiltins } from './builtins';
 import { fakeClient } from './fixtures';
+import { getPageState } from '../pageState';
 
 jest.mock('../api/client', () => ({ __esModule: true, default: { get: jest.fn(), post: jest.fn(), put: jest.fn(), delete: jest.fn() }, getBaseURL: () => '/api', getEffectiveToken: () => 't' }));
 
@@ -424,5 +425,59 @@ describe('a picker never takes a substitute', () => {
     expect(plate).toHaveDisplayValue('Alpha');
     expect(other).toHaveDisplayValue('');
     expect(screen.getByText('plate=a other=gone')).toBeInTheDocument();
+  });
+});
+
+describe('"clear_missing": a value the answered list no longer has is cleared', () => {
+  // The list depends on the viewer: viewer "b" has no project 17.
+  const bindings = (extra = {}) => ({
+    vars: { viewer: { default: 'a' }, project: { default: null, persist: true }, plain: { default: 17 } },
+    reads: { projects: { quick: 'projects.list', args: { viewer: '$viewer' } } },
+    widgets: {
+      projectCombo: { items: 'reads.projects.items', none: 'All plates', var: 'project', clear_missing: true, ...extra },
+      plainCombo: { items: 'reads.projects.items', none: 'All plates', var: 'plain' },
+      other: { on: { clicked: [{ set: 'viewer', value: 'b' }] } },
+      shown: { shows: 'project=${$project}' }
+    }
+  });
+  const answers = (fail) => ({ 'projects.list': (r) => (fail && r.args.viewer === 'b' ? { ok: false, message: 'down' }
+    : { ok: true, result: { items: r.args.viewer === 'a' ? [{ id: 17, label: 'P17' }, { id: 18, label: 'P18' }] : [{ id: 18, label: 'P18' }] } }) });
+  const root = col(n('projectCombo', 'QComboBox'), n('plainCombo', 'QComboBox'), n('other', 'QPushButton', { text: 'Other' }), n('shown', 'QLabel'));
+
+  test('the list shrinks: the box shows "none", the var and the saved value are null, nothing else is picked', async () => {
+    const { client } = mount(root, bindings(), answers(false));
+    await screen.findAllByRole('option', { name: 'P17' });
+    fireEvent.change(screen.getAllByRole('combobox')[0], { target: { value: '1' } });
+    expect(await screen.findByText('project=17')).toBeInTheDocument();
+    expect(getPageState('screens.crystaleye.main').v.project).toBe(17);
+    fireEvent.click(screen.getByRole('button', { name: 'Other' }));
+    expect(await screen.findByText('project=')).toBeInTheDocument();
+    await flush();
+    const [project, plain] = screen.getAllByRole('combobox');
+    expect(project).toHaveDisplayValue('All plates');
+    expect(getPageState('screens.crystaleye.main').v.project).toBeNull();
+    expect(client.asked.filter((r) => r.name === 'projects.list').length).toBeGreaterThan(1);
+    expect(plain).toHaveDisplayValue('');       // the other combo has no flag: it keeps its value (17), shown empty
+  });
+
+  test('without the flag a missing value is kept', async () => {
+    mount(root, { ...bindings(), widgets: { ...bindings().widgets, projectCombo: { items: 'reads.projects.items', none: 'All plates', var: 'project' } } }, answers(false));
+    await screen.findAllByRole('option', { name: 'P17' });
+    fireEvent.change(screen.getAllByRole('combobox')[0], { target: { value: '1' } });
+    expect(await screen.findByText('project=17')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Other' }));
+    await flush();
+    expect(screen.getByText('project=17')).toBeInTheDocument();
+  });
+
+  test('a list that is still loading or whose read failed does not clear the value', async () => {
+    mount(root, bindings(), answers(true));
+    await screen.findAllByRole('option', { name: 'P17' });
+    fireEvent.change(screen.getAllByRole('combobox')[0], { target: { value: '1' } });
+    expect(await screen.findByText('project=17')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Other' }));
+    await flush();
+    expect(screen.getByText('project=17')).toBeInTheDocument();
+    expect(getPageState('screens.crystaleye.main').v.project).toBe(17);
   });
 });

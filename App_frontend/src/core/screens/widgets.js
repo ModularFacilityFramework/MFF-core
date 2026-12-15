@@ -339,11 +339,19 @@ export function ComboBox({ ctx, node, binding, scope, flags }) {
   const from = typeof binding.items === 'string' ? /^reads\.([A-Za-z0-9_]+)/.exec(binding.items) : null;
   const waiting = !!from && (((snap.reads[ctx.screenId] || {})[from[1]] || {}).status !== 'ready');
   const unset = value === undefined || value === null || value === '';
-  const pick = !current && unset;
+  const pick = !current && unset && binding.clear_missing !== true;     // with "clear_missing" nothing is ever picked for the user
   useEffect(() => {
     if (!waiting && options.length && pick) setValue(first);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [waiting, options.length, pick]);
+  // "clear_missing": true on the binding: a value the answered list no longer has is cleared (the box shows its "none"
+  // entry, the var and the saved value go back to null) instead of being kept. Never while the list is loading or its
+  // read failed (`waiting`), and never replaced by another item. No event runs: it is not a choice of the user.
+  const stale = binding.clear_missing === true && !waiting && !unset && !current;
+  useEffect(() => {
+    if (stale) setValue(null);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [stale]);
   return (
     <span className={styles.fieldWrap}>
       <select className={styles.input} value={current ? String(options.indexOf(current)) : ''} disabled={!flags.enabled} title={props.toolTip || undefined}

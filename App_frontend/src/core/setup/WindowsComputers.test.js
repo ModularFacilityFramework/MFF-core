@@ -153,7 +153,7 @@ test('says for each person how it went: done, failed with the reason, waiting be
             { login: 'ben', name: 'Ben Own', userId: 2, level: 'user', via: 'user', state: 'done', reason: null },
             { login: 'cleo', name: 'Cleo Group', userId: 3, level: 'admin', via: 'group', state: 'failed', reason: 'pc1: directory down' },
             { login: 'dan', name: 'Dan Record', userId: 4, level: 'user', via: 'user', state: 'waiting', reason: 'The computer is off.' },
-            { login: 'eve', name: 'Eve Other', userId: 5, level: 'user', via: 'user', state: 'blocked', reason: 'Their University number is needed first.', needsNumber: true }
+            { login: 'eve', name: 'Eve Other', userId: 5, level: 'user', via: 'user', state: 'blocked', reason: 'Account not yet made: this user name cannot be a Linux name.' }
         ]
     })] };
     render(<ResourcesTab />);
@@ -166,11 +166,8 @@ test('says for each person how it went: done, failed with the reason, waiting be
     expect(within(rowOf('Dan Record')).getByText('Waiting')).toBeTruthy();
     expect(within(rowOf('Dan Record')).getByText('The computer is off.')).toBeTruthy();
     expect(within(rowOf('Eve Other')).getByText('Blocked')).toBeTruthy();
-    // the University number is typed once, here
-    expect(screen.getByRole('button', { name: 'Save the number' }).disabled).toBe(true);
-    fireEvent.change(screen.getByLabelText('University number of Eve Other'), { target: { value: '41555' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Save the number' }));
-    await waitFor(() => expect(api.put).toHaveBeenCalledWith('/resources/linux/windows/number', { userId: 5, uid: 41555 }, REAL));
+    // nobody is asked for a number: the account on the server is made by itself
+    expect(screen.queryByPlaceholderText('University number')).toBeNull();
 });
 
 test('lists who no longer has access with the date, why and the state, and deletes one only after the question', async () => {

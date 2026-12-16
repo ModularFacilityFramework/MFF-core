@@ -116,12 +116,6 @@ router.put('/linux/windows/:id/access', ...admins, withLinux, answer('save the W
 router.delete('/linux/windows/:id/people/:login', ...admins, withLinux, answer('delete the person from the Windows computer', async (req) => (
     windowsAnswer(await linux.deleteWindowsPerson(req.params.id, req.params.login, req.user))
 )));
-router.put('/linux/windows/number', ...admins, withLinux, answer('save the University number', async (req) => {
-    const { userId, uid } = req.body || {};
-    await linux.setWindowsNumber(Number(userId), uid, req.user);
-    compareAgain();
-    return {};
-}));
 router.put('/linux/signin', ...admins, withLinux, answer('save the sign-in setting', async (req) => {
     const { kind, id, machineId, enabled } = req.body || {};
     const changed = await linux.setSignIn(kind, Number(id), machineId, enabled, req.user);

@@ -376,7 +376,7 @@ d('Linux account register (real SQL)', () => {
             // can be "off" (it stores the list and says it is waiting); the app server (id 1) can also make the account and
             // windows_home of a person allowed on a computer.
             const offersFolder = new Set();     // protected accounts the made-up machine would still make the folder for
-            let held, winCalls, mffCalls, windowsHomes, homeFails, companion, pcOff, ignoreAdmin, pcFails;
+            let held, winCalls, mffCalls, windowsHomes, homeFails, companion, pcOff, ignoreAdmin, pcFails, noProof;
             const WIN = new Set(['5']);
             const withHome = (a) => a.windowsHome === true;
             const heldOf = (name, pc = '5') => held[pc].find((e) => e.name === name);
@@ -384,7 +384,7 @@ d('Linux account register (real SQL)', () => {
                 ...changing,
                 check: async (id) => (WIN.has(id)
                     ? { accounts: held[id].map((e) => ({ name: e.name, signIn: e.signIn, ...(ignoreAdmin ? {} : { admin: e.admin }),
-                        ...(pcOff ? { onPc: 'waiting', reason: 'The computer is off.' } : {}) })) }
+                        ...(pcOff ? { onPc: 'waiting', reason: 'The computer is off.' } : noProof ? {} : { onPc: 'present', confirmedAt: '2026-12-16T12:00:00Z' }) })) }
                     : reports[id]),
                 plan: async (id, wanted) => {
                     if (id === '1' && wanted.accounts.some(withHome)) {
@@ -393,7 +393,8 @@ d('Linux account register (real SQL)', () => {
                             accounts: wanted.accounts.map((a) => {
                                 const there = reports[id].accounts.find((x) => x.name === a.name);
                                 if ((wanted.protected.includes(a.name) || there?.protected) && !offersFolder.has(a.name)) return { name: a.name, uid: a.uid, result: 'refused', reason: 'a protected account' };
-                                const actions = [...(there ? [] : [{ do: 'create' }, { do: 'make-home' }]), ...(windowsHomes.has(a.name) ? [] : [{ do: 'make-windows-home' }])];
+                                const actions = [...(there ? [] : [{ do: 'create' }, { do: 'make-home' }]), ...(there && there.homeMissing ? [{ do: 'make-home' }] : []),
+                                    ...(windowsHomes.has(a.name) ? [] : [{ do: 'make-windows-home' }])];
                                 return actions.length ? { name: a.name, uid: a.uid, result: 'change', actions } : { name: a.name, uid: a.uid, result: 'ok' };
                             })
                         };
@@ -419,6 +420,8 @@ d('Linux account register (real SQL)', () => {
                                 if (homeFails.has(a.name)) return { name: a.name, done: false, error: 'home folder is not yours' };
                                 if (!reports[id].accounts.some((x) => x.name === a.name)) reports[id].accounts.push(account(a.name, a.uid, { shell: a.shell, managed: true }));
                                 windowsHomes.add(a.name);
+                                const there = reports[id].accounts.find((x) => x.name === a.name);
+                                if (there) delete there.homeMissing;
                                 return { name: a.name, done: true, error: null, windowsHome: 'made' };
                             })
                         };
@@ -427,7 +430,8 @@ d('Linux account register (real SQL)', () => {
                     winCalls.push({ actor: more.actor, list: wanted.accounts.map((a) => `${a.campusLogin}:${a.signIn ? 'in' : 'out'}${a.admin ? ':admin' : ''}${a.delete ? ':delete' : ''}`) });
                     const answer = wanted.accounts.map((a) => {
                         if (pcFails.has(a.campusLogin)) return { name: a.campusLogin, done: false, error: 'directory down' };
-                        return { name: a.campusLogin, done: true, error: null, state: pcOff ? 'waiting' : 'done', ...(pcOff ? { reason: 'The computer is off.' } : {}) };
+                        return pcOff ? { name: a.campusLogin, done: false, onPc: 'waiting', reason: 'The computer is off.' }
+                            : { name: a.campusLogin, done: true, ...(noProof ? {} : { onPc: 'present' }) };
                     });
                     held[id] = wanted.accounts.filter((a) => !pcFails.has(a.campusLogin) && !(a.delete && !pcOff))
                         .map((a) => ({ name: a.campusLogin, signIn: a.signIn, admin: !!a.admin }));
@@ -459,6 +463,7 @@ d('Linux account register (real SQL)', () => {
                 homeFails = new Set();
                 pcFails = new Set();
                 pcOff = false;
+                noProof = false;
                 ignoreAdmin = false;
                 companion = null;
                 machines[0].windowsHome = true;
@@ -494,8 +499,8 @@ d('Linux account register (real SQL)', () => {
                 ]);
                 // the app server was asked only about the folder of people who already have an account there
                 expect(mffCalls).toHaveLength(1);
-                expect(companion.accounts).toMatchObject([{ name: 'new1', uid: 41000, shell: '/bin/bash', takeOver: false, makeHome: false, windowsHome: true },
-                    { name: 'split', takeOver: false, makeHome: false, windowsHome: true }]);
+                expect(companion.accounts).toMatchObject([{ name: 'new1', uid: 41000, shell: '/bin/bash', takeOver: false, makeHome: true, windowsHome: true },
+                    { name: 'split', takeOver: false, makeHome: true, windowsHome: true }]);
                 expect(await accountRows()).toEqual([]);
                 const c = await computer();
                 expect(c.boxes.admins.map((g) => g.label)).toEqual(['new1 Person (new1)']);
@@ -894,12 +899,12 @@ d('Linux account register (real SQL)', () => {
                 await withPc(['split', 'old1']);
                 await post('/linux/accounts', { userId: ids.out1, kind: 'outside' });
                 reports[1].accounts[1].shell = '/bin/bash';
-                const res = await save([], [person(ids.new1), person(ids.out1), person(ids.split)]);
+                const res = await save([], [person(ids.Capital), person(ids.out1), person(ids.split)]);
                 expect(res.statusCode).toBe(200);
                 expect(res.body.results.map((r) => r.name)).toEqual(['split']);
-                expect(res.body.message).toMatch(/^Saved, but not everyone is done\. Blocked: new1 \(Their University number is needed first[^)]*\)?.*out1 \(Has no campus login/);
+                expect(res.body.message).toMatch(/^Saved, but not everyone is done\. Blocked: Capital \(Account not yet made: This user name cannot be a Linux name.*out1 \(Has no campus login/);
                 expect(res.body.message).not.toMatch(/applied|split/);
-                expect(res.body.notDone.map((p) => [p.name, p.state])).toEqual([['new1', 'blocked'], ['out1', 'blocked']]);
+                expect(res.body.notDone.map((p) => [p.name, p.state])).toEqual([['Capital', 'blocked'], ['out1', 'blocked']]);
                 // a computer that is off: nobody is done
                 pcOff = true;
                 const off = await save([], [person(ids.split), person(ids.old1)]);
@@ -913,21 +918,23 @@ d('Linux account register (real SQL)', () => {
                 expect(only.body.message).not.toMatch(/Saved and applied/);
             });
 
-            it('makes a new person a no-login account on the app server only, with their University number, and leaves it all in place when they lose access', async () => {
-                await withPc(['split']);
-                // nobody knows the number: say so, do nothing
+            // the app server with people's homes in a folder of its own, and nothing set in the Linux settings
+            const asFound = async (homes = '/srv/people') => {
+                await withPc([]);
+                await pool.query('DELETE FROM core_linux_settings');
+                reports[1].accounts = [account('split', 41000, { home: `${homes}/split`, shell: '/bin/bash' })];
+                await compare();
+            };
+
+            it('makes a person with no account a no-login one by itself, in MFF\'s own range, with the server\'s usual home folder and main group', async () => {
+                await asFound();
                 const res = await save([], [person(ids.new1)]);
-                expect(res.statusCode).toBe(200);
-                expect(winCalls).toEqual([]);
-                expect((await peopleOf()).new1).toMatchObject({ state: 'blocked', needsNumber: true, reason: expect.stringMatching(/University number is needed/) });
-                expect((await put('/linux/windows/number', { userId: ids.new1, uid: 120 })).statusCode).toBe(409);       // not a University number
-                expect((await put('/linux/windows/number', { userId: ids.new1, uid: 41555 })).statusCode).toBe(200);
-                await settled();
-                expect(await accountRows()).toMatchObject([{ name: 'new1', uid: 41555, gid: 5000, group_name: 'staff', wanted: 0, windows_only: 1 }]);
-                expect(mffCalls).toHaveLength(1);
-                expect(mffCalls[0].accounts).toMatchObject([{ name: 'new1', uid: 41555, group: { name: 'staff', gid: 5000 }, shell: '/usr/sbin/nologin',
-                    makeHome: true, home: '/home/new1', takeOver: false, enabled: true, windowsHome: true }]);
+                expect(res.body.message).toBe('Saved and applied.');
+                expect(await accountRows()).toMatchObject([{ name: 'new1', uid: 1100000, gid: 5000, group_name: 'staff', wanted: 0, windows_only: 1 }]);
+                expect(mffCalls[0].accounts).toMatchObject([{ name: 'new1', kind: 'university', uid: 1100000, group: { name: 'staff', gid: 5000 }, groups: [],
+                    shell: '/usr/sbin/nologin', home: '/srv/people/new1', fullName: 'new1 Person', makeHome: true, windowsHome: true, enabled: true, takeOver: false }]);
                 expect(list()).toEqual(['new1:in']);
+                expect((await overview()).settings).toMatchObject({ homeBase: '/srv/people', orgGroup: { name: 'staff', gid: 5000 } });
                 expect(others()).toEqual([]);
                 expect((await settings()).testPassed).toBeFalsy();
                 // losing access leaves the account, its home and windows_home where they are
@@ -939,28 +946,76 @@ d('Linux account register (real SQL)', () => {
                 expect(windowsHomes.has('new1')).toBe(true);
             });
 
-            it('finds a University number that is known on another machine by itself, and never makes an account without the main group', async () => {
-                await withPc(['split']);
+            it('takes the number a person already has on another machine', async () => {
+                await asFound();
                 reports[2].accounts = [account('new1', 41777)];
                 await compare();
                 await save([], [person(ids.new1)]);
                 expect(await accountRows()).toMatchObject([{ name: 'new1', uid: 41777, windows_only: 1 }]);
                 expect(list()).toEqual(['new1:in']);
-                // no main group: held back, with the reason, nothing created
-                await pool.query('DELETE FROM setup_linux_accounts');
-                await withPc(['split']);
-                await put('/linux/settings', { homeBase: '/home', orgGroup: null });
-                await save([], [person(ids.new1)]);
-                const p = (await peopleOf()).new1;
-                expect(p).toMatchObject({ state: 'blocked', reason: expect.stringMatching(/main group of university accounts is not set/), needsNumber: false });
-                expect(await accountRows()).toEqual([]);
-                expect(winCalls).toEqual([]);
+            });
+
+            it('takes the number of a home folder that is already there, and leaves one that belongs to another number alone', async () => {
+                const homes = fs.mkdtempSync(path.join(os.tmpdir(), 'mff-homes-'));
+                try {
+                    fs.mkdirSync(path.join(homes, 'new1'));
+                    fs.mkdirSync(path.join(homes, 'mgr'));
+                    await asFound(homes);
+                    await save([], [person(ids.new1)]);
+                    expect(await accountRows()).toMatchObject([{ name: 'new1', uid: process.getuid() }]);
+                    const res = await save([], [person(ids.new1), person(ids.mgr)]);
+                    expect(res.body.message).toMatch(/Blocked: mgr \(Account not yet made: .*mgr is there already and belongs to new1 \(recorded\): nothing was changed/);
+                    expect(await accountRows()).toHaveLength(1);
+                } finally {
+                    fs.rmSync(homes, { recursive: true, force: true });
+                }
+            });
+
+            it('makes the missing home folder of an account that is there, also for somebody already on the computer', async () => {
+                await withPc(['new1']);
+                reports[1].accounts[0].homeMissing = true;
+                await compare();
+                const res = await save([], [person(ids.new1)]);
+                expect(res.body.message).toBe('Saved and applied.');
+                expect(mffCalls[0].accounts).toMatchObject([{ name: 'new1', makeHome: true, shell: '/bin/bash' }]);
+                reports[1].accounts[0].homeMissing = true;
+                await linux.sync();
+                expect(mffCalls).toHaveLength(2);
+                expect(reports[1].accounts[0].homeMissing).toBeUndefined();
+            });
+
+            it('says "done" only when the computer has read the account there, and keeps asking until it has', async () => {
+                await withPc();
+                noProof = true;
+                const lines = async () => Number((await pool.query("SELECT COUNT(*) AS n FROM core_linux_log WHERE account = 'new1' AND machine = 'pc1'"))[0].n);
+                const before = await lines();
+                const res = await save([], [person(ids.new1)]);
+                const waiting = 'Recorded, waiting for the PC: it has not confirmed that the account is there.';
+                expect(res.body.message).toBe(`Saved, but not everyone is done. Waiting: new1 (${waiting.slice(0, -1)}).`);
+                expect(res.body.results).toMatchObject([{ name: 'new1', state: 'waiting' }]);
+                expect((await peopleOf()).new1).toMatchObject({ state: 'waiting', reason: waiting });
+                const asked1 = winCalls.length;
+                await linux.sync();
+                await linux.sync();
+                expect(winCalls.length).toBe(asked1 + 2);          // asked again although nothing differs on paper
+                expect(await lines() - before).toBe(1);                     // asking again with the same answer is not recorded again
+                noProof = false;
+                await linux.sync();
+                expect((await peopleOf()).new1).toMatchObject({ state: 'done', reason: null });
+                const after = winCalls.length;
+                await linux.sync();
+                expect(winCalls.length).toBe(after);
+                // taken out: not said to be shut out until the computer has confirmed that too
+                noProof = true;
+                await save([], []);
+                expect((await formerOf()).new1).toMatchObject({ state: 'waiting', reason: 'Recorded, waiting for the PC: it has not confirmed that they cannot sign in.' });
+                noProof = false;
+                await linux.sync();
+                expect((await formerOf()).new1).toMatchObject({ state: 'blocked', reason: null });
             });
 
             it('does not let a person in when their account or folder on the app server fails, says why, and tries again only on the next save', async () => {
-                await withPc(['split']);
-                await save([], [person(ids.new1)]);       // no number yet
-                await linux.setWindowsNumber(ids.new1, 41555, null);
+                await asFound();
                 homeFails.add('new1');
                 const result = await save([], [person(ids.new1)]);
                 expect(result.body.message).toMatch(/home folder is not yours/);

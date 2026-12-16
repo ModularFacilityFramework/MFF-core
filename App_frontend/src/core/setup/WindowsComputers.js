@@ -18,7 +18,9 @@ import ChipArea, { GREEN, RED } from './access/ChipArea';
 // boxes is an administrator.
 // A save holds only its own computer: its buttons wait and it says so, the other computers can be used meanwhile.
 // Under the boxes: "No longer have access" (taken out of a box, left a group or role, disabled or deleted), each with a
-// "Delete from this computer" button. Nothing here ever changes a Linux account, home folder or windows_home.
+// "Delete from this computer" button. A person with no account on the app server gets one by itself (no login, only for
+// their files), and is "Done" only when the computer says it has read their account there. Nothing here ever deletes or
+// renames a Linux account, home folder or windows_home.
 
 const REAL = { __realToken: true };
 const cell = { textAlign: 'left', padding: '6px 8px', borderBottom: '1px solid var(--line)', verticalAlign: 'top' };
@@ -52,24 +54,7 @@ const FORMER_COLUMNS = {
     state: (p) => WINDOWS_STATE_WORDS[p.state]
 };
 
-// the University number of somebody who has no account anywhere, typed once
-function NumberField({ person, busy, onChange }) {
-    const [number, setNumber] = useState('');
-    return (
-        <span style={{ display: 'block', marginTop: '4px' }}>
-            <input aria-label={`University number of ${person.name}`} inputMode="numeric" placeholder="University number" value={number}
-                onChange={(e) => setNumber(e.target.value.replace(/\D/g, ''))} />
-            {' '}
-            <button type="button" disabled={busy || !number}
-                onClick={() => onChange(() => api.put('/resources/linux/windows/number', { userId: person.userId, uid: Number(number) }, REAL))}>
-                Save the number
-            </button>
-            <span style={note}>A no-login account is made for {person.name} on the app server, only to hold the windows_home folder.</span>
-        </span>
-    );
-}
-
-function PeopleTable({ people, busy, onChange }) {
+function PeopleTable({ people }) {
     const table = useSortedRows(people, PEOPLE_COLUMNS, { rememberAs: 'core.resources.windows.people' });
     if (!people.length) return <div style={note}>Nobody has access to this computer yet.</div>;
     return (
@@ -91,7 +76,6 @@ function PeopleTable({ people, busy, onChange }) {
                         <td style={cell}>
                             <strong>{WINDOWS_STATE_WORDS[p.state]}</strong>
                             {p.reason && <span style={note}>{p.reason}</span>}
-                            {p.needsNumber && <NumberField person={p} busy={busy} onChange={onChange} />}
                         </td>
                     </tr>
                 ))}
@@ -232,7 +216,7 @@ function Computer({ computer, choices, saving, answer, onChange }) {
                 <div role={answer.failed ? 'alert' : 'status'} style={{ marginBottom: '8px', ...(answer.failed ? { color: 'var(--danger)' } : {}) }}>{answer.text}</div>
             )}
             <span style={note}>Someone in both boxes is an administrator. An MFF administrator or developer has no access here unless added. Somebody who joins or leaves a group or role in a box gains or loses access without another save.</span>
-            <PeopleTable people={computer.people} busy={busy} onChange={onChange} />
+            <PeopleTable people={computer.people} />
             {computer.notAllowed.map((p) => <div key={p.name} style={note}>Cannot sign in: {p.name} - {p.reason}</div>)}
             <FormerTable computer={computer} busy={busy} onChange={onChange} />
         </section>

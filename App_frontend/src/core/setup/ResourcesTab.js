@@ -169,13 +169,10 @@ function ResourcesTab() {
         return () => window.removeEventListener('focus', load);
     }, [load]);
 
-    // while the machines are being read, or a Windows computer is being saved or set up, look again until it is done
+    // while the machines are being read, or a Windows computer is being saved, look again until it is done
     useEffect(() => {
-        if (!linux) return undefined;
-        const computers = linux.windows?.computers || [];
-        const soon = linux.checking || computers.some((c) => c.saving);
-        if (!soon && !computers.some((c) => c.setup?.running)) return undefined;
-        const timer = setTimeout(loadLinux, soon ? 3000 : 5000);     // a setup takes minutes
+        if (!linux || !(linux.checking || (linux.windows?.computers || []).some((c) => c.saving))) return undefined;
+        const timer = setTimeout(loadLinux, 3000);
         return () => clearTimeout(timer);
     }, [linux, loadLinux]);
 
@@ -306,7 +303,7 @@ function ResourcesTab() {
             {jobs && <JobNodes jobs={jobs} busy={busy} onChange={change} />}
 
             {list === WINDOWS ? (linux
-                ? <WindowsComputers linux={linux} saving={saving} answers={answers} onChange={changeComputer} onRead={loadLinux} />
+                ? <WindowsComputers linux={linux} saving={saving} answers={answers} onChange={changeComputer} />
                 : <div>Loading…</div>
             ) : list === SERVICE ? (withLinux
                 ? <ServiceAccounts accounts={linux.accounts.filter((a) => a.userId === null)} search={search} busy={busy} onChange={change} />

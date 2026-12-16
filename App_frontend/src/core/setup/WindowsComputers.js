@@ -3,6 +3,7 @@ import api from '../api/client';
 import SortHeader from '../tables/SortHeader';
 import { useSortedRows } from '../tables/useSortedRows';
 import { usePageState } from '../hooks/usePageState';
+import { getPageState } from '../pageState';
 import { formatDate } from '../dates';
 import { HelpTip } from '../userHelp/HelpIcon';
 import { userOptionLabel, sortUsersByName } from '../userOptions';
@@ -15,6 +16,7 @@ import ChipArea, { GREEN, RED } from './access/ChipArea';
 // and apply" is clicked: that saves the boxes and applies them, and the list under them says for each person how it went.
 // Nobody has access until they are added; an MFF administrator or developer gets none by being one, and someone in both
 // boxes is an administrator.
+// A save holds only its own computer: its buttons wait and it says so, the other computers can be used meanwhile.
 // Under the boxes: "No longer have access" (taken out of a box, left a group or role, disabled or deleted), each with a
 // "Delete from this computer" button. Nothing here ever changes a Linux account, home folder or windows_home.
 
@@ -173,8 +175,10 @@ function useChoices(roles) {
     };
 }
 
-function Computer({ computer, choices, busy, onChange }) {
-    const [draft, setDraft, clearDraft] = usePageState(`core.resources.windows.draft:${computer.id}`, null, validDraft);
+function Computer({ computer, choices, saving, answer, onChange }) {
+    const draftKey = `core.resources.windows.draft:${computer.id}`;
+    const [draft, setDraft, clearDraft] = usePageState(draftKey, null, validDraft);
+    const busy = saving || !!computer.saving;     // asked from here, or said by the server (after a reload)
     const saved = { admins: computer.boxes.admins, users: computer.boxes.users };
     const boxes = draft || saved;
     const dirty = !!draft && !sameBoxes(draft, saved);
@@ -196,9 +200,11 @@ function Computer({ computer, choices, busy, onChange }) {
     );
     const send = (list) => list.map(({ type, id }) => ({ type, id }));
     const apply = () => onChange(async () => {
+        const sent = { admins: boxes.admins, users: boxes.users };
         const res = await api.put(`/resources/linux/windows/${encodeURIComponent(computer.id)}/access`,
-            { admins: send(boxes.admins), users: send(boxes.users) }, REAL);
-        clearDraft();
+            { admins: send(sent.admins), users: send(sent.users) }, REAL);
+        // the boxes can be changed again while this runs: that newer draft is not sent yet, so it is kept
+        if (sameBoxes(getPageState(draftKey) || sent, sent)) clearDraft();
         return res;
     });
     return (
@@ -216,9 +222,15 @@ function Computer({ computer, choices, busy, onChange }) {
             </div>
             <span style={note}>Click a name under No access to add it to Users; drag it to Administrators to make an administrator.</span>
             <div style={{ margin: '10px 0', display: 'flex', gap: '10px', alignItems: 'center', flexWrap: 'wrap' }}>
-                <button type="button" disabled={busy} onClick={apply} style={dirty ? { fontWeight: 'bold' } : undefined}>Save and apply</button>
-                {dirty && <span role="status" style={{ color: 'var(--warning, #b45309)', fontWeight: 'bold' }}>Unsaved changes: nothing has been sent to {computer.name} yet.</span>}
+                <button type="button" disabled={busy} onClick={apply} style={dirty ? { fontWeight: 'bold' } : undefined}>
+                    {busy ? 'Saving and applying…' : 'Save and apply'}
+                </button>
+                {busy && <span role="status">{computer.name} is being saved: this can take a minute. The other computers can be used meanwhile.</span>}
+                {dirty && !busy && <span role="status" style={{ color: 'var(--warning, #b45309)', fontWeight: 'bold' }}>Unsaved changes: nothing has been sent to {computer.name} yet.</span>}
             </div>
+            {answer && !busy && (
+                <div role={answer.failed ? 'alert' : 'status'} style={{ marginBottom: '8px', ...(answer.failed ? { color: 'var(--danger)' } : {}) }}>{answer.text}</div>
+            )}
             <span style={note}>Someone in both boxes is an administrator. An MFF administrator or developer has no access here unless added. Somebody who joins or leaves a group or role in a box gains or loses access without another save.</span>
             <PeopleTable people={computer.people} busy={busy} onChange={onChange} />
             {computer.notAllowed.map((p) => <div key={p.name} style={note}>Cannot sign in: {p.name} - {p.reason}</div>)}
@@ -227,7 +239,7 @@ function Computer({ computer, choices, busy, onChange }) {
     );
 }
 
-export default function WindowsComputers({ linux, busy, onChange }) {
+export default function WindowsComputers({ linux, saving = {}, answers = {}, onChange }) {
     const computers = (linux && linux.windows && linux.windows.computers) || [];
     const { all: choices, error } = useChoices(linux && linux.windows && linux.windows.roles);
     return (
@@ -235,7 +247,10 @@ export default function WindowsComputers({ linux, busy, onChange }) {
             <h3 style={{ margin: '0 0 8px' }}><HelpTip module="core" tab="resources" tipKey="windows-computers">Windows computers</HelpTip></h3>
             {!computers.length && <div>No Windows computer is listed yet. The computers come from Fleet: add one there.</div>}
             {error && <div role="alert" style={{ color: 'var(--danger)' }}>{error}</div>}
-            {computers.map((c) => <Computer key={c.id} computer={c} choices={choices} busy={busy} onChange={onChange} />)}
+            {computers.map((c) => (
+                <Computer key={c.id} computer={c} choices={choices} saving={!!saving[c.id]} answer={answers[c.id]}
+                    onChange={(what) => onChange(c.id, what)} />
+            ))}
         </div>
     );
 }

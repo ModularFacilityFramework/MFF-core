@@ -197,6 +197,26 @@ function createLinuxRegister({ pool, getModules, selfName = os.userInfo().userna
         return Promise.race([Promise.resolve(promise), late]).finally(() => clearTimeout(timer));
     }
 
+    // Calls under the same key go one after the other; under different keys side by side.
+    const queues = new Map();
+    function inTurn(key, work) {
+        const result = (queues.get(key) || Promise.resolve()).then(work);
+        const tail = result.catch(() => {});
+        queues.set(key, tail);
+        tail.then(() => { if (queues.get(key) === tail) queues.delete(key); });
+        return result;
+    }
+    const onMachine = (id, work) => inTurn(`machine:${id}`, work);     // one call at a time to one machine
+    const forPc = (id, work) => inTurn(`pc:${id}`, work);              // one change at a time of one Windows computer
+    const savingPcs = new Map();      // Windows computer id -> saves asked for and not yet answered
+    function whileSaving(id, work) {
+        savingPcs.set(id, (savingPcs.get(id) || 0) + 1);
+        return forPc(id, work).finally(() => {
+            const left = savingPcs.get(id) - 1;
+            if (left) savingPcs.set(id, left); else savingPcs.delete(id);
+        });
+    }
+
     // ── settings ───────────────────────────────────────────────────────────
     async function settings() {
         const [row] = await run('SELECT value FROM core_linux_settings WHERE id = 1');
@@ -567,8 +587,8 @@ function createLinuxRegister({ pool, getModules, selfName = os.userInfo().userna
 
     // An account record (University number) for everyone allowed on a Windows computer who has none and whose number can
     // be looked up; the others are told, in the computer's list, that the number is needed.
-    async function recordsForWindows(list, people, set) {
-        const pcs = list.filter(isWindows);
+    async function recordsForWindows(list, people, set, only) {
+        const pcs = list.filter((m) => isWindows(m) && String(m.id) === String(only));
         const mff = list.find(isMff);
         if (!pcs.length || !mff || !mff.report) return 0;
         let made = 0;
@@ -637,16 +657,34 @@ function createLinuxRegister({ pool, getModules, selfName = os.userInfo().userna
         }
     }
 
+    const windowsIdsOf = (listed) => listed.filter((m) => m.os === 'windows').map((m) => String(m.id));
+    // Read one machine. The records, boxes and people are taken when its turn has come, so a read that had to wait never
+    // writes back an older decision.
+    const readMachine = (api, listed, windowsIds) => onMachine(listed.id, async () => {
+        const [list, set, people] = await Promise.all([records(), setup(), peopleRows()]);
+        await checkOne(api, listed, list, set, people, windowsIds);
+    });
+
+    // Read only these machines, now, without waiting for a read of all of them (which a machine that is off holds up).
+    async function readOnly(pick) {
+        const api = provider();
+        if (!api) return;
+        try {
+            const listed = await within(api.machines(), 'The list of machines');
+            await tidyWindowsAccess(listed);
+            for (const machine of listed.filter(pick)) await readMachine(api, machine, windowsIdsOf(listed));
+        } catch (err) {
+            log().warn({ error: short(err) }, 'Linux accounts: a machine could not be read');
+        }
+    }
+
     async function checkAll() {
         const api = provider();
         if (!api) return;
         const listed = await within(api.machines(), 'The list of machines');
         await tidyWindowsAccess(listed);
-        const list = await records();
-        const set = await setup();
-        const people = await peopleRows();
-        const windowsIds = listed.filter((m) => m.os === 'windows').map((m) => String(m.id));
-        for (const machine of listed) await checkOne(api, machine, list, set, people, windowsIds);
+        const windowsIds = windowsIdsOf(listed);
+        for (const machine of listed) await readMachine(api, machine, windowsIds);
         // a machine no longer listed is remembered: accounts may be on it
         const ids = new Set(listed.map((m) => String(m.id)));
         for (const row of await run('SELECT machine_id FROM core_linux_machines')) {
@@ -791,8 +829,8 @@ function createLinuxRegister({ pool, getModules, selfName = os.userInfo().userna
             if (machine.os === 'windows') continue;     // never: a Windows PC has its own path (performWindows)
             let answer = null, broke = null;
             try {
-                answer = await within(api.apply(machineId, wantedFor(machine, machine.report, rows.filter((r) => names.has(r.name)), set), { actor }),
-                    `${machine.name} (change)`);
+                answer = await onMachine(machineId, () => within(api.apply(machineId, wantedFor(machine, machine.report, rows.filter((r) => names.has(r.name)), set), { actor }),
+                    `${machine.name} (change)`));
             } catch (err) {
                 broke = short(err);
             }
@@ -809,7 +847,7 @@ function createLinuxRegister({ pool, getModules, selfName = os.userInfo().userna
                 const closed = wantedFor(machine, { accounts: [{ name }] }, rows.filter((r) => r.name === name).map((r) => ({ ...r, wanted: 0 })), set);
                 const change = { name, machine: machine.name, actions: ['disable'] };
                 try {
-                    await within(api.apply(machine.id, closed, { actor }), `${machine.name} (change)`);
+                    await onMachine(machine.id, () => within(api.apply(machine.id, closed, { actor }), `${machine.name} (change)`));
                     await logChange(actor, change, true, null);
                 } catch (err) {
                     await logChange(actor, change, false, short(err));
@@ -891,7 +929,7 @@ function createLinuxRegister({ pool, getModules, selfName = os.userInfo().userna
             if (entries.length) {
                 try {
                     if (!mff || !mff.helperApplies) throw new Error('The app server only allows comparing.');
-                    answer = await within(api.apply(mff.id, accountRequest(mff, entries, set), { actor }), `${mff.name} (change)`);
+                    answer = await onMachine(mff.id, () => within(api.apply(mff.id, accountRequest(mff, entries, set), { actor }), `${mff.name} (change)`));
                 } catch (err) {
                     broke = short(err);
                     unfinished = !!err.unfinished;
@@ -920,7 +958,7 @@ function createLinuxRegister({ pool, getModules, selfName = os.userInfo().userna
             const hold = new Set(people.map((p) => p.username).filter((n) => !names.has(n)));
             let answer = null, broke = null, unfinished = false;
             try {
-                answer = await within(api.apply(machineId, wantedForWindows(machine, machine.report, people, set, hold, wrows), { actor }), `${machine.name} (change)`);
+                answer = await onMachine(machineId, () => within(api.apply(machineId, wantedForWindows(machine, machine.report, people, set, hold, wrows), { actor }), `${machine.name} (change)`));
             } catch (err) {
                 broke = short(err);
                 unfinished = !!err.unfinished;
@@ -943,16 +981,16 @@ function createLinuxRegister({ pool, getModules, selfName = os.userInfo().userna
         return { done, failed, results };
     }
 
-    // On the Windows computers: everything that is waiting is sent (no second yes: the lists in the two boxes are the
-    // decision). `force`: also what failed before; `only`: one computer.
-    async function syncWindows({ force = false, only = null, actor = null } = {}) {
+    // On one Windows computer: everything that is waiting is sent (no second yes: the lists in the two boxes are the
+    // decision). `force`: also what failed before. Call it inside forPc.
+    async function syncPc(pc, { force = false, actor = null } = {}) {
         const api = provider();
         if (!api || typeof api.apply !== 'function') return null;
         const [first, people, set] = await Promise.all([machines(), peopleRows(), setup()]);
-        if (await recordsForWindows(first, people, set)) await check();     // so that the app server has been asked about them
+        if (await recordsForWindows(first, people, set, pc)) await readOnly(isMff);     // so that the app server has been asked about them
         const [list, rows, wrows] = await Promise.all([machines(), records(), windowsPeople()]);
         await makeOwnWindowsHome(list, people, set, actor || (force ? 'administrator' : 'automatic'));
-        let changes = windowsPendingOf(list, people, set, rows, wrows).changes.filter((c) => !only || String(c.machineId) === String(only));
+        let changes = windowsPendingOf(list, people, set, rows, wrows).changes.filter((c) => String(c.machineId) === String(pc));
         if (!force) {
             changes = changes.filter((c) => {
                 const f = windowsFailed.get(failedKey(c.machineId, c.name));
@@ -961,6 +999,24 @@ function createLinuxRegister({ pool, getModules, selfName = os.userInfo().userna
         }
         if (!changes.length) return null;
         return performWindows(changes, actor || (force ? 'administrator' : 'automatic'));
+    }
+
+    // By itself: every Windows computer that has something waiting, each in its own turn. -> was anything sent?
+    async function syncWindows() {
+        let sent = false;
+        for (const pc of (await machines()).filter(isWindows)) {
+            if (await forPc(pc.id, () => syncPc(pc.id))) sent = true;
+        }
+        return sent;
+    }
+
+    // What the administrator asks of one computer: only it and the app server are read, and only it again after a change.
+    async function applyToPc(pc, actor) {
+        await readOnly((m) => isMff(m) || String(m.id) === pc);
+        const result = await syncPc(pc, { force: true, actor });
+        if (!result) return { done: 0, failed: [], results: [] };
+        await readOnly((m) => String(m.id) === pc);
+        return result;
     }
 
     // ── the two boxes of a Windows computer ────────────────────────────────
@@ -1004,7 +1060,7 @@ function createLinuxRegister({ pool, getModules, selfName = os.userInfo().userna
     // failed, results, notDone } with a result for each person that was changed (done, waiting because the computer is off,
     // failed), and in notDone everyone who is not yet as the boxes say, with the reason.
     function saveWindowsAccess(machineId, input, by) {
-        return oneAtATime(async () => {
+        return whileSaving(String(machineId), async () => {
             const machine = await windowsMachine(machineId);
             const want = { admin: normBox(input && input.admins), user: normBox(input && input.users) };
             for (const x of [...want.admin, ...want.user]) {
@@ -1034,9 +1090,7 @@ function createLinuxRegister({ pool, getModules, selfName = os.userInfo().userna
                 if (was !== now) await auditWindows(by, machine, type, id, was, now);
             }
             if (changed) await logChange(actor, { name: 'the two boxes', machine: machine.name, actions: [`${changed} changed`] }, true, null);
-            await check();
-            const result = (await syncWindows({ force: true, only: machine.id, actor })) || { done: 0, failed: [], results: [] };
-            await check();
+            const result = await applyToPc(machine.id, actor);
             return { changed, ...result, notDone: await notDoneOn(machine.id) };
         });
     }
@@ -1044,7 +1098,7 @@ function createLinuxRegister({ pool, getModules, selfName = os.userInfo().userna
     // "Delete from this computer": a person who lost access is removed from the computer for good. Never touches a Linux
     // account, home folder or windows_home. Asked of the computer at once; where it is off, kept until it answers.
     function deleteWindowsPerson(machineId, login, by) {
-        return oneAtATime(async () => {
+        return whileSaving(String(machineId), async () => {
             const machine = await windowsMachine(machineId);
             const [row] = await run('SELECT * FROM core_linux_windows_people WHERE machine_id = ? AND login = ?', [machine.id, String(login || '')]);
             if (!row) throw new LinuxError(404, 'That person is not on the list of this computer.');
@@ -1052,9 +1106,7 @@ function createLinuxRegister({ pool, getModules, selfName = os.userInfo().userna
             await run('UPDATE core_linux_windows_people SET deleting = 1 WHERE machine_id = ? AND login = ?', [machine.id, row.login]);
             windowsFailed.delete(failedKey(machine.id, row.login));
             await auditWindows(by, machine, 'user', row.user_id === null ? null : Number(row.user_id), row.why || 'removed', 'deleted');
-            await check();
-            const result = (await syncWindows({ force: true, only: machine.id, actor: (by && by.username) || 'administrator' })) || { done: 0, failed: [], results: [] };
-            await check();
+            const result = await applyToPc(machine.id, (by && by.username) || 'administrator');
             return { ...result, notDone: (await notDoneOn(machine.id)).filter((p) => p.name === row.login) };
         });
     }
@@ -1124,7 +1176,7 @@ function createLinuxRegister({ pool, getModules, selfName = os.userInfo().userna
                 return { ...of(r), why: r.why, since: r.since, state, reason, deleting: !!Number(r.deleting) };
             }).sort((a, b) => (a.since < b.since ? 1 : -1));
             return {
-                id: m.id, name: m.name, state: m.state, reason: ready ? null : away,
+                id: m.id, name: m.name, state: m.state, reason: ready ? null : away, saving: savingPcs.has(String(m.id)),
                 boxes: { admins: box('admin'), users: box('user') }, people: people_.sort((a, b) => (a.name < b.name ? -1 : 1)), former, notAllowed: noLogin
             };
         });
@@ -1324,7 +1376,7 @@ function createLinuxRegister({ pool, getModules, selfName = os.userInfo().userna
                 wanted.accounts = wanted.accounts.map((a) => ({ ...a, endSessions: true }));
                 let error = null;
                 try {
-                    const answer = await within(api.apply(machine.id, wanted, { actor }), `${machine.name} (change)`);
+                    const answer = await onMachine(machine.id, () => within(api.apply(machine.id, wanted, { actor }), `${machine.name} (change)`));
                     const entry = (answer.accounts || []).find((a) => a.name === record.name);
                     error = !entry ? 'No answer for this account' : entry.done === true && !entry.error ? null : entry.error || entry.reason || 'Not done';
                 } catch (err) {

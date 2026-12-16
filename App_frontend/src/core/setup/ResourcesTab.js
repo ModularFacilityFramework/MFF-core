@@ -57,6 +57,13 @@ const PAGE_COLUMNS = {
 
 const NOT_KNOWN = 'No answer came back in time, so it is not known whether the change was made: it may still be going on. Look at the list again in a few minutes.';
 
+// what the screen says when a change did not come back as done
+const failureText = (err) => {
+    // no answer at all, or the web server gave up waiting: the app server may still be doing it
+    const unanswered = !err.response || [502, 503, 504].includes(err.response.status);
+    return err.response?.data?.message || (unanswered ? NOT_KNOWN : 'The change was not saved.');
+};
+
 function PagesPanel({ row, mod, data, busy, onSet }) {
     const table = useSortedRows(data ? data.pages : [], PAGE_COLUMNS, { rememberAs: 'core.resources.pagesTable' });
     if (!data) return <div style={note}>Loading…</div>;
@@ -115,16 +122,23 @@ function ResourcesTab() {
     const [message, setMessage] = useState('');
     const [linux, setLinux] = useState(null);
     const [jobs, setJobs] = useState(null);
+    // each Windows computer is saved on its own: which are running, and what each last answered
+    const [saving, setSaving] = useState({});
+    const [answers, setAnswers] = useState({});
     const latest = useRef(0);
+    const latestLinux = useRef(0);
     const list = chosen === SERVICE && linux && !linux.available ? 'users' : chosen;
 
     const loadLinux = useCallback(async () => {
+        const asked = ++latestLinux.current;
+        let read;
         try {
             const res = await api.get('/resources/linux', REAL);
-            setLinux(res.data && res.data.available ? res.data : { available: false });
+            read = res.data && res.data.available ? res.data : { available: false };
         } catch (_) {
-            setLinux({ available: false });     // the rest of the tab works without it
+            read = { available: false };     // the rest of the tab works without it
         }
+        if (asked === latestLinux.current) setLinux(read);     // two saves can end together: the newest reading stays
     }, []);
 
     const loadJobs = useCallback(async () => {
@@ -155,9 +169,9 @@ function ResourcesTab() {
         return () => window.removeEventListener('focus', load);
     }, [load]);
 
-    // while the machines are being read, look again until it is done
+    // while the machines are being read, or a Windows computer is being saved, look again until it is done
     useEffect(() => {
-        if (!linux || !linux.checking) return undefined;
+        if (!linux || !(linux.checking || (linux.windows?.computers || []).some((c) => c.saving))) return undefined;
         const timer = setTimeout(loadLinux, 3000);
         return () => clearTimeout(timer);
     }, [linux, loadLinux]);
@@ -203,12 +217,26 @@ function ResourcesTab() {
             const res = await what();
             if (res?.data?.message) setMessage(res.data.message);
         } catch (err) {
-            // no answer at all, or the web server gave up waiting: the app server may still be doing it
-            const unanswered = !err.response || [502, 503, 504].includes(err.response.status);
-            setError(err.response?.data?.message || (unanswered ? NOT_KNOWN : 'The change was not saved.'));
+            setError(failureText(err));
         }
         await load();
         setBusy(false);
+    };
+
+    // A change of one Windows computer: it holds only that computer, and its answer is shown there.
+    const changeComputer = async (id, what) => {
+        setSaving((now) => ({ ...now, [id]: true }));
+        setAnswers((now) => ({ ...now, [id]: null }));
+        let answer = null;
+        try {
+            const res = await what();
+            if (res?.data?.message) answer = { text: res.data.message };
+        } catch (err) {
+            answer = { text: failureText(err), failed: true };
+        }
+        await loadLinux();
+        setAnswers((now) => ({ ...now, [id]: answer }));
+        setSaving((now) => ({ ...now, [id]: false }));
     };
 
     const setGrant = (row, moduleId, level, pageKey) => change(() => api.patch('/modules-management/grants', {
@@ -275,7 +303,7 @@ function ResourcesTab() {
             {jobs && <JobNodes jobs={jobs} busy={busy} onChange={change} />}
 
             {list === WINDOWS ? (linux
-                ? <WindowsComputers linux={linux} busy={busy} onChange={change} />
+                ? <WindowsComputers linux={linux} saving={saving} answers={answers} onChange={changeComputer} />
                 : <div>Loading…</div>
             ) : list === SERVICE ? (withLinux
                 ? <ServiceAccounts accounts={linux.accounts.filter((a) => a.userId === null)} search={search} busy={busy} onChange={change} />

@@ -6,6 +6,9 @@ The format is based on Keep a Changelog, and this project adheres to Semantic Ve
 
 ## [Unreleased]
 ### Fixed
+- **Windows computers: saving one computer no longer locks the others, or waits for every machine to be read** (v0.1.370). One save disabled the button of every computer, without saying why, and the server read all machines twice before answering (about 58 and 86 seconds on a site with one machine that does not answer). Now only the computer being saved waits: its button reads "Saving and applying…" with a line saying so, its answer is shown under it, and the other computers can be saved meanwhile. The server reads only the app server and that computer, and no longer waits in line behind the regular read of all machines or behind the save of another computer. Boxes changed while a save is running stay as an unsaved draft. `GET /api/resources/linux` also answers `saving` for each Windows computer.
+
+### Fixed
 - **Core no longer gives up on a machine that is still working** (v0.1.369). Core waited 60 seconds for one call of the machine module, less than the module's own limits (up to 12 minutes for a change on a Windows computer), and logged "did not answer" while it was still working. It now waits 15 minutes. If that is ever passed, the line says what happened ("MFF stopped waiting after 900 s, before it had finished, so the result is not known") and a Windows computer's people show as waiting, not failed, and are asked again at the next round. Where the web server gives up on a slow save first, the Resources tab says it is not known whether the change was made, not "The change was not saved.".
 
 ### Fixed

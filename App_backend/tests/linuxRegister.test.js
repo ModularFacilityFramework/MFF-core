@@ -379,7 +379,7 @@ d('Linux account register (real SQL)', () => {
             let held, winCalls, mffCalls, windowsHomes, homeFails, companion, pcOff, ignoreAdmin, pcFails;
             const WIN = new Set(['5']);
             const withHome = (a) => a.windowsHome === true;
-            const heldOf = (name) => held['5'].find((e) => e.name === name);
+            const heldOf = (name, pc = '5') => held[pc].find((e) => e.name === name);
             const standIn = {
                 ...changing,
                 check: async (id) => (WIN.has(id)
@@ -402,7 +402,7 @@ d('Linux account register (real SQL)', () => {
                     asked[id] = wanted;
                     return {
                         accounts: wanted.accounts.map((a) => {
-                            const e = heldOf(a.campusLogin);
+                            const e = heldOf(a.campusLogin, id);
                             if (a.delete) return e ? { name: a.campusLogin, result: 'change', actions: [{ do: 'delete' }] } : { name: a.campusLogin, result: 'ok' };
                             const actions = [];
                             if (a.signIn !== !!(e && e.signIn)) actions.push({ do: a.signIn ? 'allow' : 'refuse' });
@@ -450,6 +450,7 @@ d('Linux account register (real SQL)', () => {
                 await ready();
                 linux.forgetWindowsFailures();
                 linux.registerProvider('machines', standIn);
+                WIN.delete('6');
                 held = { 5: [] };
                 winCalls = [];
                 mffCalls = [];
@@ -989,6 +990,57 @@ d('Linux account register (real SQL)', () => {
                 pcFails.clear();
                 await save([], [person(ids.new1), person(ids.split)]);
                 expect(list()).toEqual(['new1:in', 'split:in']);
+            });
+
+            // a second Windows computer, and a gate that keeps one call about it waiting until it is opened
+            const withSecondPc = async (call) => {
+                await withPc();
+                WIN.add('6');
+                held['6'] = [];
+                machines.push({ id: '6', name: 'pc2', role: 'workstation', os: 'windows', state: 'ready', applyEnabled: true });
+                await compare();
+                let open, entered;
+                const gate = new Promise((done) => { open = done; });
+                const reached = new Promise((done) => { entered = done; });
+                const seen = [];
+                linux.registerProvider('machines', {
+                    ...standIn,
+                    check: async (id) => {
+                        seen.push(id);
+                        if (call === 'check' && id === '6') { entered(); await gate; }
+                        return standIn.check(id);
+                    },
+                    apply: async (id, wanted, more) => {
+                        if (call === 'apply' && id === '6') { entered(); await gate; }
+                        return standIn.apply(id, wanted, more);
+                    }
+                });
+                return { open, reached, seen };
+            };
+
+            it('saves one computer without waiting for another that does not answer, reading only itself and the app server', async () => {
+                const { open, reached, seen } = await withSecondPc('check');
+                const everything = linux.check();      // the regular read of all machines, stuck on pc2
+                await reached;
+                seen.length = 0;
+                const res = await save([], [person(ids.new1)]);
+                expect(res.body.message).toBe('Saved and applied.');
+                expect(list()).toEqual(['new1:in']);
+                expect([...new Set(seen)].sort()).toEqual(['1', '5']);
+                open();
+                await everything;
+            });
+
+            it('saves two computers side by side, and says which one is still being saved', async () => {
+                const { open, reached } = await withSecondPc('apply');
+                const slow = linux.saveWindowsAccess('6', { admins: [], users: [person(ids.split)] }, { id: ids.adm, username: 'adm' });
+                await reached;
+                const savingNow = async () => Object.fromEntries((await overview()).windows.computers.map((c) => [c.name, c.saving]));
+                expect((await save([], [person(ids.new1)])).body.message).toBe('Saved and applied.');
+                expect(await savingNow()).toEqual({ pc1: false, pc2: true });
+                open();
+                expect(await slow).toMatchObject({ done: 1, failed: [] });
+                expect(await savingNow()).toEqual({ pc1: false, pc2: false });
             });
 
             it('does not call it a failure when the machine module has not finished in time: the result is not known', async () => {

@@ -204,6 +204,42 @@ test('lists who no longer has access with the date, why and the state, and delet
     await waitFor(() => expect(api.delete).toHaveBeenCalledWith('/resources/linux/windows/5/people/gone1', REAL));
 });
 
+test('a save holds only its own computer, says so there, and keeps what is not sent yet', async () => {
+    linux.windows = { roles: [], computers: [computer(), computer({ id: '6', name: 'pc2' })] };
+    let answer;
+    api.put.mockImplementationOnce(() => new Promise((done) => { answer = done; }));
+    render(<ResourcesTab />);
+    await open();
+    const pc = (name) => within(screen.getByRole('region', { name }));
+    const inBox = (name, box, text) => within(pc(name).getByRole('group', { name: box })).getByText((_, el) => el.tagName === 'SPAN' && el.textContent.includes(text));
+    await pc('pc1').findByText(/Cleo Group/);
+    fireEvent.click(inBox('pc2', 'No access', 'Ben Own'));               // a draft of the other computer
+    fireEvent.click(inBox('pc1', 'No access', 'Cleo Group'));
+    fireEvent.click(pc('pc1').getByRole('button', { name: 'Save and apply' }));
+
+    expect(pc('pc1').getByRole('button', { name: 'Saving and applying…' }).disabled).toBe(true);
+    expect(pc('pc1').getByText(/pc1 is being saved/)).toBeTruthy();
+    expect(pc('pc1').queryByText(/Unsaved changes/)).toBeNull();
+    expect(pc('pc2').getByRole('button', { name: 'Save and apply' }).disabled).toBe(false);
+
+    fireEvent.click(pc('pc2').getByRole('button', { name: 'Save and apply' }));       // while pc1 is still running
+    await waitFor(() => expect(api.put).toHaveBeenCalledWith('/resources/linux/windows/6/access', { admins: [], users: [{ type: 'user', id: 2 }] }, REAL));
+    fireEvent.click(inBox('pc1', 'No access', 'Blue lab'));              // pc1 changed again before its answer
+    answer({ data: { success: true, message: 'Saved, but not everyone is done. Waiting: cleo (off).' } });
+    expect(await pc('pc1').findByText('Saved, but not everyone is done. Waiting: cleo (off).')).toBeTruthy();
+    expect(pc('pc1').getByText(/Unsaved changes/)).toBeTruthy();
+    expect(inBox('pc1', 'Users', 'Blue lab')).toBeTruthy();
+    expect(await pc('pc2').findByText('Saved and applied.')).toBeTruthy();
+});
+
+test('a computer the server is still saving, after a reload, says so', async () => {
+    linux.windows = { roles: [], computers: [computer({ saving: true }), computer({ id: '6', name: 'pc2' })] };
+    render(<ResourcesTab />);
+    await open();
+    expect(within(screen.getByRole('region', { name: 'pc1' })).getByRole('button', { name: 'Saving and applying…' }).disabled).toBe(true);
+    expect(within(screen.getByRole('region', { name: 'pc2' })).getByRole('button', { name: 'Save and apply' }).disabled).toBe(false);
+});
+
 test('the chosen tab is remembered', async () => {
     const { unmount } = render(<ResourcesTab />);
     await open();

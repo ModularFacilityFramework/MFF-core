@@ -55,6 +55,8 @@ const PAGE_COLUMNS = {
     level: { value: (p) => ['none', 'read', 'write'].indexOf(p.level), type: 'number' }
 };
 
+const NOT_KNOWN = 'No answer came back in time, so it is not known whether the change was made: it may still be going on. Look at the list again in a few minutes.';
+
 function PagesPanel({ row, mod, data, busy, onSet }) {
     const table = useSortedRows(data ? data.pages : [], PAGE_COLUMNS, { rememberAs: 'core.resources.pagesTable' });
     if (!data) return <div style={note}>Loading…</div>;
@@ -201,7 +203,9 @@ function ResourcesTab() {
             const res = await what();
             if (res?.data?.message) setMessage(res.data.message);
         } catch (err) {
-            setError(err.response?.data?.message || 'The change was not saved.');
+            // no answer at all, or the web server gave up waiting: the app server may still be doing it
+            const unanswered = !err.response || [502, 503, 504].includes(err.response.status);
+            setError(err.response?.data?.message || (unanswered ? NOT_KNOWN : 'The change was not saved.'));
         }
         await load();
         setBusy(false);

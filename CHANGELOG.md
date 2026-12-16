@@ -6,6 +6,9 @@ The format is based on Keep a Changelog, and this project adheres to Semantic Ve
 
 ## [Unreleased]
 ### Fixed
+- **Core no longer gives up on a machine that is still working** (v0.1.369). Core waited 60 seconds for one call of the machine module, less than the module's own limits (up to 12 minutes for a change on a Windows computer), and logged "did not answer" while it was still working. It now waits 15 minutes. If that is ever passed, the line says what happened ("MFF stopped waiting after 900 s, before it had finished, so the result is not known") and a Windows computer's people show as waiting, not failed, and are asked again at the next round. Where the web server gives up on a slow save first, the Resources tab says it is not known whether the change was made, not "The change was not saved.".
+
+### Fixed
 - **Windows computers: the `windows_home` folder of the account MFF runs as is now made** (v0.1.368). That account is protected, so the machine module makes nothing for it and its `H:` drive had nowhere to go. On its own server MFF is that user: where the person is allowed on a Windows computer and the folder is missing, core creates the one empty folder (mode 700) in the home it owns, also for somebody already let in, and records it as `make-windows-home`. Nothing of the Linux account is created, changed or switched off; anything else found in its place is left alone and reported. For other protected accounts core now runs the folder step only if the machine module offers exactly that; Fleet does not offer it yet, so their folder is still not made.
 
 ### Fixed

@@ -991,6 +991,26 @@ d('Linux account register (real SQL)', () => {
                 expect(list()).toEqual(['new1:in', 'split:in']);
             });
 
+            it('does not call it a failure when the machine module has not finished in time: the result is not known', async () => {
+                await withPc();
+                // the same register with a very short limit, and a computer that never finishes the change
+                let hang = true;
+                const slow = linux.createLinuxRegister({ pool, getModules: () => registry.getModules(), timeoutMs: 200 });
+                slow.registerProvider('machines', { ...standIn, apply: (id, wanted, more) => (hang && WIN.has(id) ? new Promise(() => {}) : standIn.apply(id, wanted, more)) });
+                const res = await slow.saveWindowsAccess('5', { admins: [], users: [person(ids.new1)] }, { id: ids.adm, username: 'adm' });
+                const said = /pc1 \(change\): MFF stopped waiting after 0 s, before it had finished, so the result is not known/;
+                expect(res.failed).toEqual([]);
+                expect(res.results).toMatchObject([{ name: 'new1', state: 'waiting', reason: expect.stringMatching(said) }]);
+                expect(res.notDone).toMatchObject([{ name: 'new1', state: 'waiting', reason: expect.stringMatching(said) }]);
+                const [line] = await pool.query("SELECT ok, error FROM core_linux_log WHERE account = 'new1' ORDER BY id DESC LIMIT 1");
+                expect([Number(line.ok), line.error]).toEqual([0, expect.stringMatching(said)]);
+                expect(line.error).not.toMatch(/did not answer/);
+                // asked again at the next round, without another save
+                hang = false;
+                await slow.sync();
+                expect(list()).toEqual(['new1:in']);
+            });
+
             it('holds a person back, with the reason, until the app server can make the windows_home folder', async () => {
                 await withPc();
                 machines[0].windowsHome = false;

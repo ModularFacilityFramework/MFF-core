@@ -86,6 +86,17 @@ test('shows what each person has and where it comes from', async () => {
     expect(box('Sign-in for Dan Record').checked).toBe(false);
 });
 
+test('a change that got no answer is not called unsaved: the web server gives up before a slow machine does', async () => {
+    render(<ResourcesTab />);
+    await screen.findByText('Ada Boss');
+    api.patch.mockRejectedValueOnce({ response: { status: 504, data: '<html>gateway</html>' } });
+    fireEvent.click(box('Bench for Dan Record'));
+    expect((await screen.findByRole('alert')).textContent).toContain('it is not known whether the change was made');
+    api.patch.mockRejectedValueOnce({ response: { status: 409, data: {} } });
+    fireEvent.click(box('Bench for Dan Record'));
+    await waitFor(() => expect(screen.getByRole('alert').textContent).toContain('The change was not saved.'));
+});
+
 test('one tick changes one grant and reads the list again', async () => {
     render(<ResourcesTab />);
     await screen.findByText('Ben Own');

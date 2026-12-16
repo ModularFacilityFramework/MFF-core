@@ -39,7 +39,10 @@ const RANGE = { first: 1100000, last: 1199999 };      // numbers MFF gives itsel
 const MAX_NUMBER = 4294967294;
 const KINDS = ['university', 'outside', 'service'];
 const SERVERS = ['mff', 'server'];
-const TIMEOUT_MS = 60000;
+// The longest core waits for one call of the machine module. It has to be well above the longest the module itself can take
+// (12 minutes: a Windows computer's change, with its own start-up, read and change limits), so that core never gives up on
+// work that is still being done.
+const TIMEOUT_MS = 15 * 60 * 1000;
 const DEFAULTS = { homeBase: '/home', orgGroup: null, managedGroups: [], protected: [] };
 // What MFF may do with a machine: 'test' (the chosen test machine, until both tests have passed), 'on' (every other
 // machine once a test has passed) or 'off' (its helper only compares, or no test has passed yet). Not a setting: the
@@ -184,10 +187,12 @@ function createLinuxRegister({ pool, getModules, selfName = os.userInfo().userna
     }
     const provider = () => (registered && getModules().some((m) => m.id === registered.moduleId) ? registered.provider : null);
 
-    function within(promise, what) {
+    function within(promise, what, ms = timeoutMs) {
         let timer;
         const late = new Promise((_, reject) => {
-            timer = setTimeout(() => reject(new Error(`${what} did not answer within ${Math.round(timeoutMs / 1000)} s`)), timeoutMs);
+            // the machine module may well still be working: nothing is known about the outcome, and that is what is said
+            timer = setTimeout(() => reject(Object.assign(new Error(
+                `${what}: MFF stopped waiting after ${Math.round(ms / 1000)} s, before it had finished, so the result is not known`), { unfinished: true })), ms);
         });
         return Promise.race([Promise.resolve(promise), late]).finally(() => clearTimeout(timer));
     }
@@ -509,6 +514,8 @@ function createLinuxRegister({ pool, getModules, selfName = os.userInfo().userna
     const failedKey = (machineId, name) => `${machineId}:${name}`;
     const windowsFailed = new Map();       // "machine:login" -> { sig, reason, at }: not tried again by itself for an hour
     const FAILED_FOR = 60 * 60 * 1000;
+    // "machine:login" -> why core stopped waiting: not a failure, so it is shown as waiting and asked again at the next round
+    const windowsUnknown = new Map();
 
     // Keep core_linux_windows_people true to who may sign in now: who has access, and who has just lost it (with the date
     // and why). A person who is gone from MFF stays here by login, so they can still be shown and deleted. Nothing here
@@ -853,12 +860,18 @@ function createLinuxRegister({ pool, getModules, selfName = os.userInfo().userna
         const mff = list.find(isMff);
         const failed = [];
         const results = [];
-        const out = new Set();       // people whose account step failed: not let in
+        const out = new Set();       // people whose account step failed or did not finish: not let in
         let done = 0;
         const fail = (change, reason) => {
             failed.push({ name: change.name, reason });
             results.push({ name: change.name, machineId: change.machineId, machine: change.machine, state: 'failed', reason });
             windowsFailed.set(failedKey(change.machineId, change.name), { sig: sigOf(change), reason, at: Date.now() });
+            windowsUnknown.delete(failedKey(change.machineId, change.name));
+        };
+        const unknown = (change, reason) => {
+            results.push({ name: change.name, machineId: change.machineId, machine: change.machine, state: 'waiting', reason });
+            windowsUnknown.set(failedKey(change.machineId, change.name), reason);
+            windowsFailed.delete(failedKey(change.machineId, change.name));
         };
 
         // 1. the account and the folder on the app server, once per person
@@ -874,13 +887,14 @@ function createLinuxRegister({ pool, getModules, selfName = os.userInfo().userna
                     for (const c of changes.filter((x) => Number(x.userId) === userId)) fail(c, state.why);
                 }
             }
-            let answer = null, broke = null;
+            let answer = null, broke = null, unfinished = false;
             if (entries.length) {
                 try {
                     if (!mff || !mff.helperApplies) throw new Error('The app server only allows comparing.');
                     answer = await within(api.apply(mff.id, accountRequest(mff, entries, set), { actor }), `${mff.name} (change)`);
                 } catch (err) {
                     broke = short(err);
+                    unfinished = !!err.unfinished;
                 }
             }
             for (const entryOut of entries) {
@@ -890,7 +904,7 @@ function createLinuxRegister({ pool, getModules, selfName = os.userInfo().userna
                 await logChange(actor, { name: entryOut.name, machine: mff.name, actions: (mine[0] && mine[0].account) || [] }, !error, error);
                 if (error) {
                     out.add(entryOut.name);
-                    for (const c of mine) fail(c, `${mff.name}: ${error}`);
+                    for (const c of mine) (unfinished ? unknown(c, error) : fail(c, `${mff.name}: ${error}`));
                 }
             }
         }
@@ -904,19 +918,22 @@ function createLinuxRegister({ pool, getModules, selfName = os.userInfo().userna
             const names = new Set(todo.map((c) => c.name));
             // the computer keeps one whole list: it is sent in full, and what is not being changed stays as it has it
             const hold = new Set(people.map((p) => p.username).filter((n) => !names.has(n)));
-            let answer = null, broke = null;
+            let answer = null, broke = null, unfinished = false;
             try {
                 answer = await within(api.apply(machineId, wantedForWindows(machine, machine.report, people, set, hold, wrows), { actor }), `${machine.name} (change)`);
             } catch (err) {
                 broke = short(err);
+                unfinished = !!err.unfinished;
             }
             for (const change of todo) {
                 const entry = answer && (answer.accounts || []).find((a) => a.name === change.name);
                 const error = broke || (!entry ? 'No answer for this account' : entry.done === true && !entry.error ? null : entry.error || entry.reason || 'Not done');
                 await logChange(actor, { ...change, actions: change.actions.filter((a) => !SAFE_STEPS.includes(a)) }, !error, error);
+                if (unfinished) { unknown(change, error); continue; }
                 if (error) { fail(change, `${machine.name}: ${error}`); continue; }
                 done += 1;
                 windowsFailed.delete(failedKey(machineId, change.name));
+                windowsUnknown.delete(failedKey(machineId, change.name));
                 const waiting = entry.state === 'waiting';
                 results.push({ name: change.name, machineId, machine: machine.name, state: waiting ? 'waiting' : 'done',
                     reason: waiting ? (entry.reason || 'The computer has not been brought into line yet.') : null });
@@ -1085,6 +1102,9 @@ function createLinuxRegister({ pool, getModules, selfName = os.userInfo().userna
                     if (now.onPc === 'waiting') reason = now.reason || 'The computer has not been brought into line yet.';
                     else { state = 'done'; reason = null; }
                 } else if (!m.helperApplies) reason = `${m.name} only allows comparing.`;
+                const unknownWhy = windowsUnknown.get(failedKey(m.id, r.login));
+                if (state === 'done') windowsUnknown.delete(failedKey(m.id, r.login));
+                else if (state === 'waiting' && unknownWhy) reason = unknownWhy;
                 if (state === 'done' && r.login === selfName && ownHomeError) { state = 'failed'; reason = `Their windows_home folder could not be made: ${ownHomeError}`; }
                 return { ...of(r), level: Number(r.admin) ? 'admin' : 'user', via: r.source, state, reason,
                     needsNumber: state === 'blocked' && !!r.user_id && needs.has(Number(r.user_id)) && !!set.orgGroup };
@@ -1099,6 +1119,8 @@ function createLinuxRegister({ pool, getModules, selfName = os.userInfo().userna
                 else if (!ready) { state = 'waiting'; reason = away; }
                 else if (now && now.signIn !== false) { state = 'waiting'; reason = 'Being refused.'; }
                 else if (now && now.onPc === 'waiting') { state = 'waiting'; reason = now.reason || 'The computer has not been brought into line yet.'; }
+                if (state === 'waiting' && windowsUnknown.has(failedKey(m.id, r.login))) reason = windowsUnknown.get(failedKey(m.id, r.login));
+                else if (state === 'blocked') windowsUnknown.delete(failedKey(m.id, r.login));
                 return { ...of(r), why: r.why, since: r.since, state, reason, deleting: !!Number(r.deleting) };
             }).sort((a, b) => (a.since < b.since ? 1 : -1));
             return {
@@ -1321,7 +1343,8 @@ function createLinuxRegister({ pool, getModules, selfName = os.userInfo().userna
         const api = provider();
         if (!api || typeof api.removed !== 'function') return [];
         try {
-            return (await within(api.removed(), 'removed machines')) || [];
+            // only a list for the page, not work on a machine: the page does not wait long for it
+            return (await within(api.removed(), 'removed machines', Math.min(timeoutMs, 60000))) || [];
         } catch (_) {
             return [];
         }
@@ -1538,7 +1561,7 @@ function createLinuxRegister({ pool, getModules, selfName = os.userInfo().userna
 
     return {
         registerProvider, available: () => !!provider(), settings, saveSettings, machines, wantedFor, check, checking, start,
-        overview, candidate, add, change, setGrant, setTestMachine, apply, watchWindows, forgetWindowsFailures: () => windowsFailed.clear(), saveWindowsAccess, deleteWindowsPerson, setWindowsNumber, sync, setSignInRule, setSignIn, passwordChanged,
+        overview, candidate, add, change, setGrant, setTestMachine, apply, watchWindows, forgetWindowsFailures: () => { windowsFailed.clear(); windowsUnknown.clear(); }, saveWindowsAccess, deleteWindowsPerson, setWindowsNumber, sync, setSignInRule, setSignIn, passwordChanged,
         onServers, logChange, setBeforeDisable, endSessions
     };
 }

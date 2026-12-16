@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { userOptionLabel, sortUsersByName } from '../../userOptions';
 import api from '../../api/client';
 import { TYPE_ICON, LOCK_ICON, levelLabel, startingLevel } from './types';
+import ChipArea, { GREEN, RED, lockedChipStyle } from './ChipArea';
 
 // Who may see/use one module, one page within it, or one Core page (Setup -> Preferences
 // -> 🔐 Access). One "Has access" box and one "No access" box - roles, groups and users
@@ -24,63 +25,6 @@ import { TYPE_ICON, LOCK_ICON, levelLabel, startingLevel } from './types';
 // every request this editor makes - the grants, and the catalog of groups/users it picks from - goes out as the
 // real developer, never as the viewed identity (who could not read /users or save anything).
 const REAL = { __realToken: true };
-
-const GREEN = '#28a745';
-const RED = 'var(--danger)';
-
-const chipStyle = (color) => ({
-    display: 'inline-flex', alignItems: 'center', gap: '5px',
-    padding: '4px 12px', margin: '3px 4px', borderRadius: '14px',
-    backgroundColor: color, color: 'white', fontSize: '12px',
-    border: 'none', cursor: 'grab', userSelect: 'none'
-});
-
-const lockedChipStyle = {
-    display: 'inline-flex', alignItems: 'center', gap: '5px',
-    padding: '4px 12px', margin: '3px 4px', borderRadius: '14px',
-    backgroundColor: 'var(--line)', color: 'var(--ink-muted)', fontSize: '12px',
-    border: 'none', cursor: 'default', userSelect: 'none'
-};
-
-function ChipArea({ title, color, items, onDropItem, onClickItem, emptyText, dragKind, lockedChips }) {
-    const [over, setOver] = useState(false);
-    return (
-        <div
-            onDragOver={(e) => { e.preventDefault(); setOver(true); }}
-            onDragLeave={() => setOver(false)}
-            onDrop={(e) => {
-                e.preventDefault();
-                setOver(false);
-                const raw = e.dataTransfer.getData('text/plain');
-                const [type, from, id] = raw.split(':');
-                if (from && from !== dragKind) onDropItem(type, Number(id));
-            }}
-            style={{
-                flex: 1, minWidth: '240px', minHeight: '44px', padding: '8px',
-                border: `1px ${over ? 'solid' : 'dashed'} ${over ? color : 'var(--line)'}`,
-                borderRadius: '4px', backgroundColor: over ? '#f3faf5' : 'var(--surface-alt)'
-            }}
-        >
-            <div style={{ fontSize: '12px', fontWeight: 'bold', color: 'var(--ink-muted)', marginBottom: '4px' }}>{title}</div>
-            {lockedChips}
-            {items.length === 0 && !lockedChips && (
-                <div style={{ fontSize: '12px', color: 'var(--ink-muted)', fontStyle: 'italic', padding: '4px' }}>{emptyText}</div>
-            )}
-            {items.map(item => (
-                <span
-                    key={`${item.type}:${item.id}`}
-                    draggable
-                    onDragStart={(e) => e.dataTransfer.setData('text/plain', `${item.type}:${dragKind}:${item.id}`)}
-                    onClick={() => onClickItem(item.type, item.id)}
-                    title={dragKind === 'granted' ? 'Click to remove (or drag to No access)' : 'Click to grant (or drag to Has access)'}
-                    style={chipStyle(color)}
-                >
-                    {dragKind === 'available' ? '+ ' : ''}{TYPE_ICON[item.type]} {item.name}{dragKind === 'granted' ? ' ×' : ''}
-                </span>
-            ))}
-        </div>
-    );
-}
 
 // What is granted is read afresh each time the editor opens; the parent's list (AccessSummary) gets it back on save.
 export default function AccessEditor({ mode, moduleId, moduleLabel, pageKey, pageLabel, openByDefault = false, adminPage = false, corePageId, corePageLabel, lockedRoles: lockedRolesProp, onClose, onSaved }) {
@@ -300,12 +244,12 @@ export default function AccessEditor({ mode, moduleId, moduleLabel, pageKey, pag
             ) : (
                 <div style={{ display: 'flex', gap: '12px', flexWrap: 'wrap', marginBottom: '14px' }}>
                     <ChipArea
-                        title="Has access" color={RED} dragKind="granted"
+                        title="Has access" color={RED} dragKind="granted" hint="Click to remove (or drag to No access)"
                         items={grantedItems} onClickItem={revoke} onDropItem={grant}
                         emptyText="None" lockedChips={lockedChips}
                     />
                     <ChipArea
-                        title="No access" color={GREEN} dragKind="available"
+                        title="No access" color={GREEN} dragKind="available" pool hint="Click to grant (or drag to Has access)"
                         items={availableItems} onClickItem={grant} onDropItem={revoke}
                         emptyText="Everyone is already granted"
                     />

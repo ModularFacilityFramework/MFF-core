@@ -1045,7 +1045,7 @@ function createLinuxRegister({ pool, getModules, selfName = os.userInfo().userna
                 boxes: { admins: box('admin'), users: box('user') }, people: people_.sort((a, b) => (a.name < b.name ? -1 : 1)), former, notAllowed: noLogin
             };
         });
-        return { computers };
+        return { computers, roles: roles.map((r) => ({ id: Number(r.id), name: r.role })) };
     }
 
     // Compare, then do on the machines that are "on" (modeOf) what already has its yes (a machine that was off, something

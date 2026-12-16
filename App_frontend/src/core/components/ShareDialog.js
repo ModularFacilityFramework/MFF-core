@@ -12,11 +12,6 @@
 //                    (e.g. only people with an account in the program shared with). People already shared with stay listed.
 //   showGroups       false = no groups are offered (default true)
 //   inline           true = a panel inside the page (no overlay, no close button); onClose is not used
-// More props (core v0.1.363), all optional:
-//   showLevel        false = no level selects (for a box that has one meaning only; the level of a new entry is levels[0])
-//   emptyText        what is shown when nobody is in the list (default "Not shared with anyone yet.")
-//   listTitle        the heading of the list (default "Shared with")
-// onGrant also gets the `label` of the person or group that was picked: onGrant({ type, id, level, label }).
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import api from '../api/client';
 import { usePageState } from '../hooks/usePageState';
@@ -25,7 +20,7 @@ const DEFAULT_LEVELS = [{ value: 'read', label: 'Read' }, { value: 'write', labe
 const errText = (err, fallback) => (err && err.response && err.response.data && (err.response.data.message || err.response.data.error))
     || (err && !err.isAxiosError && typeof err.message === 'string' && err.message.trim() ? err.message : fallback);
 
-export default function ShareDialog({ title = 'Share', levels = DEFAULT_LEVELS, loadGrants, onGrant, onRevoke, onClose, rememberAs = 'core.shareDialog', candidateFilter, showGroups = true, inline = false, showLevel = true, emptyText = 'Not shared with anyone yet.', listTitle = 'Shared with' }) {
+export default function ShareDialog({ title = 'Share', levels = DEFAULT_LEVELS, loadGrants, onGrant, onRevoke, onClose, rememberAs = 'core.shareDialog', candidateFilter, showGroups = true, inline = false }) {
     const [grants, setGrants] = useState([]);
     const [loadError, setLoadError] = useState('');
     const [error, setError] = useState('');
@@ -62,7 +57,7 @@ export default function ShareDialog({ title = 'Share', levels = DEFAULT_LEVELS, 
         <li key={`${type}-${c.id}`} style={{ display: 'flex', alignItems: 'center', gap: '8px', padding: '4px 0', borderBottom: '1px solid var(--surface-alt)' }}>
             <span style={{ fontSize: '11px', color: 'var(--ink-muted)', width: '42px' }}>{type}</span>
             <span style={{ flex: 1 }}>{c.label}</span>
-            <button type="button" disabled={busy || has(type, c.id)} onClick={() => run(() => onGrant({ type, id: c.id, level, label: c.label }))}
+            <button type="button" disabled={busy || has(type, c.id)} onClick={() => run(() => onGrant({ type, id: c.id, level }))}
                 style={{ padding: '3px 10px', border: 'none', borderRadius: '4px', backgroundColor: 'var(--brand)', color: 'white', cursor: 'pointer', opacity: has(type, c.id) ? 0.4 : 1 }}>
                 {has(type, c.id) ? 'Shared' : 'Add'}
             </button>
@@ -84,19 +79,17 @@ export default function ShareDialog({ title = 'Share', levels = DEFAULT_LEVELS, 
 
                 {error && <div role="alert" style={{ color: 'var(--danger)', fontSize: '13px', marginBottom: '8px' }}>{error}</div>}
 
-                <h4 style={{ margin: '8px 0 4px' }}>{listTitle}</h4>
+                <h4 style={{ margin: '8px 0 4px' }}>Shared with</h4>
                 {loadError && <div role="alert" style={{ color: 'var(--danger)', fontSize: '13px' }}>{loadError}</div>}
-                {!loadError && grants.length === 0 && <div style={{ color: 'var(--ink-muted)', fontSize: '13px' }}>{emptyText}</div>}
+                {!loadError && grants.length === 0 && <div style={{ color: 'var(--ink-muted)', fontSize: '13px' }}>Not shared with anyone yet.</div>}
                 <ul style={{ listStyle: 'none', margin: 0, padding: 0 }}>
                     {grants.map((g) => (
                         <li key={`${g.type}-${g.id}`} style={{ display: 'flex', alignItems: 'center', gap: '8px', padding: '4px 0', borderBottom: '1px solid var(--surface-alt)' }}>
                             <span style={{ fontSize: '11px', color: 'var(--ink-muted)', width: '42px' }}>{g.type}</span>
                             <span style={{ flex: 1 }}>{g.label}</span>
-                            {showLevel && (
-                                <select aria-label={`Level for ${g.label}`} value={g.level} disabled={busy} onChange={(e) => run(() => onGrant({ type: g.type, id: g.id, level: e.target.value, label: g.label }))}>
-                                    {levels.map((l) => <option key={l.value} value={l.value}>{l.label}</option>)}
-                                </select>
-                            )}
+                            <select aria-label={`Level for ${g.label}`} value={g.level} disabled={busy} onChange={(e) => run(() => onGrant({ type: g.type, id: g.id, level: e.target.value }))}>
+                                {levels.map((l) => <option key={l.value} value={l.value}>{l.label}</option>)}
+                            </select>
                             <button type="button" disabled={busy} onClick={() => run(() => onRevoke({ type: g.type, id: g.id }))} style={{ padding: '3px 10px', border: '1px solid var(--danger)', color: 'var(--danger)', background: 'white', borderRadius: '4px', cursor: 'pointer' }}>Remove</button>
                         </li>
                     ))}
@@ -105,11 +98,9 @@ export default function ShareDialog({ title = 'Share', levels = DEFAULT_LEVELS, 
                 <h4 style={{ margin: '14px 0 4px' }}>Add people or groups</h4>
                 <div style={{ display: 'flex', gap: '8px', marginBottom: '6px' }}>
                     <input type="search" value={search} onChange={(e) => setSearch(e.target.value)} placeholder={showGroups ? 'Search name or group' : 'Search name'} aria-label={showGroups ? 'Search people and groups' : 'Search people'} style={{ flex: 1, padding: '6px' }} />
-                    {showLevel && (
-                        <select aria-label="Access level for new shares" value={level} onChange={(e) => setLevel(e.target.value)}>
-                            {levels.map((l) => <option key={l.value} value={l.value}>{l.label}</option>)}
-                        </select>
-                    )}
+                    <select aria-label="Access level for new shares" value={level} onChange={(e) => setLevel(e.target.value)}>
+                        {levels.map((l) => <option key={l.value} value={l.value}>{l.label}</option>)}
+                    </select>
                 </div>
                 <ul style={{ listStyle: 'none', margin: 0, padding: 0, maxHeight: '200px', overflow: 'auto' }}>
                     {offeredGroups.map((c) => candidateRow('group', c))}

@@ -11,7 +11,12 @@ jest.mock('../userHelp/HelpIcon', () => ({ HelpIcon: () => null, HelpTip: ({ chi
 jest.mock('./UsersManagement', () => () => <div>users page</div>);
 
 const REAL = { __realToken: true };
-const directory = { users: [{ id: 3, label: 'Cleo Group (cleo)' }, { id: 2, label: 'Ben Own (ben)' }], groups: [{ id: 9, label: 'Blue lab' }] };
+const people = [
+    { id: 3, username: 'cleo', first_name: 'Cleo', last_name: 'Group', status: 'active' },
+    { id: 2, username: 'ben', first_name: 'Ben', last_name: 'Own', status: 'active' },
+    { id: 8, username: 'old', first_name: 'Old', last_name: 'Gone', status: 'inactive' }
+];
+const groups = [{ id: 9, group_name: 'Blue lab', archived_at: null }, { id: 10, group_name: 'Closed lab', archived_at: '2026-01-05' }];
 const computer = (more = {}) => ({
     id: '5', name: 'pc1', state: 'ready', reason: null, boxes: { admins: [], users: [] }, people: [], former: [], notAllowed: [], ...more
 });
@@ -22,7 +27,7 @@ const base = () => ({
     canApply: true, testPassed: false, signInTested: false, pending: { changes: [], blocked: [], hash: '' },
     signInTicks: [], signInFrom: {}, signInReport: [],
     machines: [{ id: '5', name: 'pc1', role: 'workstation', os: 'windows', state: 'ready', mode: 'off', testMachine: false, helperApplies: true, wantedVersion: 3, signIn: 'report', accounts: 0 }],
-    accounts: [], windows: { computers: [computer()] }
+    accounts: [], windows: { computers: [computer()], roles: [{ id: 5, name: 'member' }] }
 });
 
 beforeEach(() => {
@@ -34,7 +39,8 @@ beforeEach(() => {
     api.get.mockImplementation((url, config) => {
         if (url === '/resources/jobs') return Promise.resolve({ data: { available: false } });
         if (url === '/resources/linux') return Promise.resolve({ data: linux });
-        if (url === '/directory') return Promise.resolve({ data: { success: true, ...directory } });
+        if (url === '/groups') return Promise.resolve({ data: groups });
+        if (url === '/users') return Promise.resolve({ data: people });
         return Promise.resolve({ data: { list: config.params.list, modules: [], rows: [], self: 1 } });
     });
     api.put.mockResolvedValue({ data: { success: true, message: 'Saved and applied.' } });
@@ -46,14 +52,18 @@ const open = async () => {
     await screen.findByRole('region', { name: 'pc1' });
 };
 const group = (name) => screen.getByRole('group', { name });
-const add = async (box, label) => {
-    await within(group(box)).findByText(label);
-    const row = within(group(box)).getAllByRole('listitem').find((li) => within(li).queryByText(label) && within(li).queryByRole('button', { name: 'Add' }));
-    fireEvent.click(within(row).getByRole('button', { name: 'Add' }));
+const chip = (box, text) => within(group(box)).getByText((_, el) => el.tagName === 'SPAN' && el.textContent.includes(text));
+const noChip = (box, text) => within(group(box)).queryByText((_, el) => el.tagName === 'SPAN' && el.textContent.includes(text));
+const drag = (from, text, to) => {
+    let held = '';
+    const dataTransfer = { setData: (_, value) => { held = value; }, getData: () => held };
+    fireEvent.dragStart(chip(from, text), { dataTransfer });
+    fireEvent.drop(group(to), { dataTransfer });
 };
+const loaded = () => within(group('No access')).findByText(/Blue lab/);
 
 test('the tab is always there: before the first read, with no computer listed, and with no machine module', async () => {
-    linux.windows = { computers: [] };
+    linux.windows = { roles: [], computers: [] };
     const view = render(<ResourcesTab />);
     fireEvent.click(await screen.findByRole('button', { name: 'Windows computers' }));
     expect(await screen.findByText('No Windows computer is listed yet. The computers come from Fleet: add one there.')).toBeTruthy();
@@ -65,7 +75,7 @@ test('the tab is always there: before the first read, with no computer listed, a
 });
 
 test('a computer that is off or not read yet is listed with its state on it, and no button asks for a check', async () => {
-    linux.windows = { computers: [computer({ state: 'unmanaged', reason: 'Fleet does not manage it yet.' }),
+    linux.windows = { roles: [], computers: [computer({ state: 'unmanaged', reason: 'Fleet does not manage it yet.' }),
         computer({ id: '6', name: 'pc2', state: 'ready', reason: 'The computer has not been read yet.' })] };
     render(<ResourcesTab />);
     await open();
@@ -74,55 +84,71 @@ test('a computer that is off or not read yet is listed with its state on it, and
     expect(screen.queryByRole('button', { name: /Check/ })).toBeNull();
 });
 
-test('starts with two empty boxes', async () => {
+test('the boxes of the Access page: Administrators and Users start empty, and "No access" holds roles, groups and people', async () => {
     render(<ResourcesTab />);
     await open();
-    expect(within(group('Administrators')).getByText('Nobody yet.')).toBeTruthy();
-    expect(within(group('Users')).getByText('Nobody yet.')).toBeTruthy();
+    await loaded();
+    expect(within(group('Administrators')).getByText('None')).toBeTruthy();
+    expect(within(group('Users')).getByText('None')).toBeTruthy();
+    for (const name of ['member', 'Blue lab', 'Cleo Group (cleo)', 'Ben Own (ben)']) expect(chip('No access', name)).toBeTruthy();
+    expect(noChip('No access', 'Closed lab')).toBeNull();
+    expect(noChip('No access', 'Old Gone')).toBeNull();
     expect(screen.getByRole('button', { name: 'Save and apply' })).toBeTruthy();
     expect(screen.queryByText(/Unsaved changes/)).toBeNull();
     // the sign-in column and the yes box are gone: one place only
     expect(screen.queryByText('Windows PCs: changes waiting for your yes')).toBeNull();
 });
 
-test('what is picked is only a draft, marked as unsaved and kept; "Save and apply" saves and applies it', async () => {
+test('a click adds to Users, a drag makes an administrator; it is only a draft until "Save and apply"', async () => {
     const { unmount } = render(<ResourcesTab />);
     await open();
-    await add('Users', 'Cleo Group (cleo)');
-    await add('Users', 'Blue lab');
-    await add('Administrators', 'Cleo Group (cleo)');      // in both boxes: an administrator
-    expect(await screen.findByText(/Unsaved changes: nothing has been sent to pc1 yet\./)).toBeTruthy();
+    await loaded();
+    fireEvent.click(chip('No access', 'Cleo Group'));
+    fireEvent.click(chip('No access', 'Blue lab'));
+    fireEvent.click(chip('No access', 'member'));
+    drag('No access', 'Ben Own', 'Administrators');
+    drag('Users', 'Cleo Group', 'Administrators');                 // moved from one box to the other
+    expect(noChip('Users', 'Cleo Group')).toBeNull();
+    expect(noChip('No access', 'Cleo Group')).toBeNull();
+    expect(screen.getByText(/Unsaved changes: nothing has been sent to pc1 yet\./)).toBeTruthy();
     expect(api.put).not.toHaveBeenCalled();
-    expect(within(group('Users')).getAllByText('Cleo Group (cleo)').length).toBeGreaterThan(0);
 
     // leaving the page and coming back (or reloading) keeps the draft and the chosen tab
     unmount();
     render(<ResourcesTab />);
     await screen.findByRole('region', { name: 'pc1' });
+    await within(group('Administrators')).findByText(/Ben Own/);
     expect(screen.getByText(/Unsaved changes/)).toBeTruthy();
-    expect((await within(group('Users')).findAllByText('Blue lab')).length).toBeGreaterThan(0);
-    expect((await within(group('Administrators')).findAllByText('Cleo Group (cleo)')).length).toBeGreaterThan(0);
+    expect(chip('Users', 'Blue lab')).toBeTruthy();
+    expect(chip('Users', 'member')).toBeTruthy();
 
     fireEvent.click(screen.getByRole('button', { name: 'Save and apply' }));
     await waitFor(() => expect(api.put).toHaveBeenCalledWith('/resources/linux/windows/5/access',
-        { admins: [{ type: 'user', id: 3 }], users: [{ type: 'user', id: 3 }, { type: 'group', id: 9 }] }, REAL));
+        { admins: [{ type: 'user', id: 2 }, { type: 'user', id: 3 }], users: [{ type: 'group', id: 9 }, { type: 'role', id: 5 }] }, REAL));
     await waitFor(() => expect(screen.queryByText(/Unsaved changes/)).toBeNull());
     expect(await screen.findByText('Saved and applied.')).toBeTruthy();
 });
 
-test('taking someone out of a box is a draft too, and nothing is lost when the saved boxes are read again', async () => {
-    linux.windows = { computers: [computer({ boxes: { admins: [], users: [{ type: 'user', id: 2, label: 'Ben Own (ben)' }] } })] };
+test('a click in a box, or a drag to "No access", takes out; a disabled person already in a box is still shown', async () => {
+    linux.windows = { roles: [], computers: [computer({ boxes: {
+        admins: [{ type: 'user', id: 8, label: 'Old Gone (old)' }],
+        users: [{ type: 'user', id: 2, label: 'Ben Own (ben)' }, { type: 'group', id: 9, label: 'Blue lab' }]
+    } })] };
     render(<ResourcesTab />);
     await open();
-    fireEvent.click(within(group('Users')).getByRole('button', { name: 'Remove' }));
+    await within(group('No access')).findByText(/Cleo Group/);
+    expect(chip('Administrators', 'Old Gone')).toBeTruthy();
+    fireEvent.click(chip('Users', 'Ben Own'));
+    expect(chip('No access', 'Ben Own')).toBeTruthy();
+    drag('Users', 'Blue lab', 'No access');
+    expect(within(group('Users')).getByText('None')).toBeTruthy();
     expect(screen.getByText(/Unsaved changes/)).toBeTruthy();
-    expect(api.put).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole('button', { name: 'Save and apply' }));
-    await waitFor(() => expect(api.put).toHaveBeenCalledWith('/resources/linux/windows/5/access', { admins: [], users: [] }, REAL));
+    await waitFor(() => expect(api.put).toHaveBeenCalledWith('/resources/linux/windows/5/access', { admins: [{ type: 'user', id: 8 }], users: [] }, REAL));
 });
 
 test('says for each person how it went: done, failed with the reason, waiting because the computer is off, blocked', async () => {
-    linux.windows = { computers: [computer({
+    linux.windows = { roles: [], computers: [computer({
         people: [
             { login: 'ben', name: 'Ben Own', userId: 2, level: 'user', via: 'user', state: 'done', reason: null },
             { login: 'cleo', name: 'Cleo Group', userId: 3, level: 'admin', via: 'group', state: 'failed', reason: 'pc1: directory down' },
@@ -148,7 +174,7 @@ test('says for each person how it went: done, failed with the reason, waiting be
 });
 
 test('lists who no longer has access with the date, why and the state, and deletes one only after the question', async () => {
-    linux.windows = { computers: [computer({
+    linux.windows = { roles: [], computers: [computer({
         former: [
             { login: 'ben', name: 'Ben Own', userId: 2, since: '2026-12-16T09:05:00', why: 'removed', state: 'blocked', reason: null, deleting: false },
             { login: 'gone1', name: 'Gina One', userId: 7, since: '2026-12-01T09:05:00', why: 'deleted', state: 'waiting', reason: 'The computer is off.', deleting: false },

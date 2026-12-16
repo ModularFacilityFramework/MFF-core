@@ -92,7 +92,7 @@ d('Linux account register (real SQL)', () => {
         if (admin) { await admin.query(`DROP DATABASE IF EXISTS ${DB}`); await admin.end(); }
     });
     beforeEach(async () => {
-        for (const t of ['setup_linux_accounts', 'setup_linux_grants', 'setup_linux_signin', 'core_linux_windows_yes', 'core_linux_machines', 'core_linux_settings', 'core_grant_changes']) {
+        for (const t of ['setup_linux_accounts', 'setup_linux_grants', 'setup_linux_signin', 'core_linux_windows_access', 'core_linux_windows_people', 'core_linux_machines', 'core_linux_settings', 'core_grant_changes']) {
             await pool.query(`DELETE FROM ${t}`);
         }
         machines = [
@@ -370,16 +370,19 @@ d('Linux account register (real SQL)', () => {
             expect(sent).toEqual([{ id: '3', name: 'new1', enabled: false, endSessions: true }]);
         });
 
-        describe('a Windows PC', () => {
-            // A stand-in for the machine module: a Windows PC keeps only the list of campus logins that may sign in, and the
-            // app server (id 1) can also make the account and windows_home of a person allowed on a PC.
-            let stored, held, winCalls, mffCalls, windowsHomes, homeFails, companion;
+        describe('a Windows computer', () => {
+            // A stand-in for the machine module: a Windows computer keeps the whole list of campus logins (signIn, admin) and
+            // can be "off" (it stores the list and says it is waiting); the app server (id 1) can also make the account and
+            // windows_home of a person allowed on a computer.
+            let held, winCalls, mffCalls, windowsHomes, homeFails, companion, pcOff, ignoreAdmin, pcFails;
             const WIN = new Set(['5']);
             const withHome = (a) => a.windowsHome === true;
+            const heldOf = (name) => held['5'].find((e) => e.name === name);
             const standIn = {
                 ...changing,
                 check: async (id) => (WIN.has(id)
-                    ? { accounts: [...stored[id].map((name) => ({ name, signIn: true })), ...held[id].map((name) => ({ name, signIn: false }))] }
+                    ? { accounts: held[id].map((e) => ({ name: e.name, signIn: e.signIn, ...(ignoreAdmin ? {} : { admin: e.admin }),
+                        ...(pcOff ? { onPc: 'waiting', reason: 'The computer is off.' } : {}) })) }
                     : reports[id]),
                 plan: async (id, wanted) => {
                     if (id === '1' && wanted.accounts.some(withHome)) {
@@ -396,9 +399,12 @@ d('Linux account register (real SQL)', () => {
                     asked[id] = wanted;
                     return {
                         accounts: wanted.accounts.map((a) => {
-                            const now = stored[id].includes(a.campusLogin);
-                            if (a.signIn === now) return { name: a.campusLogin, result: 'ok' };
-                            return { name: a.campusLogin, result: 'change', actions: [{ do: a.signIn ? 'add' : 'remove' }] };     // the machine module's own words
+                            const e = heldOf(a.campusLogin);
+                            if (a.delete) return e ? { name: a.campusLogin, result: 'change', actions: [{ do: 'delete' }] } : { name: a.campusLogin, result: 'ok' };
+                            const actions = [];
+                            if (a.signIn !== !!(e && e.signIn)) actions.push({ do: a.signIn ? 'allow' : 'refuse' });
+                            if (!ignoreAdmin && e && a.signIn && e.admin !== a.admin) actions.push({ do: a.admin ? 'set-admin' : 'remove-admin' });
+                            return actions.length ? { name: a.campusLogin, result: 'change', actions } : { name: a.campusLogin, result: 'ok' };
                         })
                     };
                 },
@@ -415,49 +421,97 @@ d('Linux account register (real SQL)', () => {
                         };
                     }
                     if (!WIN.has(id)) return changing.apply(id, wanted, more);
-                    winCalls.push({ actor: more.actor, list: wanted.accounts.map((a) => `${a.campusLogin}:${a.signIn ? 'in' : 'out'}`) });
-                    stored[id] = wanted.accounts.filter((a) => a.signIn).map((a) => a.campusLogin);
-                    held[id] = wanted.accounts.filter((a) => !a.signIn).map((a) => a.campusLogin);
-                    return { accounts: wanted.accounts.map((a) => ({ name: a.campusLogin, done: true, error: null })) };
+                    winCalls.push({ actor: more.actor, list: wanted.accounts.map((a) => `${a.campusLogin}:${a.signIn ? 'in' : 'out'}${a.admin ? ':admin' : ''}${a.delete ? ':delete' : ''}`) });
+                    const answer = wanted.accounts.map((a) => {
+                        if (pcFails.has(a.campusLogin)) return { name: a.campusLogin, done: false, error: 'directory down' };
+                        return { name: a.campusLogin, done: true, error: null, state: pcOff ? 'waiting' : 'done', ...(pcOff ? { reason: 'The computer is off.' } : {}) };
+                    });
+                    held[id] = wanted.accounts.filter((a) => !pcFails.has(a.campusLogin) && !(a.delete && !pcOff))
+                        .map((a) => ({ name: a.campusLogin, signIn: a.signIn, admin: !!a.admin }));
+                    return { accounts: answer };
                 }
             };
-            const tick = (kind, id, enabled = true, uid) => put('/linux/signin', { kind, id, machineId: '5', enabled, ...(uid ? { uid } : {}) });
             const settings = async () => JSON.parse((await pool.query('SELECT value FROM core_linux_settings WHERE id = 1'))[0]?.value || '{}');
             const accountRows = () => pool.query('SELECT id, user_id, name, uid, gid, group_name, wanted, taken_over, approved, windows_only FROM setup_linux_accounts ORDER BY id');
-            const yes = async () => (await overview()).pending.windows;
-            const applyPc = async () => {
-                await linux.sync();
-                return post('/linux/windows/apply', { expect: (await yes()).hash });
-            };
             const others = () => calls.filter((c) => c.id !== '1');
-            // Linux machines that all allow changes, one Windows PC; the people already have an account on the app server
+            const person = (id) => ({ type: 'user', id });
+            // "Save and apply" for the computer with the id 5
+            const save = (admins, users, who = 'adm') => put('/linux/windows/5/access', { admins, users }, who);
+            const del = (login, who = 'adm') => request(app).delete(`${API}/resources/linux/windows/5/people/${login}`).set(as(who));
+            const computer = async () => (await overview()).windows.computers.find((c) => c.id === '5');
+            const peopleOf = async () => Object.fromEntries((await computer()).people.map((p) => [p.login, p]));
+            const formerOf = async () => Object.fromEntries((await computer()).former.map((p) => [p.login, p]));
+            const list = () => held['5'].map((e) => `${e.name}:${e.signIn ? 'in' : 'out'}${e.admin ? ':admin' : ''}`).sort();
+            // Linux machines that all allow changes, one Windows computer; the people already have an account on the app server
             const withPc = async (onServer = ['new1', 'split', 'old1']) => {
                 await ready();
+                linux.forgetWindowsFailures();
                 linux.registerProvider('machines', standIn);
-                stored = { 5: [] };
                 held = { 5: [] };
                 winCalls = [];
                 mffCalls = [];
                 windowsHomes = new Set();
                 homeFails = new Set();
+                pcFails = new Set();
+                pcOff = false;
+                ignoreAdmin = false;
                 companion = null;
                 machines[0].windowsHome = true;
                 machines.push({ id: '5', name: 'pc1', role: 'workstation', os: 'windows', state: 'ready', applyEnabled: true });
                 reports[1].accounts = onServer.map((n, i) => account(n, 41000 + i, { shell: '/bin/bash' }));
+                await pool.query('DELETE FROM core_linux_windows_access');
+                await pool.query('DELETE FROM core_linux_windows_people');
                 await compare();
                 calls = [];
             };
 
-            it('is sent only campus logins, with no number, home folder or password, and the app server is asked only about the folder', async () => {
+            it('starts empty: nobody has access, not even an MFF administrator or developer, and nothing is sent', async () => {
                 await withPc();
-                expect((await tick('user', ids.new1)).statusCode).toBe(200);
                 await settled();
-                expect(asked['5']).toEqual({ version: 3, os: 'windows', accounts: [{ mffUserId: ids.new1, username: 'new1', campusLogin: 'new1', signIn: true }] });
-                expect((await overview()).machines.find((m) => m.id === '5')).toMatchObject({ role: 'workstation', os: 'windows', mode: 'off', testMachine: false });
-                // an account that is there is used as it is: its own number, group and shell, no takeover, and the folder asked for
-                expect(companion.accounts).toMatchObject([{ name: 'new1', uid: 41000, group: { name: 'staff', gid: 5000 }, shell: '/bin/bash', takeOver: false, enabled: true, makeHome: false, windowsHome: true }]);
+                await settled();
+                expect(await computer()).toMatchObject({ id: '5', name: 'pc1', boxes: { admins: [], users: [] }, people: [], former: [] });
+                expect(asked['5']).toEqual({ version: 3, os: 'windows', fullList: true, accounts: [] });
+                expect(winCalls).toEqual([]);
+                expect(mffCalls).toEqual([]);
+            });
+
+            it('"Save and apply" is the decision: no second yes, the whole list with admin goes to the computer, and each person has a result', async () => {
+                await withPc();
+                const res = await save([person(ids.new1)], [person(ids.new1), person(ids.split)]);      // new1 is in both boxes
+                expect(res.statusCode).toBe(200);
+                expect(res.body.message).toBe('Saved and applied.');
+                expect(res.body.results.map((r) => [r.name, r.state]).sort()).toEqual([['new1', 'done'], ['split', 'done']]);
+                expect(winCalls).toHaveLength(1);
+                expect(winCalls[0]).toEqual({ actor: 'adm', list: ['new1:in:admin', 'split:in'] });
+                expect(asked['5'].accounts).toEqual([
+                    { mffUserId: ids.new1, username: 'new1', campusLogin: 'new1', signIn: true, admin: true },
+                    { mffUserId: ids.split, username: 'split', campusLogin: 'split', signIn: true, admin: false }
+                ]);
+                // the app server was asked only about the folder of people who already have an account there
+                expect(mffCalls).toHaveLength(1);
+                expect(companion.accounts).toMatchObject([{ name: 'new1', uid: 41000, shell: '/bin/bash', takeOver: false, makeHome: false, windowsHome: true },
+                    { name: 'split', takeOver: false, makeHome: false, windowsHome: true }]);
                 expect(await accountRows()).toEqual([]);
-                expect((await yes()).changes).toMatchObject([{ name: 'new1', machine: 'pc1', actions: ['make-windows-home', 'allow-sign-in'] }]);
+                const c = await computer();
+                expect(c.boxes.admins.map((g) => g.label)).toEqual(['new1 Person (new1)']);
+                expect(c.boxes.users.map((g) => g.label)).toEqual(['new1 Person (new1)', 'split Person (split)']);
+                expect(c.people.map((p) => [p.login, p.level, p.state])).toEqual([['new1', 'admin', 'done'], ['split', 'user', 'done']]);
+                // the audit record names the computer, the person and the change
+                const audit = await pool.query("SELECT page_key, subject_type, subject_id, old_value, new_value, changed_by_username FROM core_grant_changes WHERE module_id = 'core:linux' AND page_key = 'windows:pc1' ORDER BY subject_id");
+                expect(audit).toEqual([
+                    { page_key: 'windows:pc1', subject_type: 'user', subject_id: ids.new1, old_value: null, new_value: 'admin', changed_by_username: 'adm' },
+                    { page_key: 'windows:pc1', subject_type: 'user', subject_id: ids.split, old_value: null, new_value: 'user', changed_by_username: 'adm' }
+                ].sort((a, b) => a.subject_id - b.subject_id));
+            });
+
+            it('only an MFF administrator can change the boxes, and a vanished group or a wrong entry is refused', async () => {
+                await withPc();
+                expect((await save([], [person(ids.new1)], 'mgr')).statusCode).toBe(403);
+                expect((await save([], [{ type: 'group', id: 999999 }])).statusCode).toBe(409);
+                expect((await save([], [{ type: 'thing', id: 1 }])).statusCode).toBe(400);
+                expect((await del('new1', 'mgr')).statusCode).toBe(403);
+                expect(winCalls).toEqual([]);
+                expect(await computer()).toMatchObject({ boxes: { admins: [], users: [] } });
             });
 
             it('sends nothing to any other Linux machine through the whole path, and changes neither the test state nor a Linux account', async () => {
@@ -468,41 +522,31 @@ d('Linux account register (real SQL)', () => {
                 calls = [];
                 const rowsBefore = await accountRows();
                 const settingsBefore = await settings();
-                const nusbfBefore = JSON.stringify(reports[1].accounts);
+                const serverBefore = JSON.stringify(reports[1].accounts);
 
-                await tick('user', ids.new1);
-                await tick('user', ids.split);                // has a Linux account that is switched off: still a campus login
-                await settled();                              // the 5-minute compare
-                expect(winCalls).toEqual([]);                 // waits for the yes
-                expect((await yes()).changes.map((c) => c.name).sort()).toEqual(['new1', 'split']);
-                expect((await applyPc()).statusCode).toBe(200);
-                expect(stored['5'].sort()).toEqual(['new1', 'split']);
+                await save([], [person(ids.new1), person(ids.split)]);
                 await settled();
+                expect(list()).toEqual(['new1:in', 'split:in']);
+                await save([], [person(ids.split)]);
                 await settled();
-                expect((await yes()).changes).toEqual([]);
-
-                await tick('user', ids.new1, false);          // untick: at once
+                expect(list()).toEqual(['new1:out', 'split:in']);
+                await save([], []);
                 await settled();
-                expect(stored['5']).toEqual(['split']);
-                await tick('user', ids.split, false);
-                await settled();
-                expect(stored['5']).toEqual([]);
+                expect(list()).toEqual(['new1:out', 'split:out']);
 
                 expect(calls).toEqual([]);                    // not one normal Linux change, on any machine
                 expect(others()).toEqual([]);
                 expect(mffCalls.length).toBe(1);              // the app server was asked once, for the folders only
-                expect(mffCalls[0].accounts.map((a) => a.name).sort()).toEqual(['new1', 'split']);
-                expect(JSON.stringify(reports[1].accounts)).toBe(nusbfBefore);     // the existing accounts are exactly as they were
+                expect(JSON.stringify(reports[1].accounts)).toBe(serverBefore);
                 expect(await accountRows()).toEqual(rowsBefore);
                 expect(await settings()).toEqual(settingsBefore);
                 expect(settingsBefore.testPassed).toBeFalsy();
-                expect(settingsBefore.signInTested).toBeFalsy();
                 expect((await overview()).machines.filter((m) => m.os !== 'windows').map((m) => m.mode)).toEqual(['off', 'off', 'off']);
                 expect(asked['2'].accounts.map((a) => a.name)).not.toContain('new1');
                 expect(asked['3'].accounts.map((a) => a.name)).not.toContain('new1');
             });
 
-            it('does the same when the Linux machines are already switched on, and a Windows yes never counts for a Linux one', async () => {
+            it('does the same when the Linux machines are already switched on', async () => {
                 await withPc();
                 await post('/linux/accounts', { userId: ids.old1, kind: 'university', uid: 41002, takeOver: true });
                 await testOn('3');
@@ -512,234 +556,379 @@ d('Linux account register (real SQL)', () => {
                 await testOn('3', false);
                 await settled();
                 expect((await settings()).testPassed).toBe(true);
-                expect((await overview()).machines.filter((m) => m.os !== 'windows').map((m) => m.mode)).toEqual(['on', 'on', 'on']);
                 calls = [];
                 const rowsBefore = await accountRows();
-
-                await tick('user', ids.new1);
+                await save([], [person(ids.new1)]);
                 await settled();
-                expect((await applyPc()).statusCode).toBe(200);
+                await save([], []);
                 await settled();
-                await tick('user', ids.new1, false);
-                await settled();
-                expect(stored['5']).toEqual([]);
+                expect(list()).toEqual(['new1:out']);
                 expect(winCalls.length).toBe(2);
-                expect(calls).toEqual([]);                    // the Linux machines got nothing
+                expect(calls).toEqual([]);
                 expect(await accountRows()).toEqual(rowsBefore);
-                await tick('user', ids.new1);
-                await settled();
-                expect((await overview()).pending.changes).toEqual([]);
                 expect((await post('/linux/apply', { expect: '' })).statusCode).toBe(409);
-                expect(winCalls.length).toBe(2);
             });
 
-            it('makes a new person a no-login account on the app server only, with their University number, and leaves it all in place on untick', async () => {
+            it('lets somebody who joins a shared group in, and sends somebody who leaves it out, without another save', async () => {
+                await withPc();
+                await save([], [{ type: 'group', id: groupId }]);                 // Blue lab: old1 and new1
+                expect(list()).toEqual(['new1:in', 'old1:in']);
+                await linux.watchWindows();                                       // the baseline
+                await pool.query('UPDATE setup_users SET group_id = ? WHERE id = ?', [groupId, ids.split]);
+                await linux.watchWindows();                                       // somebody joined: seen without anyone clicking
+                expect(list()).toEqual(['new1:in', 'old1:in', 'split:in']);
+                expect(await linux.watchWindows()).toBeUndefined();
+                await pool.query('UPDATE setup_users SET group_id = NULL WHERE id = ?', [ids.split]);
+                await linux.watchWindows();
+                expect(list()).toEqual(['new1:in', 'old1:in', 'split:out']);      // the account is kept, sign-in refused
+                expect((await formerOf()).split).toMatchObject({ why: 'left', state: 'blocked', userId: ids.split, name: 'split Person' });
+                expect((await formerOf()).split.since).toBeTruthy();
+                expect(others()).toEqual([]);
+            });
+
+            it('sends nothing when the database cannot be read completely (the list goes with fullList only when it was read whole)', async () => {
+                await withPc();
+                await save([], [{ type: 'group', id: groupId }]);
+                await linux.watchWindows();
+                const before = winCalls.length;
+                const sentBefore = JSON.stringify(held['5']);
+                await pool.query('UPDATE setup_users SET group_id = ? WHERE id = ?', [groupId, ids.split]);       // would let split in
+                await pool.query('RENAME TABLE core_linux_windows_access TO core_linux_windows_access_off');
+                try {
+                    await linux.watchWindows().catch(() => {});
+                    await Promise.resolve(linux.sync()).catch(() => {});
+                    await settled();
+                    expect(winCalls.length).toBe(before);
+                    expect(JSON.stringify(held['5'])).toBe(sentBefore);
+                } finally {
+                    await pool.query('RENAME TABLE core_linux_windows_access_off TO core_linux_windows_access');
+                }
+                await linux.sync();
+                await settled();
+                expect(list()).toContain('split:in');                               // read whole again: now it is sent
+                await pool.query('UPDATE setup_users SET group_id = NULL WHERE id = ?', [ids.split]);
+            });
+
+            it('works the same for a shared role, and being in the group and a box is not lost by leaving the box', async () => {
+                await withPc(['new1', 'split', 'old1', 'mgr']);
+                await save([{ type: 'role', id: roles.facility_manager }], [person(ids.new1), { type: 'group', id: groupId }]);
+                expect(list()).toEqual(['mgr:in:admin', 'new1:in', 'old1:in']);
+                await save([{ type: 'role', id: roles.facility_manager }], [{ type: 'group', id: groupId }]);   // new1 stays: the group
+                expect(list()).toEqual(['mgr:in:admin', 'new1:in', 'old1:in']);
+                expect(await formerOf()).toEqual({});
+                await pool.query('DELETE FROM setup_user_roles WHERE user_id = ? AND role_id = ?', [ids.mgr, roles.facility_manager]);
+                await settled();
+                expect(list()).toEqual(['mgr:out', 'new1:in', 'old1:in']);
+                expect((await formerOf()).mgr).toMatchObject({ why: 'left', state: 'blocked' });
+                await pool.query('INSERT INTO setup_user_roles (user_id, role_id) VALUES (?, ?)', [ids.mgr, roles.facility_manager]);
+                await settled();
+                expect(list()).toEqual(['mgr:in:admin', 'new1:in', 'old1:in']);       // back, as they were
+                expect(await formerOf()).toEqual({});
+            });
+
+            it('answers no from that moment for a person taken out, one who left, one disabled and one deleted, and keeps the login and the date', async () => {
+                await addUser('gone1', 'facility_user');
+                await withPc(['new1', 'split', 'old1', 'Capital', 'gone1']);
+                await save([], [person(ids.split), person(ids.Capital), person(ids.gone1), { type: 'group', id: groupId }]);
+                expect(list()).toEqual(['Capital:in', 'gone1:in', 'new1:in', 'old1:in', 'split:in']);
+                // taken out of a box
+                await save([], [person(ids.Capital), person(ids.gone1), { type: 'group', id: groupId }]);
+                expect(list()).toEqual(['Capital:in', 'gone1:in', 'new1:in', 'old1:in', 'split:out']);
+                expect((await formerOf()).split).toMatchObject({ why: 'removed', state: 'blocked' });
+                // left the group
+                await pool.query('UPDATE setup_users SET group_id = NULL WHERE id = ?', [ids.old1]);
+                await settled();
+                expect((await formerOf()).old1).toMatchObject({ why: 'left', state: 'blocked' });
+                // the MFF user disabled
+                await pool.query("UPDATE setup_users SET status = 'inactive' WHERE id = ?", [ids.Capital]);
+                await settled();
+                expect((await formerOf()).Capital).toMatchObject({ why: 'disabled', state: 'blocked' });
+                // the MFF user deleted: no dangling share, and nobody disappears silently
+                await pool.query('DELETE FROM setup_user_roles WHERE user_id = ?', [ids.gone1]);
+                await pool.query('DELETE FROM setup_users WHERE id = ?', [ids.gone1]);
+                await settled();
+                expect(list()).toEqual(['Capital:out', 'gone1:out', 'new1:in', 'old1:out', 'split:out']);
+                const gone = (await formerOf()).gone1;
+                expect(gone).toMatchObject({ login: 'gone1', name: 'gone1 Person', why: 'deleted', state: 'blocked', userId: ids.gone1 });
+                expect(gone.since).toBeTruthy();
+                expect((await computer()).boxes.users.map((g) => g.label)).not.toContain('gone1 Person (gone1)');
+                expect((await pool.query("SELECT 1 FROM core_linux_windows_access WHERE subject_type = 'user' AND subject_id = ?", [ids.gone1])).length).toBe(0);
+                expect(Object.keys(await peopleOf())).toEqual(['new1']);
+                // nothing on any Linux machine changed
+                expect(others()).toEqual([]);
+                expect(reports[1].accounts.map((a) => a.name).sort()).toEqual(['Capital', 'gone1', 'new1', 'old1', 'split']);
+                expect(await accountRows()).toEqual([]);
+                // the disabled person comes back with the same entry
+                await pool.query("UPDATE setup_users SET status = 'active' WHERE id = ?", [ids.Capital]);
+                await settled();
+                expect(heldOf('Capital')).toMatchObject({ signIn: true });
+                expect((await formerOf()).Capital).toBeUndefined();
+            });
+
+            it('says "waiting" while the computer is off, and "done" once it has been brought into line', async () => {
+                await withPc();
+                pcOff = true;
+                const res = await save([], [person(ids.new1)]);
+                expect(res.body.results).toMatchObject([{ name: 'new1', state: 'waiting', reason: 'The computer is off.' }]);
+                expect(res.body.failed).toEqual([]);
+                expect((await peopleOf()).new1).toMatchObject({ state: 'waiting', reason: 'The computer is off.' });
+                await save([], []);
+                expect((await formerOf()).new1).toMatchObject({ state: 'waiting', reason: 'The computer is off.' });
+                pcOff = false;
+                await settled();
+                expect((await formerOf()).new1).toMatchObject({ state: 'blocked' });
+                await save([], [person(ids.new1)]);
+                expect((await peopleOf()).new1).toMatchObject({ state: 'done', reason: null });
+            });
+
+            it('says why a computer that cannot be asked is waiting, and sends nothing to it', async () => {
+                await withPc();
+                machines.find((m) => m.id === '5').state = 'off';
+                machines.find((m) => m.id === '5').reason = 'Switched off in Settings.';
+                await compare();
+                const res = await save([], [person(ids.new1)]);
+                expect(res.statusCode).toBe(200);
+                expect(winCalls).toEqual([]);
+                expect((await peopleOf()).new1).toMatchObject({ state: 'waiting', reason: expect.stringMatching(/Switched off in Settings/) });
+                machines.find((m) => m.id === '5').state = 'ready';
+                await compare();
+                await settled();
+                expect(list()).toEqual(['new1:in']);
+            });
+
+            it('deletes a person from the computer on the button only, never an active person, and never anything on a Linux machine', async () => {
+                await withPc();
+                await save([], [person(ids.new1), person(ids.split)]);
+                const serverBefore = JSON.stringify(reports[1].accounts);
+                const homesBefore = [...windowsHomes];
+                const asks = mffCalls.length;
+                expect((await del('new1')).statusCode).toBe(409);                  // still has access
+                await save([], [person(ids.new1)]);
+                expect(list()).toEqual(['new1:in', 'split:out']);                  // kept, refused, until deleted
+                await settled();
+                await settled();
+                expect(list()).toEqual(['new1:in', 'split:out']);
+                expect((await del('nobody')).statusCode).toBe(404);
+                const res = await del('split');
+                expect(res.statusCode).toBe(200);
+                expect(winCalls[winCalls.length - 1].list).toEqual(['new1:in', 'split:out:delete']);
+                expect(list()).toEqual(['new1:in']);
+                expect(await formerOf()).toEqual({});
+                expect(JSON.stringify(reports[1].accounts)).toBe(serverBefore);    // the Linux account is still there
+                expect([...windowsHomes]).toEqual(homesBefore);
+                expect(mffCalls.length).toBe(asks);                                // the app server was not asked
+                expect(others()).toEqual([]);
+                expect(await accountRows()).toEqual([]);
+                const audit = await pool.query("SELECT old_value, new_value FROM core_grant_changes WHERE page_key = 'windows:pc1' AND new_value = 'deleted'");
+                expect(audit).toEqual([{ old_value: 'removed', new_value: 'deleted' }]);
+                // the delete is not sent again
+                const sent = winCalls.length;
+                await settled();
+                expect(winCalls.length).toBe(sent);
+            });
+
+            it('keeps a delete waiting while the computer is off and finishes it when it is on', async () => {
+                await withPc();
+                await save([], [person(ids.split)]);
+                await save([], []);
+                pcOff = true;
+                const res = await del('split');
+                expect(res.body.results).toMatchObject([{ name: 'split', state: 'waiting' }]);
+                expect((await formerOf()).split).toMatchObject({ deleting: true, state: 'waiting', reason: 'The computer is off.' });
+                pcOff = false;
+                await settled();
+                await settled();
+                expect(list()).toEqual([]);
+                expect(await formerOf()).toEqual({});
+            });
+
+            it('brings a person back as they were when they are added again, before or after being deleted', async () => {
+                await withPc();
+                await save([], [person(ids.new1), person(ids.split)]);
+                await save([], [person(ids.new1)]);
+                expect((await formerOf()).split).toMatchObject({ why: 'removed' });
+                await save([], [person(ids.new1), person(ids.split)]);               // again, before any delete
+                expect(list()).toEqual(['new1:in', 'split:in']);
+                expect(await formerOf()).toEqual({});
+                expect(winCalls.some((c) => c.list.some((x) => x.endsWith(':delete')))).toBe(false);
+                await save([], [person(ids.new1)]);
+                await del('split');
+                expect(list()).toEqual(['new1:in']);
+                await save([], [person(ids.new1), person(ids.split)]);               // again, after the delete
+                expect(list()).toEqual(['new1:in', 'split:in']);
+                expect((await peopleOf()).split).toMatchObject({ state: 'done' });
+            });
+
+            it('sends the administrator flag, an administrator change by itself, and keeps working with a computer that does not know it', async () => {
+                await withPc();
+                await save([], [person(ids.new1)]);
+                const calls0 = winCalls.length;
+                await save([person(ids.new1)], [person(ids.new1)]);                  // only the flag changes
+                expect(winCalls.length).toBe(calls0 + 1);
+                expect(winCalls[winCalls.length - 1].list).toEqual(['new1:in:admin']);
+                expect(list()).toEqual(['new1:in:admin']);
+                await save([], [person(ids.new1)]);
+                expect(list()).toEqual(['new1:in']);
+                const audit = await pool.query("SELECT old_value, new_value FROM core_grant_changes WHERE page_key = 'windows:pc1' ORDER BY id");
+                expect(audit.map((a) => [a.old_value, a.new_value])).toEqual([[null, 'user'], ['user', 'admin'], ['admin', 'user']]);
+                // a computer that ignores admin: nothing is pushed for the flag alone, and the flag rides along with other changes
+                ignoreAdmin = true;
+                const before = winCalls.length;
+                const res = await save([person(ids.new1)], [person(ids.new1)]);
+                expect(res.statusCode).toBe(200);
+                expect(winCalls.length).toBe(before);
+                const more = await save([person(ids.new1)], [person(ids.new1), person(ids.split)]);
+                expect(more.statusCode).toBe(200);
+                expect(winCalls[winCalls.length - 1].list).toEqual(['new1:in:admin', 'split:in']);
+            });
+
+            it('says who cannot sign in and why: an outside person has no campus login', async () => {
+                await withPc();
+                await post('/linux/accounts', { userId: ids.out1, kind: 'outside' });
+                const res = await save([], [person(ids.out1), person(ids.new1)]);
+                expect(res.statusCode).toBe(200);
+                expect(list()).toEqual(['new1:in']);
+                expect((await computer()).notAllowed).toMatchObject([{ name: 'out1', reason: expect.stringMatching(/no campus login/) }]);
+            });
+
+            it('makes a new person a no-login account on the app server only, with their University number, and leaves it all in place when they lose access', async () => {
                 await withPc(['split']);
                 // nobody knows the number: say so, do nothing
-                const none = await tick('user', ids.new1);
-                expect([none.statusCode, /University number/.test(none.body.message)]).toEqual([409, true]);
-                expect(await accountRows()).toEqual([]);
-                expect((await overview()).windowsNeedsNumber).toContain(ids.new1);
-                expect((await tick('user', ids.new1, true, 120)).statusCode).toBe(409);       // not a University number
-                expect((await tick('user', ids.new1, true, 41555)).statusCode).toBe(200);
-                expect(await accountRows()).toMatchObject([{ name: 'new1', uid: 41555, gid: 5000, group_name: 'staff', wanted: 0, windows_only: 1 }]);
+                const res = await save([], [person(ids.new1)]);
+                expect(res.statusCode).toBe(200);
+                expect(winCalls).toEqual([]);
+                expect((await peopleOf()).new1).toMatchObject({ state: 'blocked', needsNumber: true, reason: expect.stringMatching(/University number is needed/) });
+                expect((await put('/linux/windows/number', { userId: ids.new1, uid: 120 })).statusCode).toBe(409);       // not a University number
+                expect((await put('/linux/windows/number', { userId: ids.new1, uid: 41555 })).statusCode).toBe(200);
                 await settled();
-                expect((await yes()).changes).toMatchObject([{ name: 'new1', machine: 'pc1', actions: ['create', 'make-home', 'make-windows-home', 'allow-sign-in'] }]);
-                expect(winCalls).toEqual([]);                  // not before the yes
-
-                expect((await applyPc()).statusCode).toBe(200);
-                // the account and the folder come first, then the sign-in
+                expect(await accountRows()).toMatchObject([{ name: 'new1', uid: 41555, gid: 5000, group_name: 'staff', wanted: 0, windows_only: 1 }]);
                 expect(mffCalls).toHaveLength(1);
                 expect(mffCalls[0].accounts).toMatchObject([{ name: 'new1', uid: 41555, group: { name: 'staff', gid: 5000 }, shell: '/usr/sbin/nologin',
                     makeHome: true, home: '/home/new1', takeOver: false, enabled: true, windowsHome: true }]);
-                expect(reports[1].accounts.find((a) => a.name === 'new1')).toMatchObject({ uid: 41555, shell: '/usr/sbin/nologin' });
-                expect(stored['5']).toEqual(['new1']);
-                expect(others()).toEqual([]);                  // no other Linux machine was asked to do anything
-                expect(reports[2]).toEqual({ accounts: [] });
-                expect(reports[3]).toEqual({ accounts: [] });
+                expect(list()).toEqual(['new1:in']);
+                expect(others()).toEqual([]);
                 expect((await settings()).testPassed).toBeFalsy();
-                expect((await overview()).accounts.find((a) => a.name === 'new1')).toMatchObject({ windowsOnly: true, wanted: false, uid: 41555 });
-                await settled();
-                await settled();
-                expect((await yes()).changes).toEqual([]);
-                expect(asked['2'].accounts.map((a) => a.name)).not.toContain('new1');      // the Linux compare does not know them
-
-                // untick: only the sign-in goes; the account, the number, the folder stay
-                const calmBefore = JSON.stringify([await accountRows(), reports[1].accounts, [...windowsHomes]]);
-                mffCalls = [];
-                await tick('user', ids.new1, false);
-                await settled();
-                expect(stored['5']).toEqual([]);
-                expect(mffCalls).toEqual([]);
-                expect(JSON.stringify([await accountRows(), reports[1].accounts, [...windowsHomes]])).toBe(calmBefore);
-                expect(others()).toEqual([]);
+                // losing access leaves the account, its home and windows_home where they are
+                const server = JSON.stringify(reports[1].accounts);
+                await save([], []);
+                await del('new1');
+                expect(JSON.stringify(reports[1].accounts)).toBe(server);
+                expect(await accountRows()).toMatchObject([{ name: 'new1', windows_only: 1 }]);
+                expect(windowsHomes.has('new1')).toBe(true);
             });
 
-            it('turns the same account into a login account when Linux access is given later, with the same number', async () => {
+            it('finds a University number that is known on another machine by itself, and never makes an account without the main group', async () => {
                 await withPc(['split']);
-                await tick('user', ids.new1, true, 41555);
-                await settled();
-                await applyPc();
-                const row = (await accountRows()).find((r) => r.name === 'new1');
-                expect(row).toMatchObject({ uid: 41555, wanted: 0, windows_only: 1 });
-                expect((await put(`/linux/accounts/${row.id}`, { wanted: true })).statusCode).toBe(200);
-                expect((await accountRows()).find((r) => r.name === 'new1')).toMatchObject({ uid: 41555, gid: 5000, wanted: 1, windows_only: 0 });
-                await settled();
-                // now the Linux machines are asked for it like any other account
-                expect(asked['2'].accounts.find((a) => a.name === 'new1')).toMatchObject({ uid: 41555, enabled: true, shell: '/bin/bash', home: '/home/new1' });
-                expect(calls).toEqual([]);                     // and still nothing is done without the Linux yes
+                reports[2].accounts = [account('new1', 41777)];
+                await compare();
+                await save([], [person(ids.new1)]);
+                expect(await accountRows()).toMatchObject([{ name: 'new1', uid: 41777, windows_only: 1 }]);
+                expect(list()).toEqual(['new1:in']);
+                // no main group: held back, with the reason, nothing created
+                await pool.query('DELETE FROM setup_linux_accounts');
+                await withPc(['split']);
+                await put('/linux/settings', { homeBase: '/home', orgGroup: null });
+                await save([], [person(ids.new1)]);
+                const p = (await peopleOf()).new1;
+                expect(p).toMatchObject({ state: 'blocked', reason: expect.stringMatching(/main group of university accounts is not set/), needsNumber: false });
+                expect(await accountRows()).toEqual([]);
+                expect(winCalls).toEqual([]);
             });
 
-            it('does not let a person in when their account or folder on the app server fails, and says why', async () => {
+            it('does not let a person in when their account or folder on the app server fails, says why, and tries again only on the next save', async () => {
                 await withPc(['split']);
-                await tick('user', ids.new1, true, 41555);
-                await settled();
+                await save([], [person(ids.new1)]);       // no number yet
+                await linux.setWindowsNumber(ids.new1, 41555, null);
                 homeFails.add('new1');
-                const result = await applyPc();
+                const result = await save([], [person(ids.new1)]);
                 expect(result.body.message).toMatch(/home folder is not yours/);
-                expect(winCalls).toEqual([]);                  // the PC was never asked
-                expect(stored['5']).toEqual([]);
-                expect((await pool.query('SELECT 1 FROM core_linux_windows_yes')).length).toBe(0);
-                expect((await yes()).changes).toMatchObject([{ name: 'new1', actions: expect.arrayContaining(['allow-sign-in']) }]);
+                expect(result.body.results).toMatchObject([{ name: 'new1', state: 'failed' }]);
+                expect(winCalls).toEqual([]);                  // the computer was never asked
+                expect((await peopleOf()).new1).toMatchObject({ state: 'failed', reason: expect.stringMatching(/not yours/) });
+                const asks = mffCalls.length;
+                await settled();
+                await settled();
+                expect(mffCalls.length).toBe(asks);            // not tried again by itself
                 homeFails.clear();
-                expect((await applyPc()).statusCode).toBe(200);
-                expect(stored['5']).toEqual(['new1']);
+                expect((await save([], [person(ids.new1)])).body.message).toBe('Saved and applied.');
+                expect(list()).toEqual(['new1:in']);
                 expect(others()).toEqual([]);
+            });
+
+            it('says when the computer refuses somebody, and does not repeat it by itself', async () => {
+                await withPc();
+                pcFails.add('new1');
+                const res = await save([], [person(ids.new1), person(ids.split)]);
+                expect(res.body.message).toMatch(/new1 \(pc1: directory down\)/);
+                expect(res.body.results.map((r) => [r.name, r.state]).sort()).toEqual([['new1', 'failed'], ['split', 'done']]);
+                expect((await peopleOf()).new1).toMatchObject({ state: 'failed', reason: expect.stringMatching(/directory down/) });
+                const sent = winCalls.length;
+                await settled();
+                expect(winCalls.length).toBe(sent);
+                pcFails.clear();
+                await save([], [person(ids.new1), person(ids.split)]);
+                expect(list()).toEqual(['new1:in', 'split:in']);
             });
 
             it('holds a person back, with the reason, until the app server can make the windows_home folder', async () => {
                 await withPc();
                 machines[0].windowsHome = false;
                 await compare();
-                await tick('user', ids.new1);
-                await settled();
-                expect((await yes()).changes).toEqual([]);
-                expect((await yes()).blocked).toMatchObject([{ name: 'new1', reason: expect.stringMatching(/cannot make the windows_home folder yet/) }]);
-                expect((await post('/linux/windows/apply', { expect: '' })).statusCode).toBe(409);
+                const res = await save([], [person(ids.new1)]);
+                expect(res.statusCode).toBe(200);
+                expect((await peopleOf()).new1).toMatchObject({ state: 'blocked', reason: expect.stringMatching(/cannot make the windows_home folder yet/) });
                 expect(winCalls).toEqual([]);
                 expect(mffCalls).toEqual([]);
             });
 
-            it('is never the test machine, has no sign-in rule to switch, and a failed apply sets nothing', async () => {
+            it('is never the test machine, has no sign-in rule, no old tick, and a failed apply sets nothing', async () => {
                 await withPc();
                 const test = await testOn('5');
                 expect([test.statusCode, /never the test machine/.test(test.body.message)]).toEqual([409, true]);
-                const rule = await put('/linux/machines/5', { signIn: 'enforce' });
-                expect(rule.statusCode).toBe(409);
-                expect((await overview()).machines.find((m) => m.id === '5')).toMatchObject({ mode: 'off', testMachine: false });
-                await tick('user', ids.new1);
-                await settled();
-                const failing = { ...standIn, apply: async (id, wanted, more) => (WIN.has(id)
-                    ? { accounts: wanted.accounts.map((a) => ({ name: a.campusLogin, done: false, error: 'directory down' })) }
-                    : standIn.apply(id, wanted, more)) };
-                linux.registerProvider('machines', failing);
-                const result = await applyPc();
-                expect(result.body.message).toMatch(/directory down/);
+                expect((await put('/linux/machines/5', { signIn: 'enforce' })).statusCode).toBe(409);
+                const tick = await put('/linux/signin', { kind: 'user', id: ids.new1, machineId: '5', enabled: true });
+                expect([tick.statusCode, /Windows computers/.test(tick.body.message)]).toEqual([409, true]);
+                expect((await overview()).machines.find((m) => m.id === '5')).toMatchObject({ role: 'workstation', os: 'windows', mode: 'off', testMachine: false });
+                pcFails.add('new1');
+                await save([], [person(ids.new1)]);
                 expect((await settings()).testPassed).toBeFalsy();
                 expect(calls).toEqual([]);
-                expect((await pool.query('SELECT 1 FROM core_linux_windows_yes')).length).toBe(0);     // a failed yes is not kept
             });
 
-            it('has no tick for an outside person, who has no campus login, and lists a ticked group by its people', async () => {
+            it('carries an old sign-in tick for a Windows computer over as "Users", and the Linux workstation ticks stay where they are', async () => {
                 await withPc();
-                await post('/linux/accounts', { userId: ids.out1, kind: 'outside' });
-                const outside = await tick('user', ids.out1);
-                expect([outside.statusCode, /no campus login/.test(outside.body.message)]).toEqual([409, true]);
-                expect((await tick('group', groupId)).statusCode).toBe(200);     // old1 and new1
-                await settled();
-                expect(asked['5'].accounts.map((a) => a.campusLogin)).toEqual(['new1', 'old1']);
-                // a person who is no longer active is not allowed, whatever is ticked
-                await pool.query("UPDATE setup_users SET status = 'inactive' WHERE id = ?", [ids.old1]);
-                await settled();
-                expect(asked['5'].accounts.map((a) => a.campusLogin)).toEqual(['new1']);
-                await pool.query("UPDATE setup_users SET status = 'active' WHERE id = ?", [ids.old1]);
-            });
-
-            it('holds back a member of a ticked group whose University number is not known, and asks for it', async () => {
-                await withPc(['new1']);
-                expect((await tick('group', groupId)).statusCode).toBe(200);     // old1 has no account anywhere
-                await settled();
-                const pending = await yes();
-                expect(pending.changes.map((c) => c.name)).toEqual(['new1']);
-                expect(pending.blocked).toMatchObject([{ name: 'old1', reason: expect.stringMatching(/University number is needed/) }]);
-                expect((await overview()).windowsNeedsNumber).toContain(ids.old1);
-            });
-
-            it('does not make an account with a wrong group: without the main group of university accounts nobody is created', async () => {
-                await withPc(['split']);
-                await put('/linux/settings', { homeBase: '/home', orgGroup: null });
-                const refused = await tick('user', ids.new1, true, 41555);
-                expect([refused.statusCode, /main group of university accounts/.test(refused.body.message)]).toEqual([409, true]);
-                expect(await accountRows()).toEqual([]);
-                expect((await tick('group', groupId)).statusCode).toBe(200);
-                await settled();
-                expect((await yes()).blocked).toMatchObject([{ reason: expect.stringMatching(/main group of university accounts is not set/) }, { reason: expect.stringMatching(/main group/) }]);
-                expect(mffCalls).toEqual([]);
-            });
-
-            it('asks for a yes before letting a person in, takes a person off without one, and a tick put back needs a new yes', async () => {
-                await withPc();
-                await tick('user', ids.new1);
-                await settled();
-                expect(winCalls).toEqual([]);
-                expect(stored['5']).toEqual([]);
-                expect((await yes()).changes).toMatchObject([{ name: 'new1', machine: 'pc1', actions: ['make-windows-home', 'allow-sign-in'], os: 'windows' }]);
-                expect((await post('/linux/windows/apply', { expect: 'stale' })).statusCode).toBe(409);
-                await applyPc();
-                expect(stored['5']).toEqual(['new1']);
-                expect(winCalls).toEqual([{ actor: 'adm', list: ['new1:in'] }]);
-                await settled();
-                expect((await yes()).changes).toEqual([]);
-
-                winCalls = [];
-                await tick('user', ids.new1, false);
-                await settled();
-                expect(stored['5']).toEqual([]);
-                expect(winCalls).toEqual([{ actor: 'automatic', list: ['new1:out'] }]);
-                await tick('user', ids.new1);               // put back: a new yes is needed
-                await settled();
-                expect(stored['5']).toEqual([]);
-                expect((await yes()).changes).toMatchObject([{ name: 'new1', actions: ['allow-sign-in'] }]);     // the folder is there already
-            });
-
-            it('keeps out a person the PC holds but does not allow, and never lets a person in through another person\'s change', async () => {
-                await withPc();
-                await tick('user', ids.new1);
-                await tick('user', ids.split);
-                await settled();
-                await applyPc();
-                expect(stored['5'].sort()).toEqual(['new1', 'split']);
-                await tick('user', ids.new1, false);
-                await settled();
-                expect([stored['5'], held['5']]).toEqual([['split'], ['new1']]);
-                await tick('user', ids.new1);               // waits for a yes
-                await tick('user', ids.split, false);       // goes at once
-                await settled();
-                expect(winCalls[winCalls.length - 1].list.sort()).toEqual(['new1:out', 'split:out']);
-                expect(stored['5']).toEqual([]);
-                expect((await yes()).changes).toMatchObject([{ name: 'new1', machine: 'pc1', actions: ['allow-sign-in'] }]);
-                await applyPc();
-                expect(stored['5']).toEqual(['new1']);
-            });
-
-            it('hands back whoever the PC holds that MFF does not know, and keeps the campus login when the person is renamed', async () => {
-                await withPc();
-                stored[5] = ['stranger'];
+                await pool.query("INSERT INTO setup_linux_signin (subject_type, subject_id, machine_id) VALUES ('user', ?, '5'), ('user', ?, '3')", [ids.new1, ids.split]);
                 await compare();
-                await tick('user', ids.new1);
+                expect((await pool.query("SELECT subject_id, level FROM core_linux_windows_access WHERE machine_id = '5'"))).toEqual([{ subject_id: ids.new1, level: 'user' }]);
+                expect((await pool.query("SELECT machine_id FROM setup_linux_signin")).map((r) => r.machine_id)).toEqual(['3']);
                 await settled();
-                expect(asked['5'].accounts).toEqual([
-                    { mffUserId: ids.new1, username: 'new1', campusLogin: 'new1', signIn: true },
-                    { mffUserId: null, username: 'stranger', campusLogin: 'stranger', signIn: true }
-                ]);
-                await applyPc();
-                expect(stored['5'].sort()).toEqual(['new1', 'stranger']);
+                expect(list()).toEqual(['new1:in']);
+                expect((await computer()).boxes.users.map((g) => g.label)).toEqual(['new1 Person (new1)']);
+                expect((await overview()).signInTicks.map((t) => t.machineId)).toEqual(['3']);
+            });
+
+            it('keeps the campus login when the person is renamed: not while they have access, or are kept on the computer', async () => {
+                await withPc();
+                await save([], [person(ids.new1)]);
                 const problem = await changes.problem(pool, { userId: ids.new1, from: 'new1', to: 'new9' });
                 expect([problem.status, /campus login on pc1/.test(problem.message)]).toEqual([409, true]);
-                await tick('user', ids.new1, false);
-                await settled();
-                await settled();
-                expect(await changes.problem(pool, { userId: ids.new1, from: 'new1', to: 'new9' })).toMatchObject({ message: expect.stringMatching(/campus login on pc1/) });     // still held (signIn false)
+                await save([], []);
+                expect(await changes.problem(pool, { userId: ids.new1, from: 'new1', to: 'new9' })).toMatchObject({ message: expect.stringMatching(/campus login on pc1/) });
+                await del('new1');
+                const after = await changes.problem(pool, { userId: ids.new1, from: 'new1', to: 'new9' });
+                expect(!after || !/campus login/.test(after.message)).toBe(true);
+            });
+
+            it('hands back as refused whoever the computer holds that MFF does not know, so they can be seen and deleted', async () => {
+                await withPc();
+                held['5'] = [{ name: 'stranger', signIn: true, admin: false }];
+                await compare();
+                expect((await formerOf()).stranger).toMatchObject({ why: 'deleted', state: 'waiting' });
+                await save([], [person(ids.new1)]);
+                expect(list()).toEqual(['new1:in', 'stranger:out']);
+                expect((await formerOf()).stranger).toMatchObject({ state: 'blocked' });
+                expect((await del('stranger')).statusCode).toBe(200);
+                expect(list()).toEqual(['new1:in']);
             });
         });
 

@@ -314,44 +314,6 @@ function PendingChanges({ pending, busy, onChange }) {
     );
 }
 
-// The same for the Windows PCs: who would be let in or taken off, and the yes. It covers that person on that PC only and
-// never has anything to do with a Linux machine.
-function WindowsChanges({ pending, busy, onChange }) {
-    const table = useSortedRows((pending && pending.changes) || [], CHANGE_COLUMNS, { rememberAs: 'core.resources.windowsChanges' });
-    if (!pending || (!pending.changes.length && !pending.blocked.length)) return null;
-    const apply = () => onChange(() => api.post('/resources/linux/windows/apply', { expect: pending.hash }, REAL));
-    return (
-        <div style={{ marginTop: '8px' }}>
-            {pending.changes.length > 0 && (
-                <>
-                    <strong>Windows PCs: changes waiting for your yes</strong>
-                    <table style={{ borderCollapse: 'collapse', margin: '4px 0' }}>
-                        <thead>
-                            <tr>
-                                <SortHeader table={table} column="name" style={cell}>Person</SortHeader>
-                                <SortHeader table={table} column="machine" style={cell}>Windows PC</SortHeader>
-                                <SortHeader table={table} column="what" style={cell}>What would be done</SortHeader>
-                            </tr>
-                        </thead>
-                        <tbody>
-                            {table.rows.map((c) => (
-                                <tr key={`${c.name}:${c.machineId}`}>
-                                    <td style={cell}>{c.name}</td>
-                                    <td style={cell}>{c.machine}</td>
-                                    <td style={cell}>{c.actions.map((a) => ACTION_WORDS[a] || a).join(', ')}</td>
-                                </tr>
-                            ))}
-                        </tbody>
-                    </table>
-                    <button type="button" disabled={busy} onClick={apply}>Make these changes on the Windows PCs</button>
-                    <span style={note}>This yes is for these people on these Windows PCs only. Where it says to make an account or folder, that is done first, on the app server only, and only if it is missing.</span>
-                </>
-            )}
-            {pending.blocked.map((b) => <div key={`${b.name}:${b.reason}`} style={note}>Held back: {b.name} - {b.reason}</div>)}
-        </div>
-    );
-}
-
 const REPORT_COLUMNS = {
     name: (r) => r.name,
     machine: (r) => r.machine,
@@ -387,43 +349,24 @@ function SignInReport({ report }) {
     );
 }
 
-// Which workstations one person, group or role may sign in to.
+// Which workstations one person, group or role may sign in to. (A Windows computer has its own tab, Windows computers.)
 export function SignInPanel({ row, linux, busy, onChange }) {
-    const [number, setNumber] = useState('');
-    const workstations = linux.machines.filter((m) => m.role === 'workstation');
+    const workstations = linux.machines.filter((m) => m.role === 'workstation' && m.os !== 'windows');
     const own = (id) => linux.signInTicks.some((t) => t.kind === row.kind && t.id === row.id && t.machineId === id);
     const from = (id) => (row.kind === 'user' && linux.signInFrom[row.id]?.[id]) || [];
-    // A Windows PC is signed in to with the campus login (the user name): an outside person has none, so no tick that does nothing.
-    const noCampusLogin = row.kind === 'user' && (linux.accounts || []).some((a) => a.userId === row.id && a.kind === 'outside');
-    // nobody has an account for this person yet: their University number is typed once, when they are ticked for a Windows PC
-    const needsNumber = row.kind === 'user' && (linux.windowsNeedsNumber || []).includes(row.id);
     return (
         <div>
             <strong>Workstations {row.name} may sign in to</strong>
             <ul style={{ margin: '4px 0', listStyle: 'none', paddingLeft: 0 }}>
                 {workstations.map((m) => (
                     <li key={m.id}>
-                        {m.os === 'windows' && noCampusLogin && !own(m.id) ? (
-                            <span>{m.name} <span style={{ ...note, display: 'inline', marginLeft: '8px' }}>{row.name} has no campus login, so cannot sign in on this Windows PC</span></span>
-                        ) : (
                         <label>
                             <input type="checkbox" aria-label={`Sign-in to ${m.name} for ${row.name}`} checked={own(m.id) || from(m.id).length > 0}
-                                disabled={busy || (!own(m.id) && from(m.id).length > 0) || (m.os === 'windows' && needsNumber && !own(m.id) && !number)}
+                                disabled={busy || (!own(m.id) && from(m.id).length > 0)}
                                 onChange={(e) => onChange(() => api.put('/resources/linux/signin',
-                                    { kind: row.kind, id: row.id, machineId: m.id, enabled: e.target.checked,
-                                        ...(m.os === 'windows' && needsNumber && e.target.checked ? { uid: Number(number) } : {}) }, REAL))} />
+                                    { kind: row.kind, id: row.id, machineId: m.id, enabled: e.target.checked }, REAL))} />
                             {' '}{m.name}
                         </label>
-                        )}
-                        {m.os === 'windows' && needsNumber && !own(m.id) && (
-                            <span style={{ marginLeft: '8px' }}>
-                                <input aria-label={`University number of ${row.name}`} inputMode="numeric" placeholder="University number" value={number}
-                                    onChange={(e) => setNumber(e.target.value.replace(/\D/g, ''))} />
-                                <span style={{ ...note, display: 'inline', marginLeft: '8px' }}>{row.name} has no account yet: type the University number to tick (a no-login account is made for the Windows sign-in)</span>
-                            </span>
-                        )}
-                        {m.os === 'windows' && noCampusLogin && own(m.id) && <span style={{ ...note, display: 'inline', marginLeft: '8px' }}>no campus login: this does nothing</span>}
-                        {m.os === 'windows' && row.kind !== 'user' && <span style={{ ...note, display: 'inline', marginLeft: '8px' }}>only people with a campus login can sign in on a Windows PC</span>}
                         {!own(m.id) && from(m.id).length > 0 && <span style={{ ...note, display: 'inline', marginLeft: '8px' }}>from {from(m.id).join(', ')}</span>}
                     </li>
                 ))}
@@ -449,7 +392,6 @@ export function LinuxMachines({ linux, busy, onChange }) {
                 </button>
             </div>
             <PendingChanges pending={linux.pending} busy={busy} onChange={onChange} />
-            <WindowsChanges pending={linux.pending.windows} busy={busy} onChange={onChange} />
             {open && (
                 <>
                     <div style={{ overflowX: 'auto' }}>

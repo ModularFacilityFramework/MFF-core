@@ -248,59 +248,24 @@ test('ticks the workstations one person may sign in to, and shows what comes fro
         { kind: 'user', id: 3, machineId: '3', enabled: true }, { __realToken: true }));
 });
 
-test('a Windows PC needs no Linux account: a person without one is ticked, an outside person has none to tick', async () => {
+test('a Windows computer is not in the workstation sign-in list: it has its own tab', async () => {
     linux = withAccounts();
     const pc = { ...linux.machines[0], id: '5', name: 'pc1', role: 'workstation', os: 'windows', wantedVersion: 3, mode: 'off' };
     linux.machines.push({ ...linux.machines[0], id: '3', name: 'desk3', role: 'workstation', wantedVersion: 2 }, pc);
-    linux.accounts.push({ id: 72, userId: 4, name: 'dan', uid: 1100001, group: 'dan', gid: 1100001, kind: 'outside', wanted: true, takenOver: false,
-        status: { state: 'ready', details: [] } });
+    linux.windows = { computers: [{ id: '5', name: 'pc1', state: 'ready', reason: null, boxes: { admins: [], users: [] }, people: [], former: [], notAllowed: [] }] };
     render(<ResourcesTab />);
-    // Cleo has no Linux account at all, and can still be ticked for the Windows PC
     fireEvent.click(await screen.findByRole('button', { name: 'Workstations of Cleo Group' }));
     expect(box('Sign-in to desk3 for Cleo Group')).toBeTruthy();
-    expect(box('Sign-in to pc1 for Cleo Group')).toBeTruthy();
-    fireEvent.click(box('Sign-in to pc1 for Cleo Group'));
-    await waitFor(() => expect(api.put).toHaveBeenCalledWith('/resources/linux/signin',
-        { kind: 'user', id: 3, machineId: '5', enabled: true }, { __realToken: true }));
-    expect(screen.queryByText(/has no campus login/)).toBeNull();
-    // Dan is an outside person: no campus login, so no tick on the Windows PC
-    fireEvent.click(screen.getByRole('button', { name: 'Workstations of Dan Record' }));
-    expect(screen.queryByRole('checkbox', { name: 'Sign-in to pc1 for Dan Record' })).toBeNull();
-    expect(screen.getByText(/has no campus login, so cannot sign in on this Windows PC/)).toBeTruthy();
+    expect(screen.queryByRole('checkbox', { name: 'Sign-in to pc1 for Cleo Group' })).toBeNull();
+    expect(screen.getByRole('button', { name: 'Workstations of Cleo Group' }).textContent).toBe('0 of 1');
+    expect(screen.queryByText('Windows PCs: changes waiting for your yes')).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Make these changes on the Windows PCs' })).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: 'Machines and settings' }));
     expect(screen.getByText('Windows PC')).toBeTruthy();
     expect(screen.queryByRole('checkbox', { name: 'Test machine pc1' })).toBeNull();
     expect(screen.queryByRole('combobox', { name: 'Sign-in rule of pc1' })).toBeNull();
     expect(screen.getByRole('combobox', { name: 'Sign-in rule of main' })).toBeTruthy();
-    expect(screen.getByText(/a removal takes effect at the next sign-in/)).toBeTruthy();
-});
-
-test('a person with no account anywhere needs the University number typed to be ticked for a Windows PC', async () => {
-    linux = withAccounts();
-    linux.machines.push({ ...linux.machines[0], id: '5', name: 'pc1', role: 'workstation', os: 'windows', wantedVersion: 3, mode: 'off' });
-    linux.windowsNeedsNumber = [3];
-    render(<ResourcesTab />);
-    fireEvent.click(await screen.findByRole('button', { name: 'Workstations of Cleo Group' }));
-    expect(box('Sign-in to pc1 for Cleo Group').disabled).toBe(true);
-    fireEvent.change(screen.getByLabelText('University number of Cleo Group'), { target: { value: '41555' } });
-    expect(box('Sign-in to pc1 for Cleo Group').disabled).toBe(false);
-    fireEvent.click(box('Sign-in to pc1 for Cleo Group'));
-    await waitFor(() => expect(api.put).toHaveBeenCalledWith('/resources/linux/signin',
-        { kind: 'user', id: 3, machineId: '5', enabled: true, uid: 41555 }, { __realToken: true }));
-});
-
-test('the yes for a Windows PC is its own button, and the Linux button is not used for it', async () => {
-    linux = withAccounts();
-    linux.machines.push({ ...linux.machines[0], id: '5', name: 'pc1', role: 'workstation', os: 'windows', wantedVersion: 3, mode: 'off' });
-    linux.pending = { hash: '', changes: [], blocked: [], windows: { hash: 'win1', blocked: [],
-        changes: [{ userId: 3, name: 'cleo', machineId: '5', machine: 'pc1', actions: ['allow-sign-in'], enabled: true, os: 'windows' }] } };
-    render(<ResourcesTab />);
-    expect(await screen.findByText('Windows PCs: changes waiting for your yes')).toBeTruthy();
-    expect(screen.getByText('let them sign in')).toBeTruthy();
-    expect(screen.queryByRole('button', { name: 'Make these changes' })).toBeNull();
-    expect(api.post).not.toHaveBeenCalled();
-    fireEvent.click(screen.getByRole('button', { name: 'Make these changes on the Windows PCs' }));
-    await waitFor(() => expect(api.post).toHaveBeenCalledWith('/resources/linux/windows/apply', { expect: 'win1' }, { __realToken: true }));
+    expect(screen.getByRole('button', { name: 'Windows computers' })).toBeTruthy();
 });
 
 test('enforces a sign-in rule only after a test, and lists what a reporting rule would change', async () => {

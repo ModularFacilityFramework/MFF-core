@@ -104,18 +104,28 @@ router.post('/linux/apply', ...admins, withLinux, answer('make the changes', asy
             : 'The changes were made.'
     };
 }));
-router.post('/linux/windows/apply', ...admins, withLinux, answer('make the changes on the Windows PCs', async (req) => {
-    const result = await linux.applyWindows((req.body || {}).expect, req.user);
-    return {
-        ...result,
-        message: result.failed.length
-            ? `Not all was done. ${result.failed.map((f) => `${f.name} (${f.reason})`).join('; ')}`
-            : 'The changes were made.'
-    };
+// The two boxes of a Windows computer: "Save and apply" saves them and applies them, and answers for each person changed.
+const windowsAnswer = (result) => ({
+    ...result,
+    message: result.failed.length
+        ? `Not all was done. ${result.failed.map((f) => `${f.name} (${f.reason})`).join('; ')}`
+        : 'Saved and applied.'
+});
+router.put('/linux/windows/:id/access', ...admins, withLinux, answer('save the Windows computer', async (req) => (
+    windowsAnswer(await linux.saveWindowsAccess(req.params.id, req.body || {}, req.user))
+)));
+router.delete('/linux/windows/:id/people/:login', ...admins, withLinux, answer('delete the person from the Windows computer', async (req) => (
+    windowsAnswer(await linux.deleteWindowsPerson(req.params.id, req.params.login, req.user))
+)));
+router.put('/linux/windows/number', ...admins, withLinux, answer('save the University number', async (req) => {
+    const { userId, uid } = req.body || {};
+    await linux.setWindowsNumber(Number(userId), uid, req.user);
+    compareAgain();
+    return {};
 }));
 router.put('/linux/signin', ...admins, withLinux, answer('save the sign-in setting', async (req) => {
-    const { kind, id, machineId, enabled, uid } = req.body || {};
-    const changed = await linux.setSignIn(kind, Number(id), machineId, enabled, req.user, uid === undefined ? null : uid);
+    const { kind, id, machineId, enabled } = req.body || {};
+    const changed = await linux.setSignIn(kind, Number(id), machineId, enabled, req.user);
     compareAgain();
     return { changed };
 }));

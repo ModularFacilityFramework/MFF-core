@@ -7,6 +7,7 @@ import { HelpIcon, HelpTip } from '../userHelp/HelpIcon';
 import { levelLabel } from './access/types';
 import { LinuxPanel, ServiceAccounts, LinuxMachines, SignInPanel, STATE_WORDS } from './LinuxResources';
 import { JobPanel, JobNodes, JOB_WORDS, jobTick } from './JobResources';
+import WindowsComputers from './WindowsComputers';
 
 // Users & Groups -> Resources (developer/administrator): what one person, group or role gets. The same grants as the
 // Setup screens (Modules and Access), seen the other way round. Each tick changes one grant, then the list is read
@@ -18,6 +19,7 @@ const LISTS = [['users', 'Users', 'user'], ['groups', 'Groups', 'group'], ['role
 const APP_PAGES = 'core:pages';
 const LINUX = 'core:linux';
 const SERVICE = 'service';      // the fourth list, only with Linux accounts
+const WINDOWS = 'windows';      // the fifth: who may sign in to each Windows computer (only where one is listed)
 const SIGNIN = 'core:signin';
 const JOBS = 'core:jobs';
 
@@ -100,7 +102,7 @@ function PagesPanel({ row, mod, data, busy, onSet }) {
 }
 
 function ResourcesTab() {
-    const [chosen, setList] = usePageState('core.resources.list', 'users', [...LISTS.map(([key]) => key), SERVICE]);
+    const [chosen, setList] = usePageState('core.resources.list', 'users', [...LISTS.map(([key]) => key), SERVICE, WINDOWS]);
     const [search, setSearch] = usePageState('core.resources.search', '', (s) => typeof s === 'string');
     const [open, setOpen] = usePageState('core.resources.open', null,
         (s) => s === null || (!!s && typeof s.kind === 'string' && typeof s.id === 'number' && typeof s.module === 'string'));
@@ -112,7 +114,8 @@ function ResourcesTab() {
     const [linux, setLinux] = useState(null);
     const [jobs, setJobs] = useState(null);
     const latest = useRef(0);
-    const list = chosen === SERVICE && linux && !linux.available ? 'users' : chosen;
+    const withWindows = !!linux && !!linux.available && ((linux.windows && linux.windows.computers) || []).length > 0;
+    const list = (chosen === SERVICE && linux && !linux.available) || (chosen === WINDOWS && linux && !withWindows) ? 'users' : chosen;
 
     const loadLinux = useCallback(async () => {
         try {
@@ -136,7 +139,7 @@ function ResourcesTab() {
         const asked = ++latest.current;
         loadLinux();
         loadJobs();
-        if (list === SERVICE) return;
+        if (list === SERVICE || list === WINDOWS) return;
         try {
             const res = await api.get('/resources', { ...REAL, params: { list } });
             if (asked === latest.current) setData(res.data);
@@ -171,7 +174,7 @@ function ResourcesTab() {
     const linuxTick = (row) => (row.kind === 'user'
         ? !!accountOf(row)?.wanted
         : withLinux && linux.grants[`${row.kind}s`].includes(row.id));
-    const workstations = withLinux ? linux.machines.filter((m) => m.role === 'workstation') : [];
+    const workstations = withLinux ? linux.machines.filter((m) => m.role === 'workstation' && m.os !== 'windows') : [];
     const signInCount = (row) => workstations.filter((m) => linux.signInTicks.some((x) => x.kind === row.kind && x.id === row.id && x.machineId === m.id)
         || (row.kind === 'user' && linux.signInFrom[row.id]?.[m.id])).length;
     const jobsOn = (row) => (row.kind === 'user' ? jobTick(jobs.people[row.id]) : jobs.grants[`${row.kind}s`].includes(row.id));
@@ -244,7 +247,7 @@ function ResourcesTab() {
     const isOpen = (row) => !!open && open.kind === row.kind && open.id === row.id;
 
     const columnCount = 3 + (list === 'users' ? 1 : 0) + (list === 'roles' ? 1 : 0) + (withLinux ? 1 : 0) + (workstations.length ? 1 : 0) + (jobs ? 1 : 0) + modules.length;
-    const lists = withLinux ? [...LISTS, [SERVICE, 'Service accounts']] : LISTS;
+    const lists = withLinux ? [...LISTS, [SERVICE, 'Service accounts'], ...(withWindows ? [[WINDOWS, 'Windows computers']] : [])] : LISTS;
 
     return (
         <div>
@@ -257,8 +260,10 @@ function ResourcesTab() {
                         {label}
                     </button>
                 ))}
-                <input type="search" aria-label="Search" placeholder="Search…" value={search}
-                    onChange={(e) => setSearch(e.target.value)} style={{ padding: '6px 10px', minWidth: '220px' }} />
+                {list !== WINDOWS && (
+                    <input type="search" aria-label="Search" placeholder="Search…" value={search}
+                        onChange={(e) => setSearch(e.target.value)} style={{ padding: '6px 10px', minWidth: '220px' }} />
+                )}
             </div>
 
             {error && <div role="alert" style={{ color: 'var(--danger)', marginBottom: '8px' }}>{error}</div>}
@@ -266,7 +271,10 @@ function ResourcesTab() {
             {withLinux && <LinuxMachines linux={linux} busy={busy} onChange={change} />}
             {jobs && <JobNodes jobs={jobs} busy={busy} onChange={change} />}
 
-            {list === SERVICE ? (withLinux
+            {list === WINDOWS ? (withLinux
+                ? <WindowsComputers linux={linux} busy={busy} onChange={change} />
+                : <div>Loading…</div>
+            ) : list === SERVICE ? (withLinux
                 ? <ServiceAccounts accounts={linux.accounts.filter((a) => a.userId === null)} search={search} busy={busy} onChange={change} />
                 : <div>Loading…</div>
             ) : !ready ? <div>Loading…</div> : (

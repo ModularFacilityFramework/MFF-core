@@ -67,7 +67,9 @@ function createUsernameChanges({ logger, timeoutMs = TIMEOUT_MS, refused = refus
         for (const pc of pcs) {
             let held = false;
             try { held = ((JSON.parse(pc.report || 'null') || {}).accounts || []).some((x) => x.name === from); } catch (_) { held = false; }
-            const ticked = (await db.query("SELECT 1 FROM setup_linux_signin WHERE subject_type = 'user' AND subject_id = ? AND machine_id = ?", [userId, pc.machine_id])).length > 0;
+            // in a box (or through a group or role: the list below), or on the computer's list of people
+            const ticked = (await db.query("SELECT 1 FROM core_linux_windows_access WHERE subject_type = 'user' AND subject_id = ? AND machine_id = ?", [userId, pc.machine_id])).length > 0
+                || (await db.query('SELECT 1 FROM core_linux_windows_people WHERE machine_id = ? AND (user_id = ? OR login = ?)', [pc.machine_id, userId, from])).length > 0;
             if (held || ticked) return { status: 409, message: `The user name was not changed: it is this person's campus login on ${pc.name}. Take them off that PC first.` };
         }
         // the job system knows people by their name too

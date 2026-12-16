@@ -311,7 +311,7 @@ describe('ShareDialog', () => {
         fireEvent.change(screen.getByLabelText('Access level for new shares'), { target: { value: 'write' } });
         const addButtons = await screen.findAllByText('Add');
         fireEvent.click(addButtons[0]);                                                     // the user row ("Add"; the group is already shared)
-        await waitFor(() => expect(onGrant).toHaveBeenCalledWith({ type: 'user', id: 5, level: 'write' }));
+        await waitFor(() => expect(onGrant).toHaveBeenCalledWith({ type: 'user', id: 5, level: 'write', label: 'Bob Brown (bob)' }));
         await waitFor(() => expect(loadGrants.mock.calls.length).toBeGreaterThan(1));
         fireEvent.click(screen.getAllByText('Remove')[0]);
         await waitFor(() => expect(onRevoke).toHaveBeenCalled());

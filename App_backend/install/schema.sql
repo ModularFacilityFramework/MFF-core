@@ -385,13 +385,33 @@ CREATE TABLE IF NOT EXISTS setup_linux_signin (
   PRIMARY KEY (subject_type, subject_id, machine_id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 
--- The administrator's yes for a person on a Windows PC (a yes for Linux is separate and never given by this).
-CREATE TABLE IF NOT EXISTS core_linux_windows_yes (
+-- Who may sign in to each Windows computer: the two boxes of Resources -> Windows computers (a person, or every member of
+-- a group or role). A person in both boxes is an administrator. Nobody has access until added.
+CREATE TABLE IF NOT EXISTS core_linux_windows_access (
   machine_id VARCHAR(64) NOT NULL,
-  user_id BIGINT NOT NULL,
-  approved_by VARCHAR(50) NULL,
-  approved_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-  PRIMARY KEY (machine_id, user_id)
+  subject_type ENUM('user','group','role') NOT NULL,
+  subject_id BIGINT NOT NULL,
+  level ENUM('user','admin') NOT NULL,
+  changed_by VARCHAR(50) NULL,
+  changed_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (machine_id, subject_type, subject_id, level)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+-- Everybody a Windows computer has had access to, as last seen: who has it now (active) and who lost it (active = 0, with
+-- the date and why: removed, left, disabled, deleted). The login, name and date outlive a deleted MFF user. Nothing here
+-- touches a Linux account, home folder or windows_home.
+CREATE TABLE IF NOT EXISTS core_linux_windows_people (
+  machine_id VARCHAR(64) NOT NULL,
+  login VARCHAR(64) NOT NULL,
+  user_id BIGINT NULL,
+  full_name VARCHAR(120) NOT NULL DEFAULT '',
+  admin TINYINT(1) NOT NULL DEFAULT 0,
+  source ENUM('user','group','role') NOT NULL DEFAULT 'user',
+  active TINYINT(1) NOT NULL DEFAULT 1,
+  why VARCHAR(10) NULL,
+  since TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+  deleting TINYINT(1) NOT NULL DEFAULT 0,
+  PRIMARY KEY (machine_id, login)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 
 -- The job system column of Users & Groups -> Resources (jobAccessService).

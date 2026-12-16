@@ -637,15 +637,20 @@ function createLinuxRegister({ pool, getModules, selfName = os.userInfo().userna
         if (changed && provider()) await sync();
     }
 
-    function start(everyMs = 5 * 60 * 1000, watchMs = 20 * 1000) {
+    // The machines are read as soon as the machine module is there (shortly after start-up) and then every few minutes,
+    // also on a site with no Linux account at all: that is how a Windows computer is found in the first place. Reading
+    // changes nothing on any machine; changes are made only where they are allowed, as always.
+    function start(everyMs = 5 * 60 * 1000, watchMs = 20 * 1000, firstMs = 20 * 1000) {
         const watcher = setInterval(() => { watchWindows().catch(() => { /* tried again next time */ }); }, watchMs);
         watcher.unref();
-        const timer = setInterval(async () => {
+        const tick = async () => {
             try {
-                if (provider() && ((await run('SELECT 1 FROM setup_linux_accounts LIMIT 1')).length
-                    || (await run("SELECT 1 FROM core_linux_machines WHERE os = 'windows' LIMIT 1")).length)) await sync();
+                if (provider()) await sync();
             } catch (_) { /* tried again next time */ }
-        }, everyMs);
+        };
+        const first = setTimeout(tick, firstMs);
+        first.unref();
+        const timer = setInterval(tick, everyMs);
         timer.unref();
         return timer;
     }

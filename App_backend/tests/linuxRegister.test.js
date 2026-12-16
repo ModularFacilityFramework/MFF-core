@@ -586,6 +586,23 @@ d('Linux account register (real SQL)', () => {
                 expect(others()).toEqual([]);
             });
 
+            it('finds a Windows computer by itself shortly after start-up, on a site with no Linux account and no machine known yet', async () => {
+                await withPc();
+                await pool.query('DELETE FROM setup_linux_accounts');
+                await pool.query('DELETE FROM core_linux_machines');
+                await pool.query('DELETE FROM core_linux_windows_access');
+                await pool.query('DELETE FROM core_linux_windows_people');
+                expect((await overview()).windows.computers).toEqual([]);
+                const timer = linux.start(1000000, 1000000, 30);
+                try {
+                    for (let i = 0; i < 100 && !(await overview()).windows.computers.length; i += 1) await new Promise((r) => setTimeout(r, 50));
+                    expect((await overview()).windows.computers.map((c) => c.name)).toEqual(['pc1']);
+                    expect(winCalls).toEqual([]);                                        // finding it changes nothing on it
+                } finally {
+                    clearInterval(timer);
+                }
+            });
+
             it('sends nothing when the database cannot be read completely (the list goes with fullList only when it was read whole)', async () => {
                 await withPc();
                 await save([], [{ type: 'group', id: groupId }]);

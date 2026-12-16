@@ -6,6 +6,9 @@ The format is based on Keep a Changelog, and this project adheres to Semantic Ve
 
 ## [Unreleased]
 ### Fixed
+- **Windows computers: the `windows_home` folder of the account MFF runs as is now made** (v0.1.368). That account is protected, so the machine module makes nothing for it and its `H:` drive had nowhere to go. On its own server MFF is that user: where the person is allowed on a Windows computer and the folder is missing, core creates the one empty folder (mode 700) in the home it owns, also for somebody already let in, and records it as `make-windows-home`. Nothing of the Linux account is created, changed or switched off; anything else found in its place is left alone and reported. For other protected accounts core now runs the folder step only if the machine module offers exactly that; Fleet does not offer it yet, so their folder is still not made.
+
+### Fixed
 - **Windows computers: "Save and apply" no longer says "Saved and applied." when it was not** (v0.1.367). If anyone on the computer is blocked, failed or still waiting, or cannot sign in there, the reply names each of them with the reason: "Saved, but not everyone is done. Blocked: … Failed: … Waiting: …". "Delete from this computer" answers the same way about the person deleted. A computer that only allows comparing now says so instead of "Being applied". `PUT /api/resources/linux/windows/:id/access` and the delete also answer `notDone: [{ name, state, reason }]`.
 - **A person whose account is protected can be let into a Windows computer** (v0.1.367). Where the account is already on the app server and is protected (the machine marks it, or it is `root`, the account MFF runs as, or a name in Linux settings), core asks the app server nothing for it and only tells the computer. The Linux account is not touched, and MFF does not make a `windows_home` folder in it. A protected name with no account there is still held back: none is made.
 

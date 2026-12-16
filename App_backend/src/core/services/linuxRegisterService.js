@@ -29,6 +29,7 @@
 // Rules: nothing existing is managed until an administrator hands it over; an existing account keeps its number; a
 // number is never reused (records are never deleted); a name that is protected is never recorded.
 const os = require('os');
+const fs = require('fs/promises');
 const crypto = require('crypto');
 
 const NAME_RULE = /^[a-z_][a-z0-9_.-]{0,31}$/;
@@ -412,9 +413,15 @@ function createLinuxRegister({ pool, getModules, selfName = os.userInfo().userna
         if (mff.state !== 'ready' || mff.error || !mff.report) return { why: `${mff.name} has not been read yet.` };
         // A protected account (the machine marks it, or it is in core's own list) is never made or changed there, and the
         // machine refuses to touch it at all. Letting its person sign in to a Windows computer changes nothing in it, so
-        // where the account is already there nothing is asked of the app server (not even the windows_home folder).
+        // where the account is already there the app server is asked for nothing but, where it offers it, the windows_home
+        // folder. (The folder of the account MFF runs as is made by MFF itself: makeOwnWindowsHome.)
         const there = (mff.report.accounts || []).find((a) => a.name === p.username);
-        if (there && (there.protected || protectedNames(set).includes(p.username))) return { actions: [] };
+        if (there && (there.protected || protectedNames(set).includes(p.username))) {
+            const offer = mff.windowsPlan && (mff.windowsPlan.accounts || []).find((a) => a.name === p.username);
+            const steps = offer && offer.result === 'change' ? (offer.actions || []).map((a) => a.do) : [];
+            const folderOnly = steps.every((a) => a === 'make-windows-home') && mff.canWindowsHome && mff.helperApplies;
+            return { actions: folderOnly ? steps : [] };
+        }
         if (!mff.canWindowsHome) return { why: `${mff.name} cannot make the windows_home folder yet.` };
         const state = windowsAccountState(mff, p, rows, set);
         if (state.why) return { why: state.why };
@@ -426,6 +433,38 @@ function createLinuxRegister({ pool, getModules, selfName = os.userInfo().userna
         if (odd.length) return { why: `${mff.name} would also ${odd.join(', ')}: a Windows sign-in never changes an account.` };
         if (actions.length && !mff.helperApplies) return { why: `${mff.name} only allows comparing.` };
         return { actions };
+    }
+
+    // The account MFF runs as is protected, so the machine module makes nothing for it, not even the windows_home folder
+    // its Windows sign-in maps. On its own server MFF is that user: it makes the one empty folder itself, only if missing
+    // and only in a home that user owns. Nothing of the account is created or changed.
+    let ownHomeError = null;
+    async function makeOwnWindowsHome(list, people, set, actor) {
+        const mff = list.find(isMff);
+        const p = people.find((x) => x.username === selfName);
+        if (!p || !mff || !mff.canWindowsHome || !mff.helperApplies || mff.state !== 'ready' || mff.error) return;
+        if (!list.some((m) => isWindows(m) && allowedOnPc(p, m, set))) return;
+        const there = ((mff.report && mff.report.accounts) || []).find((a) => a.name === selfName);
+        if (!there) return;
+        const home = there.home || `${set.homeBase}/${selfName}`;
+        const folder = `${home}/windows_home`;
+        let made = false;
+        let error = null;
+        try {
+            const at = await fs.stat(home);
+            if (!at.isDirectory() || at.uid !== process.getuid()) throw new Error(`${home} is not a folder of ${selfName}`);
+            try {
+                await fs.mkdir(folder, { mode: 0o700 });
+                made = true;
+            } catch (err) {
+                if (err.code !== 'EEXIST') throw err;
+                if (!(await fs.lstat(folder)).isDirectory()) throw new Error(`${folder} is there but is not a folder`);
+            }
+        } catch (err) {
+            error = short(err);
+        }
+        if (made || (error && error !== ownHomeError)) await logChange(actor, { name: selfName, machine: mff.name, actions: ['make-windows-home'] }, !error, error);
+        ownHomeError = error;
     }
 
     // What would be done on the Windows computers: letting a person in (their account and folder on the app server first,
@@ -895,6 +934,7 @@ function createLinuxRegister({ pool, getModules, selfName = os.userInfo().userna
         const [first, people, set] = await Promise.all([machines(), peopleRows(), setup()]);
         if (await recordsForWindows(first, people, set)) await check();     // so that the app server has been asked about them
         const [list, rows, wrows] = await Promise.all([machines(), records(), windowsPeople()]);
+        await makeOwnWindowsHome(list, people, set, actor || (force ? 'administrator' : 'automatic'));
         let changes = windowsPendingOf(list, people, set, rows, wrows).changes.filter((c) => !only || String(c.machineId) === String(only));
         if (!force) {
             changes = changes.filter((c) => {
@@ -1045,6 +1085,7 @@ function createLinuxRegister({ pool, getModules, selfName = os.userInfo().userna
                     if (now.onPc === 'waiting') reason = now.reason || 'The computer has not been brought into line yet.';
                     else { state = 'done'; reason = null; }
                 } else if (!m.helperApplies) reason = `${m.name} only allows comparing.`;
+                if (state === 'done' && r.login === selfName && ownHomeError) { state = 'failed'; reason = `Their windows_home folder could not be made: ${ownHomeError}`; }
                 return { ...of(r), level: Number(r.admin) ? 'admin' : 'user', via: r.source, state, reason,
                     needsNumber: state === 'blocked' && !!r.user_id && needs.has(Number(r.user_id)) && !!set.orgGroup };
             });

@@ -5,6 +5,7 @@ const { ensureTestEnv } = require('./testEnv');
 ensureTestEnv();
 const fs = require('fs');
 const path = require('path');
+const os = require('os');
 const mariadb = require('mariadb');
 
 const SOCKET = process.env.MFF_TEST_DB_SOCKET;
@@ -374,6 +375,7 @@ d('Linux account register (real SQL)', () => {
             // A stand-in for the machine module: a Windows computer keeps the whole list of campus logins (signIn, admin) and
             // can be "off" (it stores the list and says it is waiting); the app server (id 1) can also make the account and
             // windows_home of a person allowed on a computer.
+            const offersFolder = new Set();     // protected accounts the made-up machine would still make the folder for
             let held, winCalls, mffCalls, windowsHomes, homeFails, companion, pcOff, ignoreAdmin, pcFails;
             const WIN = new Set(['5']);
             const withHome = (a) => a.windowsHome === true;
@@ -390,7 +392,7 @@ d('Linux account register (real SQL)', () => {
                         return {
                             accounts: wanted.accounts.map((a) => {
                                 const there = reports[id].accounts.find((x) => x.name === a.name);
-                                if (wanted.protected.includes(a.name) || there?.protected) return { name: a.name, uid: a.uid, result: 'refused', reason: 'a protected account' };
+                                if ((wanted.protected.includes(a.name) || there?.protected) && !offersFolder.has(a.name)) return { name: a.name, uid: a.uid, result: 'refused', reason: 'a protected account' };
                                 const actions = [...(there ? [] : [{ do: 'create' }, { do: 'make-home' }]), ...(windowsHomes.has(a.name) ? [] : [{ do: 'make-windows-home' }])];
                                 return actions.length ? { name: a.name, uid: a.uid, result: 'change', actions } : { name: a.name, uid: a.uid, result: 'ok' };
                             })
@@ -452,6 +454,7 @@ d('Linux account register (real SQL)', () => {
                 winCalls = [];
                 mffCalls = [];
                 windowsHomes = new Set();
+                offersFolder.clear();
                 homeFails = new Set();
                 pcFails = new Set();
                 pcOff = false;
@@ -824,6 +827,56 @@ d('Linux account register (real SQL)', () => {
                 expect([...windowsHomes]).toEqual(['old1']);
                 expect(JSON.stringify(reports[1].accounts)).toBe(server);
                 expect((await peopleOf()).new1).toMatchObject({ state: 'done', reason: null, level: 'admin' });
+            });
+
+            it('makes the windows_home folder of the account MFF runs as itself, only the folder, also when they were let in before', async () => {
+                const me = os.userInfo().username;
+                const home = fs.mkdtempSync(path.join(os.tmpdir(), 'mff-own-home-'));
+                const folder = path.join(home, 'windows_home');
+                try {
+                    await addUser(me, 'facility_user');
+                    await withPc(['split', me]);
+                    reports[1].accounts[1] = { ...reports[1].accounts[1], home, protected: 'a protected account' };
+                    await compare();
+                    const server = JSON.stringify(reports[1].accounts);
+                    const res = await save([person(ids[me])], []);
+                    expect(res.body.message).toBe('Saved and applied.');
+                    expect(list()).toEqual([`${me}:in:admin`]);
+                    expect(fs.statSync(folder).isDirectory()).toBe(true);
+                    expect(fs.statSync(folder).mode & 0o077).toBe(0);
+                    expect(mffCalls).toEqual([]);                  // the machine module is not asked to touch the account
+                    expect(JSON.stringify(reports[1].accounts)).toBe(server);
+                    // already on the computer and the folder is missing: made by the next round, without another save
+                    fs.rmdirSync(folder);
+                    await settled();
+                    await linux.sync();
+                    expect(fs.statSync(folder).isDirectory()).toBe(true);
+                    const log = await pool.query("SELECT account, actions, ok FROM core_linux_log WHERE account = ? AND actions = 'make-windows-home'", [me]);
+                    expect(log.map((l) => Number(l.ok))).toEqual([1, 1]);
+                    // something else in its place is left alone, and the answer says so
+                    fs.rmdirSync(folder);
+                    fs.symlinkSync(os.tmpdir(), folder);
+                    const again = await save([], [person(ids[me])]);
+                    expect(again.body.message).toMatch(/Failed: .*could not be made: .*is not a folder/);
+                    expect(fs.lstatSync(folder).isSymbolicLink()).toBe(true);
+                } finally {
+                    fs.rmSync(home, { recursive: true, force: true });
+                    await pool.query('DELETE FROM setup_user_roles WHERE user_id = ?', [ids[me]]);
+                    await pool.query('DELETE FROM setup_users WHERE id = ?', [ids[me]]);
+                    await pool.query('DELETE FROM core_linux_log');
+                }
+            });
+
+            it('asks for the windows_home folder of another protected account only where the machine offers just that', async () => {
+                await withPc(['new1', 'split']);
+                reports[1].accounts[0].protected = 'in the group sudo';
+                offersFolder.add('new1');
+                await compare();
+                const res = await save([], [person(ids.new1)]);
+                expect(res.body.message).toBe('Saved and applied.');
+                expect(mffCalls.flatMap((c) => c.accounts.map((a) => a.name))).toEqual(['new1']);
+                expect([...windowsHomes]).toEqual(['new1']);
+                expect(list()).toEqual(['new1:in']);
             });
 
             it('still holds back a protected name that has no account on the app server: none is made', async () => {

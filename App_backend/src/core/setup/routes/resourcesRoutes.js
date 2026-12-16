@@ -61,10 +61,6 @@ const compareAgain = () => { linux.sync(); };
 router.get('/linux', ...admins, answer('read the Linux accounts', async () => (
     linux.available() ? { available: true, ...(await linux.overview()) } : { available: false }
 )));
-router.post('/linux/check', ...admins, withLinux, answer('check the machines', async () => {
-    compareAgain();
-    return { checking: true };
-}));
 router.get('/linux/candidate', ...admins, withLinux, answer('look for the account', (req) => linux.candidate({
     userId: idOrNull(req.query.userId), name: req.query.name
 })));

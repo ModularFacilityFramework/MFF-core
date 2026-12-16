@@ -175,7 +175,7 @@ function Computer({ computer, busy, onChange }) {
     return (
         <section aria-label={computer.name} style={{ border: '1px solid var(--line)', borderRadius: '6px', padding: '10px 12px', marginBottom: '16px' }}>
             <h3 style={{ margin: '0 0 6px' }}>{computer.name}</h3>
-            {computer.reason && <div style={note}>{computer.reason}</div>}
+            {computer.reason && <div style={note}>{computer.state === 'ready' ? computer.reason : `State: ${computer.state}. ${computer.reason}`}</div>}
             <div style={{ display: 'flex', gap: '12px', flexWrap: 'wrap', alignItems: 'flex-start' }}>
                 <Box computer={computer} which="admins" title="Administrators" listTitle="Can administer this computer" emptyText="Nobody yet." boxes={boxes} edit={edit} />
                 <Box computer={computer} which="users" title="Users" listTitle="Can sign in to this computer" emptyText="Nobody yet." boxes={boxes} edit={edit} />
@@ -197,7 +197,7 @@ export default function WindowsComputers({ linux, busy, onChange }) {
     return (
         <div>
             <h3 style={{ margin: '0 0 8px' }}><HelpTip module="core" tab="resources" tipKey="windows-computers">Windows computers</HelpTip></h3>
-            {!computers.length && <div>No Windows computers are listed.</div>}
+            {!computers.length && <div>No Windows computer is listed yet. The computers come from Fleet: add one there.</div>}
             {computers.map((c) => <Computer key={c.id} computer={c} busy={busy} onChange={onChange} />)}
         </div>
     );

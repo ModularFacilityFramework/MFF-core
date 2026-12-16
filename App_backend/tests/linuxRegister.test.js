@@ -110,7 +110,7 @@ d('Linux account register (real SQL)', () => {
 
     it('offers nothing until a module registers a provider', async () => {
         expect((await overview())).toEqual({ success: true, available: false });
-        expect((await post('/linux/check', {})).statusCode).toBe(404);
+        expect((await post('/linux/apply', { expect: '' })).statusCode).toBe(404);
         registry.registerModule({ id: 'machines', label: 'Machines', version: '1.0.0', mountPath: '/machines' });
         expect(linux.registerProvider('machines', { machines: () => [] })).toBe(false);
         expect(linux.registerProvider('machines', provider)).toBe(true);

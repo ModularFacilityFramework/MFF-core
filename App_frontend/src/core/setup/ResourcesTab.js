@@ -19,7 +19,7 @@ const LISTS = [['users', 'Users', 'user'], ['groups', 'Groups', 'group'], ['role
 const APP_PAGES = 'core:pages';
 const LINUX = 'core:linux';
 const SERVICE = 'service';      // the fourth list, only with Linux accounts
-const WINDOWS = 'windows';      // the fifth: who may sign in to each Windows computer (only where one is listed)
+const WINDOWS = 'windows';      // the last: who may sign in to each Windows computer (always there, whatever is listed)
 const SIGNIN = 'core:signin';
 const JOBS = 'core:jobs';
 
@@ -114,8 +114,7 @@ function ResourcesTab() {
     const [linux, setLinux] = useState(null);
     const [jobs, setJobs] = useState(null);
     const latest = useRef(0);
-    const withWindows = !!linux && !!linux.available && ((linux.windows && linux.windows.computers) || []).length > 0;
-    const list = (chosen === SERVICE && linux && !linux.available) || (chosen === WINDOWS && linux && !withWindows) ? 'users' : chosen;
+    const list = chosen === SERVICE && linux && !linux.available ? 'users' : chosen;
 
     const loadLinux = useCallback(async () => {
         try {
@@ -247,7 +246,7 @@ function ResourcesTab() {
     const isOpen = (row) => !!open && open.kind === row.kind && open.id === row.id;
 
     const columnCount = 3 + (list === 'users' ? 1 : 0) + (list === 'roles' ? 1 : 0) + (withLinux ? 1 : 0) + (workstations.length ? 1 : 0) + (jobs ? 1 : 0) + modules.length;
-    const lists = withLinux ? [...LISTS, [SERVICE, 'Service accounts'], ...(withWindows ? [[WINDOWS, 'Windows computers']] : [])] : LISTS;
+    const lists = [...LISTS, ...(withLinux ? [[SERVICE, 'Service accounts']] : []), [WINDOWS, 'Windows computers']];
 
     return (
         <div>
@@ -271,7 +270,7 @@ function ResourcesTab() {
             {withLinux && <LinuxMachines linux={linux} busy={busy} onChange={change} />}
             {jobs && <JobNodes jobs={jobs} busy={busy} onChange={change} />}
 
-            {list === WINDOWS ? (withLinux
+            {list === WINDOWS ? (linux
                 ? <WindowsComputers linux={linux} busy={busy} onChange={change} />
                 : <div>Loading…</div>
             ) : list === SERVICE ? (withLinux

@@ -52,13 +52,29 @@ const add = async (box, label) => {
     fireEvent.click(within(row).getByRole('button', { name: 'Add' }));
 };
 
-test('the tab is there only where a Windows computer is listed, and starts with two empty boxes', async () => {
+test('the tab is always there: before the first read, with no computer listed, and with no machine module', async () => {
     linux.windows = { computers: [] };
-    const { unmount } = render(<ResourcesTab />);
-    await screen.findByRole('button', { name: 'Service accounts' });
-    expect(screen.queryByRole('button', { name: 'Windows computers' })).toBeNull();
-    unmount();
-    linux = base();
+    const view = render(<ResourcesTab />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Windows computers' }));
+    expect(await screen.findByText('No Windows computer is listed yet. The computers come from Fleet: add one there.')).toBeTruthy();
+    view.unmount();
+    linux = { available: false };
+    render(<ResourcesTab />);
+    expect(await screen.findByText(/The computers come from Fleet/)).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Windows computers' }).getAttribute('aria-pressed')).toBe('true');
+});
+
+test('a computer that is off or not read yet is listed with its state on it, and no button asks for a check', async () => {
+    linux.windows = { computers: [computer({ state: 'unmanaged', reason: 'Fleet does not manage it yet.' }),
+        computer({ id: '6', name: 'pc2', state: 'ready', reason: 'The computer has not been read yet.' })] };
+    render(<ResourcesTab />);
+    await open();
+    expect(screen.getByText('State: unmanaged. Fleet does not manage it yet.')).toBeTruthy();
+    expect(within(screen.getByRole('region', { name: 'pc2' })).getByText('The computer has not been read yet.')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: /Check/ })).toBeNull();
+});
+
+test('starts with two empty boxes', async () => {
     render(<ResourcesTab />);
     await open();
     expect(within(group('Administrators')).getByText('Nobody yet.')).toBeTruthy();
@@ -162,7 +178,7 @@ test('lists who no longer has access with the date, why and the state, and delet
     await waitFor(() => expect(api.delete).toHaveBeenCalledWith('/resources/linux/windows/5/people/gone1', REAL));
 });
 
-test('the chosen tab is remembered, and a saved choice of a computer that is gone falls back to Users', async () => {
+test('the chosen tab is remembered', async () => {
     const { unmount } = render(<ResourcesTab />);
     await open();
     unmount();

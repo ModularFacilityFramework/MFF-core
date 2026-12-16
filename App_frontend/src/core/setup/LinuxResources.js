@@ -119,7 +119,7 @@ export function LinuxPanel({ subject, label, account, onChange, busy }) {
     return (
         <div>
             <strong>Linux account "{looked.name}" for {label}</strong>
-            {looked.machinesRead === 0 && <div>No machine has been checked yet. Use "Check machines now" first.</div>}
+            {looked.machinesRead === 0 && <div>No machine has been read yet. They are read by themselves every few minutes: look again shortly.</div>}
             {exists ? (
                 <>
                     <div>It exists already. Check that it is the same person:</div>
@@ -387,9 +387,6 @@ export function LinuxMachines({ linux, busy, onChange }) {
                     ? <span>MFF creates and disables Linux accounts on: <strong>{linux.machines.filter((m) => m.mode !== 'off').map((m) => (m.mode === 'test' ? `${m.name} (test)` : m.name)).join(', ')}</strong>.</span>
                     : <span>Linux accounts are only <strong>compared</strong>: MFF changes no machine.</span>}
                 <button type="button" aria-expanded={open} onClick={() => setOpen(!open)}>Machines and settings</button>
-                <button type="button" disabled={busy || linux.checking} onClick={() => onChange(() => api.post('/resources/linux/check', {}, REAL))}>
-                    {linux.checking ? 'Checking…' : 'Check machines now'}
-                </button>
             </div>
             <PendingChanges pending={linux.pending} busy={busy} onChange={onChange} />
             {open && (

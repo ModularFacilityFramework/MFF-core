@@ -1106,7 +1106,7 @@ function createLinuxRegister({ pool, getModules, selfName = os.userInfo().userna
     async function windowsAccountFor(userId, uid, by) {
         const list = await machines();
         const mff = list.find(isMff);
-        if (!mff || !mff.report) throw new LinuxError(409, 'The app server has not been read yet. Use "Check machines now" first.');
+        if (!mff || !mff.report) throw new LinuxError(409, 'The app server has not been read yet. The machines are read by themselves every few minutes: try again shortly.');
         const user = await person(userId);
         if ((mff.report.accounts || []).some((a) => a.name === user.username)) return;
         const rows = await run('SELECT * FROM setup_linux_accounts');

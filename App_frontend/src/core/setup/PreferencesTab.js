@@ -1026,7 +1026,7 @@ function PreferencesTab({ userData, accessiblePages = {} }) {
 
     const renderDbActionResult = () => {
         if (!dbActionResult) return null;
-        const { columnsAdded = [], columnsSkipped = [], errors = [] } = dbActionResult;
+        const { columnsAdded = [], columnsSkipped = [], errors = [], problems = [] } = dbActionResult;
         return (
             <div style={{ marginTop: '10px', padding: '10px 12px', border: '1px solid var(--line)', borderRadius: '4px', backgroundColor: 'var(--surface-alt)', fontSize: '13px' }}>
                 <div style={{ marginBottom: '6px' }}>{dbActionResult.message}</div>
@@ -1047,6 +1047,11 @@ function PreferencesTab({ userData, accessiblePages = {} }) {
                         {errors.map((e, i) => (
                             <div key={i}>Error on {e.table}.{e.column}: {e.error}</div>
                         ))}
+                    </div>
+                )}
+                {problems.length > 0 && (
+                    <div role="alert" style={{ color: 'var(--danger)' }}>
+                        {problems.map((problem) => <div key={problem}>{problem}</div>)}
                     </div>
                 )}
             </div>

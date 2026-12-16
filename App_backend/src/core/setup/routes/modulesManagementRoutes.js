@@ -39,6 +39,9 @@ const { pullModule, describeReset } = require('../../services/modulePull');
 const MODULE_ID_PATTERN = /^[a-z][a-z0-9_]*$/;
 const repoRoot = path.join(__dirname, '..', '..', '..', '..', '..');
 
+// What schema.sql names and the module's database still has not (services/schemaFileCheck.js).
+const notUpToDate = (problems) => (problems && problems.length ? ` WARNING: the schema is NOT up to date. ${problems.join(' ')}` : '');
+
 // A module's folder is ignored by core through core's own .git/info/exclude, never by editing the tracked
 // .gitignore (an edited tracked file blocks the next `git pull` of core) - see services/moduleInstallHygiene.js.
 function ignoreModuleInCore(moduleId) {
@@ -271,14 +274,17 @@ function updateAllDeps() {
         installDeps: async (id) => { await hygiene.installModuleDependencies(dirOf(id), { run: hygiene.runNpm }); getModuleHealth().depsInstalled(id); },
         schema: async (id) => {
             const dbResult = await ensureModuleDatabase(id, dirOf(id), { skipBackup: true });
-            if (dbResult.provisioned) return { changed: true, message: 'Database provisioned.' };
+            if (dbResult.provisioned) return { changed: true, message: `Database provisioned.${notUpToDate(dbResult.problems)}` };
             const sum = dbResult.schemaSummary;
             const added = sum ? sum.columnsAdded.length : 0;
             const failed = sum ? sum.errors : [];
             const manual = sum ? sum.columnsSkipped : [];
+            const problems = (sum && sum.problems) || [];
+            const wrong = failed.length || manual.length || problems.length;
             return {
                 changed: added > 0,
-                message: (added > 0 ? `Schema: added ${added} new column(s).` : 'Schema up to date.') +
+                message: (added > 0 ? `Schema: added ${added} new column(s).` : wrong ? '' : 'Schema up to date.') +
+                    notUpToDate(problems) +
                     (failed.length ? ` WARNING: ${failed.length} column(s) could not be added: ${failed.map((e) => `${e.table}.${e.column} (${e.error})`).join('; ')}.` : '') +
                     (manual.length ? ` ${manual.length} column(s) need a manual change: ${manual.map((e) => `${e.table}.${e.column}`).join(', ')}.` : '')
             };
@@ -440,8 +446,10 @@ router.post('/:id/install', ...staffOnly, async (req, res) => {
         });
     }
 
+    let schemaNote = '';
     try {
-        await ensureModuleDatabase(id, targetPath);
+        const installed = await ensureModuleDatabase(id, targetPath);
+        schemaNote = notUpToDate(installed.problems || installed.schemaSummary?.problems);
     } catch (err) {
         getModuleHealth().recordFailure(id, 'database', err.message);
         return res.status(500).json({
@@ -477,7 +485,7 @@ router.post('/:id/install', ...staffOnly, async (req, res) => {
     const job = getFinalizeJob().start({ action: 'install', moduleId: id, commits: { to: headOf(targetPath) } });
     res.json({
         success: true,
-        message: `Installed '${id}', its dependencies, and provisioned its database.${missingNote}${npmWarning(npmResult)}${gitNote(gitCheck)}${finalizeMessage()}`,
+        message: `Installed '${id}', its dependencies, and provisioned its database.${schemaNote}${missingNote}${npmWarning(npmResult)}${gitNote(gitCheck)}${finalizeMessage()}`,
         job,
         gitCheck,
         configGenerated: configResult.generated,
@@ -580,13 +588,14 @@ router.post('/:id/update', ...staffOnly, async (req, res) => {
         const dbResult = await ensureModuleDatabase(id, targetPath);
         dbProvisioned = !!dbResult.provisioned;
         if (dbResult.provisioned) {
-            dbMessage = 'Database provisioned.';
+            dbMessage = `Database provisioned.${notUpToDate(dbResult.problems)}`;
         } else {
             const columnsAdded = dbResult.schemaSummary ? dbResult.schemaSummary.columnsAdded.length : 0;
             const failed = dbResult.schemaSummary ? dbResult.schemaSummary.errors : [];
             const skippedCols = dbResult.schemaSummary ? dbResult.schemaSummary.columnsSkipped : [];
             dbMessage = 'Database backed up before re-applying schema' +
                 (columnsAdded > 0 ? `, and added ${columnsAdded} new column(s).` : '.') +
+                notUpToDate(dbResult.schemaSummary?.problems) +
                 (failed.length ? ` WARNING: ${failed.length} column(s) could not be added: ${failed.map((e) => `${e.table}.${e.column} (${e.error})`).join('; ')}.` : '') +
                 (skippedCols.length ? ` ${skippedCols.length} column(s) need a manual change: ${skippedCols.map((e) => `${e.table}.${e.column}`).join(', ')}.` : '');
         }

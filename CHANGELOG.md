@@ -5,6 +5,9 @@ All notable changes to this project will be documented in this file.
 The format is based on Keep a Changelog, and this project adheres to Semantic Versioning.
 
 ## [Unreleased]
+### Fixed
+- **A schema that is not complete is no longer called "up to date"** (v0.1.375). A `schema.sql` that defines a table twice creates it from the first definition only, and the column check compares with a database built from the same file, so it saw nothing. Update, Update all, Install and Apply Schema now also read the file itself: they report a table defined twice, and any column a `CREATE TABLE` names that the table in the database has not. `POST /api/database-management/.../apply-schema` returns these as `problems` (sentences). **For modules:** nothing to change; define each table once.
+
 ### Removed
 - **Windows computers: "Set up this computer" and "Undo the setup" are withdrawn** (v0.1.374, added in v0.1.373 and never deployed). Setting a computer up belongs to the machine module's own page. Core no longer calls `pcStatus()`, `pcSetup()` or `pcUndo()`, and the two routes `POST /api/resources/linux/windows/:id/setup` and `/undo` are gone.
 

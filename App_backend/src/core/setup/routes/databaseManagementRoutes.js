@@ -108,7 +108,7 @@ router.post('/core/apply-schema', ...staffOnly, async (req, res) => {
         });
         res.json({
             success: true,
-            message: `Applied schema.sql to core's database. Backed up first (${formatDateTime(new Date())}).`,
+            message: `Applied schema.sql to core's database${summary.problems?.length ? ', but it is NOT up to date' : ''}. Backed up first (${formatDateTime(new Date())}).`,
             backupFile: path.basename(backupFile),
             ...summary
         });
@@ -159,11 +159,11 @@ router.post('/modules/:id/apply-schema', ...staffOnly, async (req, res) => {
     }
     try {
         const result = await ensureModuleDatabase(id, path.join(modulesDir(), id));
-        const summary = result.schemaSummary || { columnsAdded: [], columnsSkipped: [], errors: [] };
+        const summary = result.schemaSummary || { columnsAdded: [], columnsSkipped: [], errors: [], problems: result.problems || [] };
         const backupNote = result.backupFile ? ` Backed up first (${formatDateTime(new Date())}).` : '';
         res.json({
             success: true,
-            message: `Applied schema.sql to '${id}''s database.${backupNote}`,
+            message: `Applied schema.sql to '${id}''s database${summary.problems?.length ? ', but it is NOT up to date' : ''}.${backupNote}`,
             backupFile: result.backupFile ? path.basename(result.backupFile) : null,
             ...summary
         });

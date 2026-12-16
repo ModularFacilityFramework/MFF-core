@@ -256,6 +256,7 @@ describe('Install / Update flows (moduleDatabaseProvisioner) on the production s
             connectAsProvisioner: (h, u, p) => srv.connectAs(h, u, p), importSchema, backupDatabase
         }));
         jest.doMock('../src/core/services/schemaSyncService', () => ({ applySchema }));
+        jest.doMock('../src/core/services/schemaFileCheck', () => ({ schemaProblems: jest.fn(async () => []) }));   // schemaFileCheck.test.js
         jest.doMock('../src/core/services/coreEnvService', () => ({
             appendToCoreEnv: (e) => { envWrites.push(e); Object.assign(process.env, e); },
             removeFromCoreEnvByPrefix: (prefix) => { for (const k of Object.keys(process.env)) if (k.startsWith(prefix)) delete process.env[k]; }

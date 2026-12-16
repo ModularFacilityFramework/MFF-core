@@ -34,6 +34,7 @@ const crypto = require('crypto');
 const mariadb = require('mariadb');
 const dbOps = require('./dbOpsService');
 const schemaSyncService = require('./schemaSyncService');
+const { schemaProblems } = require('./schemaFileCheck');
 const coreEnv = require('./coreEnvService');
 const provisionerService = require('./provisionerService');
 
@@ -149,7 +150,8 @@ async function provisionFresh({ moduleId, dbName, dbUser, dbHost, schemaPath }) 
         const creds = { host: dbHost, user: dbUser, password, name: dbName };
         dbOps.importSchema(creds, schemaPath);
         writeModuleDbCredentialsToCoreEnv(moduleId, creds);
-        return { provisioned: true, backupFile: null };
+        const problems = await newDatabaseProblems(creds, schemaPath);
+        return { provisioned: true, backupFile: null, ...(problems.length ? { problems } : {}) };
     } catch (err) {
         // Undo only what this call created (the existence check above proves the
         // database wasn't there before), so a failed install leaves nothing
@@ -261,6 +263,19 @@ async function ensureModuleDatabase(moduleId, moduleDir, options = {}) {
     }
 
     return provisionFresh({ moduleId, dbName, dbUser, dbHost, schemaPath });
+}
+
+// The same check for a database just made. It reports only: it never undoes the install.
+async function newDatabaseProblems(creds, schemaPath) {
+    let conn;
+    try {
+        conn = await mariadb.createConnection({ host: creds.host, user: creds.user, password: creds.password, database: creds.name });
+        return await schemaProblems(conn, creds.name, schemaPath);
+    } catch (err) {
+        return [`The new database could not be checked against schema.sql: ${err.message}`];
+    } finally {
+        if (conn) await conn.end();
+    }
 }
 
 module.exports = { ensureModuleDatabase, backupModuleDatabase, resetModuleDatabase, backupsDir, readModuleDbCredentials };

@@ -8,6 +8,7 @@ const mariadb = require('mariadb');
 const dbOps = require('./dbOpsService');
 const provisionerService = require('./provisionerService');
 const { getLogger } = require('./logger');
+const { schemaProblems } = require('./schemaFileCheck');
 
 const log = getLogger('schemaSync');
 
@@ -26,7 +27,8 @@ function refDbNameFor(prefix) {
  *   dbConfig is the LIVE target's own credentials (core's DB_USER/DB_PASSWORD/DB_NAME,
  *   or a module's own MODULE_<ID>_DB_* creds) - never the provisioning account, since the
  *   target database already owns full DDL rights on itself.
- * @returns {Promise<{columnsAdded: Array, columnsSkipped: Array, errors: Array}>}
+ * @returns {Promise<{columnsAdded: Array, columnsSkipped: Array, errors: Array, problems: string[]}>}
+ *   problems: what schema.sql names and the database still has not (see schemaFileCheck.js): not up to date.
  */
 async function applySchema({ dbConfig, schemaPath, refDbNamePrefix }) {
     // Repairs/creates the provisioner account from inside the app if this deployment lacks it (see provisionerService.js).
@@ -49,7 +51,7 @@ async function applySchema({ dbConfig, schemaPath, refDbNamePrefix }) {
         host: dbConfig.host, user: dbConfig.user, password: dbConfig.password, database: dbConfig.name
     });
     let refConn;
-    const summary = { columnsAdded: [], columnsSkipped: [], errors: [] };
+    const summary = { columnsAdded: [], columnsSkipped: [], errors: [], problems: [] };
     try {
         await dbOps.createReferenceDatabase(provisionerCreds, refDbName, schemaPath);
         refConn = await dbOps.connectAsProvisioner(
@@ -65,6 +67,8 @@ async function applySchema({ dbConfig, schemaPath, refDbNamePrefix }) {
         for (const c of applied) log.info({ db: dbConfig.name, table: c.table, column: c.column, definition: c.definition }, 'schema sync: column added');
         for (const c of skipped) log.warn({ db: dbConfig.name, table: c.table, column: c.column, reason: c.reason }, 'schema sync: column NOT added (needs a manual change)');
         for (const e of errors) log.error({ db: dbConfig.name, table: e.table, column: e.column, error: e.error }, 'schema sync: adding a column FAILED');
+        summary.problems = await schemaProblems(targetConn, dbConfig.name, schemaPath, [...skipped, ...errors]);
+        for (const problem of summary.problems) log.error({ db: dbConfig.name }, `schema sync: NOT up to date - ${problem}`);
     } finally {
         if (refConn) await refConn.end();
         // Always attempted, even if the diff/apply steps above threw - a throwaway

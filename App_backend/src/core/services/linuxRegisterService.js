@@ -410,6 +410,11 @@ function createLinuxRegister({ pool, getModules, selfName = os.userInfo().userna
     function accountStep(mff, p, rows, set) {
         if (!mff) return { why: 'The app server is not listed.' };
         if (mff.state !== 'ready' || mff.error || !mff.report) return { why: `${mff.name} has not been read yet.` };
+        // A protected account (the machine marks it, or it is in core's own list) is never made or changed there, and the
+        // machine refuses to touch it at all. Letting its person sign in to a Windows computer changes nothing in it, so
+        // where the account is already there nothing is asked of the app server (not even the windows_home folder).
+        const there = (mff.report.accounts || []).find((a) => a.name === p.username);
+        if (there && (there.protected || protectedNames(set).includes(p.username))) return { actions: [] };
         if (!mff.canWindowsHome) return { why: `${mff.name} cannot make the windows_home folder yet.` };
         const state = windowsAccountState(mff, p, rows, set);
         if (state.why) return { why: state.why };
@@ -924,8 +929,23 @@ function createLinuxRegister({ pool, getModules, selfName = os.userInfo().userna
         return machine;
     };
 
+    // Who is not yet as the boxes say on this computer, as the list under them shows it: blocked, failed or waiting.
+    async function notDoneOn(machineId) {
+        const [list, people, set, rows] = await Promise.all([machines(), peopleRows(), setup(), records()]);
+        const computer = (await windowsOverview(list, people, set, rows)).computers.find((c) => c.id === String(machineId));
+        if (!computer) return [];
+        const said = ({ login, state, reason }) => ({ name: login, state, reason });
+        return [
+            ...computer.people.filter((p) => p.state !== 'done').map(said),
+            ...computer.notAllowed.map((p) => ({ name: p.name, state: 'blocked', reason: p.reason })),
+            // for somebody who lost access "blocked" is the wanted end: they cannot sign in
+            ...computer.former.filter((p) => p.state !== 'blocked').map(said)
+        ];
+    }
+
     // "Save and apply": what is in the two boxes now becomes the list for this computer, and is applied. -> { changed, done,
-    // failed, results } with a result for each person that was changed (done, waiting because the computer is off, failed).
+    // failed, results, notDone } with a result for each person that was changed (done, waiting because the computer is off,
+    // failed), and in notDone everyone who is not yet as the boxes say, with the reason.
     function saveWindowsAccess(machineId, input, by) {
         return oneAtATime(async () => {
             const machine = await windowsMachine(machineId);
@@ -960,7 +980,7 @@ function createLinuxRegister({ pool, getModules, selfName = os.userInfo().userna
             await check();
             const result = (await syncWindows({ force: true, only: machine.id, actor })) || { done: 0, failed: [], results: [] };
             await check();
-            return { changed, ...result };
+            return { changed, ...result, notDone: await notDoneOn(machine.id) };
         });
     }
 
@@ -978,7 +998,7 @@ function createLinuxRegister({ pool, getModules, selfName = os.userInfo().userna
             await check();
             const result = (await syncWindows({ force: true, only: machine.id, actor: (by && by.username) || 'administrator' })) || { done: 0, failed: [], results: [] };
             await check();
-            return result;
+            return { ...result, notDone: (await notDoneOn(machine.id)).filter((p) => p.name === row.login) };
         });
     }
 
@@ -1024,7 +1044,7 @@ function createLinuxRegister({ pool, getModules, selfName = os.userInfo().userna
                 else if (now && now.signIn !== false && (typeof now.admin !== 'boolean' || now.admin === !!Number(r.admin))) {
                     if (now.onPc === 'waiting') reason = now.reason || 'The computer has not been brought into line yet.';
                     else { state = 'done'; reason = null; }
-                }
+                } else if (!m.helperApplies) reason = `${m.name} only allows comparing.`;
                 return { ...of(r), level: Number(r.admin) ? 'admin' : 'user', via: r.source, state, reason,
                     needsNumber: state === 'blocked' && !!r.user_id && needs.has(Number(r.user_id)) && !!set.orgGroup };
             });

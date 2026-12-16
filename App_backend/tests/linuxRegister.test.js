@@ -390,6 +390,7 @@ d('Linux account register (real SQL)', () => {
                         return {
                             accounts: wanted.accounts.map((a) => {
                                 const there = reports[id].accounts.find((x) => x.name === a.name);
+                                if (wanted.protected.includes(a.name) || there?.protected) return { name: a.name, uid: a.uid, result: 'refused', reason: 'a protected account' };
                                 const actions = [...(there ? [] : [{ do: 'create' }, { do: 'make-home' }]), ...(windowsHomes.has(a.name) ? [] : [{ do: 'make-windows-home' }])];
                                 return actions.length ? { name: a.name, uid: a.uid, result: 'change', actions } : { name: a.name, uid: a.uid, result: 'ok' };
                             })
@@ -751,6 +752,7 @@ d('Linux account register (real SQL)', () => {
                 pcOff = true;
                 const res = await del('split');
                 expect(res.body.results).toMatchObject([{ name: 'split', state: 'waiting' }]);
+                expect(res.body.message).toBe('Saved, but not everyone is done. Waiting: split (The computer is off).');
                 expect((await formerOf()).split).toMatchObject({ deleting: true, state: 'waiting', reason: 'The computer is off.' });
                 pcOff = false;
                 await settled();
@@ -806,6 +808,55 @@ d('Linux account register (real SQL)', () => {
                 expect(res.statusCode).toBe(200);
                 expect(list()).toEqual(['new1:in']);
                 expect((await computer()).notAllowed).toMatchObject([{ name: 'out1', reason: expect.stringMatching(/no campus login/) }]);
+            });
+
+            it('lets a protected account that is already there onto a computer, as administrator too, and asks the app server nothing for it', async () => {
+                // marked by the machine, and named in core's own list (which the machine does not mark)
+                await withPc(['new1', 'split', 'old1']);
+                reports[1].accounts[0].protected = 'a protected account';
+                await put('/linux/settings', { homeBase: '/home', orgGroup: { name: 'staff', gid: 5000 }, protected: ['split'] });
+                await compare();
+                const server = JSON.stringify(reports[1].accounts);
+                const res = await save([person(ids.new1)], [person(ids.split), person(ids.old1)]);
+                expect(res.body.message).toBe('Saved and applied.');
+                expect(list()).toEqual(['new1:in:admin', 'old1:in', 'split:in']);
+                expect(mffCalls.flatMap((c) => c.accounts.map((a) => a.name))).toEqual(['old1']);
+                expect([...windowsHomes]).toEqual(['old1']);
+                expect(JSON.stringify(reports[1].accounts)).toBe(server);
+                expect((await peopleOf()).new1).toMatchObject({ state: 'done', reason: null, level: 'admin' });
+            });
+
+            it('still holds back a protected name that has no account on the app server: none is made', async () => {
+                await withPc(['split']);
+                await put('/linux/settings', { homeBase: '/home', orgGroup: { name: 'staff', gid: 5000 }, protected: ['new1'] });
+                const res = await save([], [person(ids.new1)]);
+                expect(res.body.message).toMatch(/^Saved, but not everyone is done\. Blocked: new1 \(/);
+                expect(await accountRows()).toEqual([]);
+                expect(mffCalls).toEqual([]);
+                expect(winCalls).toEqual([]);
+            });
+
+            it('never says "applied" when somebody is blocked, waiting or cannot sign in: each is named with the reason', async () => {
+                await withPc(['split', 'old1']);
+                await post('/linux/accounts', { userId: ids.out1, kind: 'outside' });
+                reports[1].accounts[1].shell = '/bin/bash';
+                const res = await save([], [person(ids.new1), person(ids.out1), person(ids.split)]);
+                expect(res.statusCode).toBe(200);
+                expect(res.body.results.map((r) => r.name)).toEqual(['split']);
+                expect(res.body.message).toMatch(/^Saved, but not everyone is done\. Blocked: new1 \(Their University number is needed first[^)]*\)?.*out1 \(Has no campus login/);
+                expect(res.body.message).not.toMatch(/applied|split/);
+                expect(res.body.notDone.map((p) => [p.name, p.state])).toEqual([['new1', 'blocked'], ['out1', 'blocked']]);
+                // a computer that is off: nobody is done
+                pcOff = true;
+                const off = await save([], [person(ids.split), person(ids.old1)]);
+                expect(off.body.message).toBe('Saved, but not everyone is done. Waiting: old1 (The computer is off); split (The computer is off).');
+                pcOff = false;
+                // a computer that only allows comparing
+                machines.find((m) => m.id === '5').applyEnabled = false;
+                await compare();
+                const only = await save([], [person(ids.split)]);
+                expect(only.body.message).toMatch(/Waiting: .*old1/);
+                expect(only.body.message).not.toMatch(/Saved and applied/);
             });
 
             it('makes a new person a no-login account on the app server only, with their University number, and leaves it all in place when they lose access', async () => {

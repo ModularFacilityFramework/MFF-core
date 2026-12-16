@@ -101,12 +101,15 @@ router.post('/linux/apply', ...admins, withLinux, answer('make the changes', asy
     };
 }));
 // The two boxes of a Windows computer: "Save and apply" saves them and applies them, and answers for each person changed.
-const windowsAnswer = (result) => ({
-    ...result,
-    message: result.failed.length
-        ? `Not all was done. ${result.failed.map((f) => `${f.name} (${f.reason})`).join('; ')}`
-        : 'Saved and applied.'
-});
+// It only says "applied" when everyone is: otherwise who is blocked, failed or waiting is named, each with the reason.
+const NOT_DONE = [['blocked', 'Blocked'], ['failed', 'Failed'], ['waiting', 'Waiting']];
+const windowsAnswer = (result) => {
+    const parts = NOT_DONE.map(([state, word]) => {
+        const who = result.notDone.filter((p) => p.state === state);
+        return who.length ? `${word}: ${who.map((p) => `${p.name} (${String(p.reason || '').replace(/\.$/, '')})`).join('; ')}.` : '';
+    }).filter(Boolean);
+    return { ...result, message: parts.length ? `Saved, but not everyone is done. ${parts.join(' ')}` : 'Saved and applied.' };
+};
 router.put('/linux/windows/:id/access', ...admins, withLinux, answer('save the Windows computer', async (req) => (
     windowsAnswer(await linux.saveWindowsAccess(req.params.id, req.body || {}, req.user))
 )));

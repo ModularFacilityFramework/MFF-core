@@ -1153,6 +1153,70 @@ function createLinuxRegister({ pool, getModules, selfName = os.userInfo().userna
         });
     }
 
+    // ── setting a Windows computer up, and undoing it ──────────────────────
+    // The machine module does the work and says what the computer really has (pcStatus, pcSetup, pcUndo, all optional).
+    // Core shows its words as they are, and words nothing of its own as working.
+    const SETUP_STATES = ['ready', 'partly', 'none', 'unknown'];
+    const startedSetups = new Set();  // computers whose run was started here and not yet seen to have ended
+    const canSetUp = (api) => !!api && ['pcStatus', 'pcSetup', 'pcUndo'].every((f) => typeof api[f] === 'function');
+    const said = (v) => (typeof v === 'string' && v.trim() ? v.trim().slice(0, 1000) : null);
+    const partsOf = (list) => (Array.isArray(list) ? list : []).filter((p) => p && said(p.name)).slice(0, 50)
+        .map((p) => ({ name: said(p.name), ok: typeof p.ok === 'boolean' ? p.ok : null, note: said(p.note) }));
+    const whenOf = (v) => (v && !Number.isNaN(new Date(v).getTime()) ? new Date(v).toISOString() : null);
+    const runOf = (action) => (action === 'undo' ? 'undo' : 'setup');
+
+    // What one computer has; null where the machine module cannot set computers up.
+    async function pcStatus(machineId) {
+        const api = provider();
+        if (!canSetUp(api)) return null;
+        try {
+            const got = (await within(api.pcStatus(machineId), 'The state of the computer', Math.min(timeoutMs, 10000))) || {};
+            const state = SETUP_STATES.includes(got.setup?.state) ? got.setup.state : 'unknown';
+            const running = got.running ? { action: runOf(got.running.action), text: said(got.running.text), startedAt: whenOf(got.running.startedAt) } : null;
+            const last = got.last ? { action: runOf(got.last.action), ok: got.last.ok === true, text: said(got.last.text), finishedAt: whenOf(got.last.finishedAt), steps: partsOf(got.last.steps) } : null;
+            return { state, text: said(got.setup?.text), checkedAt: whenOf(got.setup?.checkedAt), parts: partsOf(got.setup?.parts), running, last };
+        } catch (err) {
+            return { state: 'unknown', text: short(err), checkedAt: null, parts: [], running: null, last: null };
+        }
+    }
+
+    const windowsPcOf = async (machineId) => {
+        const machine = (await machines()).find((m) => String(m.id) === String(machineId) && isWindows(m));
+        if (!machine) throw new LinuxError(404, 'That Windows computer is not listed.');
+        return machine;
+    };
+
+    // When a run started here has ended, the computer is read again, so that the people listed for it are said as they
+    // now are (the page goes on looking while it is being read).
+    async function setupOf(machine) {
+        const setup = await pcStatus(machine.id);
+        if (setup && !setup.running && startedSetups.delete(String(machine.id))) {
+            whileSaving(machine.id, () => syncPc(machine.id, { actor: 'automatic' }))
+                .catch((err) => log().warn({ error: short(err) }, 'Windows computers: not read after a setup'));
+        }
+        return setup;
+    }
+
+    // Start setting a computer up (action 'setup') or undoing it ('undo'). A run takes minutes: this only starts it.
+    async function runWindowsSetup(machineId, action, by) {
+        const api = provider();
+        if (!canSetUp(api)) throw new LinuxError(409, 'The machine module cannot set computers up.');
+        const machine = await windowsPcOf(machineId);
+        const actor = (by && by.username) || 'administrator';
+        let got;
+        try {
+            got = await within(action === 'undo' ? api.pcUndo(machine.id, { actor }) : api.pcSetup(machine.id, { actor }),
+                action === 'undo' ? 'Undoing the setup' : 'Setting up the computer', Math.min(timeoutMs, 60000));
+        } catch (err) {
+            got = { started: false, reason: short(err) };
+        }
+        const started = !!got && got.started === true;
+        const reason = started ? null : said(got && got.reason) || 'The machine module did not start it.';
+        if (started) startedSetups.add(String(machine.id));
+        await logChange(actor, { name: '-', machine: machine.name, actions: [action === 'undo' ? 'undo setup' : 'set up'] }, started, reason);
+        return { started, reason, setup: await pcStatus(machine.id) };
+    }
+
     // What the Windows computers tab shows.
     async function windowsOverview(list, people, set, rows) {
         const wrows = await windowsPeople();
@@ -1164,7 +1228,9 @@ function createLinuxRegister({ pool, getModules, selfName = os.userInfo().userna
             const found = (type === 'group' ? groups : roles).find((x) => Number(x.id) === Number(id));
             return found ? (type === 'group' ? found.group_name : found.role) : null;
         };
-        const computers = list.filter(isWindows).map((m) => {
+        const windowsList = list.filter(isWindows);
+        const setups = new Map(await Promise.all(windowsList.map(async (m) => [m.id, await setupOf(m)])));
+        const computers = windowsList.map((m) => {
             const held = new Map(heldBy(m.report).map((a) => [a.name, a]));
             const ready = m.state === 'ready' && !m.error && !!m.report;
             const away = m.error || m.reason || (m.state !== 'ready' ? `The computer is ${m.state}.` : 'The computer has not been read yet.');
@@ -1212,7 +1278,7 @@ function createLinuxRegister({ pool, getModules, selfName = os.userInfo().userna
                 return { ...of(r), why: r.why, since: r.since, state, reason, deleting: !!Number(r.deleting) };
             }).sort((a, b) => (a.since < b.since ? 1 : -1));
             return {
-                id: m.id, name: m.name, state: m.state, reason: ready ? null : away, saving: savingPcs.has(String(m.id)),
+                id: m.id, name: m.name, state: m.state, reason: ready ? null : away, saving: savingPcs.has(String(m.id)), setup: setups.get(m.id),
                 boxes: { admins: box('admin'), users: box('user') }, people: people_.sort((a, b) => (a.name < b.name ? -1 : 1)), former, notAllowed: noLogin
             };
         });
@@ -1652,7 +1718,7 @@ function createLinuxRegister({ pool, getModules, selfName = os.userInfo().userna
 
     return {
         registerProvider, available: () => !!provider(), settings, saveSettings, machines, wantedFor, check, checking, start,
-        overview, candidate, add, change, setGrant, setTestMachine, apply, watchWindows, forgetWindowsFailures: () => { windowsFailed.clear(); windowsUnknown.clear(); windowsSaid.clear(); windowsLogged.clear(); noAccountWhy.clear(); }, saveWindowsAccess, deleteWindowsPerson, sync, setSignInRule, setSignIn, passwordChanged,
+        overview, candidate, add, change, setGrant, setTestMachine, apply, watchWindows, forgetWindowsFailures: () => { windowsFailed.clear(); windowsUnknown.clear(); windowsSaid.clear(); windowsLogged.clear(); noAccountWhy.clear(); }, saveWindowsAccess, deleteWindowsPerson, runWindowsSetup, sync, setSignInRule, setSignIn, passwordChanged,
         onServers, logChange, setBeforeDisable, endSessions
     };
 }

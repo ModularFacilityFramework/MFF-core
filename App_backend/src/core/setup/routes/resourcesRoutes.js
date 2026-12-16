@@ -116,6 +116,13 @@ router.put('/linux/windows/:id/access', ...admins, withLinux, answer('save the W
 router.delete('/linux/windows/:id/people/:login', ...admins, withLinux, answer('delete the person from the Windows computer', async (req) => (
     windowsAnswer(await linux.deleteWindowsPerson(req.params.id, req.params.login, req.user))
 )));
+// Setting a Windows computer up and undoing it: started here, done by the machine module over minutes.
+const startRun = (action, what) => answer(what, async (req) => {
+    const result = await linux.runWindowsSetup(req.params.id, action, req.user);
+    return { ...result, message: result.started ? null : `Not started: ${result.reason}` };
+});
+router.post('/linux/windows/:id/setup', ...admins, withLinux, startRun('setup', 'set up the computer'));
+router.post('/linux/windows/:id/undo', ...admins, withLinux, startRun('undo', 'undo the setup'));
 router.put('/linux/signin', ...admins, withLinux, answer('save the sign-in setting', async (req) => {
     const { kind, id, machineId, enabled } = req.body || {};
     const changed = await linux.setSignIn(kind, Number(id), machineId, enabled, req.user);

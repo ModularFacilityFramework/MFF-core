@@ -246,3 +246,49 @@ test('the chosen tab is remembered', async () => {
     expect(screen.getByRole('button', { name: 'Windows computers' }).getAttribute('aria-pressed')).toBe('true');
     unmount();
 });
+
+const setup = (more = {}) => ({
+    state: 'partly', text: 'The service is not running.', checkedAt: '2026-12-16T10:00:00', running: null, last: null,
+    parts: [{ name: 'Sign-in service running', ok: false, note: 'Stopped' }, { name: 'Reaches the server', ok: null, note: null }], ...more
+});
+
+test('a computer says what it has, and setting it up starts at once and holds only that computer', async () => {
+    linux.windows.computers = [computer({ setup: setup() }), computer({ id: '6', name: 'pc2', setup: setup({ state: 'none', text: null }) })];
+    api.post.mockImplementation(() => {
+        linux = { ...linux, windows: { ...linux.windows, computers: [computer({ setup: setup({ running: { action: 'setup', text: 'Installing.', startedAt: null } }) }), linux.windows.computers[1]] } };   // a new reading
+        return Promise.resolve({ data: { started: true, message: null } });
+    });
+    localStorage.clear();
+    render(<ResourcesTab />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Windows computers' }));
+    const pc1 = await screen.findByRole('group', { name: 'Setup of pc1' });
+    expect(within(pc1).getByText('Partly set up')).toBeTruthy();
+    expect(within(pc1).getByText(/Read from the computer on 16\/12\/2026 10:00/)).toBeTruthy();
+    expect(within(pc1).getByText('Not read')).toBeTruthy();
+    expect(within(pc1).getByRole('button', { name: 'Sort by In place, ascending' })).toBeTruthy();
+    fireEvent.click(within(pc1).getByRole('button', { name: 'Set up pc1' }));
+    await waitFor(() => expect(within(pc1).getByRole('status').textContent).toContain('Installing.'));
+    expect(api.post).toHaveBeenCalledWith('/resources/linux/windows/5/setup', {}, REAL);
+    expect(window.confirm).not.toHaveBeenCalled();
+    const section = screen.getByRole('region', { name: 'pc1' });
+    ['Set up pc1', 'Undo the setup of pc1', 'Save and apply'].forEach((name) => expect(within(section).getByRole('button', { name }).disabled).toBe(true));
+    expect(screen.getByRole('button', { name: 'Set up pc2' }).disabled).toBe(false);
+});
+
+test('undoing asks first; a refusal and a failed run are shown step by step', async () => {
+    linux.windows.computers = [computer({ setup: setup({ state: 'ready', text: null, last: {
+        action: 'setup', ok: false, text: 'The service did not start.', finishedAt: '2026-12-16T10:05:00', steps: [{ name: 'Start the service', ok: false, note: 'Access denied' }] } }) })];
+    api.post.mockImplementation(() => Promise.resolve({ data: { started: false, message: 'Not started: The computer is shut down.' } }));
+    render(<ResourcesTab />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Windows computers' }));
+    const pc1 = await screen.findByRole('group', { name: 'Setup of pc1' });
+    expect(within(pc1).getByRole('alert').textContent).toContain('Set up failed on 16/12/2026 10:05: The service did not start.');
+    expect(within(pc1).getByText('Access denied')).toBeTruthy();
+    window.confirm.mockReturnValueOnce(false);
+    fireEvent.click(within(pc1).getByRole('button', { name: 'Undo the setup of pc1' }));
+    expect(api.post).not.toHaveBeenCalled();
+    fireEvent.click(within(pc1).getByRole('button', { name: 'Undo the setup of pc1' }));
+    expect(window.confirm.mock.calls[1][0]).toMatch(/sign-in tile and the sign-in service off that computer, which other people may be using/);
+    await waitFor(() => expect(within(pc1).getByText('Not started: The computer is shut down.')).toBeTruthy());
+    expect(api.post).toHaveBeenCalledWith('/resources/linux/windows/5/undo', {}, REAL);
+});

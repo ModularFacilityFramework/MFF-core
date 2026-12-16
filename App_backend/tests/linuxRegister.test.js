@@ -1032,6 +1032,70 @@ d('Linux account register (real SQL)', () => {
                 expect(others()).toEqual([]);
             });
 
+            describe('setting a Windows computer up', () => {
+                let pc, asked, answer;
+                const post = (action, who = 'adm', id = '5') => request(app).post(`${API}/resources/linux/windows/${id}/${action}`).set(as(who));
+                const computerOf = async () => (await overview()).windows.computers[0];
+                const part = (name, ok, note) => ({ name, ok, note });
+                const withSetup = async () => {
+                    await withPc();
+                    asked = [];
+                    answer = { started: true };
+                    pc = { setup: { state: 'partly', text: 'The service is not running.', checkedAt: '2026-12-16T10:00:00Z', parts: [part('Sign-in service running', false, 'Stopped'), part('Reaches the server', null)] }, running: null, last: null };
+                    linux.registerProvider('machines', {
+                        ...standIn,
+                        pcStatus: async () => JSON.parse(JSON.stringify(pc)),
+                        pcSetup: async (id, more) => { asked.push(['setup', id, more.actor]); if (answer.started) pc.running = { action: 'setup', text: 'Installing.', startedAt: '2026-12-16T10:01:00Z' }; return answer; },
+                        pcUndo: async (id, more) => { asked.push(['undo', id, more.actor]); return answer; }
+                    });
+                };
+
+                it('says nothing of setting up where the machine module cannot, and refuses to start', async () => {
+                    await withPc();
+                    expect((await computerOf()).setup).toBeNull();
+                    expect((await post('setup')).statusCode).toBe(409);
+                });
+
+                it('shows what the computer has in the words of the module, starts a run for an administrator only, and records it', async () => {
+                    await withSetup();
+                    expect((await computerOf()).setup).toEqual({ state: 'partly', text: 'The service is not running.', checkedAt: '2026-12-16T10:00:00.000Z',
+                        parts: [part('Sign-in service running', false, 'Stopped'), part('Reaches the server', null, null)], running: null, last: null });
+                    expect((await post('setup', 'plain')).statusCode).toBeGreaterThanOrEqual(401);
+                    expect(asked).toEqual([]);
+                    expect((await post('setup', 'adm', '2')).statusCode).toBe(404);
+                    const res = await post('setup');
+                    expect(res.body).toMatchObject({ started: true, message: null, setup: { running: { action: 'setup', text: 'Installing.' } } });
+                    expect(asked).toEqual([['setup', '5', 'adm']]);
+                    const [line] = await pool.query("SELECT actor, machine, actions, ok FROM core_linux_log WHERE actions = 'set up'");
+                    expect({ ...line, ok: Number(line.ok) }).toEqual({ actor: 'adm', machine: 'pc1', actions: 'set up', ok: 1 });
+                });
+
+                it('gives the reason when a run is not started, and calls a state it does not know "not known"', async () => {
+                    await withSetup();
+                    answer = { started: false, reason: 'The computer is shut down.' };
+                    expect((await post('undo')).body).toMatchObject({ started: false, message: 'Not started: The computer is shut down.' });
+                    pc.setup.state = 'working';
+                    expect((await computerOf()).setup.state).toBe('unknown');
+                });
+
+                it('reads the computer again once a run started here has ended', async () => {
+                    await withSetup();
+                    await save([], [person(ids.new1)]);
+                    await post('setup');
+                    const before = winCalls.length;
+                    expect((await computerOf()).saving).toBe(false);
+                    pc.running = null;
+                    pc.last = { action: 'setup', ok: false, text: 'The service did not start.', finishedAt: '2026-12-16T10:05:00Z', steps: [part('Start the service', false, 'Access denied')] };
+                    noProof = true;
+                    const computer = await computerOf();
+                    expect(computer.setup.last).toMatchObject({ action: 'setup', ok: false, text: 'The service did not start.', steps: [part('Start the service', false, 'Access denied')] });
+                    expect(computer.saving).toBe(true);
+                    for (let i = 0; i < 100 && (await computerOf()).saving; i++) await new Promise((r) => setTimeout(r, 20));
+                    expect((await computerOf()).saving).toBe(false);
+                    expect(winCalls.length).toBeGreaterThanOrEqual(before);
+                });
+            });
+
             it('says when the computer refuses somebody, and does not repeat it by itself', async () => {
                 await withPc();
                 pcFails.add('new1');

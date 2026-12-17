@@ -20,8 +20,6 @@
 //                   Choosing it reports onChange(null, null) and onTextChange(text); choosing a person clears the text
 //                   (onTextChange('')). `text` is the typed name (controlled; remembered under `${rememberAs}.text`
 //                   when rememberAs is used and `text` is not given). The text has no id and is never validated.
-//   people          core's own pages only, not part of the module contract: the users to offer
-//                   ([{ id, username, first_name, last_name }]) instead of GET /directory, where a page has its own rule
 // Only active accounts are offered for a new choice; a stored value that was disabled since is still shown (marked
 // "inactive") so it is never silently dropped. Self-registrations awaiting approval never appear.
 import React, { useEffect, useRef, useState } from 'react';
@@ -32,7 +30,7 @@ import { userOptionLabel, userDisplayName, sortUsersByName } from '../userOption
 const NO_LOGIN = ' - no login';
 const labelOf = (u, showUsername = true) => `${showUsername ? userOptionLabel(u) : userDisplayName(u)}${u.account_type === 'no_login' ? NO_LOGIN : ''}${u.inactive ? ' (inactive)' : ''}`;
 
-export default function UserPicker({ mode = 'single', value, onChange, includeNoLogin = false, forMail = false, placeholder = 'Search people', label, disabled = false, rememberAs, allowFreeText = false, text, onTextChange, showUsername = true, people }) {
+export default function UserPicker({ mode = 'single', value, onChange, includeNoLogin = false, forMail = false, placeholder = 'Search people', label, disabled = false, rememberAs, allowFreeText = false, text, onTextChange, showUsername = true }) {
     const multi = mode === 'multi';
     const [saved, setSaved] = usePageState(rememberAs || 'core.userPicker.unused', multi ? [] : null);
     const [local, setLocal] = useState(multi ? [] : null);   // used when the parent gives no `value` and no rememberAs
@@ -58,14 +56,9 @@ export default function UserPicker({ mode = 'single', value, onChange, includeNo
     const onChangeRef = useRef(onChange);
     onChangeRef.current = onChange;
 
-    // the page's own list of who may be picked, filtered here
-    const own = Array.isArray(people);
-    const term = search.trim().toLowerCase();
-    const shown = own ? sortUsersByName(people).filter((u) => !term || labelOf(u).toLowerCase().includes(term)) : options;
-
     // the choices, for the current search (debounced; a slow answer never overwrites a newer one)
     useEffect(() => {
-        if (!open || own) return undefined;
+        if (!open) return undefined;
         const mine = ++seq.current;
         const t = setTimeout(async () => {
             try {
@@ -78,7 +71,7 @@ export default function UserPicker({ mode = 'single', value, onChange, includeNo
             }
         }, search ? 250 : 0);
         return () => clearTimeout(t);
-    }, [open, search, includeNoLogin, forMail, own]);
+    }, [open, search, includeNoLogin, forMail]);
 
     // the labels of what is selected (looked up by id: a stored value may be outside the current search, or disabled since)
     useEffect(() => {
@@ -156,8 +149,8 @@ export default function UserPicker({ mode = 'single', value, onChange, includeNo
                     {open && (
                         <ul role="listbox" style={{ listStyle: 'none', margin: '2px 0 0', padding: 0, maxHeight: '220px', overflow: 'auto', border: '1px solid var(--line)', borderRadius: '4px', backgroundColor: 'var(--surface)' }}>
                             {error && <li role="alert" style={{ padding: '6px 8px', color: 'var(--danger)', fontSize: '13px' }}>{error}</li>}
-                            {!error && shown.length === 0 && !(freeText && search.trim()) && <li style={{ padding: '6px 8px', color: 'var(--ink-muted)', fontSize: '13px' }}>No match.</li>}
-                            {shown.map((u) => (
+                            {!error && options.length === 0 && !(freeText && search.trim()) && <li style={{ padding: '6px 8px', color: 'var(--ink-muted)', fontSize: '13px' }}>No match.</li>}
+                            {options.map((u) => (
                                 <li key={u.id} role="option" aria-selected={selectedIds.includes(u.id)}>
                                     <button type="button" onClick={() => pick(u)}
                                         style={{ display: 'block', width: '100%', textAlign: 'left', padding: '6px 8px', border: 'none', borderBottom: '1px solid var(--surface-alt)', cursor: 'pointer', backgroundColor: selectedIds.includes(u.id) ? 'var(--surface-hover)' : 'transparent' }}>

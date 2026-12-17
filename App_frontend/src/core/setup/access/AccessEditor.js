@@ -3,14 +3,14 @@ import { userOptionLabel, sortUsersByName } from '../../userOptions';
 import api from '../../api/client';
 import { TYPE_ICON, LOCK_ICON, levelLabel, startingLevel } from './types';
 import ChipArea, { GREEN, RED, lockedChipStyle } from './ChipArea';
-import ShareDialog from '../../components/ShareDialog';
 
 // Who may see/use one module, one page within it, or one Core page (Setup -> Preferences
-// -> 🔐 Access). Roles are chips in "Roles with access" and "Roles with no access": click one, or
-// drag it between the boxes. People and groups are added and removed as in sharing
-// (components/ShareDialog). developer/administrator (+ SUPERUSER_ROLE) are pinned into the first
-// box as locked chips - always granted by the backend (moduleAccessService.getLockedRoles()), not
-// removable here. Nothing is sent before "Save Changes".
+// -> 🔐 Access). One "Has access" box and one "No access" box - roles, groups and users
+// merged into each, tagged by a type icon, instead of three separate Roles/Groups/Users
+// picker pairs. Click an item in "No access" to grant it, click one in "Has access" to
+// remove it; both also support drag-and-drop between the two boxes. developer/administrator
+// (+ SUPERUSER_ROLE) are pinned into "Has access" as locked chips - always granted by the
+// backend (moduleAccessService.getLockedRoles()), not removable here.
 //
 // mode: 'module' | 'modulePage' | 'corePage' - picks the endpoint shape:
 //   module     -> GET /modules-management/:moduleId/access, PATCH /modules-management/grants
@@ -25,9 +25,6 @@ import ShareDialog from '../../components/ShareDialog';
 // every request this editor makes - the grants, and the catalog of groups/users it picks from - goes out as the
 // real developer, never as the viewed identity (who could not read /users or save anything).
 const REAL = { __realToken: true };
-const NO_LEVELS = [];
-const PEOPLE_WORDS = { current: 'Has access', empty: 'No person or group is named.', add: 'Add people or groups', added: 'Added', level: 'Access level for new people and groups' };
-const PAGE_PEOPLE_WORDS = { ...PEOPLE_WORDS, current: 'Named for this page' };
 
 // What is granted is read afresh each time the editor opens; the parent's list (AccessSummary) gets it back on save.
 export default function AccessEditor({ mode, moduleId, moduleLabel, pageKey, pageLabel, openByDefault = false, adminPage = false, corePageId, corePageLabel, lockedRoles: lockedRolesProp, onClose, onSaved }) {
@@ -116,9 +113,7 @@ export default function AccessEditor({ mode, moduleId, moduleLabel, pageKey, pag
     const keyOf = (item) => `${item.type}:${item.id}`;
     // a "none" is a refusal: it is listed under "No access"
     const grantedItems = everyone.filter(item => named[keyOf(item)] && named[keyOf(item)] !== 'none');
-    const availableRoles = everyone.filter(item => item.type === 'role' && !grantedItems.includes(item));
-    // a page lists its refusals too, each with its level
-    const people = everyone.filter(item => item.type !== 'role' && (mode === 'modulePage' ? named[keyOf(item)] : grantedItems.includes(item)));
+    const availableItems = everyone.filter(item => !grantedItems.includes(item));
 
     const grant = (type, id) => setNamed(prev => {
         const key = `${type}:${id}`;
@@ -219,12 +214,6 @@ export default function AccessEditor({ mode, moduleId, moduleLabel, pageKey, pag
             <option value="write">{levelLabel('write', accessLevels)}</option>
         </>
     );
-    const pageLevels = [
-        { value: 'write', label: levelLabel('write', accessLevels) },
-        ...(accessLevels ? [{ value: 'read', label: 'Look only' }] : []),
-        { value: 'none', label: 'None' }
-    ];
-    const offer = (type) => everyone.filter(item => item.type === type).map(item => ({ id: item.id, label: item.name }));
 
     return (
         <div style={{ border: '1px solid var(--line)', borderRadius: '4px', padding: '14px', marginTop: '10px', backgroundColor: 'var(--surface)' }}>
@@ -255,33 +244,21 @@ export default function AccessEditor({ mode, moduleId, moduleLabel, pageKey, pag
             ) : (
                 <div style={{ display: 'flex', gap: '12px', flexWrap: 'wrap', marginBottom: '14px' }}>
                     <ChipArea
-                        title="Roles with access" color={RED} dragKind="granted" hint="Click to remove (or drag to Roles with no access)"
-                        items={grantedItems.filter(item => item.type === 'role')} onClickItem={revoke} onDropItem={grant}
+                        title="Has access" color={RED} dragKind="granted" hint="Click to remove (or drag to No access)"
+                        items={grantedItems} onClickItem={revoke} onDropItem={grant}
                         emptyText="None" lockedChips={lockedChips}
                     />
                     <ChipArea
-                        title="Roles with no access" color={GREEN} dragKind="available" pool hint="Click to grant (or drag to Roles with access)"
-                        items={availableRoles} onClickItem={grant} onDropItem={revoke}
-                        emptyText="Every role is already granted"
+                        title="No access" color={GREEN} dragKind="available" pool hint="Click to grant (or drag to Has access)"
+                        items={availableItems} onClickItem={grant} onDropItem={revoke}
+                        emptyText="Everyone is already granted"
                     />
-                </div>
-            )}
-
-            {!loading && mode !== 'corePage' && (
-                <div style={{ marginBottom: '14px' }}>
-                    <ShareDialog inline title="People and groups" levels={mode === 'modulePage' ? pageLevels : NO_LEVELS}
-                        words={mode === 'modulePage' ? PAGE_PEOPLE_WORDS : PEOPLE_WORDS}
-                        rememberAs={`core.access.people:${mode}:${moduleId}:${pageKey || ''}`}
-                        people={{ users: offer('user'), groups: offer('group') }}
-                        grants={people.map(item => ({ type: item.type, id: item.id, label: item.name, level: named[keyOf(item)] }))}
-                        onGrant={({ type, id, level }) => (level ? setLevel(`${type}:${id}`, level) : grant(type, id))}
-                        onRevoke={({ type, id }) => revoke(type, id)} />
                 </div>
             )}
 
             {!loading && mode === 'modulePage' && (
                 <div style={{ marginBottom: '14px', fontSize: '13px' }}>
-                    {everyone.filter(item => item.type === 'role' && named[keyOf(item)]).map(item => (
+                    {everyone.filter(item => named[keyOf(item)]).map(item => (
                         <label key={keyOf(item)} style={{ display: 'flex', gap: '8px', alignItems: 'center', marginBottom: '4px' }}>
                             <span style={{ minWidth: '220px' }}>{TYPE_ICON[item.type]} {item.name}</span>
                             <select aria-label={`Level for ${item.name}`} value={named[keyOf(item)]} onChange={(e) => setLevel(keyOf(item), e.target.value)}>

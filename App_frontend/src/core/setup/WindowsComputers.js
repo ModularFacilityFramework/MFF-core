@@ -8,15 +8,14 @@ import { formatDate } from '../dates';
 import { HelpTip } from '../userHelp/HelpIcon';
 import { userOptionLabel, sortUsersByName } from '../userOptions';
 import ChipArea, { GREEN, RED } from './access/ChipArea';
-import ShareDialog from '../components/ShareDialog';
 
-// Users & Groups -> Resources -> Windows computers: who may sign in to each Windows computer. Per computer, "Administrators"
-// and "Users": people, groups and equipment groups are added and removed in each as in sharing (components/ShareDialog);
-// roles are chips (access/ChipArea), clicked or dragged between the two role boxes and "Roles with no access". What is
-// chosen is only a draft (kept per user, marked as unsaved) until "Save and apply" is clicked: that saves and applies it,
-// and the list under it says for each person how it went. Adding to one list takes out of the other.
+// Users & Groups -> Resources -> Windows computers: who may sign in to each Windows computer. Per computer, the boxes of
+// chips of Setup -> Preferences -> Access (access/ChipArea): a small box "Administrators", a big box "Users", and "No
+// access" with every other role, group, equipment group and person. A click in "No access" adds to Users, a click in a box takes out, and
+// chips are dragged from box to box. What is in the boxes is only a draft (kept per user, marked as unsaved) until "Save
+// and apply" is clicked: that saves the boxes and applies them, and the list under them says for each person how it went.
 // Nobody has access until they are added; an MFF administrator or developer gets none by being one, and someone in both
-// lists is an administrator.
+// boxes is an administrator.
 // A save holds only its own computer: its buttons wait and it says so, the other computers can be used meanwhile.
 // Under the boxes: "No longer have access" (taken out of a box, left a group or role, disabled or deleted), each with a
 // "Delete from this computer" button. A person with no account on the app server gets one by itself (no login, only for
@@ -29,18 +28,12 @@ const note = { display: 'block', color: 'var(--ink-muted)', fontSize: '11px' };
 
 export const WINDOWS_STATE_WORDS = { done: 'Done', waiting: 'Waiting', failed: 'Failed', blocked: 'Blocked' };
 export const WHY_WORDS = {
-    removed: 'Removed from the list',
+    removed: 'Taken out of a box',
     left: 'Left the group or role',
     disabled: 'MFF user disabled',
     deleted: 'MFF user deleted'
 };
 const LEVEL_WORDS = { admin: 'Administrator', user: 'User' };
-const NO_LEVELS = [];
-const TYPE_WORDS = { equipment: 'equipment group' };
-const LISTS = {
-    admins: { title: 'Administrators', other: 'users', otherTitle: 'Users', words: { current: 'Administrators of this computer', empty: 'None', add: 'Add administrators', added: 'Added', types: TYPE_WORDS } },
-    users: { title: 'Users', other: 'admins', otherTitle: 'Administrators', words: { current: 'Users of this computer', empty: 'None', add: 'Add users', added: 'Added', types: TYPE_WORDS } }
-};
 const VIA_WORDS = { group: 'a group', equipment: 'an equipment group', role: 'a role' };
 
 const key = (list) => JSON.stringify([...list].map((g) => `${g.type}:${g.id}`).sort());
@@ -179,8 +172,7 @@ function Computer({ computer, choices, saving, answer, onChange }) {
     const boxes = draft || saved;
     const dirty = !!draft && !sameBoxes(draft, saved);
     const nameOf = new Map(choices.map((c) => [keyOf(c), c.name]));
-    const labelled = (g) => nameOf.get(keyOf(g)) || g.label;
-    const chips = (which) => boxes[which].filter((g) => g.type === 'role').map((g) => ({ type: g.type, id: g.id, name: labelled(g) }));
+    const chips = (which) => boxes[which].map((g) => ({ type: g.type, id: g.id, name: nameOf.get(keyOf(g)) || g.label }));
     const inABox = new Set([...boxes.admins, ...boxes.users].map(keyOf));
     // take it out of the box it was in (`from`), put it in the box `to`; either may be neither (the "No access" box)
     const move = (type, id, from, to) => {
@@ -190,25 +182,11 @@ function Computer({ computer, choices, saving, answer, onChange }) {
         if (next[to] && !next[to].some((g) => keyOf(g) === key)) next[to] = [...next[to], { type, id: Number(id), label: nameOf.get(key) || key }];
         setDraft(next);
     };
-    const roleBox = (which, title) => (
-        <ChipArea title={title} color={RED} dragKind={which} items={chips(which)} emptyText="None"
+    const box = (which, title, style) => (
+        <ChipArea title={title} color={RED} dragKind={which} items={chips(which)} emptyText="None" style={style}
             hint="Click to remove (or drag to another box)"
             onClickItem={(type, id) => move(type, id, which, null)} onDropItem={(type, id, from) => move(type, id, from, which)} />
     );
-    const list = (which) => {
-        const { title, other, otherTitle, words } = LISTS[which];
-        const there = new Set(boxes[other].map(keyOf));
-        // someone in the other list is said to be there: adding them here moves them
-        const offer = (c) => ({ type: c.type, id: c.id, label: `${c.name}${there.has(keyOf(c)) ? ` - in ${otherTitle}` : ''}` });
-        return (
-            <div style={{ flex: '1 1 320px', minWidth: 0 }}>
-                <ShareDialog inline title={title} levels={NO_LEVELS} words={words} rememberAs={`core.resources.windows.${which}:${computer.id}`}
-                    people={{ users: choices.filter((c) => c.type === 'user').map(offer), groups: choices.filter((c) => c.type === 'group' || c.type === 'equipment').map(offer) }}
-                    grants={boxes[which].filter((g) => g.type !== 'role').map((g) => ({ type: g.type, id: g.id, label: labelled(g) }))}
-                    onGrant={({ type, id }) => move(type, id, other, which)} onRevoke={({ type, id }) => move(type, id, which, null)} />
-            </div>
-        );
-    };
     const send = (list) => list.map(({ type, id }) => ({ type, id }));
     const apply = () => onChange(async () => {
         const sent = { admins: boxes.admins, users: boxes.users };
@@ -222,18 +200,16 @@ function Computer({ computer, choices, saving, answer, onChange }) {
         <section aria-label={computer.name} style={{ border: '1px solid var(--line)', borderRadius: '6px', padding: '10px 12px', marginBottom: '16px' }}>
             <h3 style={{ margin: '0 0 6px' }}>{computer.name}</h3>
             {computer.reason && <div style={note}>{computer.state === 'ready' ? computer.reason : `State: ${computer.state}. ${computer.reason}`}</div>}
-            <div style={{ display: 'flex', gap: '12px', flexWrap: 'wrap', alignItems: 'flex-start', marginBottom: '12px' }}>
-                {list('admins')}
-                {list('users')}
+            <div style={{ display: 'flex', gap: '12px', flexWrap: 'wrap', alignItems: 'stretch', marginBottom: '12px' }}>
+                {box('admins', 'Administrators', { flex: 1 })}
+                {box('users', 'Users', { flex: 3, minHeight: '90px' })}
             </div>
-            <div style={{ display: 'flex', gap: '12px', flexWrap: 'wrap', alignItems: 'stretch' }}>
-                {roleBox('admins', 'Administrator roles')}
-                {roleBox('users', 'User roles')}
-                <ChipArea title="Roles with no access" color={GREEN} dragKind="available" pool emptyText="Every role is already granted"
-                    hint="Click to add to User roles (or drag to Administrator roles)" items={choices.filter((c) => c.type === 'role' && !inABox.has(keyOf(c)))}
+            <div style={{ display: 'flex' }}>
+                <ChipArea title="No access" color={GREEN} dragKind="available" pool emptyText="Everyone is already granted"
+                    hint="Click to add to Users (or drag to Administrators)" items={choices.filter((c) => !inABox.has(keyOf(c)))}
                     onClickItem={(type, id) => move(type, id, 'available', 'users')} onDropItem={(type, id, from) => move(type, id, from, null)} />
             </div>
-            <span style={note}>Click a role under "Roles with no access" to add it to User roles; drag it to Administrator roles to make its people administrators.</span>
+            <span style={note}>Click a name under No access to add it to Users; drag it to Administrators to make an administrator.</span>
             <div style={{ margin: '10px 0', display: 'flex', gap: '10px', alignItems: 'center', flexWrap: 'wrap' }}>
                 <button type="button" disabled={busy} onClick={apply} style={dirty ? { fontWeight: 'bold' } : undefined}>
                     {busy ? 'Saving and applying…' : 'Save and apply'}
@@ -244,7 +220,7 @@ function Computer({ computer, choices, saving, answer, onChange }) {
             {answer && !busy && (
                 <div role={answer.failed ? 'alert' : 'status'} style={{ marginBottom: '8px', ...(answer.failed ? { color: 'var(--danger)' } : {}) }}>{answer.text}</div>
             )}
-            <span style={note}>Someone in both lists is an administrator. An MFF administrator or developer has no access here unless added. Somebody who joins or leaves a group, equipment group or role listed here gains or loses access without another save.</span>
+            <span style={note}>Someone in both boxes is an administrator. An MFF administrator or developer has no access here unless added. Somebody who joins or leaves a group, equipment group or role in a box gains or loses access without another save.</span>
             <PeopleTable people={computer.people} />
             {computer.notAllowed.map((p) => <div key={p.name} style={note}>Cannot sign in: {p.name} - {p.reason}</div>)}
             <FormerTable computer={computer} busy={busy} onChange={onChange} />

@@ -1,7 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { formatDateTime } from '../dates';
 import { userOptionLabel, sortUsersByName } from '../userOptions';
-import ShareDialog from '../components/ShareDialog';
 import api, { buildFileUrl, buildPublicAssetUrl, errorMessage } from '../api/client';
 import { getConfigSync } from '../config/appConfig';
 import { getModules, onModulesChanged } from '../config/modules';
@@ -59,9 +58,6 @@ const updateResultText = (m) => (m.status === 'failed' ? `failed (${m.step}): ${
     : m.status === 'done' ? `updated${m.message ? ` - ${m.message}` : ''}`
         : m.status === 'running' ? `${m.step}...` : 'waiting');
 
-const NO_LEVELS = [];
-const RECIPIENT_WORDS = { current: 'Recipients', empty: 'No users selected', add: 'Add people', added: 'Added' };
-
 function PreferencesTab({ userData, accessiblePages = {} }) {
     const { canManageUsers, hasAnyRole } = useRoles(userData);
     const [error, setError] = useState('');
@@ -93,6 +89,9 @@ function PreferencesTab({ userData, accessiblePages = {} }) {
     const [loginLogo, setLoginLogo] = useState('');
     const [userFiles, setUserFiles] = useState([]);
     const [allUsers, setAllUsers] = useState([]);
+    const [showTicketDropdown, setShowTicketDropdown] = useState(false);
+    const [showProjectDropdown, setShowProjectDropdown] = useState(false);
+    const [showManagementDropdown, setShowManagementDropdown] = useState(false);
 
     // Page access state
     const [pages, setPages] = useState([]);
@@ -1613,18 +1612,105 @@ function PreferencesTab({ userData, accessiblePages = {} }) {
         await savePreferences(updatedPreferences);
     };
 
+    const isUserSelected = (field, userId) => {
+        const currentIds = preferences[field] ? preferences[field].split(',').filter(id => id) : [];
+        return currentIds.includes(String(userId));
+    };
+
+    const getDropdownState = (field) => {
+        if (field === 'ticket_notification_user_ids') return [showTicketDropdown, setShowTicketDropdown];
+        if (field === 'project_info_user_ids') return [showProjectDropdown, setShowProjectDropdown];
+        if (field === 'user_management_user_ids') return [showManagementDropdown, setShowManagementDropdown];
+        return [false, () => {}];
+    };
+
     const renderUserSelectionSection = (title, description, field) => {
         const selectedIds = preferences[field] ? preferences[field].split(',').filter(id => id) : [];
-        const label = (user) => ({ type: 'user', id: Number(user.id), label: userOptionLabel(user), account_type: user.account_type });
-        const listed = sortUsersByName(allUsers.filter(user => selectedIds.includes(String(user.id))))
-            .map(user => ({ ...label(user), label: `${userOptionLabel(user)} - ${user.email}`, fixed: !canRemoveUser(field, user.id) }));
+        const selectedUsers = sortUsersByName(allUsers.filter(user => selectedIds.includes(String(user.id))));
+        const [showDropdown, setShowDropdown] = getDropdownState(field);
+
         return (
-            <div style={{ marginBottom: '30px' }}>
-                <ShareDialog inline title={title} levels={NO_LEVELS} showGroups={false} words={RECIPIENT_WORDS} readOnly={!canManageUsers}
-                    rememberAs={`core.preferences.recipients:${field}`} people={{ users: sortUsersByName(allUsers).map(label) }} grants={listed}
-                    onGrant={({ id }) => handleUserSelection(field, id)} onRevoke={({ id }) => handleUserSelection(field, id)}>
-                    <p style={{ margin: '0 0 8px', fontSize: '14px', color: 'var(--ink-muted)' }}>{description}</p>
-                </ShareDialog>
+            <div style={{ marginBottom: '30px', padding: '20px', border: '1px solid var(--line)', borderRadius: '8px', backgroundColor: 'var(--surface-alt)' }}>
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '10px' }}>
+                    <h4 style={{ margin: 0 }}>{title}</h4>
+                    {canManageUsers && (
+                        <button
+                            onClick={() => setShowDropdown(!showDropdown)}
+                            style={{
+                                padding: '6px 12px',
+                                backgroundColor: 'var(--brand)',
+                                color: 'white',
+                                border: 'none',
+                                borderRadius: '4px',
+                                cursor: 'pointer',
+                                fontSize: '13px'
+                            }}
+                        >
+                            {showDropdown ? 'Cancel' : '+ Add User'}
+                        </button>
+                    )}
+                </div>
+                <p style={{ margin: '0 0 15px 0', fontSize: '14px', color: 'var(--ink-muted)' }}>{description}</p>
+
+                {showDropdown && canManageUsers && (
+                    <div style={{ marginBottom: '15px' }}>
+                        <select
+                            onChange={(e) => {
+                                if (e.target.value) {
+                                    handleUserSelection(field, e.target.value);
+                                    e.target.value = '';
+                                    setShowDropdown(false);
+                                }
+                            }}
+                            style={{
+                                padding: '8px 12px',
+                                border: '1px solid var(--line)',
+                                borderRadius: '4px',
+                                backgroundColor: 'var(--surface)',
+                                fontSize: '14px',
+                                width: '100%'
+                            }}
+                        >
+                            <option value="">Select a user to add...</option>
+                            {sortUsersByName(allUsers
+                                .filter(user => !isUserSelected(field, user.id)))
+                                .map(user => (
+                                    <option key={user.id} value={user.id}>
+                                        {userOptionLabel(user)}
+                                    </option>
+                                ))}
+                        </select>
+                    </div>
+                )}
+
+                {selectedUsers.length === 0 ? (
+                    <p style={{ margin: '0', fontSize: '14px', color: 'var(--ink-muted)', fontStyle: 'italic' }}>No users selected</p>
+                ) : (
+                    <ul style={{ margin: 0, padding: '0 0 0 20px', listStyleType: 'disc' }}>
+                        {selectedUsers.map(user => (
+                            <li key={user.id} style={{ marginBottom: '8px', fontSize: '14px' }}>
+                                <strong>{userOptionLabel(user)}</strong> - {user.email}
+                                {canManageUsers && canRemoveUser(field, user.id) && (
+                                    <button
+                                        onClick={() => handleUserSelection(field, user.id)}
+                                        style={{
+                                            marginLeft: '10px',
+                                            padding: '2px 8px',
+                                            backgroundColor: 'var(--danger)',
+                                            color: 'white',
+                                            border: 'none',
+                                            borderRadius: '3px',
+                                            cursor: 'pointer',
+                                            fontSize: '12px'
+                                        }}
+                                    >
+                                        Remove
+                                    </button>
+                                )}
+                            </li>
+                        ))}
+                    </ul>
+                )}
             </div>
         );
     };

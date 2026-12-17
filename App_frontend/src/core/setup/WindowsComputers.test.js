@@ -1,5 +1,4 @@
-/* eslint-disable testing-library/no-node-access, testing-library/prefer-screen-queries */
-// Users & Groups -> Resources -> Windows computers: the two lists and the role boxes are a draft until "Save and apply", the draft is kept,
+// Users & Groups -> Resources -> Windows computers: the two boxes are a draft until "Save and apply", the draft is kept,
 // the result is shown per person, and "No longer have access" can delete a person from the computer.
 import React from 'react';
 import { render, screen, fireEvent, waitFor, within } from '@testing-library/react';
@@ -56,17 +55,14 @@ const open = async () => {
 };
 const group = (name) => screen.getByRole('group', { name });
 const chip = (box, text) => within(group(box)).getByText((_, el) => el.tagName === 'SPAN' && el.textContent.includes(text));
+const noChip = (box, text) => within(group(box)).queryByText((_, el) => el.tagName === 'SPAN' && el.textContent.includes(text));
 const drag = (from, text, to) => {
     let held = '';
     const dataTransfer = { setData: (_, value) => { held = value; }, getData: () => held };
     fireEvent.dragStart(chip(from, text), { dataTransfer });
     fireEvent.drop(group(to), { dataTransfer });
 };
-// people and groups are in the sharing lists: what is in one, and what "Add" offers under it
-const inList = (name, text, where = screen) => within(where.getByRole('list', { name })).queryByText((_, el) => el.tagName === 'SPAN' && el.textContent.includes(text));
-const press = (name, text, button, where = screen) => fireEvent.click(within(inList(name, text, where).closest('li')).getByRole('button', { name: button }));
-const HAS = { Administrators: 'Administrators of this computer', Users: 'Users of this computer' };
-const loaded = async () => { await within(screen.getByRole('list', { name: 'Add users' })).findByText(/Blue lab/); };
+const loaded = () => within(group('No access')).findByText(/Blue lab/);
 
 test('the tab is always there: before the first read, with no computer listed, and with no machine module', async () => {
     linux.windows = { roles: [], computers: [] };
@@ -90,39 +86,32 @@ test('a computer that is off or not read yet is listed with its state on it, and
     expect(screen.queryByRole('button', { name: /Check/ })).toBeNull();
 });
 
-test('Administrators and Users start empty and add as sharing does; roles stay chips', async () => {
+test('the boxes of the Access page: Administrators and Users start empty, and "No access" holds roles, groups and people', async () => {
     render(<ResourcesTab />);
     await open();
     await loaded();
-    expect(screen.getByRole('group', { name: 'Administrators' }).textContent).toContain('None');
-    expect(screen.getByRole('group', { name: 'Users' }).textContent).toContain('None');
-    for (const list of ['Add administrators', 'Add users']) {
-        for (const name of ['Blue lab', 'Robot users', 'Cleo Group (cleo)', 'Ben Own (ben)']) expect(inList(list, name)).toBeTruthy();
-        expect(inList(list, 'Closed lab')).toBeNull();
-        expect(inList(list, 'Old robot')).toBeNull();
-        expect(inList(list, 'Old Gone')).toBeNull();
-    }
-    expect(chip('Roles with no access', 'member')).toBeTruthy();
-    fireEvent.change(screen.getAllByRole('searchbox', { name: 'Search people and groups' })[1], { target: { value: 'cleo' } });
-    expect(inList('Add users', 'Cleo Group')).toBeTruthy();
-    expect(inList('Add users', 'Ben Own')).toBeNull();
+    expect(within(group('Administrators')).getByText('None')).toBeTruthy();
+    expect(within(group('Users')).getByText('None')).toBeTruthy();
+    for (const name of ['member', 'Blue lab', 'Cleo Group (cleo)', 'Ben Own (ben)']) expect(chip('No access', name)).toBeTruthy();
+    expect(noChip('No access', 'Closed lab')).toBeNull();
+    expect(noChip('No access', 'Old Gone')).toBeNull();
     expect(screen.getByRole('button', { name: 'Save and apply' })).toBeTruthy();
     expect(screen.queryByText(/Unsaved changes/)).toBeNull();
     // the sign-in column and the yes box are gone: one place only
     expect(screen.queryByText('Windows PCs: changes waiting for your yes')).toBeNull();
 });
 
-test('adding and removing is only a draft until "Save and apply"; adding to one list takes out of the other', async () => {
+test('a click adds to Users, a drag makes an administrator; it is only a draft until "Save and apply"', async () => {
     const { unmount } = render(<ResourcesTab />);
     await open();
     await loaded();
-    press('Add users', 'Cleo Group', 'Add');
-    press('Add users', 'Blue lab', 'Add');
-    fireEvent.click(chip('Roles with no access', 'member'));
-    press('Add administrators', 'Ben Own', 'Add');
-    expect(inList('Add administrators', 'Cleo Group').textContent).toContain('- in Users');
-    press('Add administrators', 'Cleo Group', 'Add');                  // moved from one list to the other
-    expect(inList(HAS.Users, 'Cleo Group')).toBeNull();
+    fireEvent.click(chip('No access', 'Cleo Group'));
+    fireEvent.click(chip('No access', 'Blue lab'));
+    fireEvent.click(chip('No access', 'member'));
+    drag('No access', 'Ben Own', 'Administrators');
+    drag('Users', 'Cleo Group', 'Administrators');                 // moved from one box to the other
+    expect(noChip('Users', 'Cleo Group')).toBeNull();
+    expect(noChip('No access', 'Cleo Group')).toBeNull();
     expect(screen.getByText(/Unsaved changes: nothing has been sent to pc1 yet\./)).toBeTruthy();
     expect(api.put).not.toHaveBeenCalled();
 
@@ -130,10 +119,10 @@ test('adding and removing is only a draft until "Save and apply"; adding to one 
     unmount();
     render(<ResourcesTab />);
     await screen.findByRole('region', { name: 'pc1' });
-    await within(screen.getByRole('list', { name: HAS.Administrators })).findByText(/Ben Own/);
+    await within(group('Administrators')).findByText(/Ben Own/);
     expect(screen.getByText(/Unsaved changes/)).toBeTruthy();
-    expect(inList(HAS.Users, 'Blue lab')).toBeTruthy();
-    expect(chip('User roles', 'member')).toBeTruthy();
+    expect(chip('Users', 'Blue lab')).toBeTruthy();
+    expect(chip('Users', 'member')).toBeTruthy();
 
     fireEvent.click(screen.getByRole('button', { name: 'Save and apply' }));
     await waitFor(() => expect(api.put).toHaveBeenCalledWith('/resources/linux/windows/5/access',
@@ -142,23 +131,22 @@ test('adding and removing is only a draft until "Save and apply"; adding to one 
     expect(await screen.findByText('Saved and applied.')).toBeTruthy();
 });
 
-test('Remove takes out, a role is dragged between boxes; a disabled person already listed is still shown', async () => {
-    linux.windows = { roles: [{ id: 5, name: 'member' }], computers: [computer({ boxes: {
+test('a click in a box, or a drag to "No access", takes out; a disabled person already in a box is still shown', async () => {
+    linux.windows = { roles: [], computers: [computer({ boxes: {
         admins: [{ type: 'user', id: 8, label: 'Old Gone (old)' }],
-        users: [{ type: 'user', id: 2, label: 'Ben Own (ben)' }, { type: 'group', id: 9, label: 'Blue lab' }, { type: 'role', id: 5, label: 'member' }]
+        users: [{ type: 'user', id: 2, label: 'Ben Own (ben)' }, { type: 'group', id: 9, label: 'Blue lab' }]
     } })] };
     render(<ResourcesTab />);
     await open();
-    await within(screen.getByRole('list', { name: 'Add users' })).findByText(/Cleo Group/);
-    expect(inList(HAS.Administrators, 'Old Gone')).toBeTruthy();
-    press(HAS.Users, 'Ben Own', 'Remove');
-    press(HAS.Users, 'Blue lab', 'Remove');
-    drag('User roles', 'member', 'Administrator roles');
-    expect(screen.getByRole('group', { name: 'Users' }).textContent).toContain('None');
+    await within(group('No access')).findByText(/Cleo Group/);
+    expect(chip('Administrators', 'Old Gone')).toBeTruthy();
+    fireEvent.click(chip('Users', 'Ben Own'));
+    expect(chip('No access', 'Ben Own')).toBeTruthy();
+    drag('Users', 'Blue lab', 'No access');
+    expect(within(group('Users')).getByText('None')).toBeTruthy();
     expect(screen.getByText(/Unsaved changes/)).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: 'Save and apply' }));
-    await waitFor(() => expect(api.put).toHaveBeenCalledWith('/resources/linux/windows/5/access',
-        { admins: [{ type: 'user', id: 8 }, { type: 'role', id: 5 }], users: [] }, REAL));
+    await waitFor(() => expect(api.put).toHaveBeenCalledWith('/resources/linux/windows/5/access', { admins: [{ type: 'user', id: 8 }], users: [] }, REAL));
 });
 
 test('says for each person how it went: done, failed with the reason, waiting because the computer is off, blocked', async () => {
@@ -198,7 +186,7 @@ test('lists who no longer has access with the date, why and the state, and delet
     expect(screen.getByText('No longer have access')).toBeTruthy();
     const rowOf = (name) => screen.getByRole('row', { name: new RegExp(name) });
     expect(within(rowOf('Ben Own')).getByText('16/12/2026')).toBeTruthy();
-    expect(within(rowOf('Ben Own')).getByText('Removed from the list')).toBeTruthy();
+    expect(within(rowOf('Ben Own')).getByText('Taken out of a box')).toBeTruthy();
     expect(within(rowOf('Ben Own')).getByText('Blocked')).toBeTruthy();
     expect(within(rowOf('Gina One')).getByText('01/12/2026')).toBeTruthy();
     expect(within(rowOf('Gina One')).getByText('MFF user deleted')).toBeTruthy();
@@ -222,10 +210,10 @@ test('a save holds only its own computer, says so there, and keeps what is not s
     render(<ResourcesTab />);
     await open();
     const pc = (name) => within(screen.getByRole('region', { name }));
-    const addUser = (name, text) => press('Add users', text, 'Add', pc(name));
-    await within(pc('pc1').getByRole('list', { name: 'Add users' })).findByText(/Cleo Group/);
-    addUser('pc2', 'Ben Own');               // a draft of the other computer
-    addUser('pc1', 'Cleo Group');
+    const inBox = (name, box, text) => within(pc(name).getByRole('group', { name: box })).getByText((_, el) => el.tagName === 'SPAN' && el.textContent.includes(text));
+    await pc('pc1').findByText(/Cleo Group/);
+    fireEvent.click(inBox('pc2', 'No access', 'Ben Own'));               // a draft of the other computer
+    fireEvent.click(inBox('pc1', 'No access', 'Cleo Group'));
     fireEvent.click(pc('pc1').getByRole('button', { name: 'Save and apply' }));
 
     expect(pc('pc1').getByRole('button', { name: 'Saving and applying…' }).disabled).toBe(true);
@@ -235,11 +223,11 @@ test('a save holds only its own computer, says so there, and keeps what is not s
 
     fireEvent.click(pc('pc2').getByRole('button', { name: 'Save and apply' }));       // while pc1 is still running
     await waitFor(() => expect(api.put).toHaveBeenCalledWith('/resources/linux/windows/6/access', { admins: [], users: [{ type: 'user', id: 2 }] }, REAL));
-    addUser('pc1', 'Blue lab');              // pc1 changed again before its answer
+    fireEvent.click(inBox('pc1', 'No access', 'Blue lab'));              // pc1 changed again before its answer
     answer({ data: { success: true, message: 'Saved, but not everyone is done. Waiting: cleo (off).' } });
     expect(await pc('pc1').findByText('Saved, but not everyone is done. Waiting: cleo (off).')).toBeTruthy();
     expect(pc('pc1').getByText(/Unsaved changes/)).toBeTruthy();
-    expect(inList(HAS.Users, 'Blue lab', pc('pc1'))).toBeTruthy();
+    expect(inBox('pc1', 'Users', 'Blue lab')).toBeTruthy();
     expect(await pc('pc2').findByText('Saved and applied.')).toBeTruthy();
 });
 
@@ -261,13 +249,12 @@ test('the chosen tab is remembered', async () => {
     unmount();
 });
 
-test('an equipment group can be added like a group; an archived one is not offered', async () => {
+test('an equipment group can be put in a box like a group; an archived one is not offered', async () => {
     render(<ResourcesTab />);
     await open();
     await loaded();
-    expect(inList('Add users', 'Old robot')).toBeNull();
-    press('Add users', 'Robot users', 'Add');
-    expect(inList(HAS.Users, 'Robot users')).toBeTruthy();
+    expect(noChip('No access', 'Old robot')).toBeNull();
+    fireEvent.click(chip('No access', 'Robot users'));
     fireEvent.click(screen.getByRole('button', { name: 'Save and apply' }));
     await waitFor(() => expect(api.put).toHaveBeenCalledWith('/resources/linux/windows/5/access', { admins: [], users: [{ type: 'equipment', id: 4 }] }, REAL));
 });

@@ -10,7 +10,7 @@ import { notifyProjectsChanged, useProjectStatus } from '../projectsClient';
 
 const messageOf = (err, fallback) => (err && err.response && err.response.data && (err.response.data.message || err.response.data.error)) || fallback;
 const input = { width: '100%', padding: '6px', boxSizing: 'border-box', marginBottom: '6px', border: '1px solid var(--line)', borderRadius: '4px' };
-const button = (colour) => ({ padding: '6px 12px', backgroundColor: colour, color: 'white', border: 'none', borderRadius: '4px', cursor: 'pointer' });
+const button = (colour) => ({ padding: '6px 12px', backgroundColor: colour, color: 'var(--on-chrome)', border: 'none', borderRadius: '4px', cursor: 'pointer' });
 const plain = { padding: '6px 12px', backgroundColor: 'var(--surface)', border: '1px solid var(--line)', borderRadius: '4px', cursor: 'pointer' };
 
 function RequestForm({ pending, onClose }) {
@@ -75,7 +75,7 @@ function RequestForm({ pending, onClose }) {
             )}
             {error && <div role="alert" style={{ color: 'var(--danger)', fontSize: '13px', marginBottom: '6px' }}>{error}</div>}
             <div style={{ display: 'flex', gap: '8px' }}>
-                {!waiting && <button type="button" disabled={busy} style={button('#28a745')} onClick={send}>{busy ? 'Sending...' : 'Send request'}</button>}
+                {!waiting && <button type="button" disabled={busy} style={button('var(--status-ok)')} onClick={send}>{busy ? 'Sending...' : 'Send request'}</button>}
                 <button type="button" style={plain} onClick={onClose}>Close</button>
             </div>
         </div>
@@ -90,7 +90,7 @@ export default function ProjectLockedBanner() {
     const { pendingRequest, canRequest, canOpenOwner, requestLink } = status;
     const goesToOwner = canOpenOwner && !!requestLink;
     return (
-        <div role="alert" data-testid="project-locked" style={{ border: '1px solid #ffc107', backgroundColor: '#fff3cd', color: '#664d03', borderRadius: '6px', padding: '12px 14px', margin: '10px 0' }}>
+        <div role="alert" data-testid="project-locked" style={{ border: '1px solid var(--status-warn)', backgroundColor: 'var(--warn-soft)', color: 'var(--ink)', borderRadius: '6px', padding: '12px 14px', margin: '10px 0' }}>
             <div style={{ display: 'flex', gap: '12px', alignItems: 'center', flexWrap: 'wrap' }}>
                 <div style={{ flex: 1, minWidth: '220px' }}>
                     <strong>You need a project first</strong>

@@ -29,6 +29,31 @@ describe('dates are shown day month year', () => {
     });
 });
 
+describe('dates inside a text, as the log viewer shows them', () => {
+    const inText = [
+        ['at 2026-11-28T14:20:01.123+0000 it', 'at 28/11/2026 14:20:01.123+0000 it'],
+        ['2026-11-28 14:20:01', '28/11/2026 14:20:01'],
+        ['on 2026/11/28', 'on 28/11/2026'],
+        ['20261128-14:20:01 xrdp', '28/11/2026 14:20:01 xrdp'],
+        ['28-Nov-2026 14:20:01.123 INFO', '28 Nov 2026 14:20:01.123 INFO'],
+        ['Nov 28, 2026', '28 Nov 2026'],
+        ['Nov 28 14:20:01 host', '28 Nov 14:20:01 host'],
+        ['Sat Nov 28 14:20:01 2026', 'Sat 28 Nov 2026 14:20:01'],
+        ['Failed at 2026-12-09.', 'Failed at 09/12/2026.'],
+        ['[2026-12-09T14:05Z] date=2026-12-09', '[09/12/2026 14:05Z] date=09/12/2026'],
+        ['/data/2026-12-09/x run_2026-12-09 a-2026-12-09 app.2026-11-28.log 2026-12-09.tar', '/data/2026-12-09/x run_2026-12-09 a-2026-12-09 app.2026-11-28.log 2026-12-09.tar'],
+        ['2026-13-01 and 2026-02-30 are no dates, May 5 times', '2026-13-01 and 2026-02-30 are no dates, May 5 times']
+    ];
+    test.each(inText)('%j', (from, to) => {
+        expect(web.formatDatesInText(from)).toBe(to);
+    });
+
+    test('the year of a line that has none', () => {
+        expect(web.formatDatesInText('Nov 28 14:20:01', { year: 2026 })).toBe('28 Nov 2026 14:20:01');
+        expect(web.formatDatesInText(null)).toBe('');
+    });
+});
+
 describe('table sorting reads every format MFF shows as a date', () => {
     const moments = [new Date(2025, 11, 31, 23, 59), new Date(2026, 0, 2, 0, 0), new Date(2026, 1, 10, 8, 30), new Date(2026, 10, 3, 17, 45)];
 

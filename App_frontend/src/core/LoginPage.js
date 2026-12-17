@@ -80,7 +80,7 @@ function MfaChallenge({ mfaSessionToken, onSuccess }) {
                 <button type="button" style={tabStyle(method === 'recovery')} onClick={() => switchMethod('recovery')}>Recovery</button>
             </div>
 
-            {error && <div style={{ color: 'red', marginBottom: '12px', fontSize: '14px' }}>{error}</div>}
+            {error && <div style={{ color: 'var(--danger)', marginBottom: '12px', fontSize: '14px' }}>{error}</div>}
 
             {method === 'totp' && (
                 <form onSubmit={handleVerify}>
@@ -99,7 +99,7 @@ function MfaChallenge({ mfaSessionToken, onSuccess }) {
                         autoFocus
                         disabled={loading}
                     />
-                    <button type="submit" disabled={loading} style={{ width: '100%', padding: '10px', backgroundColor: 'var(--brand)', color: 'white', border: 'none', borderRadius: '4px', cursor: 'pointer', fontSize: '15px' }}>
+                    <button type="submit" disabled={loading} style={{ width: '100%', padding: '10px', backgroundColor: 'var(--brand)', color: 'var(--on-chrome)', border: 'none', borderRadius: '4px', cursor: 'pointer', fontSize: '15px' }}>
                         {loading ? 'Verifying...' : 'Verify'}
                     </button>
                 </form>
@@ -112,7 +112,7 @@ function MfaChallenge({ mfaSessionToken, onSuccess }) {
                     </p>
                     {!emailSent && (
                         <button type="button" onClick={handleSendEmail} disabled={loading}
-                            style={{ width: '100%', padding: '10px', backgroundColor: '#28a745', color: 'white', border: 'none', borderRadius: '4px', cursor: 'pointer', fontSize: '15px', marginBottom: '12px' }}>
+                            style={{ width: '100%', padding: '10px', backgroundColor: 'var(--status-ok)', color: 'var(--on-chrome)', border: 'none', borderRadius: '4px', cursor: 'pointer', fontSize: '15px', marginBottom: '12px' }}>
                             {loading ? 'Sending...' : 'Send code to my email'}
                         </button>
                     )}
@@ -130,7 +130,7 @@ function MfaChallenge({ mfaSessionToken, onSuccess }) {
                                 autoFocus
                                 disabled={loading}
                             />
-                            <button type="submit" disabled={loading} style={{ width: '100%', padding: '10px', backgroundColor: 'var(--brand)', color: 'white', border: 'none', borderRadius: '4px', cursor: 'pointer', fontSize: '15px', marginBottom: '8px' }}>
+                            <button type="submit" disabled={loading} style={{ width: '100%', padding: '10px', backgroundColor: 'var(--brand)', color: 'var(--on-chrome)', border: 'none', borderRadius: '4px', cursor: 'pointer', fontSize: '15px', marginBottom: '8px' }}>
                                 {loading ? 'Verifying...' : 'Verify'}
                             </button>
                             <button type="button" onClick={() => { setEmailSent(false); setCode(''); }} style={{ width: '100%', padding: '8px', background: 'none', border: 'none', color: 'var(--brand)', cursor: 'pointer', fontSize: '13px' }}>
@@ -156,7 +156,7 @@ function MfaChallenge({ mfaSessionToken, onSuccess }) {
                         autoFocus
                         disabled={loading}
                     />
-                    <button type="submit" disabled={loading} style={{ width: '100%', padding: '10px', backgroundColor: 'var(--brand)', color: 'white', border: 'none', borderRadius: '4px', cursor: 'pointer', fontSize: '15px' }}>
+                    <button type="submit" disabled={loading} style={{ width: '100%', padding: '10px', backgroundColor: 'var(--brand)', color: 'var(--on-chrome)', border: 'none', borderRadius: '4px', cursor: 'pointer', fontSize: '15px' }}>
                         {loading ? 'Verifying...' : 'Verify'}
                     </button>
                 </form>
@@ -357,8 +357,8 @@ const handleResetPassword = async () => {
             ) : (
             <>
             <h2 style={{ marginBottom: '20px' }}>Login</h2>
-            {error && <div role="alert" id="loginError" style={{ color: 'red', marginBottom: '10px' }}>{error}</div>}
-            {resetMessage && <div role="status" aria-live="polite" id="resetMsg" style={{ color: 'green', marginBottom: '10px' }}>{resetMessage}</div>}
+            {error && <div role="alert" id="loginError" style={{ color: 'var(--danger)', marginBottom: '10px' }}>{error}</div>}
+            {resetMessage && <div role="status" aria-live="polite" id="resetMsg" style={{ color: 'var(--status-ok)', marginBottom: '10px' }}>{resetMessage}</div>}
             <form onSubmit={handleLogin} aria-describedby={error ? 'loginError' : undefined}>
                 <div style={{ marginBottom: '10px' }}>
                     <label htmlFor="usernameInput" style={{ display: 'block', marginBottom: '4px' }}>Username</label>

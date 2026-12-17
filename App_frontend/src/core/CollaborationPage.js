@@ -97,7 +97,7 @@ function CollaborationPage() {
   return (
     <div style={{ padding: 20 }}>
       <h2>Collaboration<HelpIcon module="core" page="collaboration" /></h2>
-      {error && <div style={{ color: 'red' }}>{error}</div>}
+      {error && <div style={{ color: 'var(--danger)' }}>{error}</div>}
       <form onSubmit={onLoad} style={{ display: 'flex', gap: 8, marginBottom: 12 }}>
         <select value={entity} onChange={(e) => setEntity(e.target.value)}>
           <option value="files">Files</option>

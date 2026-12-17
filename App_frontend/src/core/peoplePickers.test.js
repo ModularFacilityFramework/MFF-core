@@ -48,8 +48,8 @@ test('collaboration: two boxes, "Can edit" and "Can look"; a move replaces the s
     clickChip('Not shared with', 'Bob Person');                                  // a click = can look
     await waitFor(() => expect(api.post).toHaveBeenCalledWith('/shares', { entity: 'files', entityId: 12, targetUserId: 4, canEdit: false }));
     await act(async () => {});
-    dragChip('view', 'Can edit', 'user', 3);
-    await waitFor(() => expect(api.delete).toHaveBeenCalledWith('/shares/21'));
+    // the boxes take nothing while a change is on its way: drag until the earlier one is through
+    await waitFor(() => { dragChip('view', 'Can edit', 'user', 3); expect(api.delete).toHaveBeenCalledWith('/shares/21'); });
     expect(api.post).toHaveBeenCalledWith('/shares', { entity: 'files', entityId: 12, targetUserId: 3, canEdit: true });
 
     shares = [{ id: 22, target_user_id: 3, can_edit: 1 }, { id: 23, target_user_id: 3, can_edit: 0 }];
@@ -57,8 +57,7 @@ test('collaboration: two boxes, "Can edit" and "Can look"; a move replaces the s
     await waitFor(() => expect(names('Can edit')).toEqual(['Ann Person (ann)']));
     await act(async () => {});
     api.delete.mockClear();
-    clickChip('Can edit', 'Ann Person');                                         // both of this person's shares
-    await waitFor(() => expect(api.delete).toHaveBeenCalledWith('/shares/23'));
+    await waitFor(() => { if (!api.delete.mock.calls.length) clickChip('Can edit', 'Ann Person'); expect(api.delete).toHaveBeenCalledWith('/shares/23'); });   // both of this person's shares
     expect(api.delete).toHaveBeenCalledWith('/shares/22');
 });
 

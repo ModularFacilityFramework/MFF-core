@@ -31,8 +31,8 @@ const TABS = [['mine', 'My projects'], ['shared', 'Shared with me'], ['all', 'Al
 export const READ_ONLY_REASON = 'Read-only for you: you need write access to use it here';
 
 const badge = (project) => ({
-    display: 'inline-block', padding: '1px 8px', borderRadius: '10px', fontSize: '11px', color: 'white',
-    backgroundColor: project.can_write ? '#28a745' : 'var(--ink-muted)'
+    display: 'inline-block', padding: '1px 8px', borderRadius: '10px', fontSize: '11px', color: 'var(--on-chrome)',
+    backgroundColor: project.can_write ? 'var(--status-ok)' : 'var(--neutral)'
 });
 
 // recent ids first (most recent first), then the rest in the order given
@@ -208,7 +208,7 @@ export default function ProjectPicker({ mode = 'single', rememberAs, value, onCh
             <div style={{ display: 'flex', gap: '8px', alignItems: 'center', marginBottom: '8px', flexWrap: 'wrap' }}>
                 <input type="search" value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Search number or title" aria-label="Search projects" style={{ flex: 1, minWidth: '160px', padding: '6px' }} />
                 {provider.create && (
-                    <button type="button" onClick={() => setCreating(!creating)} style={{ padding: '6px 12px', backgroundColor: 'var(--brand)', color: 'white', border: 'none', borderRadius: '4px', cursor: 'pointer' }}>+ New project</button>
+                    <button type="button" onClick={() => setCreating(!creating)} style={{ padding: '6px 12px', backgroundColor: 'var(--brand)', color: 'var(--on-chrome)', border: 'none', borderRadius: '4px', cursor: 'pointer' }}>+ New project</button>
                 )}
             </div>
 
@@ -218,7 +218,7 @@ export default function ProjectPicker({ mode = 'single', rememberAs, value, onCh
                     <textarea value={draft.description} onChange={(e) => setDraft({ ...draft, description: e.target.value })} placeholder="Description (optional)" aria-label="New project description" rows={2} style={{ width: '100%', padding: '6px', boxSizing: 'border-box' }} />
                     {createError && <div style={{ color: 'var(--danger)', fontSize: '12px', margin: '4px 0' }}>{createError}</div>}
                     <div style={{ display: 'flex', gap: '8px', marginTop: '6px' }}>
-                        <button type="button" disabled={busyCreate} onClick={create} style={{ padding: '5px 12px', backgroundColor: '#28a745', color: 'white', border: 'none', borderRadius: '4px', cursor: 'pointer' }}>{busyCreate ? 'Creating...' : 'Create'}</button>
+                        <button type="button" disabled={busyCreate} onClick={create} style={{ padding: '5px 12px', backgroundColor: 'var(--status-ok)', color: 'var(--on-chrome)', border: 'none', borderRadius: '4px', cursor: 'pointer' }}>{busyCreate ? 'Creating...' : 'Create'}</button>
                         <button type="button" onClick={() => { resetDraft(); setCreating(false); setCreateError(''); }} style={{ padding: '5px 12px', border: '1px solid var(--line)', backgroundColor: 'var(--surface)', borderRadius: '4px', cursor: 'pointer' }}>Cancel</button>
                     </div>
                 </div>

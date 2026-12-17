@@ -344,10 +344,10 @@ function Layout({ userData, onLogout }) {
             {/* Config Error Warning */}
             {configError && !focused && (
                 <div style={{
-                    backgroundColor: '#fff3cd',
+                    backgroundColor: 'var(--warn-soft)',
                     borderBottom: '2px solid var(--accent)',
                     padding: '6px 12px',
-                    color: '#856404',
+                    color: 'var(--status-warn)',
                     fontWeight: 'bold',
                     textAlign: 'center'
                 }}>

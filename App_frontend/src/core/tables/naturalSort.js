@@ -31,9 +31,9 @@ export function parseNumber(text, { exponent = false } = {}) {
 // "30 Nov 2026", "30-November-2026"
 const NAMED_DATE = /^(\d{1,2})[ -](Jan(?:uary)?|Feb(?:ruary)?|Mar(?:ch)?|Apr(?:il)?|May|June?|July?|Aug(?:ust)?|Sep(?:t(?:ember)?)?|Oct(?:ober)?|Nov(?:ember)?|Dec(?:ember)?)\.?[ -](\d{4})(?:,?\s+(\d{1,2}):(\d{2})(?::(\d{2}))?)?$/i;
 export const MONTHS_SHORT = Object.freeze(['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']);
-const monthNumber = (name) => MONTHS_SHORT.findIndex((m) => m.toLowerCase() === name.slice(0, 3).toLowerCase()) + 1;
+export const monthNumber = (name) => MONTHS_SHORT.findIndex((m) => m.toLowerCase() === name.slice(0, 3).toLowerCase()) + 1;
 
-const daysIn = (year, month) => (month === 2
+export const daysIn = (year, month) => (month === 2
     ? ((year % 4 === 0 && year % 100 !== 0) || year % 400 === 0 ? 29 : 28)
     : ([4, 6, 9, 11].includes(month) ? 30 : 31));
 

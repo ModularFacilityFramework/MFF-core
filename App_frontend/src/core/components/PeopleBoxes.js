@@ -192,7 +192,7 @@ export default function PeopleBoxes({
                         {saving ? busyLabel : saveLabel}
                     </button>
                     {saving && busyText && <span role="status">{busyText}</span>}
-                    {dirty && !saving && <span role="status" style={{ color: 'var(--warning, #b45309)', fontWeight: 'bold' }}>{unsavedText}</span>}
+                    {dirty && !saving && <span role="status" style={{ color: 'var(--warning, var(--status-warn))', fontWeight: 'bold' }}>{unsavedText}</span>}
                 </div>
             )}
             {error && <div role="alert" style={{ color: 'var(--danger)', fontSize: '13px' }}>{error}</div>}

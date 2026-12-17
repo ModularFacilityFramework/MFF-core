@@ -66,8 +66,8 @@ function Tickets({ userData }) {
     const getPriorityColor = (priority) => {
         switch (priority) {
             case 'high': return 'var(--danger)';
-            case 'medium': return '#ffc107';
-            case 'low': return '#28a745';
+            case 'medium': return 'var(--status-warn)';
+            case 'low': return 'var(--status-ok)';
             default: return 'var(--ink-muted)';
         }
     };
@@ -75,7 +75,7 @@ function Tickets({ userData }) {
     const getStatusColor = (status) => {
         switch (status) {
             case 'open': return 'var(--brand)';
-            case 'resolved': return '#28a745';
+            case 'resolved': return 'var(--status-ok)';
             default: return 'var(--ink-muted)';
         }
     };
@@ -182,7 +182,7 @@ function Tickets({ userData }) {
                     style={{
                         padding: '10px 20px',
                         backgroundColor: 'var(--brand)',
-                        color: 'white',
+                        color: 'var(--on-chrome)',
                         border: 'none',
                         borderRadius: '4px',
                         cursor: 'pointer',
@@ -195,9 +195,9 @@ function Tickets({ userData }) {
 
             {error && (
                 <div style={{
-                    backgroundColor: '#f8d7da',
-                    border: '1px solid #f5c6cb',
-                    color: '#721c24',
+                    backgroundColor: 'var(--danger-soft)',
+                    border: '1px solid var(--danger)',
+                    color: 'var(--danger)',
                     padding: '12px 20px',
                     borderRadius: '6px',
                     marginBottom: '20px',
@@ -211,9 +211,9 @@ function Tickets({ userData }) {
 
             {notification && (
                 <div style={{
-                    backgroundColor: notification.includes('⚠️') ? '#fff3cd' : '#d4edda',
-                    border: `1px solid ${notification.includes('⚠️') ? '#ffeaa7' : '#c3e6cb'}`,
-                    color: notification.includes('⚠️') ? '#856404' : '#155724',
+                    backgroundColor: notification.includes('⚠️') ? 'var(--warn-soft)' : 'var(--ok-soft)',
+                    border: `1px solid ${notification.includes('⚠️') ? 'var(--status-warn)' : 'var(--status-ok)'}`,
+                    color: notification.includes('⚠️') ? 'var(--status-warn)' : 'var(--status-ok)',
                     padding: '12px 20px',
                     borderRadius: '6px',
                     marginBottom: '20px',
@@ -257,7 +257,7 @@ function Tickets({ userData }) {
                     left: 0,
                     right: 0,
                     bottom: 0,
-                    backgroundColor: 'rgba(0,0,0,0.5)',
+                    backgroundColor: 'var(--shade)',
                     display: 'flex',
                     justifyContent: 'center',
                     alignItems: 'center',
@@ -364,8 +364,8 @@ function Tickets({ userData }) {
                                     onClick={() => { setShowNewTicketForm(false); resetNewTicket(); }}
                                     style={{
                                         padding: '10px 20px',
-                                        backgroundColor: 'var(--ink-muted)',
-                                        color: 'white',
+                                        backgroundColor: 'var(--neutral)',
+                                        color: 'var(--on-chrome)',
                                         border: 'none',
                                         borderRadius: '4px',
                                         cursor: 'pointer'
@@ -378,7 +378,7 @@ function Tickets({ userData }) {
                                     style={{
                                         padding: '10px 20px',
                                         backgroundColor: 'var(--brand)',
-                                        color: 'white',
+                                        color: 'var(--on-chrome)',
                                         border: 'none',
                                         borderRadius: '4px',
                                         cursor: 'pointer'
@@ -411,7 +411,7 @@ function Tickets({ userData }) {
                             border: '1px solid var(--line)',
                             borderRadius: '8px',
                             padding: '20px',
-                            boxShadow: '0 2px 4px rgba(0,0,0,0.1)'
+                            boxShadow: '0 2px 4px var(--shadow)'
                         }}>
                             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: '10px' }}>
                                 <div style={{ flex: 1 }}>
@@ -430,7 +430,7 @@ function Tickets({ userData }) {
                                     <span style={{
                                         padding: '4px 8px',
                                         backgroundColor: getPriorityColor(ticket.priority),
-                                        color: 'white',
+                                        color: 'var(--on-chrome)',
                                         borderRadius: '12px',
                                         fontSize: '12px',
                                         fontWeight: 'bold'
@@ -440,7 +440,7 @@ function Tickets({ userData }) {
                                     <span style={{
                                         padding: '4px 8px',
                                         backgroundColor: getStatusColor(ticket.status),
-                                        color: 'white',
+                                        color: 'var(--on-chrome)',
                                         borderRadius: '12px',
                                         fontSize: '12px',
                                         fontWeight: 'bold'
@@ -472,8 +472,8 @@ function Tickets({ userData }) {
                                         }}
                                         style={{
                                             padding: '5px 10px',
-                                            backgroundColor: '#17a2b8',
-                                            color: 'white',
+                                            backgroundColor: 'var(--info)',
+                                            color: 'var(--on-chrome)',
                                             border: 'none',
                                             borderRadius: '4px',
                                             cursor: 'pointer',
@@ -493,8 +493,8 @@ function Tickets({ userData }) {
                                                 }}
                                                 style={{
                                                     padding: '5px 8px',
-                                                    backgroundColor: '#28a745',
-                                                    color: 'white',
+                                                    backgroundColor: 'var(--status-ok)',
+                                                    color: 'var(--on-chrome)',
                                                     border: 'none',
                                                     borderRadius: '4px',
                                                     cursor: 'pointer',
@@ -514,8 +514,8 @@ function Tickets({ userData }) {
                                                 }}
                                                 style={{
                                                     padding: '5px 10px',
-                                                    backgroundColor: '#ffc107',
-                                                    color: 'black',
+                                                    backgroundColor: 'var(--accent)',
+                                                    color: 'var(--on-accent)',
                                                     border: 'none',
                                                     borderRadius: '4px',
                                                     cursor: 'pointer',
@@ -534,8 +534,8 @@ function Tickets({ userData }) {
                                         }}
                                         style={{
                                             padding: '5px 10px',
-                                            backgroundColor: '#6f42c1',
-                                            color: 'white',
+                                            backgroundColor: 'var(--chart-5)',
+                                            color: 'var(--on-chrome)',
                                             border: 'none',
                                             borderRadius: '4px',
                                             cursor: 'pointer',
@@ -550,7 +550,7 @@ function Tickets({ userData }) {
                                             style={{
                                                 padding: '5px 10px',
                                                 backgroundColor: 'var(--danger)',
-                                                color: 'white',
+                                                color: 'var(--on-chrome)',
                                                 border: 'none',
                                                 borderRadius: '4px',
                                                 cursor: 'pointer',

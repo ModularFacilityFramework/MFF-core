@@ -4,7 +4,7 @@ import React from 'react';
 import { HelpIcon } from '../userHelp/HelpIcon';
 
 const STATUS = { pending: 'waiting', running: 'running...', done: 'done', failed: 'not everything was done' };
-const COLOUR = { done: '#28a745', failed: 'var(--danger)' };
+const COLOUR = { done: 'var(--status-ok)', failed: 'var(--danger)' };
 
 export default function UpdateStepResults({ steps }) {
     if (!steps || !steps.length) return null;

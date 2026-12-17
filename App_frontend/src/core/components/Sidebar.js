@@ -139,7 +139,7 @@ function Sidebar({ userData, isDeveloper, activeModules, viewAsRole, setViewAsRo
                                     width: '100%',
                                     padding: '3px',
                                     backgroundColor: 'var(--danger)',
-                                    color: 'white',
+                                    color: 'var(--on-chrome)',
                                     border: 'none',
                                     borderRadius: '4px',
                                     cursor: 'pointer',

@@ -84,7 +84,7 @@ function Detail({ item, staff, canDelete, onSaved, onDeleted }) {
                     <div style={{ display: 'flex', gap: '8px', marginTop: '8px', alignItems: 'center' }}>
                         <button type="submit" style={primary}>Save answer</button>
                         {canDelete && <button type="button" style={danger} onClick={remove}>Delete</button>}
-                        {saved && <span role="status" style={{ color: '#28a745' }}>Saved</span>}
+                        {saved && <span role="status" style={{ color: 'var(--status-ok)' }}>Saved</span>}
                     </div>
                 </form>
             )}
@@ -191,7 +191,7 @@ function Feedback({ userData }) {
                         <div role="radiogroup" aria-label="Rating">
                             {[1, 2, 3, 4, 5].map((n) => (
                                 <button key={n} type="button" role="radio" aria-checked={draft.rating === n} aria-label={`${n} of 5`} onClick={() => set({ rating: n })}
-                                    style={{ border: 0, background: 'transparent', cursor: 'pointer', fontSize: '22px', padding: '0 2px', color: n <= draft.rating ? '#ffc107' : 'var(--ink-muted)' }}>
+                                    style={{ border: 0, background: 'transparent', cursor: 'pointer', fontSize: '22px', padding: '0 2px', color: n <= draft.rating ? 'var(--status-warn)' : 'var(--ink-muted)' }}>
                                     {n <= draft.rating ? '★' : '☆'}
                                 </button>
                             ))}

@@ -13,7 +13,7 @@ import { TYPE_ICON, LOCK_ICON } from './types';
 const chipStyle = {
     display: 'inline-flex', alignItems: 'center', gap: '4px',
     padding: '2px 8px', margin: '2px 3px 2px 0', borderRadius: '10px',
-    backgroundColor: '#eef0f2', color: 'var(--ink-muted)', fontSize: '12px'
+    backgroundColor: 'var(--surface-alt)', color: 'var(--ink-muted)', fontSize: '12px'
 };
 
 const lockedChipStyle = { ...chipStyle, backgroundColor: 'var(--line)', color: 'var(--ink-muted)' };

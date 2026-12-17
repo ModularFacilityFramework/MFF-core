@@ -44,7 +44,7 @@ const Pill = ({ tag, on = true, ...rest }) => {
     const Element = rest.onClick ? 'button' : 'span';
     return (
         <Element {...(rest.onClick ? { type: 'button', 'aria-pressed': on } : {})} {...rest}
-            style={{ display: 'inline-block', border: `1px solid ${tag.color}`, background: on ? tag.color : 'transparent', color: on ? '#fff' : 'var(--ink)', borderRadius: '12px', padding: '1px 10px', fontSize: '12px', marginRight: '4px', marginBottom: '4px', cursor: rest.onClick ? 'pointer' : 'default', textShadow: on ? '0 0 2px rgba(0,0,0,0.6)' : 'none' }}>
+            style={{ display: 'inline-block', border: `1px solid ${tag.color}`, background: on ? tag.color : 'transparent', color: on ? 'var(--on-chrome)' : 'var(--ink)', borderRadius: '12px', padding: '1px 10px', fontSize: '12px', marginRight: '4px', marginBottom: '4px', cursor: rest.onClick ? 'pointer' : 'default', textShadow: on ? '0 0 2px var(--shadow)' : 'none' }}>
             {tag.name}
         </Element>
     );
@@ -53,7 +53,7 @@ const Pill = ({ tag, on = true, ...rest }) => {
 // The list of supplier tags: add, rename, recolour, delete. Closed until asked for.
 function TagManager({ tags, canDelete, act }) {
     const [open, setOpen] = usePageState('core.suppliers.tagsOpen', false);
-    const [draft, setDraft, resetDraft] = usePageState('core.suppliers.tagDraft', { id: null, name: '', color: '#6c757d' });
+    const [draft, setDraft, resetDraft] = usePageState('core.suppliers.tagDraft', { id: null, name: '', color: 'var(--ink-muted)' });
     const editing = draft.id != null && tags.some((t) => t.id === draft.id) ? draft.id : null;
     const save = (e) => {
         e.preventDefault();

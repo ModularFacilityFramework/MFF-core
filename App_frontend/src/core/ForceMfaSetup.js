@@ -57,12 +57,12 @@ function ForceMfaSetup({ onLogout }) {
                     MFA is required on this account before you can continue.
                 </p>
 
-                {error && <div style={{ color: 'red', marginBottom: '12px', fontSize: '14px' }}>{error}</div>}
+                {error && <div style={{ color: 'var(--danger)', marginBottom: '12px', fontSize: '14px' }}>{error}</div>}
 
                 {step === 'intro' && (
                     <div style={{ textAlign: 'center' }}>
                         <button onClick={startSetup} disabled={loading}
-                            style={{ padding: '10px 24px', backgroundColor: 'var(--brand)', color: 'white', border: 'none', borderRadius: '4px', cursor: 'pointer', fontSize: '14px' }}>
+                            style={{ padding: '10px 24px', backgroundColor: 'var(--brand)', color: 'var(--on-chrome)', border: 'none', borderRadius: '4px', cursor: 'pointer', fontSize: '14px' }}>
                             {loading ? 'Loading...' : 'Set up MFA'}
                         </button>
                     </div>
@@ -83,7 +83,7 @@ function ForceMfaSetup({ onLogout }) {
                                 style={{ width: '100%', padding: '10px', fontSize: '20px', textAlign: 'center', letterSpacing: '6px', marginBottom: '12px', boxSizing: 'border-box' }}
                                 autoFocus disabled={loading} />
                             <button type="submit" disabled={loading}
-                                style={{ width: '100%', padding: '10px', backgroundColor: '#28a745', color: 'white', border: 'none', borderRadius: '4px', cursor: 'pointer' }}>
+                                style={{ width: '100%', padding: '10px', backgroundColor: 'var(--status-ok)', color: 'var(--on-chrome)', border: 'none', borderRadius: '4px', cursor: 'pointer' }}>
                                 {loading ? 'Verifying...' : 'Enable MFA'}
                             </button>
                         </form>
@@ -92,9 +92,9 @@ function ForceMfaSetup({ onLogout }) {
 
                 {step === 'recovery' && (
                     <div>
-                        <div style={{ backgroundColor: '#fff3cd', border: '1px solid #ffc107', borderRadius: '6px', padding: '16px', marginBottom: '16px' }}>
+                        <div style={{ backgroundColor: 'var(--warn-soft)', border: '1px solid var(--status-warn)', borderRadius: '6px', padding: '16px', marginBottom: '16px' }}>
                             <strong>Save your recovery codes</strong>
-                            <p style={{ fontSize: '13px', margin: '8px 0 12px', color: '#856404' }}>
+                            <p style={{ fontSize: '13px', margin: '8px 0 12px', color: 'var(--status-warn)' }}>
                                 These 10 single-use codes let you log in if you lose your authenticator app. Store them safely — you won't see them again.
                             </p>
                             <div style={{ fontFamily: 'monospace', display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '6px', marginBottom: '12px' }}>
@@ -103,12 +103,12 @@ function ForceMfaSetup({ onLogout }) {
                                 ))}
                             </div>
                             <button onClick={() => { navigator.clipboard.writeText(recoveryCodes.join('\n')).then(() => { setCodesCopied(true); setTimeout(() => setCodesCopied(false), 2000); }); }}
-                                style={{ padding: '8px 16px', backgroundColor: '#ffc107', color: 'var(--ink)', border: 'none', borderRadius: '4px', cursor: 'pointer', fontSize: '13px' }}>
+                                style={{ padding: '8px 16px', backgroundColor: 'var(--accent)', color: 'var(--on-accent)', border: 'none', borderRadius: '4px', cursor: 'pointer', fontSize: '13px' }}>
                                 {codesCopied ? 'Copied!' : 'Copy all codes'}
                             </button>
                         </div>
                         <button onClick={finish} disabled={refreshing}
-                            style={{ width: '100%', padding: '10px', backgroundColor: '#28a745', color: 'white', border: 'none', borderRadius: '4px', cursor: 'pointer' }}>
+                            style={{ width: '100%', padding: '10px', backgroundColor: 'var(--status-ok)', color: 'var(--on-chrome)', border: 'none', borderRadius: '4px', cursor: 'pointer' }}>
                             {refreshing ? 'Continuing...' : "Done — I've saved my codes, continue"}
                         </button>
                     </div>

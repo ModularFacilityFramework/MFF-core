@@ -1,7 +1,7 @@
 /* eslint-disable testing-library/no-unnecessary-act */
 // Daily reports: the list, a report as it was sent, search, who receives it, "Make today's report now", and what is kept.
 import React from 'react';
-import { render, screen, fireEvent, waitFor, within , act } from '@testing-library/react';
+import { render, screen, fireEvent, waitFor, within  } from '@testing-library/react';
 import '@testing-library/jest-dom';
 import { MemoryRouter } from 'react-router-dom';
 import DailyReports from './DailyReports';
@@ -95,9 +95,8 @@ test('recipients are added and removed at once; others only see who they are', a
     expect(names('Does not receive it', within(region))).not.toContain('Ann Person (ann)');
     clickChip('Does not receive it', 'Bob Person (bob)', within(region));
     await waitFor(() => expect(api.put).toHaveBeenCalledWith('/daily-reports/recipients/4', {}));
-    await act(async () => {});
-    clickChip('Receives it', 'Ann Person (ann)', within(region));
-    await waitFor(() => expect(api.delete).toHaveBeenCalledWith('/daily-reports/recipients/3'));
+    // the boxes take nothing while a change is on its way: click until the earlier one is through
+    await waitFor(() => { if (!api.delete.mock.calls.length) clickChip('Receives it', 'Ann Person (ann)', within(region)); expect(api.delete).toHaveBeenCalledWith('/daily-reports/recipients/3'); });
     view.unmount();
     page = { ...page, mayManage: false };
     show();

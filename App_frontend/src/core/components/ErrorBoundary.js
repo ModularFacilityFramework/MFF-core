@@ -40,13 +40,13 @@ class ErrorBoundary extends React.Component {
             <pre
               style={{
                 textAlign: 'left',
-                background: '#f6f8fa',
+                background: 'var(--surface-alt)',
                 padding: '1rem',
                 borderRadius: '6px',
                 overflowX: 'auto',
                 maxWidth: '900px',
                 margin: '1rem auto',
-                border: '1px solid #e1e4e8',
+                border: '1px solid var(--line)',
               }}
             >
               {String((this.state.error && this.state.error.stack) || this.state.error)}

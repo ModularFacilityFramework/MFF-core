@@ -20,8 +20,8 @@ function ViewAsBar({ viewAs, viewedUser, onReset }) {
             style={{
                 position: 'sticky', top: 0, zIndex: 2000,
                 display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'center', gap: '12px',
-                padding: '6px 12px', backgroundColor: '#c2410c', color: '#fff',
-                fontSize: '13px', fontWeight: 'bold', borderBottom: '2px solid #7c2d12'
+                padding: '6px 12px', backgroundColor: 'var(--status-warn)', color: 'var(--on-chrome)',
+                fontSize: '13px', fontWeight: 'bold', borderBottom: '2px solid var(--status-warn)'
             }}
         >
             <span>👁 Viewing as {viewAsDescription(viewAs, viewedUser)} — read-only</span>
@@ -31,7 +31,7 @@ function ViewAsBar({ viewAs, viewedUser, onReset }) {
             <button
                 type="button"
                 onClick={onReset}
-                style={{ padding: '3px 12px', backgroundColor: '#fff', color: '#7c2d12', border: 'none', borderRadius: '4px', cursor: 'pointer', fontWeight: 'bold', fontSize: '12px' }}
+                style={{ padding: '3px 12px', backgroundColor: 'var(--surface)', color: 'var(--status-warn)', border: 'none', borderRadius: '4px', cursor: 'pointer', fontWeight: 'bold', fontSize: '12px' }}
             >
                 Reset view
             </button>

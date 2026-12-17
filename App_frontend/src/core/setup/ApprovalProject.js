@@ -13,7 +13,7 @@ import { HelpTip } from '../userHelp/HelpIcon';
 
 const cell = { textAlign: 'left', padding: '6px 8px', borderBottom: '1px solid var(--line)', verticalAlign: 'top' };
 const input = { width: '100%', padding: '8px', boxSizing: 'border-box', marginBottom: '8px' };
-const errorBox = { border: '1px solid var(--danger)', background: '#fdecee', borderRadius: '4px', padding: '8px 12px', marginBottom: '8px' };
+const errorBox = { border: '1px solid var(--danger)', background: 'var(--danger-soft)', borderRadius: '4px', padding: '8px 12px', marginBottom: '8px' };
 const serverMessage = (err, fallback) => (err && err.response && err.response.data && err.response.data.message) || fallback;
 const ACCESS_TEXT = { none: 'none', read: 'read', write: 'write', owner: 'owner' };
 
@@ -181,7 +181,7 @@ export function ApprovalPanel({ user, state, onChange, onClose, onDone }) {
         }
     };
     const set = (project) => { setError(''); onChange({ ...state, project, failure: '' }); };
-    const green = { padding: '10px 20px', color: 'white', border: 'none', borderRadius: '4px', background: 'green', cursor: 'pointer', marginRight: '8px' };
+    const green = { padding: '10px 20px', color: 'var(--on-chrome)', border: 'none', borderRadius: '4px', background: 'var(--status-ok)', cursor: 'pointer', marginRight: '8px' };
 
     return (
         <div style={{ padding: '20px' }}>
@@ -209,7 +209,7 @@ export function ApprovalPanel({ user, state, onChange, onClose, onDone }) {
                         {approved ? 'Set up the project' : 'Approve and set up the project'}
                     </button>
                 )}
-                {!approved && <button type="button" style={body || problem ? { ...green, background: '#5a8f5a' } : green} disabled={busy} onClick={() => confirm(false)}>Approve without a project</button>}
+                {!approved && <button type="button" style={body || problem ? { ...green, background: 'var(--status-ok)' } : green} disabled={busy} onClick={() => confirm(false)}>Approve without a project</button>}
                 <button type="button" style={{ padding: '10px 20px' }} disabled={busy} onClick={onClose}>{approved ? 'Skip' : 'Cancel'}</button>
             </div>
         </div>
@@ -250,7 +250,7 @@ export function ProjectCreationSetting() {
                 People who already have a project may create more projects
             </label>
             <div style={{ color: 'var(--ink-muted)', fontSize: '12px', marginLeft: '24px' }}>Administrators and developers always may. Someone without a project requests one.</div>
-            {error && <div role="alert" style={{ color: 'red' }}>{error}</div>}
+            {error && <div role="alert" style={{ color: 'var(--danger)' }}>{error}</div>}
         </div>
     );
 }

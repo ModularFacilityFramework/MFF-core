@@ -1,6 +1,7 @@
 import React from 'react';
 import { render, screen, fireEvent, waitFor, act } from '@testing-library/react';
 import '@testing-library/jest-dom';
+import { __resetPageStateForTests } from '../../pageState';
 import DrillDownPie from './DrillDownPie';
 import { buildSlices, percentText, slicePath } from './pieGeometry';
 import { normalizeSlices, fetchSlices } from './chartData';
@@ -164,5 +165,43 @@ describe('DrillDownPie', () => {
         render(<DrillDownPie data={DATA} colors={['#111111', '#222222', '#333333']} valueFormatter={(v) => `${v} items`} />);
         expect(screen.getByTestId('drilldown-pie-slice-a')).toHaveAttribute('fill', '#111111');
         expect(screen.getByTestId('drilldown-pie-total')).toHaveTextContent('10 items');
+    });
+});
+
+describe('the open level is remembered (rememberAs)', () => {
+    const nested = [{ key: 'a', name: 'Alpha', value: 2, children: [{ key: 'a1', name: 'A one', value: 2 }] }, { key: 'b', name: 'Beta', value: 1 }];
+    beforeEach(() => { localStorage.clear(); __resetPageStateForTests(); });
+
+    test('the page comes back as it was left; without a name it starts at the top', () => {
+        const { unmount } = render(<DrillDownPie data={nested} drillDown rememberAs="test.pie" />);
+        fireEvent.click(screen.getByTestId('drilldown-pie-slice-a'));
+        unmount();
+        render(<DrillDownPie data={nested} drillDown rememberAs="test.pie" />);
+        expect(screen.getByTestId('drilldown-pie-slice-a1')).toBeInTheDocument();
+        fireEvent.click(screen.getByText('Reset'));
+        expect(screen.getByTestId('drilldown-pie-slice-b')).toBeInTheDocument();
+    });
+
+    test('a level that is gone falls back to the top', () => {
+        const { unmount } = render(<DrillDownPie data={nested} drillDown rememberAs="test.pie" />);
+        fireEvent.click(screen.getByTestId('drilldown-pie-slice-a'));
+        unmount();
+        render(<DrillDownPie data={[nested[1]]} drillDown rememberAs="test.pie" />);
+        expect(screen.getByTestId('drilldown-pie-slice-b')).toBeInTheDocument();
+    });
+
+    test('with loadData the kept path is asked again, and an empty one goes back to the top', async () => {
+        let children = [{ key: 'a1', name: 'A one', value: 2 }];
+        const loadData = async (path) => (path.length ? children : nested.map(({ children: _, ...d }) => d));
+        const { unmount } = render(<DrillDownPie loadData={loadData} drillDown rememberAs="test.pie" />);
+        fireEvent.click(await screen.findByTestId('drilldown-pie-slice-a'));
+        await screen.findByTestId('drilldown-pie-slice-a1');
+        unmount();
+        const { unmount: leave } = render(<DrillDownPie loadData={loadData} drillDown rememberAs="test.pie" />);
+        expect(await screen.findByTestId('drilldown-pie-slice-a1')).toBeInTheDocument();
+        leave();
+        children = [];
+        render(<DrillDownPie loadData={loadData} drillDown rememberAs="test.pie" />);
+        expect(await screen.findByTestId('drilldown-pie-slice-b')).toBeInTheDocument();
     });
 });

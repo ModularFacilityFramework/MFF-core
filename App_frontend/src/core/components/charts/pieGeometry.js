@@ -1,10 +1,7 @@
 // Pure geometry for DrillDownPie - no React, no DOM, so it is trivially unit-testable.
 
-// Same twelve colours the original app used, so ported charts keep their look.
-export const DEFAULT_COLORS = [
-    '#0088FE', '#00C49F', '#FFBB28', '#FF8042', '#8884D8', '#82CA9D',
-    '#FFC658', '#FF6B6B', '#4ECDC4', '#95E1D3', '#F38181', '#AA96DA'
-];
+// The theme's ten chart colours (styles/theme.css): the same in every graph, light and dark.
+export const DEFAULT_COLORS = Array.from({ length: 10 }, (_, i) => `var(--chart-${i})`);
 
 const TWO_PI = Math.PI * 2;
 

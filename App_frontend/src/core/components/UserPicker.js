@@ -186,9 +186,9 @@ function OnePerson({ value, onChange, includeNoLogin = false, forMail = false, p
             {(selectedIds.length > 0 || !!typedText) && (
                 <div style={{ display: 'flex', flexWrap: 'wrap', gap: '6px', marginBottom: '6px' }} aria-label="Chosen people">
                     {typedText && selectedIds.length === 0 && (
-                        <span style={{ display: 'inline-flex', alignItems: 'center', gap: '6px', padding: '3px 10px', borderRadius: '14px', backgroundColor: '#fff3cd', color: '#856404', fontSize: '12px' }}>
+                        <span style={{ display: 'inline-flex', alignItems: 'center', gap: '6px', padding: '3px 10px', borderRadius: '14px', backgroundColor: 'var(--warn-soft)', color: 'var(--ink)', fontSize: '12px' }}>
                             {typedText} (not in the app)
-                            {!disabled && <button type="button" onClick={() => setTyped('')} aria-label={`Remove ${typedText}`} style={{ border: 'none', background: 'transparent', cursor: 'pointer', color: '#856404', fontSize: '14px', lineHeight: 1 }}>×</button>}
+                            {!disabled && <button type="button" onClick={() => setTyped('')} aria-label={`Remove ${typedText}`} style={{ border: 'none', background: 'transparent', cursor: 'pointer', color: 'var(--status-warn)', fontSize: '14px', lineHeight: 1 }}>×</button>}
                         </span>
                     )}
                     {selectedIds.map((id) => {
@@ -223,7 +223,7 @@ function OnePerson({ value, onChange, includeNoLogin = false, forMail = false, p
                             {freeText && search.trim() && (
                                 <li role="option" aria-selected={false}>
                                     <button type="button" onClick={useTyped}
-                                        style={{ display: 'block', width: '100%', textAlign: 'left', padding: '6px 8px', border: 'none', cursor: 'pointer', backgroundColor: '#fff8e1' }}>
+                                        style={{ display: 'block', width: '100%', textAlign: 'left', padding: '6px 8px', border: 'none', cursor: 'pointer', backgroundColor: 'var(--warn-soft)' }}>
                                         {`Use "${search.trim()}" (not in the app)`}
                                     </button>
                                 </li>

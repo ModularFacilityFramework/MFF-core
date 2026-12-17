@@ -79,18 +79,18 @@ function CreateNoLoginUser({ users, groups, jobPositions, onCreated, onCancel })
                 A record-only person (for example a PhD student, supervisor or PI). They have no password, cannot sign in
                 and no email is sent. They can be added to groups and picked in modules.
             </p>
-            {error && <div style={{ color: 'red', marginBottom: '15px' }}>{error}</div>}
+            {error && <div style={{ color: 'var(--danger)', marginBottom: '15px' }}>{error}</div>}
             <form onSubmit={save}>
                 <label htmlFor="nl-username">Username *</label>
                 <input id="nl-username" name="username" value={form.username} onChange={change} style={input} />
-                {duplicate && form.username.trim() && duplicate.includes('username') && <div style={{ color: 'red', marginTop: '-6px', marginBottom: '8px' }}>{duplicate}</div>}
+                {duplicate && form.username.trim() && duplicate.includes('username') && <div style={{ color: 'var(--danger)', marginTop: '-6px', marginBottom: '8px' }}>{duplicate}</div>}
                 <label htmlFor="nl-first">First name *</label>
                 <input id="nl-first" name="first_name" value={form.first_name} onChange={change} style={input} />
                 <label htmlFor="nl-last">Last name *</label>
                 <input id="nl-last" name="last_name" value={form.last_name} onChange={change} style={input} />
                 <label htmlFor="nl-email">Email *</label>
                 <input id="nl-email" name="email" type="email" value={form.email} onChange={change} style={input} />
-                {duplicate && form.email.trim() && duplicate.includes('email') && <div style={{ color: 'red', marginTop: '-6px', marginBottom: '8px' }}>{duplicate}</div>}
+                {duplicate && form.email.trim() && duplicate.includes('email') && <div style={{ color: 'var(--danger)', marginTop: '-6px', marginBottom: '8px' }}>{duplicate}</div>}
                 <label htmlFor="nl-group">Group</label>
                 <select id="nl-group" name="group_id" value={form.group_id} onChange={change} style={input}>
                     <option value="">No group</option>
@@ -109,7 +109,7 @@ function CreateNoLoginUser({ users, groups, jobPositions, onCreated, onCancel })
                 ))}
                 <div style={{ marginTop: '20px', display: 'flex', justifyContent: 'flex-end', gap: '10px' }}>
                     <button type="button" onClick={cancel} style={{ padding: '10px 20px' }}>Cancel</button>
-                    <button type="submit" disabled={saving} style={{ padding: '10px 20px', backgroundColor: '#28a745', color: 'white', border: 'none' }}>
+                    <button type="submit" disabled={saving} style={{ padding: '10px 20px', backgroundColor: 'var(--status-ok)', color: 'var(--on-chrome)', border: 'none' }}>
                         {saving ? 'Creating...' : 'Create No-Login User'}
                     </button>
                 </div>

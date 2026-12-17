@@ -10,7 +10,7 @@ import { useRoles } from '../hooks/useRoles';
 const tabStyle = (on) => ({
     padding: '10px 20px',
     cursor: 'pointer',
-    backgroundColor: on ? '#ffffff' : 'transparent',
+    backgroundColor: on ? 'var(--surface)' : 'transparent',
     fontWeight: on ? 'bold' : 'normal',
     border: on ? '1px solid var(--line)' : 'none',
     borderBottom: on ? 'none' : '1px solid var(--line)'

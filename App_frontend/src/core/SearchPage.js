@@ -60,7 +60,7 @@ function SearchPage() {
         <button type="submit" disabled={loading}>{loading ? 'Searching...' : 'Search'}</button>
         <button type="button" onClick={saveCurrent}>Save</button>
       </form>
-      {error && <div style={{ color: 'red', marginTop: 8 }}>{error}</div>}
+      {error && <div style={{ color: 'var(--danger)', marginTop: 8 }}>{error}</div>}
 
       {saved.length > 0 && (
         <div style={{ marginTop: 16 }}>

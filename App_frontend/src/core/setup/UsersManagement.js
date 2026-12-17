@@ -32,7 +32,7 @@ const isNoLogin = (user) => user.account_type === 'no_login';
 const TypeBadge = ({ user }) => (
     <span
         title={isNoLogin(user) ? 'No-login account: a contact/record that cannot log in' : 'Standard account: can log in when active'}
-        style={{ marginLeft: '6px', padding: '1px 6px', borderRadius: '8px', fontSize: '11px', background: isNoLogin(user) ? 'var(--line)' : '#e6f0ff', color: 'var(--ink-muted)' }}
+        style={{ marginLeft: '6px', padding: '1px 6px', borderRadius: '8px', fontSize: '11px', background: isNoLogin(user) ? 'var(--line)' : 'var(--brand-soft)', color: 'var(--ink-muted)' }}
     >
         {isNoLogin(user) ? 'No login' : 'Standard'}
     </span>
@@ -45,7 +45,7 @@ const shownUsername = (user) => user.requested_username || user.username;
 const shownEmail = (user) => user.requested_email || user.email;
 // What may be merged into a record: a waiting registration, or an inactive login account that never logged in.
 const canBeMerged = (user) => !isNoLogin(user) && !user.last_login && (!!user.registration_pending || user.status !== 'active');
-const mergeButton = { marginRight: '5px', padding: '5px 10px', backgroundColor: 'var(--brand)', color: 'white', border: 'none' };
+const mergeButton = { marginRight: '5px', padding: '5px 10px', backgroundColor: 'var(--brand)', color: 'var(--on-chrome)', border: 'none' };
 // What is really stored: the first role's name, or '' when the user has none.
 // What each sortable column of the user tables sorts by (the raw values, not the formatted cell text).
 const text = (value) => ({ value, type: 'text' });
@@ -491,7 +491,7 @@ function UsersManagement({ userData }) {
                                 <option value="no_login">No login (contact / record only)</option>
                             </select>
                             {editForm.originalAccountType === 'standard' && editForm.account_type === 'no_login' && (
-                                <div style={{ fontSize: '12px', color: '#856404', marginBottom: '10px' }}>
+                                <div style={{ fontSize: '12px', color: 'var(--status-warn)', marginBottom: '10px' }}>
                                     Making this a no-login account removes its password and MFA and signs it out everywhere.
                                 </div>
                             )}
@@ -592,7 +592,7 @@ function UsersManagement({ userData }) {
                                 )}
                             </select>
                             {editForm.originalRoles && editForm.originalRoles.length > 1 && (
-                                <div style={{ fontSize: '12px', color: '#856404', marginBottom: '10px' }}>
+                                <div style={{ fontSize: '12px', color: 'var(--status-warn)', marginBottom: '10px' }}>
                                     This user holds several roles ({editForm.originalRoles.join(', ')}). Leave the role unchanged to keep them all; choosing another replaces them with that one.
                                 </div>
                             )}
@@ -700,7 +700,7 @@ function UsersManagement({ userData }) {
                     </div>
 
                     {/* Beside the button: the form is long, and a message at its top would be out of sight. */}
-                    {error && <div role="alert" style={{ color: 'red', marginTop: '15px' }}>{error}</div>}
+                    {error && <div role="alert" style={{ color: 'var(--danger)', marginTop: '15px' }}>{error}</div>}
                     <div style={{ marginTop: '20px', display: 'flex', justifyContent: 'flex-end', gap: '10px' }}>
                         <button
                             type="button"
@@ -712,7 +712,7 @@ function UsersManagement({ userData }) {
                         <button
                             type="button"
                             onClick={handleSaveUser}
-                            style={{ padding: '10px 20px', backgroundColor: 'var(--brand)', color: 'white', border: 'none' }}
+                            style={{ padding: '10px 20px', backgroundColor: 'var(--brand)', color: 'var(--on-chrome)', border: 'none' }}
                         >
                             Save Changes
                         </button>
@@ -742,13 +742,13 @@ function UsersManagement({ userData }) {
                     type="button"
                     onClick={() => setCreatingNoLogin(true)}
                     title="Add a person who has no login: a PhD student, supervisor or PI. No password, no email is sent."
-                    style={{ padding: '8px 14px', backgroundColor: '#28a745', color: 'white', border: 'none', borderRadius: '4px', cursor: 'pointer' }}
+                    style={{ padding: '8px 14px', backgroundColor: 'var(--status-ok)', color: 'var(--on-chrome)', border: 'none', borderRadius: '4px', cursor: 'pointer' }}
                 >
                     + Create No-Login User
                 </button>}
             </div>
-            {error && <div style={{ color: 'red', marginBottom: '15px' }}>{error}</div>}
-            {mergedMessage && <div role="status" style={{ color: 'green', marginBottom: '15px' }}>{mergedMessage}</div>}
+            {error && <div style={{ color: 'var(--danger)', marginBottom: '15px' }}>{error}</div>}
+            {mergedMessage && <div role="status" style={{ color: 'var(--status-ok)', marginBottom: '15px' }}>{mergedMessage}</div>}
             {canMergeUsers && <ProjectCreationSetting />}
 
             <div style={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: '8px', marginBottom: '10px' }}>
@@ -817,13 +817,13 @@ function UsersManagement({ userData }) {
                                                 {!(isMatched(user) && user.merge_target_id) && <button
                                                     onClick={() => handleApproveUser(user.id)}
                                                     disabled={checkingApproval === user.id}
-                                                    style={{ marginRight: '5px', padding: '5px 10px', backgroundColor: 'green', color: 'white', border: 'none' }}
+                                                    style={{ marginRight: '5px', padding: '5px 10px', backgroundColor: 'var(--status-ok)', color: 'var(--on-chrome)', border: 'none' }}
                                                 >
                                                     Approve
                                                 </button>}
                                                 <button
                                                     onClick={() => handleRejectUser(user.id)}
-                                                    style={{ marginRight: '5px', padding: '5px 10px', backgroundColor: 'var(--ink-muted)', color: 'white', border: 'none' }}
+                                                    style={{ marginRight: '5px', padding: '5px 10px', backgroundColor: 'var(--neutral)', color: 'var(--on-chrome)', border: 'none' }}
                                                 >
                                                     Reject
                                                 </button>
@@ -838,7 +838,7 @@ function UsersManagement({ userData }) {
                                         {canDeleteUsers && (
                                             <button
                                                 onClick={() => handleDeleteUser(user.id, shownUsername(user))}
-                                                style={{ padding: '5px 10px', backgroundColor: '#cc0000', color: 'white', border: 'none' }}
+                                                style={{ padding: '5px 10px', backgroundColor: 'var(--danger)', color: 'var(--on-chrome)', border: 'none' }}
                                             >
                                                 Delete
                                             </button>
@@ -894,7 +894,7 @@ function UsersManagement({ userData }) {
                                                 </button>
                                                 <button
                                                     onClick={() => handleArchiveUser(user.id)}
-                                                    style={{ marginRight: '5px', padding: '5px 10px', backgroundColor: 'var(--ink-muted)', color: 'white', border: 'none' }}
+                                                    style={{ marginRight: '5px', padding: '5px 10px', backgroundColor: 'var(--neutral)', color: 'var(--on-chrome)', border: 'none' }}
                                                 >
                                                     Make inactive
                                                 </button>
@@ -903,7 +903,7 @@ function UsersManagement({ userData }) {
                                         {canDeleteUsers && (
                                             <button
                                                 onClick={() => handleDeleteUser(user.id, user.username)}
-                                                style={{ padding: '5px 10px', backgroundColor: '#cc0000', color: 'white', border: 'none' }}
+                                                style={{ padding: '5px 10px', backgroundColor: 'var(--danger)', color: 'var(--on-chrome)', border: 'none' }}
                                             >
                                                 Delete
                                             </button>
@@ -965,7 +965,7 @@ function UsersManagement({ userData }) {
                                                 </button>
                                                 <button
                                                     onClick={() => handleActivateUser(user.id)}
-                                                    style={{ marginRight: '5px', padding: '5px 10px', backgroundColor: 'green', color: 'white', border: 'none' }}
+                                                    style={{ marginRight: '5px', padding: '5px 10px', backgroundColor: 'var(--status-ok)', color: 'var(--on-chrome)', border: 'none' }}
                                                 >
                                                     Activate
                                                 </button>
@@ -974,7 +974,7 @@ function UsersManagement({ userData }) {
                                         {canDeleteUsers && (
                                             <button
                                                 onClick={() => handleDeleteUser(user.id, user.username)}
-                                                style={{ padding: '5px 10px', backgroundColor: '#cc0000', color: 'white', border: 'none' }}
+                                                style={{ padding: '5px 10px', backgroundColor: 'var(--danger)', color: 'var(--on-chrome)', border: 'none' }}
                                             >
                                                 Delete
                                             </button>

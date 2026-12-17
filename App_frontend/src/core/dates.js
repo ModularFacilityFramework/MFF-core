@@ -9,7 +9,7 @@
 //   ISO without one ("2026-11-30 14:05"), and day-first text: shown as written, never shifted
 //   a date alone ("2026-11-30"): that calendar day wherever it is read
 // Anything else, and an empty value, gives `empty` ('' unless asked): a raw value is never shown instead.
-import { MONTHS_SHORT, dateParts } from './tables/naturalSort';
+import { MONTHS_SHORT, dateParts, daysIn, monthNumber } from './tables/naturalSort';
 
 export { MONTHS_SHORT };
 
@@ -34,6 +34,55 @@ export const formatDateTime = (value, empty = '') => show(value, empty, (p) => (
 export const formatDateShort = (value, empty = '') => show(value, empty, shortDay);
 // "30 Nov 2026 14:05"
 export const formatDateTimeShort = (value, empty = '') => show(value, empty, (p) => (p.hasTime ? `${shortDay(p)} ${clock(p)}` : shortDay(p)));
+
+// The clock alone, "14:05", for core's graphs. A value that has no time gives `empty`.
+export const formatTime = (value, empty = '') => {
+    const parts = dateParts(value);
+    return parts && parts.hasTime ? clock(parts) : empty;
+};
+
+// The dates inside a text (a log, an error message) written day first; the times stay exactly as they are written.
+//   "2026-11-28T14:20:01.123+0000" -> "28/11/2026 14:20:01.123+0000"     "2026/11/28" -> "28/11/2026"
+//   "20261128-14:20:01" -> "28/11/2026 14:20:01"                          "Nov 28, 2026" -> "28 Nov 2026"
+//   "28-Nov-2026 14:20:01" -> "28 Nov 2026 14:20:01"
+//   "Nov 28 14:20:01 2026" -> "28 Nov 2026 14:20:01"; without a year -> "28 Nov 14:20:01", or with options.year
+// Left alone: a date that is part of a file name or path, and one that does not exist.
+const MON = '(Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)';
+const IN_TEXT = new RegExp([
+    '(\\d{4})([-/])(\\d{2})\\2(\\d{2})(?:[T ](\\d{2}:\\d{2}(?::\\d{2}(?:[.,]\\d+)?)?(?:Z|[+-]\\d{2}:?\\d{2})?))?',   // 1-5
+    '(\\d{4})(\\d{2})(\\d{2})-(\\d{2}:\\d{2}:\\d{2}(?:\\.\\d+)?)',                                                    // 6-9
+    `(\\d{2})-${MON}-(\\d{4})`,                                                                                       // 10-12
+    `${MON} +(\\d{1,2}) (\\d{2}:\\d{2}:\\d{2}(?:\\.\\d+)?)(?: (\\d{4})(?!\\d))?`,                                       // 13-16
+    `${MON}[a-z]* (\\d{1,2}),? (\\d{4})`                                                                              // 17-19
+].join('|'), 'g');
+const PART_OF_NAME_BEFORE = /[A-Za-z0-9_./\\-]$/;
+const PART_OF_NAME_AFTER = /^(?:[A-Za-z0-9_/\\]|[.-][A-Za-z0-9])/;
+const exists = (year, month, d) => month >= 1 && month <= 12 && d >= 1 && d <= daysIn(year, month);
+export const formatDatesInText = (text, options = {}) => {
+    if (text === null || text === undefined) return '';
+    return String(text).replace(IN_TEXT, (...found) => {
+        const [match, y, , mo, d, time, cy, cmo, cd, ctime, td, tm, ty, sm, sd, stime, sy, mm, md, myear] = found;
+        const at = found[20];
+        const all = found[21];
+        if (PART_OF_NAME_BEFORE.test(all.slice(0, at)) || PART_OF_NAME_AFTER.test(all.slice(at + match.length))) return match;
+        const and = (t) => (t ? ` ${t}` : '');
+        const named = (year, name, number) => {
+            const month = monthNumber(name);
+            // a text without a year: any day the month can have
+            return exists(year === undefined ? 2000 : Number(year), month, Number(number))
+                ? `${two(number)} ${MONTHS_SHORT[month - 1]}${year === undefined ? '' : ` ${year}`}` : null;
+        };
+        if (y !== undefined) return exists(Number(y), Number(mo), Number(d)) ? `${d}/${mo}/${y}${and(time)}` : match;
+        if (cy !== undefined) return exists(Number(cy), Number(cmo), Number(cd)) ? `${cd}/${cmo}/${cy}${and(ctime)}` : match;
+        if (td !== undefined) return named(ty, tm, td) || match;
+        if (sm !== undefined) {
+            const year = sy !== undefined ? sy : (options.year ? String(options.year) : undefined);
+            const out = named(year, sm, sd);
+            return out ? `${out}${and(stime)}` : match;
+        }
+        return named(myear, mm, md) || match;
+    });
+};
 
 // For storage and APIs, never for the screen: the calendar day ("2026-11-30") and day and time ("2026-11-30T14:05") as
 // this computer reads the value. Use these instead of toISOString(), which gives the day in UTC.

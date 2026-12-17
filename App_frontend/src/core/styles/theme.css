@@ -13,6 +13,7 @@
   --on-chrome-muted: rgba(255, 255, 255, 0.72);
   --accent: #e9ab40;         /* helix gold: highlights, the active item's icon, the banner */
   --on-accent: #231f20;
+  --neutral: #6c757d;       /* a grey button or chip with --on-chrome words */
   --info: #00769b;           /* teal: info badges */
   --danger: #c4261b;         /* beta-barrel red: errors and delete only */
 
@@ -32,6 +33,16 @@
   /* Chart palette: ten categorical colours, fixed index per series (a program says series 3, the theme says which blue) */
   --chart-0: #2b71a9; --chart-1: #e9ab40; --chart-2: #2e7d32; --chart-3: #c4261b; --chart-4: #00769b;
   --chart-5: #7b4fa3; --chart-6: #d9622b; --chart-7: #6b7b8c; --chart-8: #b0508a; --chart-9: #8a9a2b;
+
+  /* Soft backgrounds of messages and chosen rows: made from the colours above, so dark mode follows by itself */
+  --brand-soft: color-mix(in srgb, var(--brand) 12%, var(--surface));
+  --info-soft: color-mix(in srgb, var(--info) 10%, var(--surface));
+  --ok-soft: color-mix(in srgb, var(--status-ok) 12%, var(--surface));
+  --warn-soft: color-mix(in srgb, var(--status-warn) 14%, var(--surface));
+  --danger-soft: color-mix(in srgb, var(--status-danger) 10%, var(--surface));
+  /* behind a dialog, and under something that floats */
+  --shade: rgba(0, 0, 0, 0.45);
+  --shadow: rgba(0, 0, 0, 0.18);
 
   /* The shell's measurements (px), read by the layout and by coreApi.theme.sizes */
   --header-height: 32px;

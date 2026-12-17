@@ -8,7 +8,7 @@ import styles from './screens.module.css';
 const HEX = /^#([0-9a-f]{3}){1,2}$/i;
 /** "#abc" -> "#aabbcc": what <input type="color"> takes. Anything else is shown as black until the user picks. */
 const pickerValue = (value) => {
-  if (typeof value !== 'string' || !HEX.test(value)) return '#000000';
+  if (typeof value !== 'string' || !HEX.test(value)) return '#000000';   // a colour box takes a hex value only
   return (value.length === 4 ? `#${[...value.slice(1)].map((c) => c + c).join('')}` : value).toLowerCase();
 };
 

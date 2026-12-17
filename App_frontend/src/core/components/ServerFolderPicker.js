@@ -29,7 +29,7 @@ const serverText = (err) => {
 };
 
 const button = { padding: '5px 12px', borderRadius: '4px', border: '1px solid var(--line)', background: 'var(--surface)', color: 'var(--ink)', cursor: 'pointer' };
-const primary = { ...button, border: '1px solid var(--brand)', background: 'var(--brand)', color: '#fff' };
+const primary = { ...button, border: '1px solid var(--brand)', background: 'var(--brand)', color: 'var(--on-chrome)' };
 const link = { border: 'none', background: 'none', padding: '2px 3px', color: 'var(--brand)', cursor: 'pointer', font: 'inherit' };
 
 export default function ServerFolderPicker({
@@ -105,7 +105,7 @@ export default function ServerFolderPicker({
     const busy = loading || choosing;
 
     return (
-        <div style={{ position: 'fixed', inset: 0, backgroundColor: 'rgba(0,0,0,0.4)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 1000 }}>
+        <div style={{ position: 'fixed', inset: 0, backgroundColor: 'var(--shade)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 1000 }}>
             <div ref={box} role="dialog" aria-modal="true" aria-label={title} tabIndex={-1}
                 onKeyDown={(e) => { if (e.key === 'Escape' && !choosing) { e.stopPropagation(); onCancel(); } }}
                 style={{ background: 'var(--surface)', color: 'var(--ink)', borderRadius: '6px', padding: '16px', width: 'min(640px, 94vw)', height: 'min(560px, 90vh)', display: 'flex', flexDirection: 'column', gap: '8px', outline: 'none', textAlign: 'left' }}>
@@ -126,7 +126,7 @@ export default function ServerFolderPicker({
                         ))}
                     </nav>
                 </div>
-                {error && <div role="alert" style={{ color: '#a71d2a', background: '#f8d7da', borderRadius: '4px', padding: '6px 10px', overflowWrap: 'anywhere' }}>{error}</div>}
+                {error && <div role="alert" style={{ color: 'var(--danger)', background: 'var(--danger-soft)', borderRadius: '4px', padding: '6px 10px', overflowWrap: 'anywhere' }}>{error}</div>}
                 <div style={{ flex: 1, overflow: 'auto', border: '1px solid var(--line)', borderRadius: '4px' }} aria-busy={loading}>
                     {listing && listing.folders.length > 0 && (
                         <table style={{ width: '100%', borderCollapse: 'collapse', opacity: loading ? 0.5 : 1 }}>

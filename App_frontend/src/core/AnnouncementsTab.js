@@ -175,7 +175,7 @@ function AnnouncementsTab({ userData }) {
                     style={{
                         padding: '10px 20px',
                         backgroundColor: 'var(--brand)',
-                        color: 'white',
+                        color: 'var(--on-chrome)',
                         border: 'none',
                         borderRadius: '4px',
                         cursor: 'pointer'
@@ -187,9 +187,9 @@ function AnnouncementsTab({ userData }) {
 
             {error && (
                 <div style={{
-                    backgroundColor: '#f8d7da',
-                    border: '1px solid #f5c6cb',
-                    color: '#721c24',
+                    backgroundColor: 'var(--danger-soft)',
+                    border: '1px solid var(--danger)',
+                    color: 'var(--danger)',
                     padding: '12px 20px',
                     borderRadius: '6px',
                     marginBottom: '20px'
@@ -200,9 +200,9 @@ function AnnouncementsTab({ userData }) {
 
             {notification && (
                 <div style={{
-                    backgroundColor: '#d4edda',
-                    border: '1px solid #c3e6cb',
-                    color: '#155724',
+                    backgroundColor: 'var(--ok-soft)',
+                    border: '1px solid var(--status-ok)',
+                    color: 'var(--status-ok)',
                     padding: '12px 20px',
                     borderRadius: '6px',
                     marginBottom: '20px'
@@ -219,7 +219,7 @@ function AnnouncementsTab({ userData }) {
                     left: 0,
                     right: 0,
                     bottom: 0,
-                    backgroundColor: 'rgba(0,0,0,0.5)',
+                    backgroundColor: 'var(--shade)',
                     display: 'flex',
                     justifyContent: 'center',
                     alignItems: 'center',
@@ -352,8 +352,8 @@ function AnnouncementsTab({ userData }) {
                                     onClick={handleCancel}
                                     style={{
                                         padding: '10px 20px',
-                                        backgroundColor: 'var(--ink-muted)',
-                                        color: 'white',
+                                        backgroundColor: 'var(--neutral)',
+                                        color: 'var(--on-chrome)',
                                         border: 'none',
                                         borderRadius: '4px',
                                         cursor: 'pointer'
@@ -367,7 +367,7 @@ function AnnouncementsTab({ userData }) {
                                     style={{
                                         padding: '10px 20px',
                                         backgroundColor: 'var(--brand)',
-                                        color: 'white',
+                                        color: 'var(--on-chrome)',
                                         border: 'none',
                                         borderRadius: '4px',
                                         cursor: 'pointer'
@@ -433,8 +433,8 @@ function AnnouncementsTab({ userData }) {
                                         onClick={() => handleEdit(announcement)}
                                         style={{
                                             padding: '5px 10px',
-                                            backgroundColor: '#17a2b8',
-                                            color: 'white',
+                                            backgroundColor: 'var(--info)',
+                                            color: 'var(--on-chrome)',
                                             border: 'none',
                                             borderRadius: '4px',
                                             cursor: 'pointer',
@@ -447,8 +447,8 @@ function AnnouncementsTab({ userData }) {
                                         onClick={() => toggleStatus(announcement)}
                                         style={{
                                             padding: '5px 10px',
-                                            backgroundColor: announcement.status === 'active' ? '#ffc107' : '#28a745',
-                                            color: 'white',
+                                            backgroundColor: announcement.status === 'active' ? 'var(--status-warn)' : 'var(--status-ok)',
+                                            color: 'var(--on-chrome)',
                                             border: 'none',
                                             borderRadius: '4px',
                                             cursor: 'pointer',
@@ -462,7 +462,7 @@ function AnnouncementsTab({ userData }) {
                                         style={{
                                             padding: '5px 10px',
                                             backgroundColor: 'var(--danger)',
-                                            color: 'white',
+                                            color: 'var(--on-chrome)',
                                             border: 'none',
                                             borderRadius: '4px',
                                             cursor: 'pointer',

@@ -81,7 +81,7 @@ function ResetPasswordPage({ token, onComplete }) {
         return (
             <div style={{ marginTop: '100px', textAlign: 'center' }}>
                 <h2>Password Reset Failed</h2>
-                <p style={{ color: 'red' }}>{error}</p>
+                <p style={{ color: 'var(--danger)' }}>{error}</p>
                 <p>Please request a new password reset link.</p>
                 <button onClick={onComplete}>Return to Login</button>
             </div>
@@ -92,10 +92,10 @@ function ResetPasswordPage({ token, onComplete }) {
         <div style={{ marginTop: '100px', textAlign: 'center' }}>
             <h2>Reset Your Password</h2>
             
-            {error && <div style={{ color: 'red', marginBottom: '10px' }}>{error}</div>}
+            {error && <div style={{ color: 'var(--danger)', marginBottom: '10px' }}>{error}</div>}
             
             {success ? (
-                <div style={{ color: 'green', marginBottom: '10px' }}>
+                <div style={{ color: 'var(--status-ok)', marginBottom: '10px' }}>
                     Password has been successfully reset. Redirecting to login page...
                 </div>
             ) : (

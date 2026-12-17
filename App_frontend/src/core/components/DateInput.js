@@ -265,7 +265,7 @@ function DateField({
                     ref={popup}
                     role="dialog"
                     aria-label="Choose a date"
-                    style={{ position: 'fixed', top: place ? place.top : 0, left: place ? place.left : 0, visibility: place ? 'visible' : 'hidden', zIndex: 10000, background: 'var(--surface)', color: 'var(--ink)', border: '1px solid var(--line)', borderRadius: 6, boxShadow: '0 6px 20px rgba(0,0,0,0.18)', padding: 10, width: 256, fontSize: 13, fontWeight: 'normal', textAlign: 'left' }}
+                    style={{ position: 'fixed', top: place ? place.top : 0, left: place ? place.left : 0, visibility: place ? 'visible' : 'hidden', zIndex: 10000, background: 'var(--surface)', color: 'var(--ink)', border: '1px solid var(--line)', borderRadius: 6, boxShadow: '0 6px 20px var(--shadow)', padding: 10, width: 256, fontSize: 13, fontWeight: 'normal', textAlign: 'left' }}
                 >
                     <div style={{ display: 'flex', gap: 4, alignItems: 'center', marginBottom: 6 }}>
                         <button type="button" style={button} aria-label="Previous month" onClick={() => { const d = addMonths(focusDay, -1); if (usable(d)) setFocusDay(d); }}>‹</button>
@@ -310,7 +310,7 @@ function DateField({
                                             aria-label={formatDateShort(day)}
                                             aria-pressed={chosen}
                                             onClick={() => { setFocusDay(day); pick(day); }}
-                                            style={{ ...button, padding: '4px 0', border: day === today() ? '1px solid var(--brand)' : '1px solid transparent', background: chosen ? 'var(--brand)' : 'transparent', color: chosen ? '#fff' : (!allowed ? '#bbb' : (inMonth ? 'var(--ink)' : 'var(--ink-muted)')), cursor: allowed ? 'pointer' : 'default' }}
+                                            style={{ ...button, padding: '4px 0', border: day === today() ? '1px solid var(--brand)' : '1px solid transparent', background: chosen ? 'var(--brand)' : 'transparent', color: chosen ? 'var(--on-chrome)' : (!allowed ? 'var(--ink-muted)' : (inMonth ? 'var(--ink)' : 'var(--ink-muted)')), cursor: allowed ? 'pointer' : 'default' }}
                                         >
                                             {Number(day.slice(8))}
                                         </button>

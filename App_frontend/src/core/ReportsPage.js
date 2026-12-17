@@ -11,7 +11,7 @@ function Bar({ label, value, max }) {
         <strong>{value}</strong>
       </div>
       <div style={{ background: 'var(--line)', height: 8, borderRadius: 4 }}>
-        <div style={{ width: `${width}%`, background: '#4f46e5', height: 8, borderRadius: 4 }} />
+        <div style={{ width: `${width}%`, background: 'var(--chart-5)', height: 8, borderRadius: 4 }} />
       </div>
     </div>
   );
@@ -57,7 +57,7 @@ function ReportsPage() {
   return (
     <div style={{ padding: 20 }}>
       <h2>Reports<HelpIcon module="core" page="reports" /></h2>
-      {error && <div style={{ color: 'red' }}>{error}</div>}
+      {error && <div style={{ color: 'var(--danger)' }}>{error}</div>}
       {loading && <div>Loading...</div>}
 
       {usersSummary && (

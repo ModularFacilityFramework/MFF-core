@@ -63,7 +63,7 @@ export function defaultProject(tabs, recent) {
     return tabs.find(usable) || tabs.find((p) => p.is_template) || tabs[0] || null;
 }
 
-const chip = (colour) => ({ display: 'inline-block', padding: '0 7px', borderRadius: '9px', fontSize: '10px', lineHeight: '16px', color: 'white', backgroundColor: colour });
+const chip = (colour) => ({ display: 'inline-block', padding: '0 7px', borderRadius: '9px', fontSize: '10px', lineHeight: '16px', color: 'var(--on-chrome)', backgroundColor: colour });
 const barButton = { flex: '0 0 auto', padding: '4px 10px', border: '1px solid var(--line)', borderRadius: '4px', backgroundColor: 'var(--surface)', color: 'var(--ink)', cursor: 'pointer', fontSize: '13px', whiteSpace: 'nowrap' };
 
 function Badges({ project, moduleId }) {
@@ -103,7 +103,7 @@ function ProjectMenu({ projects, provider, isAdmin, moduleId, search, setSearch,
 
     return (
         <div data-testid="project-menu" onKeyDown={(e) => { if (e.key === 'Escape') { e.stopPropagation(); onClose(); } }}
-            style={{ position: 'absolute', right: 0, top: '100%', zIndex: 30, width: '360px', maxWidth: '90vw', backgroundColor: 'var(--surface)', color: 'var(--ink)', border: '1px solid var(--line)', borderRadius: '6px', boxShadow: '0 6px 18px rgba(0,0,0,0.2)', padding: '8px' }}>
+            style={{ position: 'absolute', right: 0, top: '100%', zIndex: 30, width: '360px', maxWidth: '90vw', backgroundColor: 'var(--surface)', color: 'var(--ink)', border: '1px solid var(--line)', borderRadius: '6px', boxShadow: '0 6px 18px var(--shadow)', padding: '8px' }}>
             <input type="search" autoFocus value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Search number, title or owner" aria-label="Search projects"
                 style={{ width: '100%', padding: '6px', boxSizing: 'border-box', marginBottom: '6px' }} />
             <div style={{ maxHeight: '320px', overflow: 'auto' }}>
@@ -382,7 +382,7 @@ export default function ProjectTabs({ rememberAs, moduleId, value, onChange, chi
                         <textarea value={draft.description} onChange={(e) => setDraft({ ...draft, description: e.target.value })} placeholder="Description (optional)" aria-label="New project description" rows={2} style={form} />
                         {createError && <div role="alert" style={{ color: 'var(--danger)', fontSize: '12px', margin: '0 0 6px' }}>{createError}</div>}
                         <div style={{ display: 'flex', gap: '8px' }}>
-                            <button type="button" disabled={busy} onClick={create} style={{ ...barButton, backgroundColor: 'var(--brand)', borderColor: 'var(--brand)', color: 'white' }}>{busy ? 'Creating...' : 'Create'}</button>
+                            <button type="button" disabled={busy} onClick={create} style={{ ...barButton, backgroundColor: 'var(--brand)', borderColor: 'var(--brand)', color: 'var(--on-chrome)' }}>{busy ? 'Creating...' : 'Create'}</button>
                             <button type="button" style={barButton} onClick={() => { resetDraft(); setCreating(false); setCreateError(''); }}>Cancel</button>
                         </div>
                     </div>

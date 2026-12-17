@@ -65,7 +65,7 @@ export default function BlockedUserNames({ onChanged }) {
                         The server&apos;s system accounts are always refused. Add other user names that nobody may register or be approved with.
                         Accounts that already exist are not changed.
                     </p>
-                    {error && <div role="alert" style={{ color: 'red', marginBottom: '8px' }}>{error}</div>}
+                    {error && <div role="alert" style={{ color: 'var(--danger)', marginBottom: '8px' }}>{error}</div>}
                     <form onSubmit={add} style={{ display: 'flex', gap: '8px', alignItems: 'center', marginBottom: '8px' }}>
                         <HelpTip module="core" tab="users" tipKey="blocked-name">Name to block</HelpTip>
                         <input aria-label="Name to block" value={draft} maxLength={50} onChange={(e) => { setError(''); setDraft(e.target.value); }} style={{ padding: '6px' }} />

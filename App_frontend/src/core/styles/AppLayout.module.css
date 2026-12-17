@@ -125,7 +125,7 @@
   height: 22px;
   border-radius: 50%;
   background-color: var(--info);
-  color: #ffffff;
+  color: var(--on-chrome);
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -171,8 +171,8 @@
   width: auto;
   height: auto;
   padding: 8px 12px;
-  background: #000;
-  color: #fff;
+  background: var(--shade);
+  color: var(--on-chrome);
   z-index: 1000;
   border-radius: 4px;
 }
@@ -269,7 +269,7 @@
   background: var(--surface);
   color: var(--ink);
   font-size: 13px;
-  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.2);
+  box-shadow: 0 4px 16px var(--shadow);
 }
 
 .announcementCounter {
@@ -389,12 +389,12 @@
   padding: 0 4px 0 10px;
   box-sizing: border-box;
   border-radius: 11px;
-  background: rgba(5, 54, 95, 0.9);
-  color: #ffffff;
+  background: color-mix(in srgb, var(--chrome) 90%, transparent);
+  color: var(--on-chrome);
   font-size: 12px;
   line-height: 1;
   white-space: nowrap;
-  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.35);
+  box-shadow: 0 2px 8px var(--shadow);
 }
 
 .focusPillName {
@@ -423,7 +423,7 @@
 }
 
 .focusPillExit:focus-visible {
-  outline: 2px solid #ffffff;
+  outline: 2px solid var(--surface);
   outline-offset: 1px;
 }
 

@@ -36,6 +36,13 @@ import TagPicker from './components/TagPicker';
 import SupplierPicker from './components/SupplierPicker';
 import { naturalCompare, sortRows } from './tables/naturalSort';
 import DrillDownPie from './components/charts/DrillDownPie';
+import Dialog from './components/Dialog';
+import Plot from './components/charts/Plot';
+import Sparkline from './components/charts/Sparkline';
+import Gauge from './components/charts/Gauge';
+import UsageBar from './components/charts/UsageBar';
+import BarStrips from './components/charts/BarStrips';
+import LogViewer from './components/LogViewer';
 import { fetchSlices, normalizeSlices } from './components/charts/chartData';
 import styles from './styles/AppLayout.module.css';
 import UpdateNotice from './components/UpdateNotice';
@@ -98,10 +105,12 @@ loadModules({
     // ui.TagPicker / ui.SupplierPicker: core's shared tags and suppliers (backend: coreApi.tags, coreApi.suppliers)
     ui: { TagPicker, SupplierPicker, HelpIcon, HelpTip, HelpMarkdown,
         // true: HelpMarkdown takes module, page and onLink(module, page, anchor) (core v0.1.321)
-        helpMarkdownOnLink: true, HelpContent, ScreenHost, ProjectTabs, ProjectTask, ProjectLockedBanner, ProjectPicker, ShareDialog, PeopleBoxes, UserPicker, PeopleAndEmails, GroupPicker, JobPositionPicker, SortHeader, ServerFolderPicker, DateInput, DateTimeInput,
+        helpMarkdownOnLink: true, HelpContent, ScreenHost, ProjectTabs, ProjectTask, ProjectLockedBanner, ProjectPicker, ShareDialog, PeopleBoxes, UserPicker, PeopleAndEmails, GroupPicker, JobPositionPicker, SortHeader, ServerFolderPicker, DateInput, DateTimeInput, Dialog, LogViewer,
         // true: the two date boxes call onChange on every text change while there is no date (core v0.1.248), so a page
         // can tell an emptied box from a wrong date. v0.1.247 has the boxes without this.
         dateInputReportsText: true },
+    // Buttons, tables, tabs, inputs, boxes, chips and messages are the mff- classes of styles/shared.css; a module
+    // writes no styles of its own for them.
     // Every date MFF shows is day month year (the user's order of 30/11/2026): coreApi.dates.formatDate /
     // formatDateTime / formatDateShort (dates.js), and ui.DateInput / ui.DateTimeInput instead of <input type="date">.
     dates,
@@ -112,6 +121,9 @@ loadModules({
     useSortedRows, sortRows, naturalCompare,
     // The one shared drill-down pie + its data helpers (a module uses these, never its own copy)
     DrillDownPie, fetchSlices, normalizeSlices,
+    // The other graphs, the same way everywhere (value on hover, click, zoom, legend, theme colours): line / scatter /
+    // bar / step, the small trend line, the gauge, one usage bar, and strips of bars over the same items.
+    Plot, Sparkline, Gauge, UsageBar, BarStrips,
     // User help (held by the module `help`, written by each module): the "Help" tab appears by itself; ui.HelpIcon is the
     // "?" next to a title or heading, ui.HelpTip the hover tip of a field or column, openHelp the side panel.
     openHelp,

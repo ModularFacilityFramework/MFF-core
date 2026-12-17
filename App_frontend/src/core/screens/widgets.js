@@ -97,10 +97,10 @@ export function dataColour(value) {
 }
 /** Black or white, whichever reads better on a hex colour. */
 function textOn(colour) {
-  if (!HEX_COLOUR.test(colour)) return '#fff';
+  if (!HEX_COLOUR.test(colour)) return '#fff';   // on a colour that comes from data: the same in light and dark
   const hex = colour.length === 4 ? [...colour.slice(1)].map((c) => c + c).join('') : colour.slice(1);
   const [r, g, b] = [0, 2, 4].map((i) => parseInt(hex.slice(i, i + 2), 16));
-  return (0.299 * r + 0.587 * g + 0.114 * b) > 150 ? '#000' : '#fff';
+  return (0.299 * r + 0.587 * g + 0.114 * b) > 150 ? '#000' : '#fff';   // data colour
 }
 export function Swatch({ colour }) {
   return colour ? <span className={styles.swatch} style={{ background: colour }} data-colour={colour} aria-hidden="true" /> : null;

@@ -6,13 +6,13 @@ import { TYPE_ICON } from './types';
 // `dragKind` names the box; `pool` marks the box of those who are not in (chips show "+", the others "×"); `hint` is the
 // chip's tooltip. onDropItem(type, id, from) is called when a chip of another box is dropped here.
 
-export const GREEN = '#28a745';
+export const GREEN = 'var(--status-ok)';
 export const RED = 'var(--danger)';
 
 const chipStyle = (color) => ({
     display: 'inline-flex', alignItems: 'center', gap: '5px',
     padding: '4px 12px', margin: '3px 4px', borderRadius: '14px',
-    backgroundColor: color, color: 'white', fontSize: '12px',
+    backgroundColor: color, color: 'var(--on-chrome)', fontSize: '12px',
     border: 'none', cursor: 'grab', userSelect: 'none'
 });
 
@@ -40,7 +40,7 @@ export default function ChipArea({ title, color, items, onDropItem, onClickItem,
             style={{
                 flex: 1, minWidth: '240px', minHeight: '44px', padding: '8px',
                 border: `1px ${over ? 'solid' : 'dashed'} ${over ? color : 'var(--line)'}`,
-                borderRadius: '4px', backgroundColor: over ? '#f3faf5' : 'var(--surface-alt)', ...style
+                borderRadius: '4px', backgroundColor: over ? 'var(--ok-soft)' : 'var(--surface-alt)', ...style
             }}
         >
             <div style={{ fontSize: '12px', fontWeight: 'bold', color: 'var(--ink-muted)', marginBottom: '4px' }}>{title}</div>

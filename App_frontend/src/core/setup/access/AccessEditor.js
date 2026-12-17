@@ -217,13 +217,13 @@ export default function AccessEditor({ mode, moduleId, moduleLabel, pageKey, pag
             )}
 
             {mode === 'corePage' && !isEnabled ? (
-                <div style={{ fontSize: '13px', padding: '8px 10px', marginBottom: '14px', borderRadius: '4px', backgroundColor: '#f8d7da', color: '#842029' }}>
+                <div style={{ fontSize: '13px', padding: '8px 10px', marginBottom: '14px', borderRadius: '4px', backgroundColor: 'var(--danger-soft)', color: 'var(--danger)' }}>
                     Disabled: only developer and administrator can open this page, until it's re-enabled above.
                 </div>
             ) : (
                 <div style={{
                     fontSize: '13px', padding: '8px 10px', marginBottom: '14px', borderRadius: '4px',
-                    backgroundColor: warns ? '#fff3cd' : '#e8f5e9', color: warns ? '#856404' : '#2e7d32'
+                    backgroundColor: warns ? 'var(--warn-soft)' : 'var(--ok-soft)', color: warns ? 'var(--ink)' : 'var(--status-ok)'
                 }}>
                     {summary}
                 </div>
@@ -265,7 +265,7 @@ export default function AccessEditor({ mode, moduleId, moduleLabel, pageKey, pag
                 <button
                     onClick={save}
                     disabled={loading || saving}
-                    style={{ padding: '6px 16px', backgroundColor: 'var(--brand)', color: 'white', border: 'none', borderRadius: '4px', cursor: 'pointer' }}
+                    style={{ padding: '6px 16px', backgroundColor: 'var(--brand)', color: 'var(--on-chrome)', border: 'none', borderRadius: '4px', cursor: 'pointer' }}
                 >
                     {saving ? 'Saving...' : 'Save Changes'}
                 </button>

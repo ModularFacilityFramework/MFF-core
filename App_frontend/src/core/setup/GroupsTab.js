@@ -52,7 +52,7 @@ export function PiEditor({ value, onChange, candidates }) {
             <PeopleBoxes style={{ marginTop: '6px' }} boxes={PI_BOXES} outTitle="Not a PI of this group" choices={choices}
                 mayOffer={c => c.isPi || initialIds.has(String(c.id))} value={{ primary: chips(true), others: chips(false) }} onChange={change} />
             {!candidates.some(c => c.is_pi) && value.length === 0 && (
-                <div style={{ color: '#856404', marginTop: '6px' }}>
+                <div style={{ color: 'var(--status-warn)', marginTop: '6px' }}>
                     No user has the job position PI yet, so nobody can be added here. Set a user's Job position to PI in Setup &rarr; Users first.
                 </div>
             )}
@@ -238,8 +238,8 @@ function GroupsTab({ userData }) {
                         onClick={() => setShowArchived(!showArchived)}
                         style={{ 
                             padding: '10px 20px', 
-                            backgroundColor: showArchived ? 'var(--ink-muted)' : '#17a2b8', 
-                            color: 'white', 
+                            backgroundColor: showArchived ? 'var(--neutral)' : 'var(--info)', 
+                            color: 'var(--on-chrome)', 
                             border: 'none',
                             borderRadius: '4px'
                         }}
@@ -249,7 +249,7 @@ function GroupsTab({ userData }) {
                     {canManageGroups && (
                         <button 
                             onClick={() => setShowCreateForm(true)}
-                            style={{ padding: '10px 20px', backgroundColor: 'var(--brand)', color: 'white', border: 'none', borderRadius: '4px' }}
+                            style={{ padding: '10px 20px', backgroundColor: 'var(--brand)', color: 'var(--on-chrome)', border: 'none', borderRadius: '4px' }}
                         >
                             Create New Group
                         </button>
@@ -257,7 +257,7 @@ function GroupsTab({ userData }) {
                 </div>
             </div>
 
-            {error && <div style={{ color: 'red', marginBottom: '15px' }}>{error}</div>}
+            {error && <div style={{ color: 'var(--danger)', marginBottom: '15px' }}>{error}</div>}
 
             {showCreateForm && (
                 <div style={{ marginBottom: '30px', padding: '20px', border: '1px solid var(--line)', borderRadius: '5px' }}>
@@ -279,7 +279,7 @@ function GroupsTab({ userData }) {
                     <div style={{ marginTop: '15px', display: 'flex', gap: '10px' }}>
                         <button 
                             onClick={handleCreateGroup}
-                            style={{ padding: '10px 20px', backgroundColor: 'var(--brand)', color: 'white', border: 'none' }}
+                            style={{ padding: '10px 20px', backgroundColor: 'var(--brand)', color: 'var(--on-chrome)', border: 'none' }}
                         >
                             Create Group
                         </button>
@@ -308,7 +308,7 @@ function GroupsTab({ userData }) {
                             />
                         </div>
                         {editForm.legacyPi && (
-                            <div style={{ gridColumn: '1 / -1', color: '#856404' }}>
+                            <div style={{ gridColumn: '1 / -1', color: 'var(--status-warn)' }}>
                                 Current PI is free text only: {editForm.legacyPi}. Choose the user below to link it.
                             </div>
                         )}
@@ -317,7 +317,7 @@ function GroupsTab({ userData }) {
                     <div style={{ marginTop: '15px', display: 'flex', gap: '10px' }}>
                         <button 
                             onClick={handleSaveGroup}
-                            style={{ padding: '10px 20px', backgroundColor: 'var(--brand)', color: 'white', border: 'none' }}
+                            style={{ padding: '10px 20px', backgroundColor: 'var(--brand)', color: 'var(--on-chrome)', border: 'none' }}
                         >
                             Save Changes
                         </button>
@@ -385,7 +385,7 @@ function GroupsTab({ userData }) {
                                                         </button>
                                                         <button
                                                             onClick={() => handleArchiveGroup(group.id, group.group_name)}
-                                                            style={{ marginRight: '5px', padding: '5px 10px', backgroundColor: '#ffc107', color: 'black', border: 'none' }}
+                                                            style={{ marginRight: '5px', padding: '5px 10px', backgroundColor: 'var(--accent)', color: 'var(--on-accent)', border: 'none' }}
                                                         >
                                                             Archive
                                                         </button>
@@ -393,14 +393,14 @@ function GroupsTab({ userData }) {
                                                 ) : (
                                                     <button
                                                         onClick={() => handleRestoreGroup(group.id, group.group_name)}
-                                                        style={{ marginRight: '5px', padding: '5px 10px', backgroundColor: '#28a745', color: 'white', border: 'none' }}
+                                                        style={{ marginRight: '5px', padding: '5px 10px', backgroundColor: 'var(--status-ok)', color: 'var(--on-chrome)', border: 'none' }}
                                                     >
                                                         Restore
                                                     </button>
                                                 )}
                                                 <button
                                                     onClick={() => handleDeleteGroup(group.id, group.group_name)}
-                                                    style={{ padding: '5px 10px', backgroundColor: 'var(--danger)', color: 'white', border: 'none' }}
+                                                    style={{ padding: '5px 10px', backgroundColor: 'var(--danger)', color: 'var(--on-chrome)', border: 'none' }}
                                                 >
                                                     Delete
                                                 </button>

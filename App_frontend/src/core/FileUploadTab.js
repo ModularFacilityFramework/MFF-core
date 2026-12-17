@@ -297,7 +297,7 @@ function FileUploadTab() {
 
     return (
         <div style={{ padding: '20px' }}>
-            {error && <div style={{ color: 'red', marginBottom: '15px' }}>{error}</div>}
+            {error && <div style={{ color: 'var(--danger)', marginBottom: '15px' }}>{error}</div>}
 
             {/* Upload Configuration */}
             <div style={{
@@ -454,7 +454,7 @@ function FileUploadTab() {
                                         }}
                                         style={{
                                             backgroundColor: 'var(--danger)',
-                                            color: 'white',
+                                            color: 'var(--on-chrome)',
                                             border: 'none',
                                             borderRadius: '4px',
                                             padding: '8px 15px',
@@ -478,8 +478,8 @@ function FileUploadTab() {
                         onClick={uploadFiles}
                         disabled={uploading}
                         style={{
-                            backgroundColor: uploading ? 'var(--ink-muted)' : 'var(--brand)',
-                            color: 'white',
+                            backgroundColor: uploading ? 'var(--neutral)' : 'var(--brand)',
+                            color: 'var(--on-chrome)',
                             border: 'none',
                             borderRadius: '4px',
                             padding: '10px 20px',
@@ -501,21 +501,21 @@ function FileUploadTab() {
                             <div key={index} style={{
                                 padding: '10px',
                                 borderBottom: index < uploadResults.length - 1 ? '1px solid var(--line)' : 'none',
-                                backgroundColor: result.status === 'success' ? '#d4edda' : '#f8d7da'
+                                backgroundColor: result.status === 'success' ? 'var(--ok-soft)' : 'var(--danger-soft)'
                             }}>
                                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
                                     <div>
-                                        <div style={{ fontWeight: 'bold', color: result.status === 'success' ? '#155724' : '#721c24' }}>
+                                        <div style={{ fontWeight: 'bold', color: result.status === 'success' ? 'var(--status-ok)' : 'var(--danger)' }}>
                                             {result.fileName}
                                         </div>
-                                        <div style={{ fontSize: '12px', color: result.status === 'success' ? '#155724' : '#721c24' }}>
+                                        <div style={{ fontSize: '12px', color: result.status === 'success' ? 'var(--status-ok)' : 'var(--danger)' }}>
                                             {result.message} • {formatFileSize(result.size)}
                                             {result.uploadedAt && ` • ${formatDateTime(result.uploadedAt)}`}
                                         </div>
                                     </div>
                                     <div style={{
                                         fontSize: '16px',
-                                        color: result.status === 'success' ? '#28a745' : 'var(--danger)'
+                                        color: result.status === 'success' ? 'var(--status-ok)' : 'var(--danger)'
                                     }}>
                                         {result.status === 'success' ? '✅' : '❌'}
                                     </div>
@@ -599,7 +599,7 @@ function FileUploadTab() {
                                                                     borderRadius: '8px',
                                                                     fontSize: '11px',
                                                                     backgroundColor: 'var(--brand)',
-                                                                    color: 'white'
+                                                                    color: 'var(--on-chrome)'
                                                                 }}
                                                             >
                                                                 {role}
@@ -626,7 +626,7 @@ function FileUploadTab() {
                                                         style={{
                                                             padding: '6px 12px',
                                                             backgroundColor: 'var(--brand)',
-                                                            color: 'white',
+                                                            color: 'var(--on-chrome)',
                                                             border: 'none',
                                                             borderRadius: '4px',
                                                             cursor: 'pointer',
@@ -643,13 +643,13 @@ function FileUploadTab() {
                                                         style={{
                                                             padding: '6px 12px',
                                                             backgroundColor: 'var(--danger)',
-                                                            color: 'white',
+                                                            color: 'var(--on-chrome)',
                                                             border: 'none',
                                                             borderRadius: '4px',
                                                             cursor: 'pointer',
                                                             fontSize: '12px'
                                                         }}
-                                                        onMouseOver={(e) => e.target.style.backgroundColor = '#c82333'}
+                                                        onMouseOver={(e) => e.target.style.backgroundColor = 'var(--danger)'}
                                                         onMouseOut={(e) => e.target.style.backgroundColor = 'var(--danger)'}
                                                     >
                                                         Delete
@@ -674,7 +674,7 @@ function FileUploadTab() {
                     left: 0,
                     right: 0,
                     bottom: 0,
-                    backgroundColor: 'rgba(0, 0, 0, 0.5)',
+                    backgroundColor: 'var(--shade)',
                     display: 'flex',
                     alignItems: 'center',
                     justifyContent: 'center',
@@ -694,8 +694,8 @@ function FileUploadTab() {
                         {editError && (
                             <div style={{
                                 padding: '10px',
-                                backgroundColor: '#f8d7da',
-                                color: '#721c24',
+                                backgroundColor: 'var(--danger-soft)',
+                                color: 'var(--danger)',
                                 borderRadius: '4px',
                                 marginBottom: '15px'
                             }}>
@@ -719,7 +719,7 @@ function FileUploadTab() {
 
                         <div style={{ marginBottom: '15px' }}>
                             <label style={{ display: 'block', marginBottom: '5px', fontWeight: 'bold' }}>
-                                Category: <span style={{ color: 'red' }}>*</span>
+                                Category: <span style={{ color: 'var(--danger)' }}>*</span>
                             </label>
                             <select
                                 value={editCategory}
@@ -793,8 +793,8 @@ function FileUploadTab() {
                                     disabled={!roleToAdd}
                                     style={{
                                         padding: '6px 12px',
-                                        backgroundColor: roleToAdd ? '#28a745' : 'var(--line)',
-                                        color: 'white',
+                                        backgroundColor: roleToAdd ? 'var(--status-ok)' : 'var(--line)',
+                                        color: 'var(--on-chrome)',
                                         border: 'none',
                                         borderRadius: '4px',
                                         cursor: roleToAdd ? 'pointer' : 'not-allowed',
@@ -821,7 +821,7 @@ function FileUploadTab() {
                                                 gap: '6px',
                                                 padding: '4px 8px',
                                                 backgroundColor: 'var(--brand)',
-                                                color: 'white',
+                                                color: 'var(--on-chrome)',
                                                 borderRadius: '12px',
                                                 fontSize: '12px'
                                             }}
@@ -832,7 +832,7 @@ function FileUploadTab() {
                                                 style={{
                                                     background: 'transparent',
                                                     border: 'none',
-                                                    color: 'white',
+                                                    color: 'var(--on-chrome)',
                                                     cursor: 'pointer',
                                                     fontSize: '14px',
                                                     padding: 0,
@@ -854,8 +854,8 @@ function FileUploadTab() {
                                 disabled={saving}
                                 style={{
                                     padding: '10px 20px',
-                                    backgroundColor: 'var(--ink-muted)',
-                                    color: 'white',
+                                    backgroundColor: 'var(--neutral)',
+                                    color: 'var(--on-chrome)',
                                     border: 'none',
                                     borderRadius: '4px',
                                     cursor: saving ? 'not-allowed' : 'pointer',
@@ -869,8 +869,8 @@ function FileUploadTab() {
                                 disabled={saving}
                                 style={{
                                     padding: '10px 20px',
-                                    backgroundColor: '#28a745',
-                                    color: 'white',
+                                    backgroundColor: 'var(--status-ok)',
+                                    color: 'var(--on-chrome)',
                                     border: 'none',
                                     borderRadius: '4px',
                                     cursor: saving ? 'not-allowed' : 'pointer',

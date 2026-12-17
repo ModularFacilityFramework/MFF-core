@@ -70,7 +70,7 @@
 .navButtonActive,
 .navButtonActive:hover {
   background-color: var(--brand);
-  color: #ffffff;
+  color: var(--on-chrome);
   font-weight: 600;
 }
 
@@ -157,7 +157,7 @@
   padding: 6px;
   border: 1px solid var(--accent);
   border-radius: 4px;
-  background-color: rgba(233, 171, 64, 0.12);
+  background-color: color-mix(in srgb, var(--accent) 12%, transparent);
   color: var(--on-chrome);
   font-size: 11px;
 }

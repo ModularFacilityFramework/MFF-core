@@ -74,7 +74,7 @@ export default function ShareDialog({ title = 'Share', levels = DEFAULT_LEVELS, 
     );
     if (inline) return <div role="group" aria-label={title}>{panel}</div>;
     return (
-        <div role="dialog" aria-modal="true" aria-label={title} style={{ position: 'fixed', inset: 0, backgroundColor: 'rgba(0,0,0,0.4)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 1000 }}>
+        <div role="dialog" aria-modal="true" aria-label={title} style={{ position: 'fixed', inset: 0, backgroundColor: 'var(--shade)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 1000 }}>
             {panel}
         </div>
     );

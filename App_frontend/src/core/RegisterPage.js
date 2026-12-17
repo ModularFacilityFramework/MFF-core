@@ -79,11 +79,11 @@ function MfaSetupStep({ mfaSetupToken, onComplete }) {
                 <button
                     onClick={handleStartSetup}
                     disabled={loading}
-                    style={{ padding: '12px 28px', backgroundColor: 'var(--brand)', color: 'white', border: 'none', borderRadius: '4px', cursor: 'pointer', fontSize: '15px' }}
+                    style={{ padding: '12px 28px', backgroundColor: 'var(--brand)', color: 'var(--on-chrome)', border: 'none', borderRadius: '4px', cursor: 'pointer', fontSize: '15px' }}
                 >
                     {loading ? 'Loading...' : 'Set up MFA'}
                 </button>
-                {error && <div style={{ color: 'red', marginTop: '12px' }}>{error}</div>}
+                {error && <div style={{ color: 'var(--danger)', marginTop: '12px' }}>{error}</div>}
             </div>
         );
     }
@@ -104,7 +104,7 @@ function MfaSetupStep({ mfaSetupToken, onComplete }) {
                         {secret}
                     </div>
                 </details>
-                {error && <div style={{ color: 'red', marginBottom: '10px', fontSize: '14px' }}>{error}</div>}
+                {error && <div style={{ color: 'var(--danger)', marginBottom: '10px', fontSize: '14px' }}>{error}</div>}
                 <form onSubmit={handleConfirm}>
                     <input
                         type="text"
@@ -121,7 +121,7 @@ function MfaSetupStep({ mfaSetupToken, onComplete }) {
                     <button
                         type="submit"
                         disabled={loading}
-                        style={{ width: '100%', padding: '12px', backgroundColor: '#28a745', color: 'white', border: 'none', borderRadius: '4px', cursor: 'pointer', fontSize: '15px' }}
+                        style={{ width: '100%', padding: '12px', backgroundColor: 'var(--status-ok)', color: 'var(--on-chrome)', border: 'none', borderRadius: '4px', cursor: 'pointer', fontSize: '15px' }}
                     >
                         {loading ? 'Verifying...' : 'Confirm and enable MFA'}
                     </button>
@@ -137,9 +137,9 @@ function MfaSetupStep({ mfaSetupToken, onComplete }) {
                     <div style={{ fontSize: '48px' }}>✅</div>
                     <h3>MFA Enabled!</h3>
                 </div>
-                <div style={{ backgroundColor: '#fff3cd', border: '1px solid #ffc107', borderRadius: '6px', padding: '16px', marginBottom: '16px' }}>
+                <div style={{ backgroundColor: 'var(--warn-soft)', border: '1px solid var(--status-warn)', borderRadius: '6px', padding: '16px', marginBottom: '16px' }}>
                     <strong>Save your recovery codes</strong>
-                    <p style={{ fontSize: '13px', margin: '8px 0 12px', color: '#856404' }}>
+                    <p style={{ fontSize: '13px', margin: '8px 0 12px', color: 'var(--status-warn)' }}>
                         These 10 single-use codes allow you to log in if you lose access to your authenticator app.
                         Store them somewhere safe — you won't see them again.
                     </p>
@@ -152,14 +152,14 @@ function MfaSetupStep({ mfaSetupToken, onComplete }) {
                     </div>
                     <button
                         onClick={handleCopyCodes}
-                        style={{ padding: '8px 16px', backgroundColor: '#ffc107', color: 'var(--ink)', border: 'none', borderRadius: '4px', cursor: 'pointer', fontSize: '13px' }}
+                        style={{ padding: '8px 16px', backgroundColor: 'var(--accent)', color: 'var(--on-accent)', border: 'none', borderRadius: '4px', cursor: 'pointer', fontSize: '13px' }}
                     >
                         {copied ? 'Copied!' : 'Copy all codes'}
                     </button>
                 </div>
                 <button
                     onClick={onComplete}
-                    style={{ width: '100%', padding: '12px', backgroundColor: 'var(--brand)', color: 'white', border: 'none', borderRadius: '4px', cursor: 'pointer', fontSize: '15px' }}
+                    style={{ width: '100%', padding: '12px', backgroundColor: 'var(--brand)', color: 'var(--on-chrome)', border: 'none', borderRadius: '4px', cursor: 'pointer', fontSize: '15px' }}
                 >
                     I've saved my codes — continue
                 </button>
@@ -257,7 +257,7 @@ function RegisterPage({ onCancel }) {
     if (step === 'mfa') {
         return (
             <div style={{ maxWidth: '600px', margin: '0 auto', padding: '20px' }}>
-                <div style={{ color: 'green', textAlign: 'center', marginBottom: '20px', fontSize: '14px' }}>
+                <div style={{ color: 'var(--status-ok)', textAlign: 'center', marginBottom: '20px', fontSize: '14px' }}>
                     Registration submitted! Your account is pending administrator approval.
                 </div>
                 <MfaSetupStep
@@ -278,7 +278,7 @@ function RegisterPage({ onCancel }) {
                 </p>
                 <button
                     onClick={onCancel}
-                    style={{ marginTop: '20px', padding: '10px 24px', backgroundColor: 'var(--brand)', color: 'white', border: 'none', borderRadius: '4px', cursor: 'pointer' }}
+                    style={{ marginTop: '20px', padding: '10px 24px', backgroundColor: 'var(--brand)', color: 'var(--on-chrome)', border: 'none', borderRadius: '4px', cursor: 'pointer' }}
                 >
                     Return to Login
                 </button>
@@ -289,7 +289,7 @@ function RegisterPage({ onCancel }) {
     return (
         <div style={{ maxWidth: '600px', margin: '0 auto', padding: '20px' }}>
             <form onSubmit={handleSubmit}>
-                    {error && <div style={{ color: 'red', marginBottom: '20px' }}>{error}</div>}
+                    {error && <div style={{ color: 'var(--danger)', marginBottom: '20px' }}>{error}</div>}
                     
                     <h3>Required Information</h3>
                     <div className="form-group" style={{ marginBottom: '15px' }}>
@@ -484,7 +484,7 @@ function RegisterPage({ onCancel }) {
                             style={{ 
                                 padding: '10px 20px', 
                                 backgroundColor: 'var(--brand)', 
-                                color: 'white', 
+                                color: 'var(--on-chrome)', 
                                 border: 'none', 
                                 borderRadius: '4px',
                                 cursor: 'pointer',

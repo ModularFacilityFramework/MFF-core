@@ -17,9 +17,9 @@ const box = { marginBottom: '20px', padding: '14px 16px', border: '1px solid var
 const row = { display: 'flex', gap: '8px', alignItems: 'center', margin: '8px 0', flexWrap: 'wrap' };
 
 export const LIGHTS = {
-    problem: { word: 'Problem', sign: '✕', color: '#dc3c3d', ink: '#fff' },
-    watch: { word: 'Watch', sign: '!', color: '#fbb315', ink: '#191919' },
-    ok: { word: 'OK', sign: '✓', color: '#0aac23', ink: '#fff' }
+    problem: { word: 'Problem', sign: '✕', color: 'var(--status-danger)', ink: 'var(--on-chrome)' },
+    watch: { word: 'Watch', sign: '!', color: 'var(--accent)', ink: 'var(--on-accent)' },
+    ok: { word: 'OK', sign: '✓', color: 'var(--status-ok)', ink: 'var(--on-chrome)' }
 };
 export const EMAIL_WORDS = { sent: 'Sent', partly: 'Partly sent', failed: 'Not sent', none: 'Not e-mailed' };
 const POLL_MS = 5000;
@@ -50,7 +50,7 @@ function Graph({ graph }) {
         <figure style={{ margin: '8px 0', maxWidth: '360px' }}>
             <figcaption style={{ fontWeight: 600, marginBottom: '4px' }}>{graph.title}</figcaption>
             <img alt={graph.title} src={`data:image/svg+xml;charset=utf-8,${encodeURIComponent(graph.svg)}`}
-                style={{ maxWidth: '100%', background: '#fff', borderRadius: '4px', padding: '4px' }} />
+                style={{ maxWidth: '100%', background: 'var(--surface)', borderRadius: '4px', padding: '4px' }} />
             {graph.key.length > 0 && (
                 <div style={{ ...muted, display: 'flex', gap: '10px', flexWrap: 'wrap' }}>
                     {graph.key.map((k) => (

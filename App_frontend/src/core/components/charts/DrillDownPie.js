@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { buildSlices, slicePath, percentText, DEFAULT_COLORS } from './pieGeometry';
+import { usePageState } from '../../hooks/usePageState';
 
 // THE reusable drill-down pie of the whole app. Core's own screens and every module use this one component
 // (modules receive it as coreApi.DrillDownPie) - nobody copies it. Drawn as plain SVG: no chart library, so
@@ -20,18 +21,20 @@ import { buildSlices, slicePath, percentText, DEFAULT_COLORS } from './pieGeomet
 //   Reset (shown while something is drilled into or selected) returns to the top and calls onSelect(null)/onReset().
 // Presentation: title, colors, theme, height, outerRadius, innerRadius (donut), valueFormatter, emptyText,
 // loadingText, showLegend, showLabels. States: loading, error (from loadData), empty.
+// rememberAs (page-state key, e.g. 'finance.reports.spend'): the level drilled into is kept per user and opened again
+// when the page comes back. A level that is gone (or now empty) falls back towards the top.
 // Theming: every colour reads a CSS variable first (--mff-chart-text, -muted, -border, -bg, -tooltip-bg,
 // -tooltip-text) and falls back to the `theme` prop, then to a light default.
 
 const VIEW = 300;
 
 const defaultTheme = {
-    text: 'var(--mff-chart-text, #212529)',
-    muted: 'var(--mff-chart-muted, #6c757d)',
-    border: 'var(--mff-chart-border, #dee2e6)',
+    text: 'var(--mff-chart-text, var(--ink))',
+    muted: 'var(--mff-chart-muted, var(--ink-muted))',
+    border: 'var(--mff-chart-border, var(--line))',
     background: 'var(--mff-chart-bg, transparent)',
-    tooltipBackground: 'var(--mff-chart-tooltip-bg, #212529)',
-    tooltipText: 'var(--mff-chart-tooltip-text, #ffffff)',
+    tooltipBackground: 'var(--mff-chart-tooltip-bg, var(--ink))',
+    tooltipText: 'var(--mff-chart-tooltip-text, var(--surface))',
     error: 'var(--mff-chart-error, var(--danger))'
 };
 
@@ -56,10 +59,37 @@ function DrillDownPie({
     loadingText = 'Loading...',
     showLegend = true,
     showLabels = true,
-    testId = 'drilldown-pie'
+    testId = 'drilldown-pie',
+    rememberAs
 }) {
     const t = { ...defaultTheme, ...(theme || {}) };
-    const [path, setPath] = useState([]);
+    const [local, setLocal] = useState([]);
+    const [saved, setSaved] = usePageState(rememberAs || 'core.pie.unused', [], Array.isArray);
+    const stored = rememberAs ? saved : local;
+    const storedText = JSON.stringify(stored);
+    // With fixed data the kept level is found again by its keys; with loadData the kept slices are the path.
+    const path = useMemo(() => {
+        const kept = JSON.parse(storedText);
+        if (!rememberAs) return local;
+        if (loadData) return kept;
+        const found = [];
+        let level = Array.isArray(data) ? data : [];
+        for (const step of kept) {
+            const slice = level.find((d) => (d.key !== undefined && d.key !== null ? d.key : d.name) === step.key);
+            if (!slice || !Array.isArray(slice.children)) break;
+            found.push({ ...slice, key: step.key });
+            level = slice.children;
+        }
+        return found;
+        // loadData's identity changes on every render; only whether there is one matters
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [storedText, data, !loadData, rememberAs, local]);
+    const moved = useRef(false);        // the user went somewhere since the page opened
+    const setPath = (next) => {
+        moved.current = true;
+        if (!rememberAs) { setLocal(next); return; }
+        setSaved(next.map(({ children, ...slice }) => slice));
+    };
     const [loaded, setLoaded] = useState({ items: [], loading: !!loadData, error: '' });
     const [hover, setHover] = useState(null);       // { slice, x, y }
     const [internalSelected, setInternalSelected] = useState(null);
@@ -87,7 +117,12 @@ function DrillDownPie({
         setLoaded((prev) => ({ ...prev, loading: true, error: '' }));
         Promise.resolve()
             .then(() => loadRef.current(path))
-            .then((items) => { if (!cancelled) setLoaded({ items: Array.isArray(items) ? items : [], loading: false, error: '' }); })
+            .then((items) => {
+                if (cancelled) return;
+                setLoaded({ items: Array.isArray(items) ? items : [], loading: false, error: '' });
+                // the kept level is empty now: back to the top
+                if (rememberAs && !moved.current && path.length && !(Array.isArray(items) && items.length)) setSaved([]);
+            })
             .catch((err) => {
                 if (!cancelled) {
                     const message = (err && err.response && err.response.data && (err.response.data.message || err.response.data.error)) || (err && err.message) || 'Failed to load data';
@@ -152,7 +187,7 @@ function DrillDownPie({
                         <button
                             type="button"
                             onClick={reset}
-                            style={{ padding: '4px 10px', backgroundColor: '#6c757d', color: '#fff', border: 'none', borderRadius: '4px', cursor: 'pointer', fontSize: '12px' }}
+                            className="mff-btn mff-btn-small"
                         >
                             Reset
                         </button>
@@ -200,7 +235,7 @@ function DrillDownPie({
                                             d={slicePath(cx, cy, outerRadius, innerRadius, slice.start, slice.end, slice.whole)}
                                             fill={slice.color}
                                             fillRule="evenodd"
-                                            stroke={selected ? t.text : '#fff'}
+                                            stroke={selected ? t.text : 'var(--surface)'}
                                             strokeWidth={selected ? 3 : 1}
                                             style={{ cursor: interactive ? 'pointer' : 'default', outline: 'none' }}
                                             role={interactive ? 'button' : undefined}
@@ -215,7 +250,7 @@ function DrillDownPie({
                                             onBlur={() => setHover(null)}
                                         />
                                         {showLabels && slice.fraction >= 0.06 && (
-                                            <text x={lx} y={ly} textAnchor="middle" dominantBaseline="central" fontSize="12" fontWeight="bold" fill="#fff" stroke="rgba(0,0,0,0.45)" strokeWidth="2" paintOrder="stroke" pointerEvents="none">
+                                            <text x={lx} y={ly} textAnchor="middle" dominantBaseline="central" fontSize="12" fontWeight="bold" fill="var(--on-chrome)" stroke="var(--shade)" strokeWidth="2" paintOrder="stroke" pointerEvents="none">
                                                 {percentText(slice.fraction)}
                                             </text>
                                         )}
@@ -227,7 +262,7 @@ function DrillDownPie({
                             <div
                                 role="tooltip"
                                 data-testid={`${testId}-tooltip`}
-                                style={{ position: 'absolute', left: hover.x, top: hover.y, pointerEvents: 'none', background: t.tooltipBackground, color: t.tooltipText, padding: '6px 9px', borderRadius: '4px', fontSize: '12px', whiteSpace: 'nowrap', zIndex: 5, boxShadow: '0 2px 6px rgba(0,0,0,0.25)' }}
+                                style={{ position: 'absolute', left: hover.x, top: hover.y, pointerEvents: 'none', background: t.tooltipBackground, color: t.tooltipText, padding: '6px 9px', borderRadius: '4px', fontSize: '12px', whiteSpace: 'nowrap', zIndex: 5, boxShadow: '0 2px 6px var(--shadow)' }}
                             >
                                 <strong>{hover.slice.name}</strong><br />
                                 {valueFormatter(hover.slice.value)} · {percentText(hover.slice.fraction)}
@@ -264,6 +299,6 @@ function DrillDownPie({
     );
 }
 
-const crumbStyle = { background: 'none', border: 'none', padding: 0, cursor: 'pointer', color: '#0d6efd', fontSize: '12px', textDecoration: 'underline' };
+const crumbStyle = { background: 'none', border: 'none', padding: 0, cursor: 'pointer', color: 'var(--brand)', fontSize: '12px', textDecoration: 'underline' };
 
 export default DrillDownPie;

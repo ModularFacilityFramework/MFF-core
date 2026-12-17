@@ -6,6 +6,7 @@ The format is based on Keep a Changelog, and this project adheres to Semantic Ve
 
 ## [Unreleased]
 ### Added
+- **A new equipment group no longer overwrites the previous one** (v0.1.386). After Create the form closes and the new group is in the list, not opened; "Add an equipment group" always starts empty. An open group is shown as text, and its name, equipment and booking are changed only after "Edit" (Save or Cancel).
 - **Equipment groups use the sharing list** (v0.1.385). People are added to and removed from an equipment group with the same component as sharing (`ShareDialog`): the same search, Add and Remove. Who may change which group is unchanged. `ShareDialog` gained options for core's own membership lists (no levels, no-login people, other headings, buttons off, list only); they are not part of the module contract and sharing is as before.
 - **Daily report, closer to the drawing** (v0.1.384). What went wrong on the last day is said above its bar; every module that answered has its block; the e-mail has round signs and a box for each thing that needs somebody; a day with next to nothing is one page.
 - **Equipment groups that give administrator rights** (v0.1.383). A group in a Windows computer's "Administrators" box is changed (people put in or taken out, saved, archived, restored) by developers and administrators only; the server refuses others, and the group's page says why the buttons are off. Facility managers manage all other equipment groups as before.

@@ -10,7 +10,8 @@ import { WINDOWS_STATE_WORDS } from './WindowsComputers';
 
 // Users & Groups -> Equipment groups: a second kind of group. Each has a name, one piece of equipment (from Lab, where
 // Lab is installed), a "booking needed" switch and its own members; a person keeps their research group and may be in
-// any number of these. People are added and removed with the same list as sharing (ShareDialog), and it happens at once. Where a group is on a computer's access
+// any number of these. An open group is shown as text; its name, equipment and switch are changed only after "Edit",
+// and the new-group form only ever makes a new group. People are added and removed with the same list as sharing (ShareDialog), and it happens at once. Where a group is on a computer's access
 // list (Resources -> Windows computers), this page also says how each member stands there, and why not where they cannot
 // sign in.
 
@@ -119,12 +120,13 @@ function People({ group, mayChange, off, refresh }) {
 
 function Group({ group, equipment, mayChange, onChange, refresh, onClose }) {
     const saved = { name: group.name, equipmentId: group.equipmentId === null ? '' : String(group.equipmentId), bookingNeeded: group.bookingNeeded };
-    const [draft, setDraft, clearDraft] = usePageState(`core.equipmentGroups.draft:${group.id}`, null,
+    // null = only looking; the edit form and what is typed in it are remembered
+    const [draft, setDraft, clearDraft] = usePageState(`core.equipmentGroups.editing:${group.id}`, null,
         (v) => v === null || (!!v && typeof v.name === 'string'));
-    const value = draft || saved;
     // in a computer's "Administrators" box: only an administrator changes it, and the server says so too
     const off = !!group.lockedReason;
-    const save = async () => { if (await onChange(() => api.put(`/equipment-groups/${group.id}`, bodyOf(value)))) clearDraft(); };
+    const editing = !!draft && mayChange && !off;
+    const save = async () => { if (await onChange(() => api.put(`/equipment-groups/${group.id}`, bodyOf(draft)))) clearDraft(); };
     return (
         <section aria-label={group.name} style={box}>
             <div style={{ display: 'flex', justifyContent: 'space-between', gap: '10px', flexWrap: 'wrap' }}>
@@ -132,15 +134,28 @@ function Group({ group, equipment, mayChange, onChange, refresh, onClose }) {
                 <button type="button" onClick={onClose}>Close</button>
             </div>
             {mayChange && off && <p role="note" style={{ margin: '8px 0', fontWeight: 600 }}>{group.lockedReason}</p>}
-            <Fields value={value} onChange={setDraft} equipment={equipment} current={group.equipmentName} disabled={!mayChange || off} />
-            {mayChange && (
-                <div style={field}>
-                    <button type="button" onClick={save} disabled={off || !value.name.trim()}>Save</button>
-                    {draft && !off && <button type="button" onClick={clearDraft}>Undo changes</button>}
-                    <button type="button" disabled={off} onClick={() => onChange(() => api.patch(`/equipment-groups/${group.id}/${group.archived ? 'restore' : 'archive'}`, {}))}>
-                        {group.archived ? 'Restore' : 'Archive'}
-                    </button>
-                </div>
+            {editing ? (
+                <section aria-label={`Edit ${group.name}`}>
+                    <h4 style={{ margin: '12px 0 4px' }}>Edit {group.name}</h4>
+                    <Fields value={draft} onChange={setDraft} equipment={equipment} current={group.equipmentName} />
+                    <div style={field}>
+                        <button type="button" onClick={save} disabled={!draft.name.trim()}>Save</button>
+                        <button type="button" onClick={clearDraft}>Cancel</button>
+                    </div>
+                </section>
+            ) : (
+                <>
+                    <div style={{ margin: '8px 0' }}>Equipment: <strong>{group.equipmentName || 'None'}</strong></div>
+                    <div style={{ margin: '8px 0' }}>Booking: <strong>{BOOKING_WORDS(group.bookingNeeded)}</strong></div>
+                    {mayChange && (
+                        <div style={field}>
+                            <button type="button" disabled={off} onClick={() => setDraft(saved)}>Edit</button>
+                            <button type="button" disabled={off} onClick={() => onChange(() => api.patch(`/equipment-groups/${group.id}/${group.archived ? 'restore' : 'archive'}`, {}))}>
+                                {group.archived ? 'Restore' : 'Archive'}
+                            </button>
+                        </div>
+                    )}
+                </>
             )}
             {group.archived && <span style={note}>An archived group gives nobody access to its equipment or computers.</span>}
 
@@ -197,12 +212,14 @@ export default function EquipmentGroups({ mayChange }) {
     const table = useSortedRows(shown, GROUP_COLUMNS, { rememberAs: 'core.equipmentGroups.table' });
     const open = (groups || []).find((g) => g.id === openId) || null;
 
+    // always an empty form, and no group open beside it
+    const add = () => { setOpenId(null); clearDraft(); setCreating(true); };
+    // the new group is then in the list, not opened: its fields must not look like the form just filled in
     const create = async () => {
-        let id = null;
-        if (await change(async () => { id = (await api.post('/equipment-groups', bodyOf(draft))).data.id; })) {
+        if (await change(() => api.post('/equipment-groups', bodyOf(draft)))) {
             clearDraft();
             setCreating(false);
-            setOpenId(Number(id));
+            setShowArchived(false);
         }
     };
 
@@ -213,7 +230,7 @@ export default function EquipmentGroups({ mayChange }) {
                 <h2>Equipment groups<HelpIcon module="core" page="equipment-groups" /></h2>
                 <div style={{ display: 'flex', gap: '10px' }}>
                     <button type="button" onClick={() => setShowArchived(!showArchived)}>{showArchived ? 'Show active' : 'Show archived'}</button>
-                    {mayChange && <button type="button" onClick={() => setCreating(true)}>Add an equipment group</button>}
+                    {mayChange && <button type="button" onClick={add}>Add an equipment group</button>}
                 </div>
             </div>
             {error && <div role="alert" style={{ color: 'var(--danger)', marginBottom: '12px' }}>{error}</div>}

@@ -4,7 +4,7 @@ import React from 'react';
 import { render, screen, fireEvent, waitFor, within } from '@testing-library/react';
 import EquipmentGroups from './EquipmentGroups';
 import api from '../api/client';
-import { __resetPageStateForTests } from '../pageState';
+import { __resetPageStateForTests, setPageState } from '../pageState';
 
 jest.mock('../api/client', () => ({ __esModule: true, default: { get: jest.fn(), put: jest.fn(), patch: jest.fn(), post: jest.fn(), delete: jest.fn() } }));
 jest.mock('../userHelp/HelpIcon', () => ({ HelpIcon: () => null, HelpTip: ({ children }) => children }));
@@ -49,7 +49,7 @@ test('lists each group with its equipment, the booking switch and how many count
     expect(screen.getByRole('row', { name: /Bench\s+None\s+No booking needed\s+0$/ })).toBeTruthy();
 });
 
-test('a new group is made with a name, equipment and booking, and then opened', async () => {
+test('a new group is made with a name, equipment and booking; the form closes and nothing is opened', async () => {
     render(<EquipmentGroups mayChange />);
     fireEvent.click(await screen.findByRole('button', { name: 'Add an equipment group' }));
     const form = screen.getByRole('region', { name: 'New equipment group' });
@@ -61,6 +61,58 @@ test('a new group is made with a name, equipment and booking, and then opened', 
     fireEvent.click(within(form).getByRole('button', { name: 'Create' }));
     await waitFor(() => expect(api.post).toHaveBeenCalledWith('/equipment-groups', { name: 'Readers', equipmentId: 9, bookingNeeded: true }));
     await waitFor(() => expect(screen.queryByRole('region', { name: 'New equipment group' })).toBeNull());
+    expect(screen.queryByRole('button', { name: 'Close' })).toBeNull();
+});
+
+test('two groups made one after the other are both there, each with its own name and equipment', async () => {
+    api.post.mockImplementation((url, body) => {
+        const id = groups.length + 1;
+        const item = equipment.equipment.find((e) => e.id === body.equipmentId);
+        groups = [...groups, { id, name: body.name, equipmentId: body.equipmentId, equipmentName: item?.name || null, bookingNeeded: body.bookingNeeded, archived: false, key: `lab:${body.equipmentId}`, members: [] }];
+        return Promise.resolve({ data: { success: true, id } });
+    });
+    render(<EquipmentGroups mayChange />);
+    await open();                                                   // a group that was open is closed by "Add"
+    const make = async (name, equipmentId) => {
+        fireEvent.click(screen.getByRole('button', { name: 'Add an equipment group' }));
+        expect(screen.queryByRole('button', { name: 'Close' })).toBeNull();
+        const form = screen.getByRole('region', { name: 'New equipment group' });
+        expect(within(form).getByLabelText('Name').value).toBe('');
+        expect(within(form).getByLabelText('Equipment').value).toBe('');
+        fireEvent.change(within(form).getByLabelText('Name'), { target: { value: name } });
+        await within(form).findByRole('option', { name: 'Robot (R-1)' });
+        fireEvent.change(within(form).getByLabelText('Equipment'), { target: { value: equipmentId } });
+        fireEvent.click(within(form).getByRole('button', { name: 'Create' }));
+        await screen.findByRole('row', { name: new RegExp(`^${name}`) });
+    };
+    await make('Readers', '9');
+    await make('Pipettes', '7');
+    expect(screen.getByRole('row', { name: /^Readers\s+Reader/ })).toBeTruthy();
+    expect(screen.getByRole('row', { name: /^Pipettes\s+Robot/ })).toBeTruthy();
+    expect(api.post).toHaveBeenCalledTimes(2);
+    expect(api.put).not.toHaveBeenCalled();
+});
+
+test('an open group is text until "Edit"; Cancel drops what was typed; a draft of before opens no form', async () => {
+    setPageState('core.equipmentGroups.draft:1', { name: 'Typed before', equipmentId: '9', bookingNeeded: false });
+    render(<EquipmentGroups mayChange />);
+    const section = await open();
+    expect(within(section).queryByLabelText('Name')).toBeNull();
+    expect(within(section).queryByRole('button', { name: 'Save' })).toBeNull();
+    expect(section.textContent).toContain('Equipment: Robot');
+    expect(section.textContent).toContain('Booking: Booking needed');
+    fireEvent.click(within(section).getByRole('button', { name: 'Edit' }));
+    const form = within(section).getByRole('region', { name: 'Edit Robot users' });
+    expect(within(form).getByRole('heading', { name: 'Edit Robot users' })).toBeTruthy();
+    fireEvent.change(within(form).getByLabelText('Name'), { target: { value: 'Other' } });
+    fireEvent.click(within(form).getByRole('button', { name: 'Cancel' }));
+    expect(within(section).queryByLabelText('Name')).toBeNull();
+    fireEvent.click(within(section).getByRole('button', { name: 'Edit' }));
+    expect(within(section).getByLabelText('Name').value).toBe('Robot users');
+    fireEvent.change(within(section).getByLabelText('Name'), { target: { value: 'Robot team' } });
+    fireEvent.click(within(section).getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(api.put).toHaveBeenCalledWith('/equipment-groups/1', { name: 'Robot team', equipmentId: 7, bookingNeeded: true }));
+    await waitFor(() => expect(within(section).queryByLabelText('Name')).toBeNull());
 });
 
 // the row of one person in the sharing list: first the people in the group, then the people to add
@@ -118,6 +170,7 @@ test('says how each member stands on the computers of the group, with the reason
 test('the open group and unsaved changes are still there after leaving; a refusal is shown', async () => {
     const view = render(<EquipmentGroups mayChange />);
     let section = await open();
+    fireEvent.click(within(section).getByRole('button', { name: 'Edit' }));
     fireEvent.change(within(section).getByLabelText('Name'), { target: { value: 'Robot people' } });
     view.unmount();
     render(<EquipmentGroups mayChange />);
@@ -133,6 +186,8 @@ test('without Lab the group works by its name, and keeps what it had', async () 
     equipment = { available: false, reason: 'Lab is not installed.', equipment: [] };
     render(<EquipmentGroups mayChange />);
     const section = await open();
+    expect(section.textContent).toContain('Equipment: Robot');
+    fireEvent.click(within(section).getByRole('button', { name: 'Edit' }));
     expect(await within(section).findByText('Lab is not installed. The group works by its name.')).toBeTruthy();
     expect(within(section).getByLabelText('Equipment').value).toBe('7');
 });
@@ -143,7 +198,7 @@ test('somebody who may only look gets no way to change', async () => {
     expect(screen.queryByRole('button', { name: 'Add an equipment group' })).toBeNull();
     expect(within(section).queryByLabelText('Search people')).toBeNull();
     expect(within(section).getByText('Ann Person (ann)')).toBeTruthy();
-    expect(within(section).queryByRole('button', { name: /Add|Remove|Save|Archive/ })).toBeNull();
+    expect(within(section).queryByRole('button', { name: /Add|Remove|Edit|Save|Archive/ })).toBeNull();
     expect(api.get).not.toHaveBeenCalledWith('/directory', expect.anything());
 });
 
@@ -153,7 +208,7 @@ test('a group that gives administrator rights on a computer says why its buttons
     const section = await open();
     expect(within(section).getByRole('note').textContent).toContain('"Administrators" box of pc1');
     await within(section).findByText('Ben Person (ben)');
-    for (const name of ['Save', 'Archive']) expect(within(section).getByRole('button', { name }).disabled).toBe(true);
+    for (const name of ['Edit', 'Archive']) expect(within(section).getByRole('button', { name }).disabled).toBe(true);
     for (const button of within(section).getAllByRole('button', { name: /^(Add|Added|Remove)$/ })) expect(button.disabled).toBe(true);
-    expect(within(section).getByLabelText('Name').disabled).toBe(true);
+    expect(within(section).queryByLabelText('Name')).toBeNull();
 });

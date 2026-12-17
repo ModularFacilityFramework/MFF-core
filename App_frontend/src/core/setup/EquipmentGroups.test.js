@@ -112,3 +112,13 @@ test('somebody who may only look gets no way to change', async () => {
     expect(within(section).queryByLabelText('Add a person')).toBeNull();
     expect(within(section).queryByRole('button', { name: /Take|Save|Archive/ })).toBeNull();
 });
+
+test('a group that gives administrator rights on a computer says why its buttons are off', async () => {
+    groups = [{ ...robot(), lockedReason: 'This group is in the "Administrators" box of pc1: only an administrator or developer can change it.' }];
+    render(<EquipmentGroups mayChange />);
+    const section = await open();
+    expect(within(section).getByRole('note').textContent).toContain('"Administrators" box of pc1');
+    for (const name of ['Save', 'Archive', 'Take Ann Person out']) expect(within(section).getByRole('button', { name }).disabled).toBe(true);
+    expect(within(section).getByLabelText('Add a person').disabled).toBe(true);
+    expect(within(section).getByLabelText('Name').disabled).toBe(true);
+});

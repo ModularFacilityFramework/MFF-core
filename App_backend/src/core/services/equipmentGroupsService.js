@@ -7,6 +7,9 @@
 //
 // Who counts: an active account in a group that is not archived. Somebody taken out, made inactive or in an archived
 // group no longer counts; nothing of theirs is deleted. Developers and administrators may use every piece of equipment.
+//
+// A group in the "Administrators" box of a Windows computer gives its members administrator rights there, so only a
+// developer or administrator may change it (putting people in or taking them out, saving, archiving, restoring).
 const { holdsFixedRole } = require('./fixedRoles');
 
 const TABLES = [
@@ -63,6 +66,30 @@ function piecesOf(groups) {
 
 function createEquipmentGroups({ pool, superuserRole = '' }) {
     const run = (sql, params) => pool.query(sql, params);
+
+    // group id -> the Windows computers whose "Administrators" box holds it
+    async function adminBoxes() {
+        let rows;
+        try {
+            rows = await run(`SELECT a.subject_id, a.machine_id, m.name FROM core_linux_windows_access a
+                LEFT JOIN core_linux_machines m ON m.machine_id = a.machine_id
+                WHERE a.subject_type = 'equipment' AND a.level = 'admin'`);
+        } catch (err) {
+            if (err && err.code === 'ER_NO_SUCH_TABLE') return new Map();      // no computers were ever listed
+            throw err;
+        }
+        const boxes = new Map();
+        for (const r of rows) boxes.set(Number(r.subject_id), [...(boxes.get(Number(r.subject_id)) || []), r.name || r.machine_id].sort());
+        return boxes;
+    }
+
+    const lockedReason = (computers) => `This group is in the "Administrators" box of ${computers.join(', ')}, so it gives administrator rights there: only an administrator or developer can change it.`;
+    // why this person may not change this group, or null
+    const lockedFor = (computers, by) => (computers && computers.length && !holdsFixedRole(by, superuserRole) ? lockedReason(computers) : null);
+    async function mustBeAllowed(groupId, by) {
+        const why = lockedFor((await adminBoxes()).get(Number(groupId)), by);
+        if (why) throw new EquipmentError(403, why);
+    }
 
     // Every group with everybody listed in it, active or not.
     async function list() {
@@ -187,6 +214,7 @@ function createEquipmentGroups({ pool, superuserRole = '' }) {
 
     async function update(id, input, by) {
         const row = await existing(id);
+        await mustBeAllowed(row.id, by);
         const f = fields(input);
         try {
             await run('UPDATE setup_equipment_groups SET name = ?, equipment_id = ?, equipment_name = ?, booking_needed = ? WHERE id = ?',
@@ -199,12 +227,14 @@ function createEquipmentGroups({ pool, superuserRole = '' }) {
 
     async function setArchived(id, archived, by) {
         const row = await existing(id);
+        await mustBeAllowed(row.id, by);
         await run(`UPDATE setup_equipment_groups SET archived_at = ${archived ? 'COALESCE(archived_at, NOW())' : 'NULL'} WHERE id = ?`, [row.id]);
         await record(by, row.name, null, null, archived ? 'archived' : 'restored');
     }
 
     async function addMember(id, userId, by) {
         const row = await existing(id);
+        await mustBeAllowed(row.id, by);
         const user = wholeNumber(userId);
         if (user === null || !(await run('SELECT 1 FROM setup_users WHERE id = ?', [user])).length) throw new EquipmentError(404, 'That person no longer exists.');
         const result = await run('INSERT IGNORE INTO setup_equipment_group_members (group_id, user_id) VALUES (?, ?)', [row.id, user]);
@@ -213,6 +243,7 @@ function createEquipmentGroups({ pool, superuserRole = '' }) {
 
     async function removeMember(id, userId, by) {
         const row = await existing(id);
+        await mustBeAllowed(row.id, by);
         const result = await run('DELETE FROM setup_equipment_group_members WHERE group_id = ? AND user_id = ?', [row.id, wholeNumber(userId) || 0]);
         if (result.affectedRows) await record(by, row.name, wholeNumber(userId), 'member', null);
     }
@@ -229,7 +260,13 @@ function createEquipmentGroups({ pool, superuserRole = '' }) {
     // What coreApi.equipment is.
     const forModules = { forUser, mayUse, groups, members, groupsOf, groupsUsing };
 
-    return { list, create, update, setArchived, addMember, removeMember, renameEquipment, existing, forModules };
+    // The list as this person gets it: a group they may not change says why.
+    async function listFor(by) {
+        const [all, boxes] = await Promise.all([list(), adminBoxes()]);
+        return all.map((g) => ({ ...g, lockedReason: lockedFor(boxes.get(g.id), by) }));
+    }
+
+    return { list, listFor, create, update, setArchived, addMember, removeMember, renameEquipment, existing, forModules };
 }
 
 module.exports = { createEquipmentGroups, ensureEquipmentSchema, EquipmentError };

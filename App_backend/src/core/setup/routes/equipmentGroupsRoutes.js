@@ -1,5 +1,6 @@
 // Users & Groups -> Equipment groups: /api/equipment-groups. The staff may look; those who may change research groups
-// may change these. Lab's list of equipment is asked for as the signed-in user, so Lab's own page check applies.
+// may change these (not one in a computer's "Administrators" box: developers and administrators only, the service says
+// so). Lab's list of equipment is asked for as the signed-in user, so Lab's own page check applies.
 const express = require('express');
 const { EquipmentError } = require('../../services/equipmentGroupsService');
 
@@ -41,7 +42,7 @@ function createEquipmentGroupsRouter({ service, authenticate, checkRole, callLab
         throw new EquipmentError(409, unavailable(result));
     }
 
-    router.get('/', readers, answer('load the equipment groups', async () => ({ groups: await service.list() })));
+    router.get('/', readers, answer('load the equipment groups', async (req) => ({ groups: await service.listFor(req.user) })));
 
     router.get('/equipment', readers, answer('load Lab\'s equipment', async (req) => {
         const result = await callLab(req.headers.authorization, '/external/equipment');

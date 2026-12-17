@@ -107,6 +107,8 @@ function Group({ group, users, equipment, mayChange, onChange, onClose }) {
     const members = useSortedRows(group.members, MEMBER_COLUMNS, { rememberAs: 'core.equipmentGroups.members' });
     const inGroup = new Set(group.members.map((m) => m.id));
     const offered = sortUsersByName(users.filter((u) => u.status === 'active' && !inGroup.has(Number(u.id))));
+    // in a computer's "Administrators" box: only an administrator changes it, and the server says so too
+    const off = !!group.lockedReason;
     const save = async () => { if (await onChange(() => api.put(`/equipment-groups/${group.id}`, bodyOf(value)))) clearDraft(); };
     return (
         <section aria-label={group.name} style={box}>
@@ -114,12 +116,13 @@ function Group({ group, users, equipment, mayChange, onChange, onClose }) {
                 <h3 style={{ margin: 0 }}>{group.name}{group.archived ? ' (archived)' : ''}</h3>
                 <button type="button" onClick={onClose}>Close</button>
             </div>
-            <Fields value={value} onChange={setDraft} equipment={equipment} current={group.equipmentName} disabled={!mayChange} />
+            {mayChange && off && <p role="note" style={{ margin: '8px 0', fontWeight: 600 }}>{group.lockedReason}</p>}
+            <Fields value={value} onChange={setDraft} equipment={equipment} current={group.equipmentName} disabled={!mayChange || off} />
             {mayChange && (
                 <div style={field}>
-                    <button type="button" onClick={save} disabled={!value.name.trim()}>Save</button>
-                    {draft && <button type="button" onClick={clearDraft}>Undo changes</button>}
-                    <button type="button" onClick={() => onChange(() => api.patch(`/equipment-groups/${group.id}/${group.archived ? 'restore' : 'archive'}`, {}))}>
+                    <button type="button" onClick={save} disabled={off || !value.name.trim()}>Save</button>
+                    {draft && !off && <button type="button" onClick={clearDraft}>Undo changes</button>}
+                    <button type="button" disabled={off} onClick={() => onChange(() => api.patch(`/equipment-groups/${group.id}/${group.archived ? 'restore' : 'archive'}`, {}))}>
                         {group.archived ? 'Restore' : 'Archive'}
                     </button>
                 </div>
@@ -129,7 +132,7 @@ function Group({ group, users, equipment, mayChange, onChange, onClose }) {
             <h4 style={{ margin: '14px 0 4px' }}>People</h4>
             {mayChange && (
                 <label style={field}>Add a person
-                    <select value="" onChange={(e) => { const id = e.target.value; if (id) onChange(() => api.put(`/equipment-groups/${group.id}/members/${id}`, {})); }}>
+                    <select value="" disabled={off} onChange={(e) => { const id = e.target.value; if (id) onChange(() => api.put(`/equipment-groups/${group.id}/members/${id}`, {})); }}>
                         <option value="">Choose…</option>
                         {offered.map((u) => <option key={u.id} value={u.id}>{userOptionLabel(u)}{u.account_type === 'no_login' ? ' - no login' : ''}</option>)}
                     </select>
@@ -153,7 +156,7 @@ function Group({ group, users, equipment, mayChange, onChange, onClose }) {
                                 <td style={cell}>{STATUS_WORDS[m.status] || m.status}{m.status !== 'active' && <span style={note}>does not count</span>}</td>
                                 {mayChange && (
                                     <td style={cell}>
-                                        <button type="button" aria-label={`Take ${personName(m)} out`}
+                                        <button type="button" aria-label={`Take ${personName(m)} out`} disabled={off}
                                             onClick={() => onChange(() => api.delete(`/equipment-groups/${group.id}/members/${m.id}`))}>
                                             Take out
                                         </button>

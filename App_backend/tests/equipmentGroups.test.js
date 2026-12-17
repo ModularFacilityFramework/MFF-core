@@ -138,6 +138,31 @@ d('equipment groups (real SQL)', () => {
         expect(rows.filter((r) => r.old_value === 'member').length).toBe(1);
     });
 
+    test('a group in a computer\'s Administrators box is changed only by developers and administrators', async () => {
+        const manager = { id: ids.ben, username: 'ben', roles: ['facility_manager'] };
+        const boss = { id: ids.adm, username: 'adm', roles: ['administrator'] };
+        await pool.query("INSERT INTO core_linux_machines (machine_id, name, role, state, os) VALUES ('5', 'pc1', 'workstation', 'ready', 'windows')");
+        await pool.query("INSERT INTO core_linux_windows_access (machine_id, subject_type, subject_id, level) VALUES ('5', 'equipment', ?, 'admin'), ('5', 'equipment', ?, 'user')", [robot, spr]);
+        const why = 'This group is in the "Administrators" box of pc1, so it gives administrator rights there: only an administrator or developer can change it.';
+        for (const refused of [
+            () => service.addMember(robot, ids.ben, manager), () => service.removeMember(robot, ids.ann, manager),
+            () => service.update(robot, { name: 'Robot users' }, manager), () => service.setArchived(robot, true, manager),
+            () => service.setArchived(robot, false, manager)
+        ]) await expect(refused()).rejects.toMatchObject({ status: 403, message: why });
+        expect((await api.groups()).find((g) => g.id === robot)).toMatchObject({ archived: false });
+        expect((await service.listFor(manager)).filter((g) => g.lockedReason).map((g) => [g.id, g.lockedReason])).toEqual([[robot, why]]);
+        expect((await service.listFor(boss)).filter((g) => g.lockedReason)).toEqual([]);
+        // the other groups, also one in a "Users" box, stay the facility manager's
+        await service.addMember(spr, ids.ben, manager);
+        await service.removeMember(spr, ids.ben, manager);
+        await service.addMember(robot, ids.ben, boss);
+        await service.removeMember(robot, ids.ben, boss);
+        await pool.query('DELETE FROM core_linux_windows_access');
+        await service.addMember(robot, ids.ben, manager);
+        await service.removeMember(robot, ids.ben, manager);
+        await pool.query('DELETE FROM core_linux_machines');
+    });
+
     test('the routes: the staff look, a manager changes, the name of the equipment comes from Lab, and Lab may be missing', async () => {
         const express = require('express');
         const request = require('supertest');

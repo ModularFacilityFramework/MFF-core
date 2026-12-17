@@ -8,6 +8,7 @@ import TagsTab from './setup/TagsTab';
 import Tickets from './Tickets.js';
 import Feedback from './Feedback.js';
 import AnnouncementsTab from './AnnouncementsTab.js';
+import DailyReports from './DailyReports';
 import { useRoles } from './hooks/useRoles';
 import { getDashboardTabs, isPageAllowed, sortByLabel, nestedModulePaths, twinTab, twinPages, tabComponent, pageRowKey } from './moduleSlots';
 import { usePageState } from './hooks/usePageState';
@@ -79,7 +80,10 @@ function Dashboard({ page }) {
     // Core's own built-in tabs plus the module tabs, listed alphabetically by their displayed label
     // (moduleSlots.js sortByLabel). A module's `position` / MODULE_<ID>_DASHBOARD_POSITION no longer
     // affects the order.
+    // only once Page Access has said yes: it is for administrators unless opened to others there
+    const seesDailyReports = accessiblePages['daily_reports'] === true;
     const coreTabs = [
+        seesDailyReports && { key: 'daily_reports', label: 'Daily reports' },
         accessiblePages['setup'] !== false && { key: 'setup', label: 'Setup' },
         accessiblePages['support'] !== false && { key: 'support', label: 'Support' },
         canManageUsers && accessiblePages['users'] !== false && { key: 'users', label: 'Users & Groups' }
@@ -107,7 +111,7 @@ function Dashboard({ page }) {
     // the help page names to open first: the tab's own, then the menu page's that is the same page
     const ownPages = shownModuleTab && (shownModuleTab.pagePath ? [shownModuleTab.pageName] : [shownTab, ...twinPages(shownModuleTab).map(p => p.key)]);
     const helpPages = shownModuleTab ? [help.entryKey, ...ownPages]
-        : [shownTab === 'setup' ? activeSetupTab : (shownTab === 'support' ? activeSupportTab : null), shownTab];
+        : [shownTab === 'setup' ? activeSetupTab : (shownTab === 'support' ? activeSupportTab : null), shownTab === 'daily_reports' ? 'daily-reports' : shownTab];
 
     const choose = (tab) => {
         if (helpFor) setHelpFor('');
@@ -197,6 +201,8 @@ function Dashboard({ page }) {
                 {shownTab === 'users' && canManageUsers && (
                     <UserTab userData={userData} />
                 )}
+
+                {shownTab === 'daily_reports' && seesDailyReports && <DailyReports />}
 
                 {/* a module page waits for the module list: it decides which tab the page is, and its parts */}
                 {(!page || modulesLoaded) && contentTabs.map(tab => {

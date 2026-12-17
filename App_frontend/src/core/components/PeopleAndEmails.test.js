@@ -1,12 +1,14 @@
+/* eslint-disable testing-library/no-unnecessary-act, testing-library/no-wait-for-side-effects */
 /* eslint-disable testing-library/no-node-access */
 // ui.PeopleAndEmails (people with an account + typed e-mail addresses) and the ShareDialog options a module uses to
 // share from its own page: candidateFilter, showGroups, inline and the message of an Error a module throws.
 import React, { useState } from 'react';
-import { render, screen, fireEvent, waitFor } from '@testing-library/react';
+import { render, screen, fireEvent, waitFor, act } from '@testing-library/react';
 import '@testing-library/jest-dom';
 import api from '../api/client';
 import PeopleAndEmails, { readAddresses, isEmailAddress } from './PeopleAndEmails';
 import ShareDialog from './ShareDialog';
+import { names, clickChip } from './boxTesting';
 import { __resetPageStateForTests } from '../pageState';
 import { USER_DATA_KEY } from '../config/storageKeys';
 
@@ -51,8 +53,7 @@ describe('PeopleAndEmails', () => {
     test('people from the picker and typed addresses make one value { userIds, emails }', async () => {
         const spy = jest.fn();
         render(<Host spy={spy} />);
-        fireEvent.focus(screen.getByLabelText('People with an account'));
-        fireEvent.click(await screen.findByText('Bob Brown (bbrown)'));
+        await waitFor(() => clickChip('Not chosen', 'Bob Brown (bbrown)'));
         await waitFor(() => expect(spy).toHaveBeenLastCalledWith({ userIds: [2], emails: [] }));
         const box = screen.getByLabelText(/E-mail addresses/);
         fireEvent.change(box, { target: { value: 'guest@lab.org' } });
@@ -89,7 +90,7 @@ describe('PeopleAndEmails', () => {
         render(<Host spy={spy} start={{ userIds: [1], emails: ['a@b.org', 'c@d.org'] }} />);
         fireEvent.click(screen.getByLabelText('Remove a@b.org'));
         expect(spy).toHaveBeenLastCalledWith({ userIds: [1], emails: ['c@d.org'] });
-        fireEvent.click(await screen.findByLabelText('Remove Ann Adams (aadams)'));
+        await waitFor(() => clickChip('People with an account', 'Ann Adams (aadams)'));
         expect(spy).toHaveBeenLastCalledWith({ userIds: [], emails: ['c@d.org'] });
     });
 
@@ -116,24 +117,27 @@ describe('ShareDialog for a module\'s own page', () => {
     const grants = [{ type: 'user', id: 9, label: 'Existing Person (eperson)', level: 'read' }];
     const base = { loadGrants: async () => grants, onRevoke: jest.fn(), onClose: () => {} };
 
+    const offered = () => names('Not shared with');
+    const ready = () => waitFor(() => expect(offered().length).toBeGreaterThan(0));
+
     test('candidateFilter limits who is offered; people already shared with stay listed', async () => {
         render(<ShareDialog {...base} onGrant={jest.fn()} candidateFilter={(type, c) => type === 'user' && c.id === 2} />);
-        expect(await screen.findByText('Bob Brown (bbrown)')).toBeInTheDocument();
-        expect(screen.queryByText('Ann Adams (aadams)')).toBeNull();
-        expect(screen.queryByText('Smith lab')).toBeNull();
-        expect(screen.getByText('Existing Person (eperson)')).toBeInTheDocument();
+        await ready();
+        expect(offered()).toEqual(['Bob Brown (bbrown)']);
+        expect(names('Read')).toEqual(['Existing Person (eperson)']);                 // the first level is the big box
+        expect(names('Write')).toEqual([]);
     });
 
     test('showGroups={false} offers no groups', async () => {
         render(<ShareDialog {...base} onGrant={jest.fn()} showGroups={false} />);
-        expect(await screen.findByText('Ann Adams (aadams)')).toBeInTheDocument();
-        expect(screen.queryByText('Smith lab')).toBeNull();
-        expect(screen.getByLabelText('Search people')).toBeInTheDocument();
+        await ready();
+        expect(offered()).toContain('Ann Adams (aadams)');
+        expect(offered()).not.toContain('Smith lab');
     });
 
     test('inline is a panel in the page: no overlay dialog, no close button', async () => {
         render(<ShareDialog {...base} onGrant={jest.fn()} inline title="Share P-1" />);
-        await screen.findByText('Ann Adams (aadams)');
+        await ready();
         expect(screen.queryByRole('dialog')).toBeNull();
         expect(screen.queryByLabelText('Close')).toBeNull();
         expect(screen.getByRole('group', { name: 'Share P-1' })).toBeInTheDocument();
@@ -142,7 +146,7 @@ describe('ShareDialog for a module\'s own page', () => {
     test('the message of an Error the module throws is shown, a failed request shows the server\'s, anything else the fallback', async () => {
         const onGrant = jest.fn().mockRejectedValueOnce(new Error('cryoSPARC has no account for this person')).mockRejectedValueOnce({ response: { data: { error: 'Server said no' } } }).mockRejectedValueOnce({});
         render(<ShareDialog {...base} onGrant={onGrant} />);
-        const add = async () => fireEvent.click((await screen.findAllByText('Add', { selector: 'button' }))[0]);
+        const add = async () => { await ready(); await act(async () => {}); clickChip('Not shared with', 'Ann Adams'); };
         await add();
         expect(await screen.findByRole('alert')).toHaveTextContent('cryoSPARC has no account for this person');
         await add();
@@ -153,8 +157,7 @@ describe('ShareDialog for a module\'s own page', () => {
 
     test('the people are picked for e-mail: the directory is asked for every account with an address (no-login contacts too)', async () => {
         render(<PeopleAndEmails value={{ userIds: [], emails: [] }} onChange={() => {}} />);
-        fireEvent.focus(screen.getByLabelText('People with an account'));
-        await screen.findAllByRole('option');
+        await waitFor(() => expect(names('Not chosen').length).toBeGreaterThan(0));
         expect(api.get).toHaveBeenCalledWith('/directory', { params: expect.objectContaining({ forMail: 1, type: 'users' }) });
     });
 });

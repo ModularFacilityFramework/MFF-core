@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { formatDate } from '../dates';
 import { userOptionLabel, sortUsersByName } from '../userOptions';
+import PeopleBoxes from '../components/PeopleBoxes';
 import api from '../api/client';
 import { usePageState } from '../hooks/usePageState';
 import SortHeader from '../tables/SortHeader';
@@ -23,43 +24,34 @@ export const GROUP_COLUMNS = {
     archived: { value: (g) => g.archived_at, type: 'date' }
 };
 
-// Edits a group's PIs: any number of users, exactly one primary. value = [{ user_id, is_primary }].
+// Edits a group's PIs: any number of users, exactly one primary. value = [{ user_id, is_primary }]. The boxes of names:
+// the small one is the primary PI, the big one the other PIs; the group form's own Save stores them.
+const PI_BOXES = [
+    { key: 'primary', title: 'Primary PI', max: 1, empty: 'No PI linked yet.' },
+    { key: 'others', title: 'Other PIs', main: true, empty: 'None' }
+];
+
 export function PiEditor({ value, onChange, candidates }) {
     const label = (id) => { const c = candidates.find(u => String(u.id) === String(id)); return c ? userOptionLabel(c) : `User #${id}`; };
-    const setPrimary = (id) => onChange(value.map(p => ({ ...p, is_primary: String(p.user_id) === String(id) })));
-    const remove = (id) => {
-        const rest = value.filter(p => String(p.user_id) !== String(id));
-        onChange(rest.length > 0 && !rest.some(p => p.is_primary) ? rest.map((p, i) => ({ ...p, is_primary: i === 0 })) : rest);
-    };
-    // Choosing someone in the list adds them at once. (It used to need a second "Add" click: picking a PI and then
-    // pressing Save/Create dropped the pick, the group was saved without a PI and nothing said so.)
-    const add = (id) => {
-        if (!id) return;
-        onChange([...value, { user_id: Number(id), is_primary: value.length === 0 }]);
-    };
     // NEW PI picks are limited to users whose job position is PI. A PI already linked to this group when the editor
     // opened is never locked out: it stays shown above, is kept on save whatever its position, and if it is removed
     // it can be put back (so an edit can always be undone).
     const [initialIds] = useState(() => new Set(value.map(p => String(p.user_id))));
-    const available = sortUsersByName(candidates.filter(c => (c.is_pi || initialIds.has(String(c.id))) && !value.some(p => String(p.user_id) === String(c.id))));
+    const choices = sortUsersByName(candidates).map(c => ({ type: 'user', id: Number(c.id), name: `${userOptionLabel(c)}${c.account_type === 'no_login' ? ' - no login' : ''}`, isPi: c.is_pi }));
+    const chips = (primary) => value.filter(p => !!p.is_primary === primary).map(p => ({ type: 'user', id: Number(p.user_id), label: label(p.user_id) }));
+    // someone is always the primary: the first of the others where the small box is emptied
+    const change = (boxes) => {
+        const linked = [...boxes.primary, ...boxes.others].map(p => String(p.id));
+        const primary = linked[0];
+        const rows = value.map(p => String(p.user_id)).filter(id => linked.includes(id));
+        onChange([...rows, ...linked.filter(id => !rows.includes(id))].map(id => ({ user_id: Number(id), is_primary: id === primary })));
+    };
     return (
         <div style={{ gridColumn: '1 / -1' }}>
             <label>Principal investigators (one primary):</label>
-            {value.length === 0 && <div style={{ color: 'var(--ink-muted)', margin: '6px 0' }}>No PI linked yet.</div>}
-            {value.map(p => (
-                <div key={p.user_id} style={{ display: 'flex', alignItems: 'center', gap: '10px', margin: '4px 0' }}>
-                    <input type="radio" name="primary-pi" aria-label={`Primary: ${label(p.user_id)}`} checked={!!p.is_primary} onChange={() => setPrimary(p.user_id)} />
-                    <span>{label(p.user_id)}{p.is_primary ? ' - primary' : ''}</span>
-                    <button type="button" onClick={() => remove(p.user_id)} style={{ padding: '2px 8px' }}>Remove</button>
-                </div>
-            ))}
-            <div style={{ display: 'flex', gap: '8px', marginTop: '6px' }}>
-                <select aria-label="Add a PI" value="" onChange={(e) => add(e.target.value)} style={{ flex: 1, padding: '8px' }}>
-                    <option value="">Add a PI...</option>
-                    {available.map(c => <option key={c.id} value={c.id}>{userOptionLabel(c)}{c.account_type === 'no_login' ? ' - no login' : ''}</option>)}
-                </select>
-            </div>
-            {available.length === 0 && !candidates.some(c => c.is_pi) && (
+            <PeopleBoxes style={{ marginTop: '6px' }} boxes={PI_BOXES} outTitle="Not a PI of this group" choices={choices}
+                mayOffer={c => c.isPi || initialIds.has(String(c.id))} value={{ primary: chips(true), others: chips(false) }} onChange={change} />
+            {!candidates.some(c => c.is_pi) && value.length === 0 && (
                 <div style={{ color: '#856404', marginTop: '6px' }}>
                     No user has the job position PI yet, so nobody can be added here. Set a user's Job position to PI in Setup &rarr; Users first.
                 </div>

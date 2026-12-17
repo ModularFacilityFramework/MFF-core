@@ -1,3 +1,4 @@
+/* eslint-disable testing-library/no-wait-for-side-effects */
 /* eslint-disable testing-library/no-node-access */
 // The shared person picker (single/multi, "First Last (username)", sorted, no-login option, stored value shown even if
 // disabled since, remembered choice) and the group / job-position pickers (core's own values only, no free text).
@@ -6,6 +7,7 @@ import { render, screen, fireEvent, waitFor, within } from '@testing-library/rea
 import '@testing-library/jest-dom';
 import api from './api/client';
 import UserPicker from './components/UserPicker';
+import { names, clickChip } from './components/boxTesting';
 import GroupPicker from './components/GroupPicker';
 import JobPositionPicker from './components/JobPositionPicker';
 import { __resetPageStateForTests } from './pageState';
@@ -83,12 +85,16 @@ describe('UserPicker', () => {
         await waitFor(() => expect(api.get).toHaveBeenCalledWith('/directory', { params: expect.objectContaining({ search: 'zoe' }) }));
         await waitFor(() => expect(screen.getAllByRole('option')).toHaveLength(1));
     });
-    test('multi: several chosen people as chips', async () => {
+    test('multi: several people are chosen in the boxes of names', async () => {
         const onChange = jest.fn();
         render(<UserPicker mode="multi" value={[]} onChange={onChange} />);
-        fireEvent.focus(screen.getByLabelText('Search people'));
-        fireEvent.click(await screen.findByText('Ann Adams (aadams)'));
+        await waitFor(() => clickChip('Not chosen', 'Ann Adams (aadams)'));
         expect(onChange).toHaveBeenLastCalledWith([1], [expect.objectContaining({ id: 1 })]);
+    });
+    test('mayOffer leaves people out of those offered; somebody already chosen stays shown', async () => {
+        render(<UserPicker mode="multi" value={[3]} mayOffer={(u) => u.id === 1} />);
+        await waitFor(() => expect(names('Not chosen')).toEqual(['Ann Adams (aadams)']));
+        expect(names('Chosen')).toHaveLength(1);
     });
     test('a stored value is shown by id even when that person is disabled since (marked inactive)', async () => {
         render(<UserPicker value={8} onChange={() => {}} />);

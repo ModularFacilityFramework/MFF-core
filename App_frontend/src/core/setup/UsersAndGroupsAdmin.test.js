@@ -1,4 +1,4 @@
-/* eslint-disable testing-library/no-node-access, testing-library/no-container */
+/* eslint-disable testing-library/no-node-access, testing-library/no-container, testing-library/no-wait-for-side-effects */
 // Setup -> Users classification (pending registration / active / inactive, independent of account type) and the
 // group PI editor (several PIs, exactly one primary).
 import React from 'react';
@@ -7,6 +7,7 @@ import '@testing-library/jest-dom';
 import api from '../api/client';
 import UsersManagement, { classifyUsers } from './UsersManagement';
 import GroupsTab, { PiEditor } from './GroupsTab';
+import { names, clickChip, dragChip } from '../components/boxTesting';
 import { __resetPageStateForTests } from '../pageState';
 
 // remembered page state (open forms, drafts) lives for the whole test file: start every test clean
@@ -236,7 +237,8 @@ describe('GroupsTab editing a group whose PIs are not job-position PI', () => {
 
     test('the group can be saved as it is: the linked non-PI PIs are kept and sent unchanged', async () => {
         await openEdit();
-        expect(screen.getByLabelText(/Primary: Nia L/)).toBeChecked();
+        expect(names('Primary PI')).toEqual(['Nia L (nia)']);
+        expect(names('Other PIs')).toEqual(['Sue R (sue)']);
         fireEvent.click(screen.getByText('Save Changes'));
         await waitFor(() => expect(api.put).toHaveBeenCalledWith('/groups/5', {
             group_name: 'Facility', pis: [{ user_id: 1, is_primary: true }, { user_id: 2, is_primary: false }]
@@ -245,12 +247,12 @@ describe('GroupsTab editing a group whose PIs are not job-position PI', () => {
 
     test('new picks are limited to job-position PI; a removed linked PI can be put back; removing and changing the primary save', async () => {
         await openEdit();
-        const offered = () => Array.from(screen.getByLabelText('Add a PI').querySelectorAll('option')).map(o => o.textContent).filter(t => t !== 'Add a PI...');
+        const offered = () => names('Not a PI of this group');
         expect(offered()).toEqual(['Pia Pi (pia)']);   // Stu (no position) is not offered; Nia and Sue are already linked
-        fireEvent.click(screen.getAllByText('Remove')[1]);   // Sue (not primary)
+        clickChip('Other PIs', 'Sue R');
         expect(offered()).toEqual(['Pia Pi (pia)', 'Sue R (sue)']);   // she can be put back
-        fireEvent.change(screen.getByLabelText('Add a PI'), { target: { value: '3' } });
-        fireEvent.click(screen.getByLabelText(/Primary: Pia Pi/));
+        clickChip('Not a PI of this group', 'Pia Pi');
+        dragChip('others', 'Primary PI', 'user', 3);
         fireEvent.click(screen.getByText('Save Changes'));
         await waitFor(() => expect(api.put).toHaveBeenCalled());
         expect(api.put.mock.calls[0][1].pis).toEqual([{ user_id: 1, is_primary: false }, { user_id: 3, is_primary: true }]);
@@ -275,8 +277,8 @@ describe('GroupsTab: choosing a PI is never silently lost', () => {
         await screen.findByText('Old');
         fireEvent.click(screen.getByText('Create New Group'));
         fireEvent.change(document.querySelector('input[name="group_name"]'), { target: { name: 'group_name', value: 'Beckham' } });
-        fireEvent.change(screen.getByLabelText('Add a PI'), { target: { value: '3' } });
-        expect(screen.getByText('Pia Pi (pia) - primary')).toBeInTheDocument();
+        await waitFor(() => clickChip('Not a PI of this group', 'Pia Pi'));
+        expect(names('Primary PI')).toEqual(['Pia Pi (pia)']);
         fireEvent.click(screen.getByText('Create Group'));
         await waitFor(() => expect(api.post).toHaveBeenCalledWith('/groups', { group_name: 'Beckham', pis: [{ user_id: 3, is_primary: true }] }));
     });
@@ -286,7 +288,7 @@ describe('GroupsTab: choosing a PI is never silently lost', () => {
         render(<GroupsTab userData={admin} />);
         await screen.findByText('Old');
         fireEvent.click(screen.getByText('Edit'));
-        fireEvent.change(await screen.findByLabelText('Add a PI'), { target: { value: '3' } });
+        await waitFor(() => clickChip('Not a PI of this group', 'Pia Pi'));
         fireEvent.click(screen.getByText('Save Changes'));
         expect(await screen.findByText(/PI .* was not saved/)).toBeInTheDocument();
         expect(screen.getByText('Edit Group')).toBeInTheDocument();
@@ -297,7 +299,7 @@ describe('GroupsTab: choosing a PI is never silently lost', () => {
         render(<GroupsTab userData={admin} />);
         await screen.findByText('Old');
         fireEvent.click(screen.getByText('Edit'));
-        fireEvent.change(await screen.findByLabelText('Add a PI'), { target: { value: '3' } });
+        await waitFor(() => clickChip('Not a PI of this group', 'Pia Pi'));
         fireEvent.click(screen.getByText('Save Changes'));
         await waitFor(() => expect(screen.queryByText('Edit Group')).toBeNull());
         expect(screen.queryByText(/was not saved/)).toBeNull();
@@ -327,21 +329,21 @@ describe('PiEditor', () => {
         let value = [];
         const onChange = jest.fn((v) => { value = v; });
         const { rerender } = render(<PiEditor value={value} onChange={onChange} candidates={candidates} />);
-        fireEvent.change(screen.getByLabelText('Add a PI'), { target: { value: '1' } });
+        clickChip('Not a PI of this group', 'Ann A');
         expect(value).toEqual([{ user_id: 1, is_primary: true }]);
         rerender(<PiEditor value={value} onChange={onChange} candidates={candidates} />);
-        fireEvent.change(screen.getByLabelText('Add a PI'), { target: { value: '2' } });
+        clickChip('Not a PI of this group', 'Bob B');
         expect(value).toEqual([{ user_id: 1, is_primary: true }, { user_id: 2, is_primary: false }]);
         rerender(<PiEditor value={value} onChange={onChange} candidates={candidates} />);
-        fireEvent.click(screen.getByLabelText(/Primary: Bob B/));
+        dragChip('others', 'Primary PI', 'user', 2);
         expect(value.filter(p => p.is_primary).map(p => p.user_id)).toEqual([2]);
         rerender(<PiEditor value={value} onChange={onChange} candidates={candidates} />);
-        fireEvent.click(screen.getAllByText('Remove')[1]);   // Bob (the primary)
+        clickChip('Primary PI', 'Bob B');
         expect(value).toEqual([{ user_id: 1, is_primary: true }]);
     });
     test('an already-chosen user is not offered again; no-login users are labelled', () => {
         render(<PiEditor value={[{ user_id: 1, is_primary: true }]} onChange={() => {}} candidates={candidates} />);
-        const options = Array.from(screen.getByLabelText('Add a PI').querySelectorAll('option')).map(o => o.textContent);
+        const options = names('Not a PI of this group');
         expect(options.some(t => t.includes('Ann A'))).toBe(false);
         expect(options.some(t => t.includes('Bob B') && t.includes('no login'))).toBe(true);
     });
@@ -351,12 +353,12 @@ describe('PiEditor', () => {
             C(13, 'Student', 'Person', 'stud', { is_pi: false }), C(14, 'Pat', 'NoPos', 'pat', { is_pi: undefined })
         ];
         render(<PiEditor value={[]} onChange={() => {}} candidates={mixed} />);
-        const options = Array.from(screen.getByLabelText('Add a PI').querySelectorAll('option')).map(o => o.textContent).filter(t => t !== 'Add a PI...');
+        const options = names('Not a PI of this group');
         expect(options).toEqual(['Amy Adams (amya)', 'amy Young (amy)', 'Zed Zulu (zed)']);
     });
     test('a PI already linked stays shown by name even when their position is not PI', () => {
         const cands = [C(20, 'Old', 'Timer', 'old', { is_pi: false })];
         render(<PiEditor value={[{ user_id: 20, is_primary: true }]} onChange={() => {}} candidates={cands} />);
-        expect(screen.getByText('Old Timer (old) - primary')).toBeInTheDocument();
+        expect(names('Primary PI')).toEqual(['Old Timer (old)']);
     });
 });

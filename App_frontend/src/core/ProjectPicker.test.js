@@ -1,13 +1,15 @@
+/* eslint-disable testing-library/no-unnecessary-act, testing-library/no-wait-for-side-effects */
 /* eslint-disable testing-library/no-node-access, testing-library/render-result-naming-convention */
 // The shared project picker and share dialog: tabs (All only for administrators/developers), search, most-recently-used
 // first, chips (single/multi), "+ New project", read-only projects greyed out when write access is needed, and the
 // last selection / tab / search surviving leave-and-return and a reload (re-checked against the provider).
 import React from 'react';
-import { render, screen, fireEvent, waitFor, within } from '@testing-library/react';
+import { render, screen, fireEvent, waitFor, within , act } from '@testing-library/react';
 import '@testing-library/jest-dom';
 import api from './api/client';
 import ProjectPicker, { sortByRecent } from './components/ProjectPicker';
 import ShareDialog from './components/ShareDialog';
+import { names, clickChip, dragChip } from './components/boxTesting';
 import { registerProjectsProvider, __resetProjectsProviderForTests } from './projectsProvider';
 import { __resetPageStateForTests } from './pageState';
 import { USER_DATA_KEY } from './config/storageKeys';
@@ -307,20 +309,21 @@ describe('ShareDialog', () => {
         const onGrant = jest.fn(async ({ type, id, level }) => { grants = [...grants.filter((g) => !(g.type === type && g.id === id)), { type, id, label: 'Bob Brown (bob)', level }]; });
         const onRevoke = jest.fn(async ({ type, id }) => { grants = grants.filter((g) => !(g.type === type && g.id === id)); });
         const { rerender } = render(<ShareDialog title="Share P-0001" levels={levels} loadGrants={loadGrants} onGrant={onGrant} onRevoke={onRevoke} onClose={() => {}} />);
-        expect(await screen.findByText('Bob Brown (bob)')).toBeInTheDocument();           // directory candidate
-        fireEvent.change(screen.getByLabelText('Access level for new shares'), { target: { value: 'write' } });
-        const addButtons = await screen.findAllByText('Add');
-        fireEvent.click(addButtons[0]);                                                     // the user row ("Add"; the group is already shared)
+        await waitFor(() => expect(names('Not shared with')).toEqual(['Bob Brown (bob)']));           // directory candidate
+        dragChip('available', 'Write', 'user', 5);
         await waitFor(() => expect(onGrant).toHaveBeenCalledWith({ type: 'user', id: 5, level: 'write' }));
         await waitFor(() => expect(loadGrants.mock.calls.length).toBeGreaterThan(1));
-        fireEvent.click(screen.getAllByText('Remove')[0]);
-        await waitFor(() => expect(onRevoke).toHaveBeenCalled());
+        await waitFor(() => expect(names('Write')).toEqual(['Bob Brown (bob)']));
+        await act(async () => {});
+        clickChip('Read', 'Smith lab');
+        await waitFor(() => expect(onRevoke).toHaveBeenCalledWith({ type: 'group', id: 2 }));
+        await waitFor(() => expect(names('Read')).toEqual([]));
         rerender(<div />);
     });
     test('a rejected change shows the server message', async () => {
         const onGrant = jest.fn().mockRejectedValue({ response: { data: { message: 'Only the owner can share' } } });
         render(<ShareDialog loadGrants={async () => []} onGrant={onGrant} onRevoke={jest.fn()} onClose={() => {}} />);
-        fireEvent.click((await screen.findAllByText('Add', { selector: 'button' }))[0]);
+        await waitFor(() => clickChip('Not shared with', 'Bob Brown'));
         expect(await screen.findByRole('alert')).toHaveTextContent('Only the owner can share');
     });
 });

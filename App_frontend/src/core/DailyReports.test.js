@@ -1,9 +1,11 @@
+/* eslint-disable testing-library/no-unnecessary-act */
 // Daily reports: the list, a report as it was sent, search, who receives it, "Make today's report now", and what is kept.
 import React from 'react';
-import { render, screen, fireEvent, waitFor, within } from '@testing-library/react';
+import { render, screen, fireEvent, waitFor, within , act } from '@testing-library/react';
 import '@testing-library/jest-dom';
 import { MemoryRouter } from 'react-router-dom';
 import DailyReports from './DailyReports';
+import { names, clickChip } from './components/boxTesting';
 import api from './api/client';
 import { __resetPageStateForTests } from './pageState';
 
@@ -89,19 +91,20 @@ test('search is sent to the server and remembered', async () => {
 test('recipients are added and removed at once; others only see who they are', async () => {
     const view = show();
     const region = await screen.findByRole('region', { name: 'Who receives it' });
-    await within(region).findByRole('option', { name: 'Bob Person (bob)' });
-    expect(within(region).queryByRole('option', { name: 'Ann Person (ann)' })).not.toBeInTheDocument();
-    fireEvent.change(within(region).getByRole('combobox'), { target: { value: '4' } });
+    await waitFor(() => expect(names('Does not receive it', within(region))).toContain('Bob Person (bob)'));
+    expect(names('Does not receive it', within(region))).not.toContain('Ann Person (ann)');
+    clickChip('Does not receive it', 'Bob Person (bob)', within(region));
     await waitFor(() => expect(api.put).toHaveBeenCalledWith('/daily-reports/recipients/4', {}));
-    fireEvent.click(within(region).getByRole('button', { name: 'Remove Ann Person' }));
+    await act(async () => {});
+    clickChip('Receives it', 'Ann Person (ann)', within(region));
     await waitFor(() => expect(api.delete).toHaveBeenCalledWith('/daily-reports/recipients/3'));
     view.unmount();
     page = { ...page, mayManage: false };
     show();
     const again = await screen.findByRole('region', { name: 'Who receives it' });
-    expect(again).toHaveTextContent('Ann Person (ann), ann@example.org');
+    expect(again).toHaveTextContent('Ann Person (ann)');
     expect(within(again).queryByRole('button')).not.toBeInTheDocument();
-    expect(within(again).queryByRole('combobox')).not.toBeInTheDocument();
+    expect(within(again).queryByRole('group', { name: 'Does not receive it' })).not.toBeInTheDocument();
 });
 
 test('"Make today\'s report now" sends it to the person who clicks and opens it; a slow one is looked for', async () => {

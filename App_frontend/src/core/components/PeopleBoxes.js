@@ -12,9 +12,10 @@
 //   <coreApi.ui.PeopleBoxes boxes={[{ key: 'admins', title: 'Administrators' }, { key: 'users', title: 'Users', main: true }]}
 //       saved={{ admins: [], users: [] }} onSave={(value) => api.put(...)} rememberAs="moduleId.page.who:12" />   with Save
 //
-// boxes      [{ key, title, main, max, empty, hint, locked, lockedHint }]: `key` without ':', not 'available'.
+// boxes      [{ key, title, main, max, empty, hint, locked, lockedHint, accepts }]: `key` without ':', not 'available'.
 //            main = where a click adds (default: the last box); max = how many fit (the one there moves to the main box);
 //            empty = text of an empty box; hint = its chips' tooltip; locked = names always in it, never removable.
+//            accepts(entry) => false: that name cannot be put into this box (a box of PIs only, say).
 // outTitle, outEmpty, outHint: the same of the "not in" box.
 // value      { <key>: [{ type: 'user'|'group'|'equipment'|'role', id, label, fixed }] }. `label` is shown when the entry
 //            is not among the choices (a disabled account): nobody on a list is left out. fixed = cannot be moved.
@@ -23,6 +24,8 @@
 // saved, onSave(value), rememberAs: instead of value / onChange. What is in the boxes is a draft, kept per user and said
 //            to be unsaved, until Save. onSave may return a promise; a failure (or false) keeps the draft.
 //            saveLabel, busyLabel, busyText, unsavedText: the words; busy = the page is still saving.
+// An entry is { type, id, name }, and from core's list also `raw`, the directory's own row. A type of the page's own
+// (given in `extra` or `choices`, such as { type: 'everyone', id: 0, name: 'Everyone' }) is shown without an icon.
 // Who may be chosen: by default core's list of people (GET /directory: every active account that signs in, no-login
 //   contacts too with includeNoLogin, marked; forMail = everyone with an e-mail address), with `groups` the groups as
 //   well, and `extra` entries of the page's own ([{ type, id, name }]: roles, equipment groups). `choices` replaces all
@@ -39,7 +42,7 @@ import { userOptionLabel } from '../userOptions';
 
 const AVAILABLE = 'available';
 const NOTHING = [];
-const keyOf = (item) => `${item.type}:${Number(item.id)}`;
+const keyOf = (item) => `${item.type}:${item.id}`;     // an id goes back to the page as it came (number or text)
 const signature = (list) => JSON.stringify((list || NOTHING).map(keyOf).sort());
 const sameValue = (boxes, a, b) => boxes.every((box) => signature(a[box.key]) === signature(b[box.key]));
 const errText = (err) => err?.response?.data?.message || err?.response?.data?.error
@@ -58,8 +61,8 @@ function useCoreChoices(wanted, { groups, includeNoLogin, forMail }) {
                 if (!live) return;
                 setState({
                     list: [
-                        ...(groups ? res.data.groups || [] : []).map((g) => ({ type: 'group', id: Number(g.id), name: g.label })),
-                        ...(res.data.users || []).map((u) => ({ type: 'user', id: Number(u.id), name: `${u.label || userOptionLabel(u)}${u.account_type === 'no_login' ? ' - no login' : ''}` }))
+                        ...(groups ? res.data.groups || [] : []).map((g) => ({ type: 'group', id: g.id, name: g.label, raw: g })),
+                        ...(res.data.users || []).map((u) => ({ type: 'user', id: u.id, name: `${u.label || userOptionLabel(u)}${u.account_type === 'no_login' ? ' - no login' : ''}`, raw: u }))
                     ],
                     error: ''
                 });
@@ -107,6 +110,11 @@ export default function PeopleBoxes({
         const item = source && source !== AVAILABLE ? holds(source) : null;
         const from = item ? source : null;
         if (item?.fixed || (!from && (!to || holds(to) || !offered.some((c) => keyOf(c) === key && (!mayOffer || mayOffer(c)))))) return;
+        const entry = offered.find((c) => keyOf(c) === key);
+        const known = item || entry;
+        const itsId = known ? known.id : id;       // a dragged chip only carries the id as a number
+        const accepting = boxes.find((box) => box.key === to)?.accepts;
+        if (accepting && !accepting(entry || { type, id: itsId, name: item?.label })) return;
         const next = Object.fromEntries(boxes.map((box) => [box.key, box.key === from ? listOf(box.key).filter((g) => keyOf(g) !== key) : listOf(box.key)]));
         const target = boxes.find((box) => box.key === to);
         if (target && !next[to].some((g) => keyOf(g) === key)) {
@@ -114,11 +122,11 @@ export default function PeopleBoxes({
                 if (main !== target) next[main.key] = [...next[main.key], ...next[to]];
                 next[to] = [];
             }
-            next[to] = [...next[to], { type, id: Number(id), label: nameOf.get(key) || item?.label || key }];
+            next[to] = [...next[to], { type, id: itsId, label: nameOf.get(key) || item?.label || key }];
         }
         setError('');
         if (drafting) { setDraft(next); return; }
-        const out = onChange(next, { item: { type, id: Number(id) }, from, to });
+        const out = onChange(next, { item: { type, id: itsId }, from, to });
         if (out && typeof out.then === 'function') {
             setWaiting(true);
             out.catch((err) => setError(errText(err))).finally(() => setWaiting(false));
@@ -143,7 +151,7 @@ export default function PeopleBoxes({
     const box = (b) => {
         const list = listOf(b.key);
         const locked = [...(b.locked || NOTHING).map((name) => ({ key: `locked:${name}`, text: name })),
-            ...list.filter((g) => still || g.fixed).map((g) => ({ key: keyOf(g), text: shown(g), icon: TYPE_ICON[g.type] }))];
+            ...list.filter((g) => still || g.fixed).map((g) => ({ key: keyOf(g), text: shown(g), icon: g.fixed && !still ? LOCK_ICON : TYPE_ICON[g.type] || '' }))];
         return (
             <ChipArea key={b.key} title={b.title} color={RED} dragKind={b.key} emptyText={b.empty || 'None'}
                 style={boxes.length > 1 ? (b === main ? { flex: 3, minHeight: '90px' } : { flex: 1 }) : undefined}
@@ -153,7 +161,7 @@ export default function PeopleBoxes({
                     <div>
                         {locked.map((g) => (
                             <span key={g.key} style={lockedChipStyle} title={b.lockedHint}>
-                                {g.icon || (still ? null : LOCK_ICON)} {g.text}
+                                {g.icon ?? LOCK_ICON} {g.text}
                             </span>
                         ))}
                     </div>

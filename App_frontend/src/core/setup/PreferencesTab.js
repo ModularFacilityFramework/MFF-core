@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { formatDateTime } from '../dates';
 import { userOptionLabel, sortUsersByName } from '../userOptions';
+import PeopleBoxes from '../components/PeopleBoxes';
 import api, { buildFileUrl, buildPublicAssetUrl, errorMessage } from '../api/client';
 import { getConfigSync } from '../config/appConfig';
 import { getModules, onModulesChanged } from '../config/modules';
@@ -16,6 +17,8 @@ import { useHoldReload } from '../hooks/useHoldReload';
 import { reloadNow } from '../appUpdate';
 import { HelpIcon } from '../userHelp/HelpIcon';
 import UpdateStepResults from './UpdateStepResults';
+
+const RECIPIENT_BOXES = [{ key: 'in', title: 'Recipients', empty: 'No users selected' }];
 
 // What a module with no grants means: closed to everyone but developer/administrator until an admin opens it.
 const MODULE_LOCKED_LABEL = '🔒 Developer/administrator only - grant roles or users to open it';
@@ -89,9 +92,6 @@ function PreferencesTab({ userData, accessiblePages = {} }) {
     const [loginLogo, setLoginLogo] = useState('');
     const [userFiles, setUserFiles] = useState([]);
     const [allUsers, setAllUsers] = useState([]);
-    const [showTicketDropdown, setShowTicketDropdown] = useState(false);
-    const [showProjectDropdown, setShowProjectDropdown] = useState(false);
-    const [showManagementDropdown, setShowManagementDropdown] = useState(false);
 
     // Page access state
     const [pages, setPages] = useState([]);
@@ -1612,105 +1612,20 @@ function PreferencesTab({ userData, accessiblePages = {} }) {
         await savePreferences(updatedPreferences);
     };
 
-    const isUserSelected = (field, userId) => {
-        const currentIds = preferences[field] ? preferences[field].split(',').filter(id => id) : [];
-        return currentIds.includes(String(userId));
-    };
-
-    const getDropdownState = (field) => {
-        if (field === 'ticket_notification_user_ids') return [showTicketDropdown, setShowTicketDropdown];
-        if (field === 'project_info_user_ids') return [showProjectDropdown, setShowProjectDropdown];
-        if (field === 'user_management_user_ids') return [showManagementDropdown, setShowManagementDropdown];
-        return [false, () => {}];
-    };
-
+    // Who is told of each thing: the boxes of names, saved at once. Those who cannot be removed are locked.
     const renderUserSelectionSection = (title, description, field) => {
         const selectedIds = preferences[field] ? preferences[field].split(',').filter(id => id) : [];
         const selectedUsers = sortUsersByName(allUsers.filter(user => selectedIds.includes(String(user.id))));
-        const [showDropdown, setShowDropdown] = getDropdownState(field);
+        const chip = (user) => ({ type: 'user', id: Number(user.id), label: userOptionLabel(user), fixed: !canRemoveUser(field, user.id) });
 
         return (
-            <div style={{ marginBottom: '30px', padding: '20px', border: '1px solid var(--line)', borderRadius: '8px', backgroundColor: 'var(--surface-alt)' }}>
-                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '10px' }}>
-                    <h4 style={{ margin: 0 }}>{title}</h4>
-                    {canManageUsers && (
-                        <button
-                            onClick={() => setShowDropdown(!showDropdown)}
-                            style={{
-                                padding: '6px 12px',
-                                backgroundColor: 'var(--brand)',
-                                color: 'white',
-                                border: 'none',
-                                borderRadius: '4px',
-                                cursor: 'pointer',
-                                fontSize: '13px'
-                            }}
-                        >
-                            {showDropdown ? 'Cancel' : '+ Add User'}
-                        </button>
-                    )}
-                </div>
+            <div role="group" aria-label={title} style={{ marginBottom: '30px', padding: '20px', border: '1px solid var(--line)', borderRadius: '8px', backgroundColor: 'var(--surface-alt)' }}>
+                <h4 style={{ margin: '0 0 10px' }}>{title}</h4>
                 <p style={{ margin: '0 0 15px 0', fontSize: '14px', color: 'var(--ink-muted)' }}>{description}</p>
-
-                {showDropdown && canManageUsers && (
-                    <div style={{ marginBottom: '15px' }}>
-                        <select
-                            onChange={(e) => {
-                                if (e.target.value) {
-                                    handleUserSelection(field, e.target.value);
-                                    e.target.value = '';
-                                    setShowDropdown(false);
-                                }
-                            }}
-                            style={{
-                                padding: '8px 12px',
-                                border: '1px solid var(--line)',
-                                borderRadius: '4px',
-                                backgroundColor: 'var(--surface)',
-                                fontSize: '14px',
-                                width: '100%'
-                            }}
-                        >
-                            <option value="">Select a user to add...</option>
-                            {sortUsersByName(allUsers
-                                .filter(user => !isUserSelected(field, user.id)))
-                                .map(user => (
-                                    <option key={user.id} value={user.id}>
-                                        {userOptionLabel(user)}
-                                    </option>
-                                ))}
-                        </select>
-                    </div>
-                )}
-
-                {selectedUsers.length === 0 ? (
-                    <p style={{ margin: '0', fontSize: '14px', color: 'var(--ink-muted)', fontStyle: 'italic' }}>No users selected</p>
-                ) : (
-                    <ul style={{ margin: 0, padding: '0 0 0 20px', listStyleType: 'disc' }}>
-                        {selectedUsers.map(user => (
-                            <li key={user.id} style={{ marginBottom: '8px', fontSize: '14px' }}>
-                                <strong>{userOptionLabel(user)}</strong> - {user.email}
-                                {canManageUsers && canRemoveUser(field, user.id) && (
-                                    <button
-                                        onClick={() => handleUserSelection(field, user.id)}
-                                        style={{
-                                            marginLeft: '10px',
-                                            padding: '2px 8px',
-                                            backgroundColor: 'var(--danger)',
-                                            color: 'white',
-                                            border: 'none',
-                                            borderRadius: '3px',
-                                            cursor: 'pointer',
-                                            fontSize: '12px'
-                                        }}
-                                    >
-                                        Remove
-                                    </button>
-                                )}
-                            </li>
-                        ))}
-                    </ul>
-                )}
+                <PeopleBoxes boxes={RECIPIENT_BOXES} outTitle="Not a recipient" readOnly={!canManageUsers}
+                    choices={sortUsersByName(allUsers).map(user => ({ type: 'user', id: Number(user.id), name: userOptionLabel(user) }))}
+                    value={{ in: selectedUsers.map(chip) }}
+                    onChange={(value, { item }) => handleUserSelection(field, item.id)} />
             </div>
         );
     };

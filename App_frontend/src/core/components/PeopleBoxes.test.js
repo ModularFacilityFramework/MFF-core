@@ -98,3 +98,22 @@ test('only to look: no "out" box and nobody is asked for', () => {
     expect(has('In', 'Ann Person (ann)')).toBe(true);
     expect(api.get).not.toHaveBeenCalledWith('/directory', expect.anything());
 });
+
+test('a box can take only some names: the others go to the main box and cannot be dragged in', () => {
+    const boxes = [{ key: 'pi', title: 'PIs', accepts: (c) => c.id === 1 }, { key: 'users', title: 'Users', main: true }];
+    render(<Host boxes={boxes} choices={choices} start={{ pi: [], users: [] }} />);
+    fireEvent.click(chip('Out', 'Ben Person'));
+    drop('PIs', 'user', 'users', 2);
+    expect(has('PIs', 'Ben Person')).toBe(false);
+    expect(has('Users', 'Ben Person')).toBe(true);
+    drop('PIs', 'user', 'available', 1);
+    expect(has('PIs', 'Ann Person')).toBe(true);
+});
+
+test('an entry of the page\'s own type, such as "Everyone", is offered and moved like the others', () => {
+    const spy = jest.fn();
+    render(<Host spy={spy} choices={[{ type: 'everyone', id: 0, name: 'Everyone' }]} />);
+    fireEvent.click(chip('Out', 'Everyone'));
+    expect(spy).toHaveBeenCalledWith({ in: [{ type: 'everyone', id: 0, label: 'Everyone' }] }, { item: { type: 'everyone', id: 0 }, from: null, to: 'in' });
+    expect(has('In', 'Everyone')).toBe(true);
+});

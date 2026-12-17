@@ -4,10 +4,17 @@
 //   <coreApi.ui.UserPicker value={userId} onChange={(id, user) => ...} includeNoLogin />                    single
 //   <coreApi.ui.UserPicker mode="multi" value={[1, 2]} onChange={(ids, users) => ...} />                   several
 //
+// One person (single) is a searchable list. Several (multi) are the boxes of names (PeopleBoxes): the chosen ones in one
+// box titled `label`, everyone else in the other; there `placeholder` is not used and `disabled` shows only the chosen.
+//
 // Props
 //   mode            'single' (default) | 'multi'
 //   value           user id (single) / array of ids (multi); null/'' = nobody
 //   onChange        (id | ids, user | users) => void; single: (null, null) when cleared
+//   mayOffer        (user) => false leaves that user out of those offered (the directory's row: { id, username, first_name,
+//                   last_name, account_type, ... }). A rule only the server knows (who is a PI, who belongs to a lab) is
+//                   asked of the module's own route: mayOffer={(u) => allowedIds.has(u.id)}. Somebody already chosen
+//                   stays shown. The server must still check what is sent to it.
 //   includeNoLogin  also offer active no-login contacts (PIs, students who never log in); default false = accounts that can log in
 //   forMail         for choosing people to E-MAIL or notify (an "e-mail me when it ends" list): offers every active account
 //                   that has an e-mail address, whatever its type (no-login contacts included, marked), and nobody without
@@ -20,62 +27,25 @@
 //                   Choosing it reports onChange(null, null) and onTextChange(text); choosing a person clears the text
 //                   (onTextChange('')). `text` is the typed name (controlled; remembered under `${rememberAs}.text`
 //                   when rememberAs is used and `text` is not given). The text has no id and is never validated.
+//   people          core's own pages only, not part of the module contract (single): the users to offer
+//                   ([{ id, username, first_name, last_name }]) instead of GET /directory, where a page has its own rule
 // Only active accounts are offered for a new choice; a stored value that was disabled since is still shown (marked
 // "inactive") so it is never silently dropped. Self-registrations awaiting approval never appear.
 import React, { useEffect, useRef, useState } from 'react';
 import api from '../api/client';
 import { usePageState } from '../hooks/usePageState';
 import { userOptionLabel, userDisplayName, sortUsersByName } from '../userOptions';
+import PeopleBoxes from './PeopleBoxes';
 
 const NO_LOGIN = ' - no login';
 const labelOf = (u, showUsername = true) => `${showUsername ? userOptionLabel(u) : userDisplayName(u)}${u.account_type === 'no_login' ? NO_LOGIN : ''}${u.inactive ? ' (inactive)' : ''}`;
 
-export default function UserPicker({ mode = 'single', value, onChange, includeNoLogin = false, forMail = false, placeholder = 'Search people', label, disabled = false, rememberAs, allowFreeText = false, text, onTextChange, showUsername = true }) {
-    const multi = mode === 'multi';
-    const [saved, setSaved] = usePageState(rememberAs || 'core.userPicker.unused', multi ? [] : null);
-    const [local, setLocal] = useState(multi ? [] : null);   // used when the parent gives no `value` and no rememberAs
-    const current = value !== undefined ? value : (rememberAs ? saved : local);
-    const selectedIds = (multi ? (Array.isArray(current) ? current : []) : (current === null || current === undefined || current === '' ? [] : [current])).map(Number).filter(Boolean);
-    const idsKey = selectedIds.join(',');
-
-    const freeText = allowFreeText && !multi;
-    const [savedText, setSavedText] = usePageState(rememberAs ? `${rememberAs}.text` : 'core.userPicker.unusedText', '');
-    const [localText, setLocalText] = useState('');
-    const typedText = !freeText ? '' : (text !== undefined ? text : (rememberAs ? savedText : localText));
-    const setTyped = (t) => {
-        if (text === undefined) { if (rememberAs) setSavedText(t); else setLocalText(t); }
-        if (onTextChange) onTextChange(t);
-    };
-
-    const [search, setSearch] = useState('');
-    const [open, setOpen] = useState(false);
-    const [options, setOptions] = useState([]);
+// the labels of chosen people (looked up by id: a stored value may be outside the current search, or disabled since)
+function useChosen(ids) {
     const [chosen, setChosen] = useState({});
-    const [error, setError] = useState('');
-    const seq = useRef(0);
-    const onChangeRef = useRef(onChange);
-    onChangeRef.current = onChange;
-
-    // the choices, for the current search (debounced; a slow answer never overwrites a newer one)
+    const idsKey = ids.join(',');
     useEffect(() => {
-        if (!open) return undefined;
-        const mine = ++seq.current;
-        const t = setTimeout(async () => {
-            try {
-                const res = await api.get('/directory', { params: { search: search.trim(), type: 'users', includeNoLogin: includeNoLogin ? 1 : 0, ...(forMail ? { forMail: 1 } : {}) } });
-                if (mine !== seq.current) return;
-                setOptions(sortUsersByName(res.data.users || []));
-                setError('');
-            } catch (_) {
-                if (mine === seq.current) { setOptions([]); setError('Could not load people.'); }
-            }
-        }, search ? 250 : 0);
-        return () => clearTimeout(t);
-    }, [open, search, includeNoLogin, forMail]);
-
-    // the labels of what is selected (looked up by id: a stored value may be outside the current search, or disabled since)
-    useEffect(() => {
-        const missing = selectedIds.filter((id) => !chosen[id]);
+        const missing = ids.filter((id) => !chosen[id]);
         if (missing.length === 0) return undefined;
         let cancelled = false;
         (async () => {
@@ -90,16 +60,105 @@ export default function UserPicker({ mode = 'single', value, onChange, includeNo
         return () => { cancelled = true; };
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [idsKey]);
+    return [chosen, setChosen];
+}
 
-    const commit = (ids, users) => {
-        if (rememberAs) setSaved(multi ? ids : (ids[0] ?? null));
-        else setLocal(multi ? ids : (ids[0] ?? null));
-        if (onChangeRef.current) onChangeRef.current(multi ? ids : (ids[0] ?? null), multi ? users : (users[0] ?? null));
+const offeredOnes = (users, mayOffer) => (typeof mayOffer === 'function' ? users.filter((u) => { try { return !!mayOffer(u); } catch (_) { return false; } }) : users);
+
+function SeveralPeople({ value, onChange, includeNoLogin = false, forMail = false, label, disabled = false, rememberAs, showUsername = true, mayOffer }) {
+    const [saved, setSaved] = usePageState(rememberAs || 'core.userPicker.unused', []);
+    const [local, setLocal] = useState([]);                  // used when the parent gives no `value` and no rememberAs
+    const current = value !== undefined ? value : (rememberAs ? saved : local);
+    const selectedIds = (Array.isArray(current) ? current : []).map(Number).filter(Boolean);
+    const [chosen] = useChosen(selectedIds);
+    const [options, setOptions] = useState([]);
+    const [error, setError] = useState('');
+
+    useEffect(() => {
+        if (disabled) return undefined;
+        let cancelled = false;
+        api.get('/directory', { params: { search: '', type: 'users', includeNoLogin: includeNoLogin ? 1 : 0, ...(forMail ? { forMail: 1 } : {}) } })
+            .then((res) => { if (!cancelled) { setOptions(sortUsersByName(res.data.users || [])); setError(''); } })
+            .catch(() => { if (!cancelled) { setOptions([]); setError('Could not load people.'); } });
+        return () => { cancelled = true; };
+    }, [disabled, includeNoLogin, forMail]);
+
+    const known = new Map([...Object.values(chosen), ...options].map((u) => [Number(u.id), u]));
+    const change = (next) => {
+        const ids = next.in.map((p) => Number(p.id));
+        if (rememberAs) setSaved(ids); else setLocal(ids);
+        if (onChange) onChange(ids, ids.map((id) => known.get(id)).filter(Boolean));
+    };
+
+    return (
+        <div data-testid="user-picker">
+            <PeopleBoxes boxes={[{ key: 'in', title: label || 'Chosen', empty: 'Nobody chosen.' }]} outTitle="Not chosen" readOnly={disabled}
+                choices={offeredOnes(options, mayOffer).map((u) => ({ type: 'user', id: Number(u.id), name: labelOf(u, showUsername) }))}
+                value={{ in: selectedIds.map((id) => ({ type: 'user', id, label: known.has(id) ? labelOf(known.get(id), showUsername) : `User ${id}` })) }}
+                onChange={change} />
+            {error && <div role="alert" style={{ color: 'var(--danger)', fontSize: '13px' }}>{error}</div>}
+        </div>
+    );
+}
+
+export default function UserPicker(props) {
+    return props.mode === 'multi' ? <SeveralPeople {...props} /> : <OnePerson {...props} />;
+}
+
+function OnePerson({ value, onChange, includeNoLogin = false, forMail = false, placeholder = 'Search people', label, disabled = false, rememberAs, allowFreeText = false, text, onTextChange, showUsername = true, people, mayOffer }) {
+    const [saved, setSaved] = usePageState(rememberAs || 'core.userPicker.unused', null);
+    const [local, setLocal] = useState(null);                // used when the parent gives no `value` and no rememberAs
+    const current = value !== undefined ? value : (rememberAs ? saved : local);
+    const selectedIds = (current === null || current === undefined || current === '' ? [] : [current]).map(Number).filter(Boolean);
+
+    const freeText = allowFreeText;
+    const [savedText, setSavedText] = usePageState(rememberAs ? `${rememberAs}.text` : 'core.userPicker.unusedText', '');
+    const [localText, setLocalText] = useState('');
+    const typedText = !freeText ? '' : (text !== undefined ? text : (rememberAs ? savedText : localText));
+    const setTyped = (t) => {
+        if (text === undefined) { if (rememberAs) setSavedText(t); else setLocalText(t); }
+        if (onTextChange) onTextChange(t);
+    };
+
+    const [search, setSearch] = useState('');
+    const [open, setOpen] = useState(false);
+    const [options, setOptions] = useState([]);
+    const [chosen, setChosen] = useChosen(selectedIds);
+    const [error, setError] = useState('');
+    const seq = useRef(0);
+    const onChangeRef = useRef(onChange);
+    onChangeRef.current = onChange;
+
+    // the page's own list of who may be picked, filtered here
+    const own = Array.isArray(people);
+    const term = search.trim().toLowerCase();
+    const shown = offeredOnes(own ? sortUsersByName(people).filter((u) => !term || labelOf(u).toLowerCase().includes(term)) : options, mayOffer);
+
+    // the choices, for the current search (debounced; a slow answer never overwrites a newer one)
+    useEffect(() => {
+        if (!open || own) return undefined;
+        const mine = ++seq.current;
+        const t = setTimeout(async () => {
+            try {
+                const res = await api.get('/directory', { params: { search: search.trim(), type: 'users', includeNoLogin: includeNoLogin ? 1 : 0, ...(forMail ? { forMail: 1 } : {}) } });
+                if (mine !== seq.current) return;
+                setOptions(sortUsersByName(res.data.users || []));
+                setError('');
+            } catch (_) {
+                if (mine === seq.current) { setOptions([]); setError('Could not load people.'); }
+            }
+        }, search ? 250 : 0);
+        return () => clearTimeout(t);
+    }, [open, search, includeNoLogin, forMail, own]);
+
+    const commit = (id, user) => {
+        if (rememberAs) setSaved(id); else setLocal(id);
+        if (onChangeRef.current) onChangeRef.current(id, user);
     };
     const useTyped = () => {
         const t = search.trim();
         if (!t) return;
-        commit([], []);
+        commit(null, null);
         setTyped(t);
         setOpen(false);
         setSearch('');
@@ -107,20 +166,11 @@ export default function UserPicker({ mode = 'single', value, onChange, includeNo
     const pick = (user) => {
         if (typedText) setTyped('');
         setChosen((c) => ({ ...c, [user.id]: user }));
-        if (multi) {
-            const has = selectedIds.includes(user.id);
-            const ids = has ? selectedIds.filter((i) => i !== user.id) : [...selectedIds, user.id];
-            commit(ids, ids.map((i) => (i === user.id ? user : chosen[i])).filter(Boolean));
-        } else {
-            commit([user.id], [user]);
-            setOpen(false);
-            setSearch('');
-        }
+        commit(user.id, user);
+        setOpen(false);
+        setSearch('');
     };
-    const remove = (id) => {
-        const ids = selectedIds.filter((i) => i !== id);
-        commit(ids, ids.map((i) => chosen[i]).filter(Boolean));
-    };
+    const remove = () => commit(null, null);
 
     return (
         <div style={{ maxWidth: '420px' }} data-testid="user-picker">
@@ -136,12 +186,12 @@ export default function UserPicker({ mode = 'single', value, onChange, includeNo
                     {selectedIds.map((id) => (
                         <span key={id} style={{ display: 'inline-flex', alignItems: 'center', gap: '6px', padding: '3px 10px', borderRadius: '14px', backgroundColor: 'var(--surface-hover)', color: 'var(--brand)', fontSize: '12px' }}>
                             {chosen[id] ? labelOf(chosen[id], showUsername) : `User ${id}`}
-                            {!disabled && <button type="button" onClick={() => remove(id)} aria-label={`Remove ${chosen[id] ? (showUsername ? userOptionLabel(chosen[id]) : userDisplayName(chosen[id])) : id}`} style={{ border: 'none', background: 'transparent', cursor: 'pointer', color: 'var(--brand)', fontSize: '14px', lineHeight: 1 }}>×</button>}
+                            {!disabled && <button type="button" onClick={remove} aria-label={`Remove ${chosen[id] ? (showUsername ? userOptionLabel(chosen[id]) : userDisplayName(chosen[id])) : id}`} style={{ border: 'none', background: 'transparent', cursor: 'pointer', color: 'var(--brand)', fontSize: '14px', lineHeight: 1 }}>×</button>}
                         </span>
                     ))}
                 </div>
             )}
-            {!disabled && (multi || (selectedIds.length === 0 && !typedText) || open) && (
+            {!disabled && ((selectedIds.length === 0 && !typedText) || open) && (
                 <div>
                     <input type="search" value={search} placeholder={placeholder} aria-label={label || placeholder}
                         onFocus={() => setOpen(true)} onChange={(e) => { setSearch(e.target.value); setOpen(true); }}
@@ -149,8 +199,8 @@ export default function UserPicker({ mode = 'single', value, onChange, includeNo
                     {open && (
                         <ul role="listbox" style={{ listStyle: 'none', margin: '2px 0 0', padding: 0, maxHeight: '220px', overflow: 'auto', border: '1px solid var(--line)', borderRadius: '4px', backgroundColor: 'var(--surface)' }}>
                             {error && <li role="alert" style={{ padding: '6px 8px', color: 'var(--danger)', fontSize: '13px' }}>{error}</li>}
-                            {!error && options.length === 0 && !(freeText && search.trim()) && <li style={{ padding: '6px 8px', color: 'var(--ink-muted)', fontSize: '13px' }}>No match.</li>}
-                            {options.map((u) => (
+                            {!error && shown.length === 0 && !(freeText && search.trim()) && <li style={{ padding: '6px 8px', color: 'var(--ink-muted)', fontSize: '13px' }}>No match.</li>}
+                            {shown.map((u) => (
                                 <li key={u.id} role="option" aria-selected={selectedIds.includes(u.id)}>
                                     <button type="button" onClick={() => pick(u)}
                                         style={{ display: 'block', width: '100%', textAlign: 'left', padding: '6px 8px', border: 'none', borderBottom: '1px solid var(--surface-alt)', cursor: 'pointer', backgroundColor: selectedIds.includes(u.id) ? 'var(--surface-hover)' : 'transparent' }}>
@@ -170,7 +220,7 @@ export default function UserPicker({ mode = 'single', value, onChange, includeNo
                     )}
                 </div>
             )}
-            {!disabled && !multi && (selectedIds.length > 0 || !!typedText) && !open && (
+            {!disabled && (selectedIds.length > 0 || !!typedText) && !open && (
                 <button type="button" onClick={() => setOpen(true)} style={{ padding: '3px 10px', border: '1px solid var(--line)', backgroundColor: 'var(--surface)', borderRadius: '4px', cursor: 'pointer', fontSize: '12px' }}>Change</button>
             )}
         </div>

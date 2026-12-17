@@ -5,6 +5,7 @@ import SortHeader from './tables/SortHeader';
 import { useSortedRows } from './tables/useSortedRows';
 import { usePageState } from './hooks/usePageState';
 import { userOptionLabel, sortUsersByName } from './userOptions';
+import PeopleBoxes from './components/PeopleBoxes';
 import { HelpIcon } from './userHelp/HelpIcon';
 
 // Daily reports: every night's report as it was sent, whether the e-mail went out, who receives it, and a button that
@@ -140,6 +141,8 @@ function Report({ report, onClose }) {
     );
 }
 
+const RECIPIENT_BOXES = [{ key: 'in', title: 'Receives it', empty: 'Nobody yet: the report is made each night but not e-mailed.' }];
+
 function Recipients({ recipients, mayManage, onChange }) {
     const [users, setUsers] = useState([]);
     useEffect(() => {
@@ -148,25 +151,16 @@ function Recipients({ recipients, mayManage, onChange }) {
     }, [mayManage]);
     const chosen = new Set(recipients.map((r) => r.id));
     const offered = sortUsersByName(users.filter((u) => u.status === 'active' && u.email && !chosen.has(Number(u.id))));
+    const listed = recipients.map((r) => ({ type: 'user', id: r.id, label: `${r.name} (${r.username})${r.active ? '' : ' - not active, gets nothing'}` }));
     return (
         <section aria-label="Who receives it" style={box}>
             <h3 style={{ margin: '0 0 4px' }}>Who receives it<HelpIcon module="core" page="daily-reports" anchor="recipients" /></h3>
             <div style={muted}>Each person gets only the modules they can open.</div>
-            {!recipients.length && <p>Nobody yet: the report is made each night but not e-mailed.</p>}
-            {recipients.map((r) => (
-                <div key={r.id} style={row}>
-                    <span>{r.name} ({r.username}), {r.email}{!r.active && <span style={muted}> - not active, gets nothing</span>}</span>
-                    {mayManage && <button type="button" aria-label={`Remove ${r.name}`} onClick={() => onChange(() => api.delete(`/daily-reports/recipients/${r.id}`))}>Remove</button>}
-                </div>
-            ))}
-            {mayManage && (
-                <label style={row}>Add a person
-                    <select value="" onChange={(e) => { const id = e.target.value; if (id) onChange(() => api.put(`/daily-reports/recipients/${id}`, {})); }}>
-                        <option value="">Choose…</option>
-                        {offered.map((u) => <option key={u.id} value={u.id}>{userOptionLabel(u)}</option>)}
-                    </select>
-                </label>
-            )}
+            <PeopleBoxes boxes={RECIPIENT_BOXES} outTitle="Does not receive it" readOnly={!mayManage}
+                choices={offered.map((u) => ({ type: 'user', id: Number(u.id), name: userOptionLabel(u) }))} value={{ in: listed }}
+                onChange={(value, { item, to }) => onChange(() => (to
+                    ? api.put(`/daily-reports/recipients/${item.id}`, {})
+                    : api.delete(`/daily-reports/recipients/${item.id}`)))} />
         </section>
     );
 }

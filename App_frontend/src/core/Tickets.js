@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { formatDateTime } from './dates';
-import { userOptionLabel, sortUsersByName } from './userOptions';
+import UserPicker from './components/UserPicker';
 import api from './api/client';
 import { usePageState } from './hooks/usePageState';
 import { HelpIcon, HelpTip } from './userHelp/HelpIcon';
@@ -458,30 +458,10 @@ function Tickets({ userData }) {
                                 <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
                                     <span>Assigned to: <strong>{ticket.assigned_to}</strong></span>
                                     {canDeleteTickets && (
-                                        <select
-                                            onChange={(e) => {
-                                                if (e.target.value) {
-                                                    handleAssignTicket(ticket.id, e.target.value);
-                                                    e.target.value = '';
-                                                }
-                                            }}
-                                            style={{
-                                                padding: '4px 8px',
-                                                backgroundColor: '#17a2b8',
-                                                color: 'white',
-                                                border: 'none',
-                                                borderRadius: '4px',
-                                                cursor: 'pointer',
-                                                fontSize: '12px'
-                                            }}
-                                        >
-                                            <option value="">Assign to...</option>
-                                            {sortUsersByName(notificationUsers).map(user => (
-                                                <option key={user.id} value={user.id}>
-                                                    {userOptionLabel(user)}
-                                                </option>
-                                            ))}
-                                        </select>
+                                        <div style={{ width: '220px' }}>
+                                            <UserPicker value={null} people={notificationUsers} placeholder="Assign to..."
+                                                onChange={(id) => { if (id) handleAssignTicket(ticket.id, id); }} />
+                                        </div>
                                     )}
                                 </div>
                                 <div style={{ display: 'flex', gap: '10px' }}>

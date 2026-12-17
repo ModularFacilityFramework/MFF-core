@@ -971,6 +971,52 @@ d('Linux account register (real SQL)', () => {
                 }
             });
 
+            it('takes an equipment group in a box: members follow, get a no-login account by themselves, and lose access when they leave', async () => {
+                await asFound();
+                await pool.query('DELETE FROM setup_equipment_group_members');
+                await pool.query('DELETE FROM setup_equipment_groups');
+                const robot = (await pool.query("INSERT INTO setup_equipment_groups (name) VALUES ('Robot users')")).insertId;
+                const join = (user) => pool.query('INSERT INTO setup_equipment_group_members (group_id, user_id) VALUES (?, ?)', [robot, user]);
+                await join(ids.new1);
+                await join(ids.out1);
+                await post('/linux/accounts', { userId: ids.out1, kind: 'outside' });
+                const res = await save([], [{ type: 'equipment', id: robot }]);
+                expect(res.statusCode).toBe(200);
+                expect(list()).toEqual(['new1:in']);
+                expect(await accountRows()).toContainEqual(expect.objectContaining({ name: 'new1', windows_only: 1 }));
+                expect((await computer()).boxes.users).toEqual([{ type: 'equipment', id: robot, label: 'Robot users' }]);
+                expect((await peopleOf()).new1).toMatchObject({ via: 'equipment', level: 'user', state: 'done' });
+                // what the group's own page is told, with the reason where somebody cannot sign in
+                expect(await linux.equipmentComputers(robot)).toEqual([{ id: '5', name: 'pc1', level: 'user', people: [
+                    { login: 'new1', name: 'new1 Person', state: 'done', reason: null },
+                    { login: 'out1', name: 'out1 Person', state: 'blocked', reason: expect.stringMatching(/no campus login/) }] }]);
+                expect(await linux.equipmentComputers(robot + 1)).toEqual([]);
+
+                // somebody joins: followed without another save
+                await join(ids.split);
+                await settled();
+                await settled();
+                expect(list()).toEqual(['new1:in', 'split:in']);
+                // and leaves: access ends, nothing of theirs on the server goes
+                const server = JSON.stringify(reports[1].accounts);
+                await pool.query('DELETE FROM setup_equipment_group_members WHERE user_id = ?', [ids.new1]);
+                await settled();
+                await settled();
+                expect(list()).toEqual(['new1:out', 'split:in']);
+                expect((await formerOf()).new1).toMatchObject({ why: 'left' });
+                expect(JSON.stringify(reports[1].accounts)).toBe(server);
+                // their own name in a box keeps them on
+                await save([person(ids.new1)], [{ type: 'equipment', id: robot }]);
+                expect(list()).toEqual(['new1:in:admin', 'split:in']);
+                // an archived group gives nothing, and is shown as archived in its box
+                await pool.query('UPDATE setup_equipment_groups SET archived_at = NOW() WHERE id = ?', [robot]);
+                await settled();
+                await settled();
+                expect(list()).toEqual(['new1:in:admin', 'split:out']);
+                expect((await computer()).boxes.users.map((g) => g.label)).toEqual(['Robot users (archived)']);
+                expect((await save([], [{ type: 'equipment', id: 999999 }])).body.message).toBe('The equipment group you chose no longer exists. Look at the boxes again.');
+            });
+
             it('makes the missing home folder of an account that is there, also for somebody already on the computer', async () => {
                 await withPc(['new1']);
                 reports[1].accounts[0].homeMissing = true;

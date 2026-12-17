@@ -11,7 +11,7 @@ import ChipArea, { GREEN, RED } from './access/ChipArea';
 
 // Users & Groups -> Resources -> Windows computers: who may sign in to each Windows computer. Per computer, the boxes of
 // chips of Setup -> Preferences -> Access (access/ChipArea): a small box "Administrators", a big box "Users", and "No
-// access" with every other role, group and person. A click in "No access" adds to Users, a click in a box takes out, and
+// access" with every other role, group, equipment group and person. A click in "No access" adds to Users, a click in a box takes out, and
 // chips are dragged from box to box. What is in the boxes is only a draft (kept per user, marked as unsaved) until "Save
 // and apply" is clicked: that saves the boxes and applies them, and the list under them says for each person how it went.
 // Nobody has access until they are added; an MFF administrator or developer gets none by being one, and someone in both
@@ -34,6 +34,7 @@ export const WHY_WORDS = {
     deleted: 'MFF user deleted'
 };
 const LEVEL_WORDS = { admin: 'Administrator', user: 'User' };
+const VIA_WORDS = { group: 'a group', equipment: 'an equipment group', role: 'a role' };
 
 const key = (list) => JSON.stringify([...list].map((g) => `${g.type}:${g.id}`).sort());
 const sameBoxes = (a, b) => key(a.admins) === key(b.admins) && key(a.users) === key(b.users);
@@ -72,7 +73,7 @@ function PeopleTable({ people }) {
                     <tr key={p.login}>
                         <td style={cell}>{p.name}</td>
                         <td style={cell}>{p.login}</td>
-                        <td style={cell}>{LEVEL_WORDS[p.level]}{p.via !== 'user' && <span style={note}>through a {p.via}</span>}</td>
+                        <td style={cell}>{LEVEL_WORDS[p.level]}{p.via !== 'user' && <span style={note}>through {VIA_WORDS[p.via] || `a ${p.via}`}</span>}</td>
                         <td style={cell}>
                             <strong>{WINDOWS_STATE_WORDS[p.state]}</strong>
                             {p.reason && <span style={note}>{p.reason}</span>}
@@ -139,13 +140,17 @@ function useChoices(roles) {
     const [loaded, setLoaded] = useState({ groups: [], users: [], error: '' });
     useEffect(() => {
         let wanted = true;
-        Promise.all([api.get('/groups', REAL), api.get('/users', REAL)])
-            .then(([groups, users]) => {
+        // an older server has no equipment groups: the boxes work without them
+        Promise.all([api.get('/groups', REAL), api.get('/users', REAL), api.get('/equipment-groups', REAL).catch(() => null)])
+            .then(([groups, users, equipment]) => {
                 if (!wanted) return;
                 const groupList = Array.isArray(groups.data) ? groups.data : [];
                 const userList = Array.isArray(users.data) ? users.data : (users.data?.users || []);
                 setLoaded({
-                    groups: groupList.filter((g) => !g.archived_at).map((g) => ({ type: 'group', id: Number(g.id), name: g.group_name })),
+                    groups: [
+                        ...groupList.filter((g) => !g.archived_at).map((g) => ({ type: 'group', id: Number(g.id), name: g.group_name })),
+                        ...(equipment?.data?.groups || []).filter((g) => !g.archived).map((g) => ({ type: 'equipment', id: Number(g.id), name: g.name }))
+                    ],
                     users: sortUsersByName(userList.filter((u) => u.status === 'active')).map((u) => ({ type: 'user', id: Number(u.id), name: userOptionLabel(u) })),
                     error: ''
                 });
@@ -215,7 +220,7 @@ function Computer({ computer, choices, saving, answer, onChange }) {
             {answer && !busy && (
                 <div role={answer.failed ? 'alert' : 'status'} style={{ marginBottom: '8px', ...(answer.failed ? { color: 'var(--danger)' } : {}) }}>{answer.text}</div>
             )}
-            <span style={note}>Someone in both boxes is an administrator. An MFF administrator or developer has no access here unless added. Somebody who joins or leaves a group or role in a box gains or loses access without another save.</span>
+            <span style={note}>Someone in both boxes is an administrator. An MFF administrator or developer has no access here unless added. Somebody who joins or leaves a group, equipment group or role in a box gains or loses access without another save.</span>
             <PeopleTable people={computer.people} />
             {computer.notAllowed.map((p) => <div key={p.name} style={note}>Cannot sign in: {p.name} - {p.reason}</div>)}
             <FormerTable computer={computer} busy={busy} onChange={onChange} />

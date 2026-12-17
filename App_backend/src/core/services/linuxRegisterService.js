@@ -146,7 +146,7 @@ const TABLES = [
     ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4`,
     `CREATE TABLE IF NOT EXISTS core_linux_windows_access (
         machine_id VARCHAR(64) NOT NULL,
-        subject_type ENUM('user','group','role') NOT NULL,
+        subject_type ENUM('user','group','role','equipment') NOT NULL,
         subject_id BIGINT NOT NULL,
         level ENUM('user','admin') NOT NULL,
         changed_by VARCHAR(50) NULL,
@@ -159,13 +159,15 @@ const TABLES = [
         user_id BIGINT NULL,
         full_name VARCHAR(120) NOT NULL DEFAULT '',
         admin TINYINT(1) NOT NULL DEFAULT 0,
-        source ENUM('user','group','role') NOT NULL DEFAULT 'user',
+        source ENUM('user','group','role','equipment') NOT NULL DEFAULT 'user',
         active TINYINT(1) NOT NULL DEFAULT 1,
         why VARCHAR(10) NULL,
         since TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
         deleting TINYINT(1) NOT NULL DEFAULT 0,
         PRIMARY KEY (machine_id, login)
-    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4`
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4`,
+    "ALTER TABLE core_linux_windows_access MODIFY subject_type ENUM('user','group','role','equipment') NOT NULL",
+    "ALTER TABLE core_linux_windows_people MODIFY source ENUM('user','group','role','equipment') NOT NULL DEFAULT 'user'"
 ];
 
 async function ensureLinuxSchema(pool) {
@@ -361,17 +363,20 @@ function createLinuxRegister({ pool, getModules, selfName = os.userInfo().userna
     // may is the two boxes of Resources -> Windows computers (core_linux_windows_access): "Users" and "Administrators".
     const peopleRows = () => run(`SELECT u.id AS user_id, u.username, u.first_name, u.last_name, u.group_id, u.status, u.registration_pending,
             (SELECT GROUP_CONCAT(ur.role_id) FROM setup_user_roles ur WHERE ur.user_id = u.id) AS role_ids,
+            (SELECT GROUP_CONCAT(em.group_id) FROM setup_equipment_group_members em
+                JOIN setup_equipment_groups eg ON eg.id = em.group_id AND eg.archived_at IS NULL WHERE em.user_id = u.id) AS equipment_ids,
             (SELECT a.kind FROM setup_linux_accounts a WHERE a.user_id = u.id) AS linux_kind
         FROM setup_users u`);
     // A person has a campus login unless their account here is an outside one (or a service).
     const hasCampusLogin = (p) => p.status === 'active' && !Number(p.registration_pending) && !['outside', 'service'].includes(p.linux_kind);
     const fullNameOf = (p) => plainName(`${p.first_name || ''} ${p.last_name || ''}`);
 
-    // Does this box entry (a person, a group or a role) cover this person?
+    // Does this box entry (a person, a group, an equipment group or a role) cover this person?
     const covers = (row, p) => (row.subject_type === 'user' && Number(row.subject_id) === Number(p.user_id))
         || (row.subject_type === 'group' && p.group_id !== null && p.group_id !== undefined && Number(row.subject_id) === Number(p.group_id))
+        || (row.subject_type === 'equipment' && String(p.equipment_ids || '').split(',').map(Number).includes(Number(row.subject_id)))
         || (row.subject_type === 'role' && String(p.role_ids || '').split(',').map(Number).includes(Number(row.subject_id)));
-    const SOURCE_ORDER = ['user', 'group', 'role'];
+    const SOURCE_ORDER = ['user', 'group', 'equipment', 'role'];
     // What a person may do on a Windows computer: { level: 'admin' | 'user', source } or null. Being in both boxes is
     // being an administrator. Nobody has access by being an MFF administrator or developer.
     function accessOn(p, machine, set) {
@@ -675,7 +680,7 @@ function createLinuxRegister({ pool, getModules, selfName = os.userInfo().userna
     }
 
     // Before the Windows computers are read: a sign-in tick from before the two boxes becomes a "Users" entry, and an entry for
-    // a person, group or role that no longer exists is dropped (a deleted person is kept by login in core_linux_windows_people).
+    // a person, group, equipment group or role that no longer exists is dropped (a deleted person is kept by login in core_linux_windows_people).
     async function tidyWindowsAccess(listed) {
         const ids = listed.filter((m) => m.os === 'windows').map((m) => String(m.id));
         if (!ids.length) return;
@@ -1062,12 +1067,13 @@ function createLinuxRegister({ pool, getModules, selfName = os.userInfo().userna
     }
 
     // ── the two boxes of a Windows computer ────────────────────────────────
-    const SUBJECT_TABLE = { user: 'setup_users', group: 'setup_groups', role: 'setup_roles' };
+    const SUBJECT_TABLE = { user: 'setup_users', group: 'setup_groups', equipment: 'setup_equipment_groups', role: 'setup_roles' };
+    const SUBJECT_WORDS = { user: 'person', group: 'group', equipment: 'equipment group', role: 'role' };
     const normBox = (list) => {
         const seen = new Set();
         return (Array.isArray(list) ? list : []).map((x) => ({ type: x && x.type, id: Number(x && x.id) }))
             .filter((x) => {
-                if (!SUBJECT_TABLE[x.type] || !Number.isInteger(x.id) || x.id < 1) throw new LinuxError(400, 'Each entry in a box needs a type (user, group or role) and a number.');
+                if (!SUBJECT_TABLE[x.type] || !Number.isInteger(x.id) || x.id < 1) throw new LinuxError(400, 'Each entry in a box needs a type (user, group, equipment or role) and a number.');
                 const key = `${x.type}:${x.id}`;
                 if (seen.has(key)) return false;
                 seen.add(key);
@@ -1106,7 +1112,7 @@ function createLinuxRegister({ pool, getModules, selfName = os.userInfo().userna
             const machine = await windowsMachine(machineId);
             const want = { admin: normBox(input && input.admins), user: normBox(input && input.users) };
             for (const x of [...want.admin, ...want.user]) {
-                if (!(await run(`SELECT 1 FROM ${SUBJECT_TABLE[x.type]} WHERE id = ?`, [x.id])).length) throw new LinuxError(409, `A ${x.type} you chose no longer exists. Look at the boxes again.`);
+                if (!(await run(`SELECT 1 FROM ${SUBJECT_TABLE[x.type]} WHERE id = ?`, [x.id])).length) throw new LinuxError(409, `The ${SUBJECT_WORDS[x.type]} you chose no longer exists. Look at the boxes again.`);
             }
             const before = await run('SELECT subject_type, subject_id, level FROM core_linux_windows_access WHERE machine_id = ?', [machine.id]);
             const stateOf = (rows, type, id) => (rows.some((r) => r.subject_type === type && Number(r.subject_id) === id && r.level === 'admin') ? 'admin'
@@ -1157,12 +1163,15 @@ function createLinuxRegister({ pool, getModules, selfName = os.userInfo().userna
     async function windowsOverview(list, people, set, rows) {
         const wrows = await windowsPeople();
         const pending = windowsPendingOf(list, people, set, rows, wrows);
-        const [groups, roles] = await Promise.all([run('SELECT id, group_name FROM setup_groups'), run('SELECT id, role FROM setup_roles')]);
+        const [groups, roles, equipment] = await Promise.all([run('SELECT id, group_name FROM setup_groups'), run('SELECT id, role FROM setup_roles'),
+            run('SELECT id, name, archived_at FROM setup_equipment_groups')]);
         const byId = new Map(people.map((p) => [Number(p.user_id), p]));
         const labelOf = (type, id) => {
             if (type === 'user') { const p = byId.get(Number(id)); return p ? `${fullNameOf(p) || p.username} (${p.username})` : null; }
-            const found = (type === 'group' ? groups : roles).find((x) => Number(x.id) === Number(id));
-            return found ? (type === 'group' ? found.group_name : found.role) : null;
+            const found = { group: groups, role: roles, equipment }[type].find((x) => Number(x.id) === Number(id));
+            if (!found) return null;
+            if (type === 'equipment') return found.archived_at ? `${found.name} (archived)` : found.name;
+            return type === 'group' ? found.group_name : found.role;
         };
         const computers = list.filter(isWindows).map((m) => {
             const held = new Map(heldBy(m.report).map((a) => [a.name, a]));
@@ -1217,6 +1226,30 @@ function createLinuxRegister({ pool, getModules, selfName = os.userInfo().userna
             };
         });
         return { computers, roles: roles.map((r) => ({ id: Number(r.id), name: r.role })) };
+    }
+
+    // For an equipment group's page: the computers the group is on, and how each active member stands there.
+    async function equipmentComputers(groupId) {
+        const id = Number(groupId);
+        const [list, people, set, rows] = await Promise.all([machines(), peopleRows(), setup(), records()]);
+        const entries = (set.winAccess || []).filter((r) => r.subject_type === 'equipment' && Number(r.subject_id) === id);
+        if (!entries.length) return [];
+        const members = people.filter((p) => p.status === 'active' && !Number(p.registration_pending)
+            && covers({ subject_type: 'equipment', subject_id: id }, p));
+        const standing = (computer, p) => {
+            const at = { login: p.username, name: fullNameOf(p) || p.username };
+            if (!hasCampusLogin(p)) return { ...at, state: 'blocked', reason: 'Has no campus login (an outside account), so cannot sign in to a Windows computer.' };
+            const shown = computer.people.find((x) => x.login === p.username);
+            return shown ? { ...at, state: shown.state, reason: shown.reason }
+                : { ...at, state: 'waiting', reason: 'Not noted on this computer yet: it is read every few minutes.' };
+        };
+        const { computers } = await windowsOverview(list, people, set, rows);
+        return computers.map((computer) => ({ computer, mine: entries.filter((r) => String(r.machine_id) === String(computer.id)) }))
+            .filter((x) => x.mine.length)
+            .map(({ computer, mine }) => ({
+                id: computer.id, name: computer.name, level: mine.some((r) => r.level === 'admin') ? 'admin' : 'user',
+                people: members.map((p) => standing(computer, p)).sort((a, b) => (a.name < b.name ? -1 : 1))
+            }));
     }
 
     // Compare, then do on the machines that are "on" (modeOf) what already has its yes (a machine that was off, something
@@ -1652,7 +1685,7 @@ function createLinuxRegister({ pool, getModules, selfName = os.userInfo().userna
 
     return {
         registerProvider, available: () => !!provider(), settings, saveSettings, machines, wantedFor, check, checking, start,
-        overview, candidate, add, change, setGrant, setTestMachine, apply, watchWindows, forgetWindowsFailures: () => { windowsFailed.clear(); windowsUnknown.clear(); windowsSaid.clear(); windowsLogged.clear(); noAccountWhy.clear(); }, saveWindowsAccess, deleteWindowsPerson, sync, setSignInRule, setSignIn, passwordChanged,
+        overview, equipmentComputers, candidate, add, change, setGrant, setTestMachine, apply, watchWindows, forgetWindowsFailures: () => { windowsFailed.clear(); windowsUnknown.clear(); windowsSaid.clear(); windowsLogged.clear(); noAccountWhy.clear(); }, saveWindowsAccess, deleteWindowsPerson, sync, setSignInRule, setSignIn, passwordChanged,
         onServers, logChange, setBeforeDisable, endSessions
     };
 }

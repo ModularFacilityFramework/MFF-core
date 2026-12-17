@@ -17,6 +17,7 @@ const people = [
     { id: 8, username: 'old', first_name: 'Old', last_name: 'Gone', status: 'inactive' }
 ];
 const groups = [{ id: 9, group_name: 'Blue lab', archived_at: null }, { id: 10, group_name: 'Closed lab', archived_at: '2026-01-05' }];
+const equipmentGroups = [{ id: 4, name: 'Robot users', archived: false }, { id: 6, name: 'Old robot', archived: true }];
 const computer = (more = {}) => ({
     id: '5', name: 'pc1', state: 'ready', reason: null, boxes: { admins: [], users: [] }, people: [], former: [], notAllowed: [], ...more
 });
@@ -41,6 +42,7 @@ beforeEach(() => {
         if (url === '/resources/linux') return Promise.resolve({ data: linux });
         if (url === '/groups') return Promise.resolve({ data: groups });
         if (url === '/users') return Promise.resolve({ data: people });
+        if (url === '/equipment-groups') return Promise.resolve({ data: { groups: equipmentGroups } });
         return Promise.resolve({ data: { list: config.params.list, modules: [], rows: [], self: 1 } });
     });
     api.put.mockResolvedValue({ data: { success: true, message: 'Saved and applied.' } });
@@ -245,4 +247,14 @@ test('the chosen tab is remembered', async () => {
     expect(await screen.findByRole('region', { name: 'pc1' })).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Windows computers' }).getAttribute('aria-pressed')).toBe('true');
     unmount();
+});
+
+test('an equipment group can be put in a box like a group; an archived one is not offered', async () => {
+    render(<ResourcesTab />);
+    await open();
+    await loaded();
+    expect(noChip('No access', 'Old robot')).toBeNull();
+    fireEvent.click(chip('No access', 'Robot users'));
+    fireEvent.click(screen.getByRole('button', { name: 'Save and apply' }));
+    await waitFor(() => expect(api.put).toHaveBeenCalledWith('/resources/linux/windows/5/access', { admins: [], users: [{ type: 'equipment', id: 4 }] }, REAL));
 });

@@ -413,7 +413,7 @@ CREATE TABLE IF NOT EXISTS setup_linux_signin (
 -- a group or role). A person in both boxes is an administrator. Nobody has access until added.
 CREATE TABLE IF NOT EXISTS core_linux_windows_access (
   machine_id VARCHAR(64) NOT NULL,
-  subject_type ENUM('user','group','role') NOT NULL,
+  subject_type ENUM('user','group','role','equipment') NOT NULL,
   subject_id BIGINT NOT NULL,
   level ENUM('user','admin') NOT NULL,
   changed_by VARCHAR(50) NULL,
@@ -430,7 +430,7 @@ CREATE TABLE IF NOT EXISTS core_linux_windows_people (
   user_id BIGINT NULL,
   full_name VARCHAR(120) NOT NULL DEFAULT '',
   admin TINYINT(1) NOT NULL DEFAULT 0,
-  source ENUM('user','group','role') NOT NULL DEFAULT 'user',
+  source ENUM('user','group','role','equipment') NOT NULL DEFAULT 'user',
   active TINYINT(1) NOT NULL DEFAULT 1,
   why VARCHAR(10) NULL,
   since TIMESTAMP DEFAULT CURRENT_TIMESTAMP,

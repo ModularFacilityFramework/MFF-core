@@ -207,6 +207,12 @@ const feedbackService = createFeedbackService({
 });
 app.use(`${config.apiBasePath}/tags`, require('./routes/tagsRoutes').createTagsRouter({ service: tagsService, authenticate: authenticateToken }));
 app.use(`${config.apiBasePath}/suppliers`, require('./routes/suppliersRoutes').createSuppliersRouter({ service: suppliersService, authenticate: authenticateToken, checkRole }));
+// Equipment groups (Users & Groups); Lab is asked for its equipment as the signed-in user
+app.use(`${config.apiBasePath}/equipment-groups`, require('./setup/routes/equipmentGroupsRoutes').createEquipmentGroupsRouter({
+    service: equipmentGroups, authenticate: authenticateToken, checkRole, logger: require('./services/logger').getLogger('equipment'),
+    callLab: (authorization, path) => callModule(authorization, 'lab', 'GET', path),
+    computersOf: (groupId) => require('./services/linuxRegisterService').equipmentComputers(groupId)
+}));
 app.use(`${config.apiBasePath}/feedback`, require('./routes/feedbackRoutes').createFeedbackRouter({ service: feedbackService, authenticate: authenticateToken, checkRole }));
 // Page Access routes
 const pageAccessRoutes = require('./setup/routes/pageAccessRoutes');

@@ -1,6 +1,7 @@
 import React from 'react';
 import UsersManagement from './UsersManagement';
 import GroupsTab from './GroupsTab';
+import EquipmentGroups from './EquipmentGroups';
 import ResourcesTab from './ResourcesTab';
 import UsersGroupsStats from './UsersGroupsStats';
 import { usePageState } from '../hooks/usePageState';
@@ -17,8 +18,10 @@ const tabStyle = (on) => ({
 
 function UserTab({ userData }) {
     // Resources: developer and administrator only (the server refuses anyone else)
-    const mayGive = useRoles(userData).hasAnyRole(['developer', 'administrator']);
-    const tabs = [['users', 'Users'], ['groups', 'Groups'], ...(mayGive ? [['resources', 'Resources']] : []), ['stats', 'Statistics']];
+    const { hasAnyRole } = useRoles(userData);
+    const mayGive = hasAnyRole(['developer', 'administrator']);
+    const mayChangeGroups = hasAnyRole(['developer', 'administrator', 'facility_manager']);
+    const tabs = [['users', 'Users'], ['groups', 'Groups'], ['equipment', 'Equipment groups'], ...(mayGive ? [['resources', 'Resources']] : []), ['stats', 'Statistics']];
     // Remembered per user (pageState.js)
     const [activeUserTab, setActiveUserTab] = usePageState('core.users.tab', 'users', tabs.map(([key]) => key));
 
@@ -46,6 +49,10 @@ function UserTab({ userData }) {
 
                 {activeUserTab === 'groups' && (
                     <GroupsTab userData={userData} />
+                )}
+
+                {activeUserTab === 'equipment' && (
+                    <EquipmentGroups mayChange={mayChangeGroups} />
                 )}
 
                 {activeUserTab === 'resources' && <ResourcesTab />}

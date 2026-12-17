@@ -137,4 +137,58 @@ d('equipment groups (real SQL)', () => {
         expect(rows.filter((r) => r.new_value === 'member').length).toBeGreaterThanOrEqual(3);
         expect(rows.filter((r) => r.old_value === 'member').length).toBe(1);
     });
+
+    test('the routes: the staff look, a manager changes, the name of the equipment comes from Lab, and Lab may be missing', async () => {
+        const express = require('express');
+        const request = require('supertest');
+        const { createEquipmentGroupsRouter } = require('../src/core/setup/routes/equipmentGroupsRoutes');
+        const items = [{ id: 7, name: 'Robot 3', serial_number: 'R-1', status: 'available' }];
+        let lab = true;
+        const asked = [];
+        const callLab = async (authorization, url) => {
+            asked.push([authorization, url]);
+            if (!lab) return { ok: false, status: 0, data: null, notInstalled: true };
+            const one = url === '/external/equipment' ? items : items.find((e) => url.endsWith(`/${e.id}`));
+            return one ? { ok: true, status: 200, data: one } : { ok: false, status: 404, data: null };
+        };
+        let role = 'facility_manager';
+        const app = express().use(express.json()).use('/g', createEquipmentGroupsRouter({
+            service, callLab, logger: { error: () => {} },
+            authenticate: (req, res, next) => { req.user = { ...by, roles: [role] }; next(); },
+            checkRole: (allowed) => (req, res, next) => (allowed.includes(req.user.roles[0]) ? next() : res.status(403).end()),
+            computersOf: async (id) => [{ id: '5', group: id }]
+        }));
+        const call = (method, url, body) => request(app)[method](`/g${url}`).set('Authorization', 'Bearer mine').send(body);
+
+        const made = await call('post', '/', { name: 'From Lab', equipmentId: 7, equipmentName: 'not this', bookingNeeded: true });
+        expect(made.body.success).toBe(true);
+        const id = made.body.id;
+        const read = async () => (await call('get', '/')).body.groups.find((g) => g.id === id);
+        expect(await read()).toMatchObject({ equipmentName: 'Robot 3', bookingNeeded: true });
+        expect(asked[0]).toEqual(['Bearer mine', '/external/equipment/7']);
+        expect((await call('get', '/equipment')).body).toMatchObject({ available: true, equipment: [{ id: 7, name: 'Robot 3', serialNumber: 'R-1' }] });
+        expect((await call('post', '/', { name: 'Gone', equipmentId: 8 })).body.message).toBe('Lab no longer has that equipment.');
+        expect((await call('get', `/${id}/computers`)).body.computers).toEqual([{ id: '5', group: id }]);
+        expect((await call('get', '/999999/computers')).statusCode).toBe(404);
+        expect((await call('put', `/${id}/members/${ids.ben}`)).statusCode).toBe(200);
+        expect((await call('delete', `/${id}/members/${ids.ben}`)).statusCode).toBe(200);
+
+        lab = false;
+        expect((await call('get', '/equipment')).body).toEqual({ success: true, available: false, reason: 'Lab is not installed.', equipment: [] });
+        // what the group has is kept; another piece cannot be chosen; no equipment can
+        expect((await call('put', `/${id}`, { name: 'From Lab', equipmentId: 7, bookingNeeded: false })).statusCode).toBe(200);
+        expect(await read()).toMatchObject({ equipmentName: 'Robot 3', bookingNeeded: false });
+        expect((await call('put', `/${id}`, { name: 'From Lab', equipmentId: 9 })).statusCode).toBe(409);
+        expect((await call('put', `/${id}`, { name: 'By name', equipmentId: null })).statusCode).toBe(200);
+        expect(await read()).toMatchObject({ name: 'By name', equipmentId: null, equipmentName: null });
+        expect((await call('patch', `/${id}/archive`)).statusCode).toBe(200);
+        expect((await call('patch', `/${id}/restore`)).statusCode).toBe(200);
+
+        role = 'facility_staff';
+        expect((await call('get', '/')).statusCode).toBe(200);
+        expect((await call('post', '/', { name: 'No' })).statusCode).toBe(403);
+        expect((await call('put', `/${id}/members/${ids.ben}`)).statusCode).toBe(403);
+        role = 'facility_user';
+        expect((await call('get', '/')).statusCode).toBe(403);
+    });
 });

@@ -1,5 +1,6 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import api from '../api/client';
+import ShareDialog from '../components/ShareDialog';
 import SortHeader from '../tables/SortHeader';
 import { useSortedRows } from '../tables/useSortedRows';
 import { usePageState } from '../hooks/usePageState';
@@ -9,7 +10,7 @@ import { WINDOWS_STATE_WORDS } from './WindowsComputers';
 
 // Users & Groups -> Equipment groups: a second kind of group. Each has a name, one piece of equipment (from Lab, where
 // Lab is installed), a "booking needed" switch and its own members; a person keeps their research group and may be in
-// any number of these. Putting a person in or taking them out happens at once. Where a group is on a computer's access
+// any number of these. People are added and removed with the same list as sharing (ShareDialog), and it happens at once. Where a group is on a computer's access
 // list (Resources -> Windows computers), this page also says how each member stands there, and why not where they cannot
 // sign in.
 
@@ -19,11 +20,12 @@ const box = { marginBottom: '20px', padding: '14px 16px', border: '1px solid var
 const field = { display: 'flex', gap: '8px', alignItems: 'center', margin: '8px 0', flexWrap: 'wrap' };
 
 const EMPTY = { name: '', equipmentId: '', bookingNeeded: false };
-const STATUS_WORDS = { active: 'Active', inactive: 'Inactive', pending: 'Waiting for approval' };
+const NOT_COUNTING = { inactive: 'inactive', pending: 'waiting for approval' };
+const MEMBER_WORDS = { current: 'In this group', empty: 'Nobody is in this group.', add: 'Add people', added: 'Added' };
+const NO_LEVELS = [];
 export const BOOKING_WORDS = (needed) => (needed ? 'Booking needed' : 'No booking needed');
 
 const active = (g) => g.members.filter((m) => m.status === 'active');
-const personName = (m) => `${m.first_name || ''} ${m.last_name || ''}`.trim() || m.username;
 
 const GROUP_COLUMNS = {
     name: (g) => g.name,
@@ -31,11 +33,7 @@ const GROUP_COLUMNS = {
     booking: (g) => BOOKING_WORDS(g.bookingNeeded),
     members: { value: (g) => active(g).length, type: 'number' }
 };
-const MEMBER_COLUMNS = {
-    name: personName,
-    login: (m) => m.username,
-    status: (m) => STATUS_WORDS[m.status] || m.status
-};
+const memberLabel = (m) => `${userOptionLabel(m)}${m.status === 'active' ? '' : ` - ${NOT_COUNTING[m.status] || m.status}, does not count`}`;
 
 const said = (err, fallback) => err.response?.data?.message || fallback;
 
@@ -99,14 +97,31 @@ function Computers({ group }) {
     ));
 }
 
-function Group({ group, users, equipment, mayChange, onChange, onClose }) {
+// The people of a group, as sharing shows people: the same component, without levels and without groups.
+function People({ group, mayChange, off, refresh }) {
+    const list = useRef([]);
+    list.current = sortUsersByName(group.members).map((m) => ({ type: 'user', id: m.id, label: memberLabel(m) }));
+    const key = list.current.map((m) => `${m.id}:${m.label}`).join('|');
+    // a new function only when the members change, so the list is read again then
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    const load = useCallback(() => list.current, [key]);
+    // the server's refusal is shown by the list itself; the page is read again either way
+    const change = async (work) => { try { await work(); } finally { await refresh(); } };
+    return (
+        <div style={{ marginTop: '14px' }}>
+            <ShareDialog inline title="People" levels={NO_LEVELS} showGroups={false} includeNoLogin words={MEMBER_WORDS}
+                readOnly={!mayChange} disabled={off} rememberAs={`core.equipmentGroups.people:${group.id}`} loadGrants={load}
+                onGrant={({ id }) => change(() => api.put(`/equipment-groups/${group.id}/members/${id}`, {}))}
+                onRevoke={({ id }) => change(() => api.delete(`/equipment-groups/${group.id}/members/${id}`))} />
+        </div>
+    );
+}
+
+function Group({ group, equipment, mayChange, onChange, refresh, onClose }) {
     const saved = { name: group.name, equipmentId: group.equipmentId === null ? '' : String(group.equipmentId), bookingNeeded: group.bookingNeeded };
     const [draft, setDraft, clearDraft] = usePageState(`core.equipmentGroups.draft:${group.id}`, null,
         (v) => v === null || (!!v && typeof v.name === 'string'));
     const value = draft || saved;
-    const members = useSortedRows(group.members, MEMBER_COLUMNS, { rememberAs: 'core.equipmentGroups.members' });
-    const inGroup = new Set(group.members.map((m) => m.id));
-    const offered = sortUsersByName(users.filter((u) => u.status === 'active' && !inGroup.has(Number(u.id))));
     // in a computer's "Administrators" box: only an administrator changes it, and the server says so too
     const off = !!group.lockedReason;
     const save = async () => { if (await onChange(() => api.put(`/equipment-groups/${group.id}`, bodyOf(value)))) clearDraft(); };
@@ -129,44 +144,7 @@ function Group({ group, users, equipment, mayChange, onChange, onClose }) {
             )}
             {group.archived && <span style={note}>An archived group gives nobody access to its equipment or computers.</span>}
 
-            <h4 style={{ margin: '14px 0 4px' }}>People</h4>
-            {mayChange && (
-                <label style={field}>Add a person
-                    <select value="" disabled={off} onChange={(e) => { const id = e.target.value; if (id) onChange(() => api.put(`/equipment-groups/${group.id}/members/${id}`, {})); }}>
-                        <option value="">Choose…</option>
-                        {offered.map((u) => <option key={u.id} value={u.id}>{userOptionLabel(u)}{u.account_type === 'no_login' ? ' - no login' : ''}</option>)}
-                    </select>
-                </label>
-            )}
-            {!group.members.length ? <span style={note}>Nobody is in this group.</span> : (
-                <table style={{ borderCollapse: 'collapse' }}>
-                    <thead>
-                        <tr>
-                            <SortHeader table={members} column="name" style={cell}>Person</SortHeader>
-                            <SortHeader table={members} column="login" style={cell}>Login</SortHeader>
-                            <SortHeader table={members} column="status" style={cell}>Account</SortHeader>
-                            {mayChange && <th style={cell} />}
-                        </tr>
-                    </thead>
-                    <tbody>
-                        {members.rows.map((m) => (
-                            <tr key={m.id}>
-                                <td style={cell}>{personName(m)}</td>
-                                <td style={cell}>{m.username}</td>
-                                <td style={cell}>{STATUS_WORDS[m.status] || m.status}{m.status !== 'active' && <span style={note}>does not count</span>}</td>
-                                {mayChange && (
-                                    <td style={cell}>
-                                        <button type="button" aria-label={`Take ${personName(m)} out`} disabled={off}
-                                            onClick={() => onChange(() => api.delete(`/equipment-groups/${group.id}/members/${m.id}`))}>
-                                            Take out
-                                        </button>
-                                    </td>
-                                )}
-                            </tr>
-                        ))}
-                    </tbody>
-                </table>
-            )}
+            <People group={group} mayChange={mayChange} off={off} refresh={refresh} />
 
             <h4 style={{ margin: '14px 0 4px' }}>Computers</h4>
             <Computers group={group} />
@@ -176,7 +154,6 @@ function Group({ group, users, equipment, mayChange, onChange, onClose }) {
 
 export default function EquipmentGroups({ mayChange }) {
     const [groups, setGroups] = useState(null);
-    const [users, setUsers] = useState([]);
     const [equipment, setEquipment] = useState({ items: [], reason: '' });
     const [error, setError] = useState('');
     // Remembered per user (pageState.js): the open group, the new-group form and what is typed in it, archived or not.
@@ -197,7 +174,6 @@ export default function EquipmentGroups({ mayChange }) {
 
     useEffect(() => {
         load();
-        api.get('/users').then((res) => setUsers(Array.isArray(res.data) ? res.data : (res.data?.users || []))).catch(() => setUsers([]));
         api.get('/equipment-groups/equipment')
             .then((res) => setEquipment({ items: res.data.equipment || [], reason: res.data.available ? '' : res.data.reason || '' }))
             .catch(() => setEquipment({ items: [], reason: 'Lab\'s list of equipment could not be loaded.' }));
@@ -253,7 +229,7 @@ export default function EquipmentGroups({ mayChange }) {
                 </section>
             )}
 
-            {open && <Group key={open.id} group={open} users={users} equipment={equipment} mayChange={mayChange} onChange={change} onClose={() => setOpenId(null)} />}
+            {open && <Group key={open.id} group={open} equipment={equipment} mayChange={mayChange} onChange={change} refresh={load} onClose={() => setOpenId(null)} />}
 
             {!shown.length ? <span style={note}>{showArchived ? 'No archived equipment group.' : 'No equipment group yet.'}</span> : (
                 <table style={{ width: '100%', borderCollapse: 'collapse' }}>

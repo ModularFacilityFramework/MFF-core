@@ -10,7 +10,11 @@ jest.mock('../api/client', () => ({ __esModule: true, default: { get: jest.fn(),
 jest.mock('../userHelp/HelpIcon', () => ({ HelpIcon: () => null, HelpTip: ({ children }) => children }));
 
 const person = (id, username, first, status = 'active') => ({ id, username, first_name: first, last_name: 'Person', status, account_type: 'standard' });
-const users = [person(2, 'ben', 'Ben'), person(3, 'ann', 'Ann'), person(4, 'old', 'Old', 'inactive')];
+// core's /directory, as the sharing list reads it
+const directory = [
+    { id: 3, label: 'Ann Person (ann)', account_type: 'standard' }, { id: 2, label: 'Ben Person (ben)', account_type: 'standard' },
+    { id: 5, label: 'Pat Person (pat)', account_type: 'no_login' }
+];
 const robot = () => ({
     id: 1, name: 'Robot users', equipmentId: 7, equipmentName: 'Robot', bookingNeeded: true, archived: false, key: 'lab:7',
     members: [person(3, 'ann', 'Ann'), person(4, 'old', 'Old', 'inactive')]
@@ -27,7 +31,7 @@ beforeEach(() => {
     api.get.mockImplementation((url) => {
         if (url === '/equipment-groups') return Promise.resolve({ data: { groups } });
         if (url === '/equipment-groups/equipment') return Promise.resolve({ data: equipment });
-        if (url === '/users') return Promise.resolve({ data: users });
+        if (url === '/directory') return Promise.resolve({ data: { users: directory, groups: [{ id: 1, label: 'A research group' }] } });
         return Promise.resolve({ data: { computers } });
     });
     for (const call of ['put', 'patch', 'delete']) api[call].mockResolvedValue({ data: { success: true } });
@@ -59,20 +63,48 @@ test('a new group is made with a name, equipment and booking, and then opened', 
     await waitFor(() => expect(screen.queryByRole('region', { name: 'New equipment group' })).toBeNull());
 });
 
-test('people are put in and taken out at once, with no question asked', async () => {
+// the row of one person in the sharing list: first the people in the group, then the people to add
+const rowsOf = (section, name) => within(section).getAllByRole('listitem').filter((li) => li.textContent.includes(name));
+
+test('people are added and removed with the sharing list, at once and with no question asked', async () => {
     window.confirm = jest.fn();
     render(<EquipmentGroups mayChange />);
     const section = await open();
-    const add = await within(section).findByLabelText('Add a person');
-    await within(add).findByRole('option', { name: /Ben/ });
-    expect(within(add).queryByRole('option', { name: /Ann/ })).toBeNull();      // already in
-    expect(within(add).queryByRole('option', { name: /Old/ })).toBeNull();      // not active
-    fireEvent.change(add, { target: { value: '2' } });
+    await within(section).findByText('Pat Person (pat) - no login');
+    expect(api.get).toHaveBeenCalledWith('/directory', { params: { search: '', includeNoLogin: 1 } });
+    expect(within(section).getByLabelText('Search people')).toBeTruthy();
+    expect(within(section).queryByText('A research group')).toBeNull();                  // people only
+    expect(within(section).queryByLabelText('Access level for new shares')).toBeNull();  // no levels
+    expect(within(rowsOf(section, 'Ann Person')[1]).getByRole('button', { name: 'Added' }).disabled).toBe(true);
+    expect(rowsOf(section, 'Old Person')[0].textContent).toContain('inactive, does not count');
+    fireEvent.click(within(rowsOf(section, 'Ben Person')[0]).getByRole('button', { name: 'Add' }));
     await waitFor(() => expect(api.put).toHaveBeenCalledWith('/equipment-groups/1/members/2', {}));
-    fireEvent.click(within(section).getByRole('button', { name: 'Take Ann Person out' }));
+    await waitFor(() => expect(within(rowsOf(section, 'Ann Person')[0]).getByRole('button', { name: 'Remove' }).disabled).toBe(false));
+    fireEvent.click(within(rowsOf(section, 'Ann Person')[0]).getByRole('button', { name: 'Remove' }));
     await waitFor(() => expect(api.delete).toHaveBeenCalledWith('/equipment-groups/1/members/3'));
-    expect(within(section).getByText('does not count')).toBeTruthy();
     expect(window.confirm).not.toHaveBeenCalled();
+});
+
+test('a person added is listed at once, a refusal is shown, and the search is still there after leaving', async () => {
+    const view = render(<EquipmentGroups mayChange />);
+    let section = await open();
+    await within(section).findByText('Ben Person (ben)');
+    api.put.mockImplementationOnce(() => {
+        groups = [{ ...robot(), members: [...robot().members, person(2, 'ben', 'Ben')] }, groups[1]];
+        return Promise.resolve({ data: {} });
+    });
+    fireEvent.click(within(rowsOf(section, 'Ben Person')[0]).getByRole('button', { name: 'Add' }));
+    await waitFor(() => expect(rowsOf(section, 'Ben Person')).toHaveLength(2));
+    await waitFor(() => expect(within(rowsOf(section, 'Ben Person')[0]).getByRole('button', { name: 'Remove' })).toBeTruthy());
+    api.delete.mockRejectedValueOnce({ response: { data: { message: 'You may not change this group.' } } });
+    await waitFor(() => expect(within(rowsOf(section, 'Ben Person')[0]).getByRole('button', { name: 'Remove' }).disabled).toBe(false));
+    fireEvent.click(within(rowsOf(section, 'Ben Person')[0]).getByRole('button', { name: 'Remove' }));
+    expect((await within(section).findByRole('alert')).textContent).toBe('You may not change this group.');
+    fireEvent.change(within(section).getByLabelText('Search people'), { target: { value: 'ben' } });
+    view.unmount();
+    render(<EquipmentGroups mayChange />);
+    section = await screen.findByRole('region', { name: 'Robot users' });
+    expect(within(section).getByLabelText('Search people').value).toBe('ben');
 });
 
 test('says how each member stands on the computers of the group, with the reason', async () => {
@@ -109,8 +141,10 @@ test('somebody who may only look gets no way to change', async () => {
     render(<EquipmentGroups mayChange={false} />);
     const section = await open();
     expect(screen.queryByRole('button', { name: 'Add an equipment group' })).toBeNull();
-    expect(within(section).queryByLabelText('Add a person')).toBeNull();
-    expect(within(section).queryByRole('button', { name: /Take|Save|Archive/ })).toBeNull();
+    expect(within(section).queryByLabelText('Search people')).toBeNull();
+    expect(within(section).getByText('Ann Person (ann)')).toBeTruthy();
+    expect(within(section).queryByRole('button', { name: /Add|Remove|Save|Archive/ })).toBeNull();
+    expect(api.get).not.toHaveBeenCalledWith('/directory', expect.anything());
 });
 
 test('a group that gives administrator rights on a computer says why its buttons are off', async () => {
@@ -118,7 +152,8 @@ test('a group that gives administrator rights on a computer says why its buttons
     render(<EquipmentGroups mayChange />);
     const section = await open();
     expect(within(section).getByRole('note').textContent).toContain('"Administrators" box of pc1');
-    for (const name of ['Save', 'Archive', 'Take Ann Person out']) expect(within(section).getByRole('button', { name }).disabled).toBe(true);
-    expect(within(section).getByLabelText('Add a person').disabled).toBe(true);
+    await within(section).findByText('Ben Person (ben)');
+    for (const name of ['Save', 'Archive']) expect(within(section).getByRole('button', { name }).disabled).toBe(true);
+    for (const button of within(section).getAllByRole('button', { name: /^(Add|Added|Remove)$/ })) expect(button.disabled).toBe(true);
     expect(within(section).getByLabelText('Name').disabled).toBe(true);
 });

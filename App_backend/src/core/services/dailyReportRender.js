@@ -63,7 +63,7 @@ function subject(view) {
 const W = 330;
 const H = 130;
 const n1 = (x) => Math.round(x * 10) / 10;
-const text = (x, y, value, { anchor = 'middle', bold = false } = {}) => `<text x="${n1(x)}" y="${n1(y)}" text-anchor="${anchor}" font-family="Noto Sans, DejaVu Sans, Arial, sans-serif" font-size="9.5"${bold ? ' font-weight="600" fill="#191919"' : ' fill="#5f5f5f"'}>${esc(value)}</text>`;
+const text = (x, y, value, { anchor = 'middle', bold = false, size = 9.5 } = {}) => `<text x="${n1(x)}" y="${n1(y)}" text-anchor="${anchor}" font-family="Noto Sans, DejaVu Sans, Arial, sans-serif" font-size="${size}"${bold ? ' font-weight="600" fill="#191919"' : ' fill="#5f5f5f"'}>${esc(value)}</text>`;
 const gridLine = (x1, x2, y) => `<line x1="${x1}" x2="${x2}" y1="${n1(y)}" y2="${n1(y)}" stroke="${GRID}"/>`;
 const svg = (inner, height = H) => `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${W} ${height}" width="${W}" height="${height}">${inner}</svg>`;
 const amountText = (v) => (v >= 10000 ? `${n1(v / 1000)}k` : String(n1(v)));
@@ -94,6 +94,14 @@ function barsSvg({ labels, series }) {
             if (height) out += `<rect x="${n1(x)}" y="${n1(at)}" width="${n1(bw)}" height="${n1(height)}" fill="${barColor(s, i)}"/>`;
         });
         if (shown(k, labels.length, 8)) out += text(x + bw / 2, H - 6, name);
+        // what went wrong on the last day, said above its bar
+        const wrong = k === labels.length - 1 ? series.filter((s) => s.bad && s.values[k] > 0) : [];
+        if (wrong.length) {
+            const centre = x + bw / 2;
+            const said = wrong.map((s) => `${amountText(s.values[k])} ${s.name}`).join(', ');
+            const near = centre + said.length * 2.8 > W;
+            out += text(near ? W : centre, at - 5, said, { anchor: near ? 'end' : 'middle', bold: true });
+        }
     });
     return svg(out);
 }
@@ -117,14 +125,14 @@ function lineSvg({ labels, values, goal }) {
 
 function metersSvg({ rows }) {
     const out = rows.map((r, i) => {
-        const y = 6 + i * 19;
+        const y = 6 + i * 21;
         const color = r.light && r.light !== 'ok' ? LIGHTS[r.light].color : BLUE;
-        return text(0, y + 8, r.name.length > 20 ? `${r.name.slice(0, 19)}…` : r.name, { anchor: 'start' })
+        return text(0, y + 9, r.name.length > 16 ? `${r.name.slice(0, 15)}…` : r.name, { anchor: 'start', size: 11.5 })
             + `<rect x="104" y="${y}" width="182" height="9" rx="4.5" fill="#eef1f5"/>`
             + (r.percent ? `<rect x="104" y="${y}" width="${n1((182 * r.percent) / 100)}" height="9" rx="4.5" fill="${color}"/>` : '')
-            + text(W, y + 8, `${r.percent}%`, { anchor: 'end', bold: true });
+            + text(W, y + 9, `${r.percent}%`, { anchor: 'end', bold: true, size: 11.5 });
     }).join('');
-    return svg(out, 8 + rows.length * 19);
+    return svg(out, 8 + rows.length * 21);
 }
 
 function nightsSvg({ labels, lights }) {
@@ -147,10 +155,11 @@ const graphKey = (graph) => (graph && graph.type === 'bars' && graph.series.leng
 
 // ── the page Chrome prints ──────────────────────────────────────────────────
 const dot = (light) => `<i class="dot" style="background:${LIGHTS[light].color};color:${LIGHTS[light].ink}">${LIGHTS[light].sign}</i>`;
-const link = (l, label) => {
+const link = (l, label, style = '') => {
     const url = l ? buildFrontendUrl(l.path) : '';
-    return url ? `<a href="${esc(url)}">${esc(label || l.label)} ›</a>` : '';
+    return url ? `<a href="${esc(url)}"${style ? ` style="${style}"` : ''}>${esc(label || l.label)} ›</a>` : '';
 };
+const MAIL_LINK = 'color:#1b64be;font-weight:bold;text-decoration:none';
 const quietLine = (view) => (view.quiet.length ? `<p class="quiet">Nothing to report: ${esc(view.quiet.join(', '))}.</p>` : '');
 
 const CSS = `@page{size:A4;margin:13mm 14mm}*{box-sizing:border-box}body{margin:0;font:12px/1.45 "Noto Sans","DejaVu Sans",Arial,sans-serif;color:#191919;-webkit-print-color-adjust:exact;print-color-adjust:exact}
@@ -161,7 +170,7 @@ a{color:#1b64be;text-decoration:none;white-space:nowrap;font-weight:600}
 .need{display:flex;gap:10px;align-items:center;border:1px solid #f0c4c4;background:#fdf4f4;border-radius:6px;padding:7px 11px;margin-bottom:5px;break-inside:avoid}.need p{margin:0;flex:1}
 table{width:100%;border-collapse:collapse}tr{break-inside:avoid}td{padding:5px 8px 5px 0;border-bottom:1px solid #e9e9e9;vertical-align:top}td:first-child{width:24px}td:nth-child(2){width:112px}td:nth-child(4){text-align:right;width:56px}
 .quiet{color:#5f5f5f;margin:12px 0}
-.blocks{break-before:page}.row{display:flex;gap:6mm;margin-bottom:6mm;break-inside:avoid;align-items:stretch}
+.blocks.apart{break-before:page}.keep{break-inside:avoid}.row{display:flex;gap:6mm;margin-bottom:6mm;break-inside:avoid;align-items:stretch}
 .blk{width:88mm;border:1px solid #dcdcdc;border-radius:7px;padding:11px 13px;display:flex;flex-direction:column}.blk header{display:flex;justify-content:space-between;align-items:center;gap:8px}
 .chip{display:inline-flex;align-items:center;gap:5px;font-weight:600}.blk p{margin:5px 0 0}.blk svg{width:100%;height:auto}
 .figs{display:flex;flex-wrap:wrap;gap:12px;margin-top:6px}.figs b{display:block;font-size:17px;line-height:1.2}.figs span{color:#5f5f5f;font-size:10.5px}
@@ -178,43 +187,47 @@ function block(m) {
         + `<div class="links">${m.links.map((l) => link(l)).join(' ')}</div></section>`;
 }
 
-// only modules with something beyond their line get a block
-const hasBlock = (m) => !m.failed && (!!m.graph || m.figures.length > 0 || m.needs.length > 0 || m.links.length > 1);
-
 function printHtml(view) {
     const need = view.needs.map((n) => `<div class="need">${dot(n.light)}<p><b>${esc(n.module)}</b> ${esc(n.text)}</p>${link(n.link)}</div>`).join('');
     const lines = view.areas.map((a) => `<h3>${a.label}</h3><table>${a.modules.map((m) => `<tr><td>${dot(m.light)}</td><td><b>${esc(m.label)}</b></td><td>${esc(m.sentence)}</td><td>${link(m.links[0], 'Open')}</td></tr>`).join('')}</table>`).join('');
     const blocks = view.areas.map((a) => {
-        const cards = a.modules.filter(hasBlock).map(block);
+        // a module that did not answer has only its line on the front page
+        const cards = a.modules.filter((m) => !m.failed).map(block);
         if (!cards.length) return '';
         const rows = [];
         for (let i = 0; i < cards.length; i += 2) rows.push(`<div class="row">${cards[i]}${cards[i + 1] || ''}</div>`);
-        return `<h3>${a.label}</h3>${rows.join('')}`;
+        // the heading stays with its first row when a page ends
+        return `<div class="keep"><h3>${a.label}</h3>${rows[0]}</div>${rows.slice(1).join('')}`;
     }).join('');
     return `<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'"><title>${esc(subject(view))}</title><style>${CSS}</style></head><body>`
         + `<div class="rt"><h1>MFF daily report${view.test ? ' (test)' : ''}</h1><p>${esc(view.when)}</p></div>`
         + (view.needs.length ? `<h4>Needs you</h4>${need}` : '<h4>Nothing needs you.</h4>')
         + lines + quietLine(view)
-        + (blocks ? `<div class="blocks">${blocks}</div>` : '')
+        + (blocks ? `<div class="blocks${view.areas.flatMap((a) => a.modules).filter((m) => !m.failed).length > 2 ? ' apart' : ''}">${blocks}</div>` : '')
         + '</body></html>';
 }
 
 // ── the e-mail (no SVG: mail programs drop it) ──────────────────────────────
-const cell = 'padding:5px 8px 5px 0;border-bottom:1px solid #e9e9e9;vertical-align:top';
-const badge = (light) => `<span style="display:inline-block;min-width:58px;padding:1px 6px;border-radius:9px;background:${LIGHTS[light].color};color:${LIGHTS[light].ink};font-size:11px;font-weight:bold;text-align:center">${LIGHTS[light].word}</span>`;
+// Round coloured signs, the things that need somebody in their own boxes, then one line per module.
+const mailDot = (light) => `<span title="${LIGHTS[light].word}" style="display:inline-block;width:18px;height:18px;line-height:18px;border-radius:9px;background:${LIGHTS[light].color};color:${LIGHTS[light].ink};font-size:11px;font-weight:bold;text-align:center">${LIGHTS[light].sign}</span>`;
+const cell = 'padding:6px 10px 6px 0;border-bottom:1px solid #e9e9e9;vertical-align:top';
+const table = (rows) => `<table role="presentation" style="border-collapse:collapse;width:100%">${rows}</table>`;
+const needBox = (n) => `<table role="presentation" style="border-collapse:separate;width:100%;border:1px solid #f0c4c4;background:#fdf4f4;border-radius:6px;margin-bottom:6px"><tr>`
+    + `<td style="padding:8px 0 8px 10px;width:28px;vertical-align:middle">${mailDot(n.light)}</td>`
+    + `<td style="padding:8px 10px;vertical-align:middle"><b>${esc(n.module)}</b> ${esc(n.text)}</td>`
+    + `<td style="padding:8px 10px 8px 0;text-align:right;vertical-align:middle">${link(n.link, '', MAIL_LINK)}</td></tr></table>`;
 
-// note: a sentence about the attachment (why there is none); reportLink: path of this report in MFF
+// note: a sentence about the attachment (why there is none); reportPath: path of this report in MFF
 function emailHtml(view, { note = '', reportPath = '' } = {}) {
-    const row = (light, name, sentence, l) => `<tr><td style="${cell}">${badge(light)}</td><td style="${cell}"><b>${esc(name)}</b></td><td style="${cell}">${esc(sentence)}</td><td style="${cell}">${link(l, 'Open')}</td></tr>`;
-    const table = (rows) => `<table style="border-collapse:collapse;width:100%">${rows}</table>`;
     const open = reportPath ? buildFrontendUrl(reportPath) : '';
+    const modules = view.areas.flatMap((a) => a.modules);
     return `<div style="font-family:Arial,sans-serif;font-size:13px;color:#191919;max-width:720px">`
-        + `<h2 style="margin:0">MFF daily report${view.test ? ' (test)' : ''}</h2><p style="margin:2px 0 14px;color:#5f5f5f">${esc(view.when)}</p>`
+        + (view.test ? `<p style="margin:0 0 10px;color:#5f5f5f">Test: ${esc(view.when)}</p>` : '')
         + (note ? `<p style="background:#fff4d6;padding:8px 10px;border-radius:6px">${esc(note)}</p>` : '')
-        + (view.needs.length ? `<h3>Needs you</h3>${table(view.needs.map((n) => row(n.light, n.module, n.text, n.link)).join(''))}` : '<p><b>Nothing needs you.</b></p>')
-        + (view.areas.length ? `<h3>Every module in one line</h3>${table(view.areas.flatMap((a) => a.modules).map((m) => row(m.light, m.label, m.sentence, m.links[0])).join(''))}` : '')
+        + (view.needs.length ? `<p style="margin:0 0 8px"><b>Needs you</b></p>${view.needs.map(needBox).join('')}` : '<p><b>Nothing needs you.</b></p>')
+        + (modules.length ? `<p style="margin:16px 0 4px"><b>Every module in one line</b></p>${table(modules.map((m) => `<tr><td style="${cell};width:24px">${mailDot(m.light)}</td><td style="${cell};white-space:nowrap"><b>${esc(m.label)}</b></td><td style="${cell}">${esc(m.sentence)}</td></tr>`).join(''))}` : '')
         + (view.quiet.length ? `<p style="color:#5f5f5f">${view.quiet.length} ${view.quiet.length === 1 ? 'module' : 'modules'} had nothing to report.</p>` : '')
-        + (open ? `<p><a href="${esc(open)}">Open this report in MFF</a></p>` : '')
+        + (open ? `<p><a href="${esc(open)}" style="${MAIL_LINK}">Open this report in MFF ›</a></p>` : '')
         + '</div>';
 }
 

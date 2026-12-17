@@ -42,6 +42,11 @@ describe('the report as it is shown', () => {
         expect(page).toContain('Per &lt;day&gt;');
         expect(page).toContain('href="https://mff.example.org/dashboard?tab=jobs"');
         expect(page).toContain('Did not answer.');
+        // every module that answered has its block, on pages of their own; a day with next to nothing stays on one page
+        expect(page.match(/<section class="blk">/g)).toHaveLength(2);
+        expect(page).not.toContain('class="blocks apart"');
+        expect(printHtml(buildView({ ...sample, parts: [...sample.parts, { ...sample.parts[0], id: 'more', label: 'More' }] }, () => true))).toContain('class="blocks apart"');
+        expect(page).toContain('3 failed');
         expect(page).not.toMatch(/<script|<img|src=/i);
         const mail = emailHtml(view, { note: 'No PDF.', reportPath: '/dashboard?tab=daily_reports&report=1' });
         expect(mail).not.toContain('<svg');

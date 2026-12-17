@@ -6,6 +6,13 @@ The format is based on Keep a Changelog, and this project adheres to Semantic Ve
 
 ## [Unreleased]
 ### Added
+- **Daily report: each module's part** (v0.1.379). **For modules:** `coreApi.registerDailyReport(build, { area })` (guard with `coreApi.registerDailyReport &&`). `area`: `'computing'`, `'prediction'` (structure prediction), `'data'` (data and microscopes), `'people'` (lab and people); anything else is "Other". Core calls `build({ day, from, to })` for one day (`day` is `'YYYY-MM-DD'`; `from`/`to` are Dates in server time, `to` not included) and gives it 60 seconds. It returns `null` (nothing to say) or:
+  - `light`: `'problem'`, `'watch'` or `'ok'`; `sentence`: one plain sentence (300 characters);
+  - `needs`: up to 10 `{ text, link: { label, path } }`, what needs a person;
+  - `figures`: up to 4 `{ label, value }`; `links`: up to 4 `{ label, path }`;
+  - `graph`, one of `{ type: 'bars', title, labels, series: [{ name, values, bad }] }`, `{ type: 'line', title, labels, values, goal }`, `{ type: 'meters', title, rows: [{ name, percent, light }] }`, `{ type: 'nights', title, labels, lights }`. A label `'YYYY-MM-DD'` is shown as dd/MM; any date in your own text must be written day month year.
+  - `path` is a page of MFF starting with one `/` (for example `/dashboard?tab=<key>`); other addresses are dropped.
+  A throw, a wrong answer or no answer in time shows as "did not answer" and the report still goes out. States an administrator has accepted must not be reported as problems. The report itself (timer, PDF, e-mail, page) follows.
 - **Equipment groups on screen, and on Windows computers** (v0.1.377).
   - Users & Groups -> Equipment groups: make a group (name, equipment from Lab, "Booking needed"), put people in and take them out at once, archive and restore. Developer, administrator and facility manager change; facility staff look. Without Lab a group works by its name. New routes under `/equipment-groups`.
   - Resources -> Windows computers: an equipment group can be put in "Users" or "Administrators". Its members follow it: joining gives access, leaving or becoming inactive ends it, unless another group or their own name gives it. A member with no Linux account gets a no-login one by itself. The group's page says how each member stands on each of its computers, and why not. No file or account is deleted by this.

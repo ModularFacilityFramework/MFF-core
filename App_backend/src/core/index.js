@@ -378,6 +378,7 @@ const moduleCoreApi = {
     _projects: projectsService,
     _help: helpProvider,
     _updateSteps: require('./services/moduleUpdateSteps').getUpdateSteps(),
+    _dailyReport: require('./services/dailyReportParts').getDailyReportParts(),
     // The shared tag list and the suppliers (services/tagsService.js, suppliersService.js): a module keeps ids only.
     tags: tagsService.forModules,
     suppliers: suppliersService.forModules,

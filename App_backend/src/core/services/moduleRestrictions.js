@@ -136,4 +136,4 @@ function createModuleRestrictionService({ loadUser, logger = console, timeoutMs 
     return { register, unregisterModule, setPrivate, isPrivate, restricts, restrictedPages, passes };
 }
 
-module.exports = { createModuleRestrictionService, ...createModuleRestrictionService() };
+module.exports = { createModuleRestrictionService, ...createModuleRestrictionService(), MAY_BE_PRIVATE };

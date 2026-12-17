@@ -120,6 +120,36 @@ describe('UserPicker', () => {
     });
 });
 
+describe('UserPicker: a list of one\'s own (choices)', () => {
+    const own = [{ id: 12, name: 'Zed Last' }, { id: 11, name: 'Amy First' }];
+    test('offers only those, in the page\'s order, filtered by what is typed, without asking the directory', async () => {
+        const onChange = jest.fn();
+        render(<UserPicker choices={own} onChange={onChange} />);
+        const box = screen.getByLabelText('Search people');
+        fireEvent.focus(box);
+        expect(screen.getAllByRole('option').map((o) => o.textContent)).toEqual(['Zed Last', 'Amy First']);
+        fireEvent.change(box, { target: { value: 'amy' } });
+        expect(screen.getAllByRole('option').map((o) => o.textContent)).toEqual(['Amy First']);
+        fireEvent.click(screen.getByText('Amy First'));
+        expect(onChange).toHaveBeenCalledWith(11, expect.objectContaining({ name: 'Amy First' }));
+        expect(within(screen.getByLabelText('Chosen people')).getByText('Amy First')).toBeInTheDocument();
+        expect(screen.getByRole('button', { name: 'Remove Amy First' })).toBeInTheDocument();
+        expect(api.get.mock.calls.filter(([url, o]) => url === '/directory' && !(o && o.params && o.params.ids))).toEqual([]);
+    });
+    test('user rows are sorted A to Z', () => {
+        render(<UserPicker choices={[U(3, 'Zoe', 'Young'), U(1, 'Ann', 'Adams')]} onChange={() => {}} />);
+        fireEvent.focus(screen.getByLabelText('Search people'));
+        expect(screen.getAllByRole('option').map((o) => o.textContent)).toEqual(['Ann Adams (aadams)', 'Zoe Young (zyoung)']);
+    });
+    test('several people: only those are offered, in the box of the not chosen', async () => {
+        const onChange = jest.fn();
+        render(<UserPicker mode="multi" choices={own} value={[]} onChange={onChange} />);
+        expect(names('Not chosen')).toEqual(['Zed Last', 'Amy First']);
+        clickChip('Not chosen', 'Amy First');
+        expect(onChange.mock.calls[0][0]).toEqual([11]);
+    });
+});
+
 describe('GroupPicker and JobPositionPicker', () => {
     test('groups: a select over core\'s groups only, reports (id, group), can be cleared', async () => {
         const onChange = jest.fn();

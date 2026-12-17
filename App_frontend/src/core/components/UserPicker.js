@@ -27,8 +27,9 @@
 //                   Choosing it reports onChange(null, null) and onTextChange(text); choosing a person clears the text
 //                   (onTextChange('')). `text` is the typed name (controlled; remembered under `${rememberAs}.text`
 //                   when rememberAs is used and `text` is not given). The text has no id and is never validated.
-//   people          core's own pages only, not part of the module contract (single): the users to offer
-//                   ([{ id, username, first_name, last_name }]) instead of GET /directory, where a page has its own rule
+//   choices         your own list to choose from instead of core's directory, where a page has its own list (who may be
+//                   assigned, the PIs): [{ id, name }] (kept in your order) or user rows [{ id, username, first_name,
+//                   last_name, account_type }] (A to Z). mayOffer still applies; somebody already chosen stays shown.
 // Only active accounts are offered for a new choice; a stored value that was disabled since is still shown (marked
 // "inactive") so it is never silently dropped. Self-registrations awaiting approval never appear.
 import React, { useEffect, useRef, useState } from 'react';
@@ -63,9 +64,14 @@ function useChosen(ids) {
     return [chosen, setChosen];
 }
 
+// an entry of a page's own list may be { id, name } alone
+const isUserRow = (u) => u.username !== undefined || u.first_name !== undefined;
+const textOf = (u, showUsername = true) => (!isUserRow(u) && u.name ? u.name : labelOf(u, showUsername));
+const ownList = (choices) => (choices.every(isUserRow) ? sortUsersByName(choices) : choices);
+
 const offeredOnes = (users, mayOffer) => (typeof mayOffer === 'function' ? users.filter((u) => { try { return !!mayOffer(u); } catch (_) { return false; } }) : users);
 
-function SeveralPeople({ value, onChange, includeNoLogin = false, forMail = false, label, disabled = false, rememberAs, showUsername = true, mayOffer }) {
+function SeveralPeople({ value, onChange, includeNoLogin = false, forMail = false, label, disabled = false, rememberAs, showUsername = true, mayOffer, choices }) {
     const [saved, setSaved] = usePageState(rememberAs || 'core.userPicker.unused', []);
     const [local, setLocal] = useState([]);                  // used when the parent gives no `value` and no rememberAs
     const current = value !== undefined ? value : (rememberAs ? saved : local);
@@ -73,17 +79,19 @@ function SeveralPeople({ value, onChange, includeNoLogin = false, forMail = fals
     const [chosen] = useChosen(selectedIds);
     const [options, setOptions] = useState([]);
     const [error, setError] = useState('');
+    const own = Array.isArray(choices);
 
     useEffect(() => {
-        if (disabled) return undefined;
+        if (disabled || own) return undefined;
         let cancelled = false;
         api.get('/directory', { params: { search: '', type: 'users', includeNoLogin: includeNoLogin ? 1 : 0, ...(forMail ? { forMail: 1 } : {}) } })
             .then((res) => { if (!cancelled) { setOptions(sortUsersByName(res.data.users || [])); setError(''); } })
             .catch(() => { if (!cancelled) { setOptions([]); setError('Could not load people.'); } });
         return () => { cancelled = true; };
-    }, [disabled, includeNoLogin, forMail]);
+    }, [disabled, includeNoLogin, forMail, own]);
 
-    const known = new Map([...Object.values(chosen), ...options].map((u) => [Number(u.id), u]));
+    const listed = own ? ownList(choices) : options;
+    const known = new Map([...Object.values(chosen), ...listed].map((u) => [Number(u.id), u]));
     const change = (next) => {
         const ids = next.in.map((p) => Number(p.id));
         if (rememberAs) setSaved(ids); else setLocal(ids);
@@ -93,8 +101,8 @@ function SeveralPeople({ value, onChange, includeNoLogin = false, forMail = fals
     return (
         <div data-testid="user-picker">
             <PeopleBoxes boxes={[{ key: 'in', title: label || 'Chosen', empty: 'Nobody chosen.' }]} outTitle="Not chosen" readOnly={disabled}
-                choices={offeredOnes(options, mayOffer).map((u) => ({ type: 'user', id: Number(u.id), name: labelOf(u, showUsername) }))}
-                value={{ in: selectedIds.map((id) => ({ type: 'user', id, label: known.has(id) ? labelOf(known.get(id), showUsername) : `User ${id}` })) }}
+                choices={offeredOnes(listed, mayOffer).map((u) => ({ type: 'user', id: Number(u.id), name: textOf(u, showUsername) }))}
+                value={{ in: selectedIds.map((id) => ({ type: 'user', id, label: known.has(id) ? textOf(known.get(id), showUsername) : `User ${id}` })) }}
                 onChange={change} />
             {error && <div role="alert" style={{ color: 'var(--danger)', fontSize: '13px' }}>{error}</div>}
         </div>
@@ -105,7 +113,7 @@ export default function UserPicker(props) {
     return props.mode === 'multi' ? <SeveralPeople {...props} /> : <OnePerson {...props} />;
 }
 
-function OnePerson({ value, onChange, includeNoLogin = false, forMail = false, placeholder = 'Search people', label, disabled = false, rememberAs, allowFreeText = false, text, onTextChange, showUsername = true, people, mayOffer }) {
+function OnePerson({ value, onChange, includeNoLogin = false, forMail = false, placeholder = 'Search people', label, disabled = false, rememberAs, allowFreeText = false, text, onTextChange, showUsername = true, choices, mayOffer }) {
     const [saved, setSaved] = usePageState(rememberAs || 'core.userPicker.unused', null);
     const [local, setLocal] = useState(null);                // used when the parent gives no `value` and no rememberAs
     const current = value !== undefined ? value : (rememberAs ? saved : local);
@@ -130,9 +138,9 @@ function OnePerson({ value, onChange, includeNoLogin = false, forMail = false, p
     onChangeRef.current = onChange;
 
     // the page's own list of who may be picked, filtered here
-    const own = Array.isArray(people);
+    const own = Array.isArray(choices);
     const term = search.trim().toLowerCase();
-    const shown = offeredOnes(own ? sortUsersByName(people).filter((u) => !term || labelOf(u).toLowerCase().includes(term)) : options, mayOffer);
+    const shown = offeredOnes(own ? ownList(choices).filter((u) => !term || textOf(u).toLowerCase().includes(term)) : options, mayOffer);
 
     // the choices, for the current search (debounced; a slow answer never overwrites a newer one)
     useEffect(() => {
@@ -183,12 +191,16 @@ function OnePerson({ value, onChange, includeNoLogin = false, forMail = false, p
                             {!disabled && <button type="button" onClick={() => setTyped('')} aria-label={`Remove ${typedText}`} style={{ border: 'none', background: 'transparent', cursor: 'pointer', color: '#856404', fontSize: '14px', lineHeight: 1 }}>×</button>}
                         </span>
                     )}
-                    {selectedIds.map((id) => (
-                        <span key={id} style={{ display: 'inline-flex', alignItems: 'center', gap: '6px', padding: '3px 10px', borderRadius: '14px', backgroundColor: 'var(--surface-hover)', color: 'var(--brand)', fontSize: '12px' }}>
-                            {chosen[id] ? labelOf(chosen[id], showUsername) : `User ${id}`}
-                            {!disabled && <button type="button" onClick={remove} aria-label={`Remove ${chosen[id] ? (showUsername ? userOptionLabel(chosen[id]) : userDisplayName(chosen[id])) : id}`} style={{ border: 'none', background: 'transparent', cursor: 'pointer', color: 'var(--brand)', fontSize: '14px', lineHeight: 1 }}>×</button>}
-                        </span>
-                    ))}
+                    {selectedIds.map((id) => {
+                        const u = chosen[id] || (own && choices.find((c) => Number(c.id) === Number(id)));
+                        const name = u && (!isUserRow(u) && u.name ? u.name : (showUsername ? userOptionLabel(u) : userDisplayName(u)));
+                        return (
+                            <span key={id} style={{ display: 'inline-flex', alignItems: 'center', gap: '6px', padding: '3px 10px', borderRadius: '14px', backgroundColor: 'var(--surface-hover)', color: 'var(--brand)', fontSize: '12px' }}>
+                                {u ? textOf(u, showUsername) : `User ${id}`}
+                                {!disabled && <button type="button" onClick={remove} aria-label={`Remove ${name || id}`} style={{ border: 'none', background: 'transparent', cursor: 'pointer', color: 'var(--brand)', fontSize: '14px', lineHeight: 1 }}>×</button>}
+                            </span>
+                        );
+                    })}
                 </div>
             )}
             {!disabled && ((selectedIds.length === 0 && !typedText) || open) && (
@@ -204,7 +216,7 @@ function OnePerson({ value, onChange, includeNoLogin = false, forMail = false, p
                                 <li key={u.id} role="option" aria-selected={selectedIds.includes(u.id)}>
                                     <button type="button" onClick={() => pick(u)}
                                         style={{ display: 'block', width: '100%', textAlign: 'left', padding: '6px 8px', border: 'none', borderBottom: '1px solid var(--surface-alt)', cursor: 'pointer', backgroundColor: selectedIds.includes(u.id) ? 'var(--surface-hover)' : 'transparent' }}>
-                                        {labelOf(u, showUsername)}
+                                        {textOf(u, showUsername)}
                                     </button>
                                 </li>
                             ))}

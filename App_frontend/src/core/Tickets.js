@@ -459,7 +459,7 @@ function Tickets({ userData }) {
                                     <span>Assigned to: <strong>{ticket.assigned_to}</strong></span>
                                     {canDeleteTickets && (
                                         <div style={{ width: '220px' }}>
-                                            <UserPicker value={null} people={notificationUsers} placeholder="Assign to..."
+                                            <UserPicker value={null} choices={notificationUsers} placeholder="Assign to..."
                                                 onChange={(id) => { if (id) handleAssignTicket(ticket.id, id); }} />
                                         </div>
                                     )}

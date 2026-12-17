@@ -6,6 +6,10 @@ The format is based on Keep a Changelog, and this project adheres to Semantic Ve
 
 ## [Unreleased]
 ### Added
+- **Daily report: made and e-mailed after midnight** (v0.1.380). Just after midnight, server time, every module is asked about the day that ended, MFF adds its own line (failed sign-ins, open tickets, unfinished module updates), the report is kept and each recipient is e-mailed, with a PDF. Each gets only the modules they can open; Desk is never in it. Never twice for a day; a midnight missed while MFF was off is made at start. The PDF needs a Chrome or Chromium on the server (found by itself, or `CHROME_PATH` in `.env`); without one the e-mail still goes, saying why there is no PDF. No report is e-mailed until someone is added as a recipient.
+  - New tables (made at start-up): `core_daily_reports`, `core_daily_report_sends`, `core_daily_report_recipients`, `core_signin_failures`; new Page Access row `daily_reports` (developer and administrator).
+  - PDFs are kept encrypted in `App_backend/daily-reports/`, which `scripts/files_backup.sh` now includes.
+  - **For modules:** every report part now gets `jobStates` as well: `build({ day, from, to, jobStates })`. `jobStates([ids])` (up to 1000 job numbers) answers `{ jobId, state, startedAt, endedAt, reason, requeued }` for the jobs Slurm knows; it is `null` without SLURM. SLURM gives it with `coreApi.registerJobStates(async (ids) => rows)` (accepted from module `slurm` only).
 - **Daily report: each module's part** (v0.1.379). **For modules:** `coreApi.registerDailyReport(build, { area })` (guard with `coreApi.registerDailyReport &&`). `area`: `'computing'`, `'prediction'` (structure prediction), `'data'` (data and microscopes), `'people'` (lab and people); anything else is "Other". Core calls `build({ day, from, to })` for one day (`day` is `'YYYY-MM-DD'`; `from`/`to` are Dates in server time, `to` not included) and gives it 60 seconds. It returns `null` (nothing to say) or:
   - `light`: `'problem'`, `'watch'` or `'ok'`; `sentence`: one plain sentence (300 characters);
   - `needs`: up to 10 `{ text, link: { label, path } }`, what needs a person;

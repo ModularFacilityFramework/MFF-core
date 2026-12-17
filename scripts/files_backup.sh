@@ -2,7 +2,8 @@
 # Archives the backend's private uploads directory as a tar.gz, with a checksum
 # sidecar and retention pruning. See docs/backup-recovery.md.
 #
-# Only covers the private, encrypted-at-rest uploads directory (UPLOAD_DIR_NAME).
+# Covers the private, encrypted-at-rest uploads directory (UPLOAD_DIR_NAME) and the daily reports' PDFs
+# (daily-reports/, encrypted the same way; their data is in the database).
 # The public branding-assets directory (public-uploads/) is derived output —
 # it's re-copied from the private uploads automatically whenever preferences are
 # saved, so it doesn't need its own backup.
@@ -38,7 +39,9 @@ TIMESTAMP="$(date +%Y%m%d_%H%M%S)"
 ARCHIVE_FILE="$FILES_BACKUP_DIR/${UPLOAD_DIR_NAME}_${TIMESTAMP}.tar.gz"
 
 echo "Archiving $UPLOADS_PATH..."
-tar -C "$ROOT_DIR/App_backend" -czf "$ARCHIVE_FILE" "$UPLOAD_DIR_NAME"
+FOLDERS=("$UPLOAD_DIR_NAME")
+if [ -d "$ROOT_DIR/App_backend/daily-reports" ]; then FOLDERS+=("daily-reports"); fi
+tar -C "$ROOT_DIR/App_backend" -czf "$ARCHIVE_FILE" "${FOLDERS[@]}"
 
 (cd "$FILES_BACKUP_DIR" && sha256sum "$(basename "$ARCHIVE_FILE")" > "$(basename "$ARCHIVE_FILE").sha256")
 

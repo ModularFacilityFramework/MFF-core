@@ -4,6 +4,7 @@ const bcrypt = require('bcrypt');
 const { body } = require('express-validator');
 const pool = require('../config/database');
 const { sendEmail, sendLocalMail } = require('../services/emailService');
+const { recordSigninFailure } = require('../services/signinFailures');
 const config = require('../config/app');
 const { signAccessToken, signRefreshToken, verifyRefreshToken } = require('../services/jwtService');
 const { authenticateToken, VIEW_AS_REAL_ROLE, rolesAllow, USER_LIST_ROLES } = require('../middleware/auth');
@@ -278,6 +279,7 @@ router.post('/login', async (req, res) => {
 
         if (users.length === 0) {
             conn.release();
+            await recordSigninFailure(pool);
             return res.status(401).json({ success: false, message: 'Invalid credentials' });
         }
 
@@ -289,18 +291,21 @@ router.post('/login', async (req, res) => {
             const waiting = await conn.query('SELECT 1 FROM setup_registration_claims WHERE requested_username = ?', [username])
                 .catch(() => []);
             conn.release();
+            await recordSigninFailure(pool);
             return res.status(401).json({ success: false, message: waiting.length
                 ? 'Account is not active. Please contact an administrator.'
                 : 'This account cannot be used to log in. Please contact an administrator.' });
         }
         if (user.status !== 'active') {
             conn.release();
+            await recordSigninFailure(pool);
             return res.status(401).json({ success: false, message: 'Account is not active. Please contact an administrator.' });
         }
 
         const isMatch = await bcrypt.compare(password, user.password_hash);
         if (!isMatch) {
             conn.release();
+            await recordSigninFailure(pool);
             return res.status(401).json({ success: false, message: 'Invalid credentials' });
         }
 

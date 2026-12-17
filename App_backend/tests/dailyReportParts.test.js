@@ -19,7 +19,7 @@ test('a module is asked about the day and its answer is taken', async () => {
     }, { area: 'computing' });
     expect(parts.registered()).toEqual([{ moduleId: 'jobs', area: 'computing' }]);
     const answer = await parts.collect('jobs', when);
-    expect(asked).toEqual({ day: '2030-03-04', from: when.from, to: when.to });
+    expect(asked).toEqual({ day: '2030-03-04', from: when.from, to: when.to, jobStates: null });
     expect(answer).toEqual({
         state: 'answered',
         part: {
@@ -73,4 +73,34 @@ test('a private module is never in the report, and an unknown area is "other"', 
     expect(parts.register('chem', () => null, { area: 'nowhere' })).toBe(true);
     expect(parts.registered()).toEqual([{ moduleId: 'chem', area: 'other' }]);
     expect(() => parts.register('chem', 'not a function')).toThrow();
+});
+
+test('job states come from SLURM only, reach every part, and carry nothing but the job\'s state', async () => {
+    const parts = createDailyReportParts({ logger: quiet, jobStatesTimeoutMs: 20 });
+    let given;
+    parts.register('fold', ({ jobStates }) => { given = jobStates; return null; });
+    expect(parts.registerJobStates('fold', async () => [])).toBe(false);
+    await parts.collect('fold', when);
+    expect(given).toBeNull();
+
+    const asked = [];
+    let slow = false;
+    expect(parts.registerJobStates('slurm', async (ids) => {
+        asked.push(ids);
+        if (slow) await new Promise(() => {});
+        return [{ jobId: 7, state: 'FAILED', endedAt: 1900000000, reason: 'OutOfMemory', userName: 'someone', workDir: '/x' }, { jobId: 8, state: 'PENDING', requeued: true }];
+    })).toBe(true);
+    await parts.collect('fold', when);
+    expect(await given([7, 8, 7])).toEqual([
+        { jobId: 7, state: 'FAILED', startedAt: null, endedAt: 1900000000, reason: 'OutOfMemory', requeued: false },
+        { jobId: 8, state: 'PENDING', startedAt: null, endedAt: null, reason: null, requeued: true }
+    ]);
+    expect(asked).toEqual([[7, 8]]);
+    expect(await given([])).toEqual([]);
+    await expect(given(['7; rm'])).rejects.toThrow('job numbers');
+    await expect(given(Array.from({ length: 1001 }, (_v, i) => i + 1))).rejects.toThrow('job numbers');
+    slow = true;
+    await expect(given([7])).rejects.toThrow('in time');
+    parts.unregisterModule('slurm');
+    await expect(given([7])).rejects.toThrow('SLURM is not there');
 });

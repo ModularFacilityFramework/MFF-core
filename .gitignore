@@ -29,6 +29,7 @@ App_backend/.env
 App_backend/uploads/*
 !App_backend/uploads/.gitkeep
 App_backend/public-uploads/*
+App_backend/daily-reports/
 
 # Frontend-specific
 App_frontend/node_modules/

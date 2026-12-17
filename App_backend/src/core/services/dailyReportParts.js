@@ -1,7 +1,7 @@
 // Each module's part of the daily report (coreApi.registerDailyReport, bound to the module by moduleLoader.js). Core asks
 // every registered module what happened in a day and checks the answer: it goes into an e-mail and a PDF, so only the
 // fields below are taken, every text is kept short and every link stays inside MFF.
-//   build({ day, from, to }) -> null when the module has nothing to say, or
+//   build({ day, from, to, jobStates }) -> null when the module has nothing to say, or
 //     { light: 'problem' | 'watch' | 'ok', sentence, needs?: [{ text, link?: { label, path } }],
 //       figures?: [{ label, value }], graph?: {...}, links?: [{ label, path }] }
 // day: 'YYYY-MM-DD'; from / to: Date, the day in server time ("to" is not part of it).
@@ -10,11 +10,17 @@
 //        { type: 'meters', title, rows: [{ name, percent, light? }] }
 //        { type: 'nights', title, labels, lights }                          one light per label
 // A label that is a date 'YYYY-MM-DD' is shown as dd/MM.
+//
+// jobStates(ids): what Slurm knows about jobs, given by the SLURM module (coreApi.registerJobStates) to every part; null
+// when there is no SLURM. Read only, and no user, job or folder names: only the fields named below are passed on.
 const { MAY_BE_PRIVATE } = require('./moduleRestrictions');
 
 const TIMEOUT_MS = 60 * 1000;
 const LIGHTS = ['problem', 'watch', 'ok'];
 const AREAS = ['computing', 'prediction', 'data', 'people', 'other'];
+const JOB_STATES_FROM = 'slurm';
+const JOB_STATES_TIMEOUT_MS = 20 * 1000;
+const JOB_STATES_MAX = 1000;
 
 const line = (value, max) => String(value ?? '').replace(/\s+/g, ' ').trim().slice(0, max);
 const list = (value, max) => (Array.isArray(value) ? value.slice(0, max) : []);
@@ -65,6 +71,22 @@ function graphOf(value) {
     return null;
 }
 
+async function within(ms, work, message) {
+    let timer;
+    try {
+        return await Promise.race([
+            Promise.resolve().then(work),
+            new Promise((_resolve, reject) => { timer = setTimeout(() => reject(new Error(message)), ms); })
+        ]);
+    } finally {
+        clearTimeout(timer);
+    }
+}
+
+const jobRow = ({ jobId, state, startedAt, endedAt, reason, requeued }) => ({
+    jobId, state, startedAt: startedAt ?? null, endedAt: endedAt ?? null, reason: reason ?? null, requeued: !!requeued
+});
+
 // -> { part, dropped: [what was not usable] }; throws when there is no usable answer at all
 function normalizePart(answer) {
     if (typeof answer !== 'object' || Array.isArray(answer)) throw new Error('the answer is not an object');
@@ -91,8 +113,9 @@ function normalizePart(answer) {
     };
 }
 
-function createDailyReportParts({ timeoutMs = TIMEOUT_MS, logger } = {}) {
+function createDailyReportParts({ timeoutMs = TIMEOUT_MS, jobStatesTimeoutMs = JOB_STATES_TIMEOUT_MS, logger } = {}) {
     const builders = new Map();
+    let slurmStates = null;
     const log = () => logger || require('./logger').getLogger('daily-report');
 
     // Desk is private to its user and is never in a report.
@@ -107,21 +130,40 @@ function createDailyReportParts({ timeoutMs = TIMEOUT_MS, logger } = {}) {
         return true;
     }
 
-    const unregisterModule = (moduleId) => { builders.delete(moduleId); };
+    function registerJobStates(moduleId, read) {
+        if (typeof read !== 'function') throw new Error('registerJobStates: a function is needed');
+        if (moduleId !== JOB_STATES_FROM) {
+            log().warn({ moduleId }, `registerJobStates: only the ${JOB_STATES_FROM} module can give job states`);
+            return false;
+        }
+        slurmStates = read;
+        return true;
+    }
+
+    async function jobStates(ids) {
+        if (!Array.isArray(ids) || ids.length > JOB_STATES_MAX || !ids.every((id) => Number.isInteger(id) && id > 0)) {
+            throw new Error(`jobStates: up to ${JOB_STATES_MAX} job numbers are needed`);
+        }
+        const read = slurmStates;
+        if (!read) throw new Error('jobStates: SLURM is not there');
+        if (!ids.length) return [];
+        const rows = await within(jobStatesTimeoutMs, () => read([...new Set(ids)]), 'jobStates: no answer from SLURM in time');
+        return (Array.isArray(rows) ? rows : []).filter((row) => row && typeof row === 'object').map(jobRow);
+    }
+
+    const unregisterModule = (moduleId) => {
+        builders.delete(moduleId);
+        if (moduleId === JOB_STATES_FROM) slurmStates = null;
+    };
     const registered = () => [...builders].map(([moduleId, { area }]) => ({ moduleId, area }));
 
     // -> { state: 'answered', part } | { state: 'nothing' } | { state: 'failed', reason }. Never throws.
     async function collect(moduleId, { day, from, to }) {
         const builder = builders.get(moduleId);
         if (!builder) return { state: 'nothing' };
-        let timer;
         try {
-            const answer = await Promise.race([
-                Promise.resolve().then(() => builder.build({ day, from: new Date(from), to: new Date(to) })),
-                new Promise((_resolve, reject) => {
-                    timer = setTimeout(() => reject(new Error(`no answer within ${Math.round(timeoutMs / 1000)} seconds`)), timeoutMs);
-                })
-            ]);
+            const answer = await within(timeoutMs, () => builder.build({ day, from: new Date(from), to: new Date(to), jobStates: slurmStates ? jobStates : null }),
+                `no answer within ${Math.round(timeoutMs / 1000)} seconds`);
             if (answer === null || answer === undefined) return { state: 'nothing' };
             const { part, dropped } = normalizePart(answer);
             if (dropped.length) log().warn({ moduleId, dropped }, 'daily report: part of a module\'s answer was left out');
@@ -130,12 +172,10 @@ function createDailyReportParts({ timeoutMs = TIMEOUT_MS, logger } = {}) {
             const reason = line(err && err.message, 200);
             log().warn({ moduleId, reason }, 'daily report: a module did not answer');
             return { state: 'failed', reason };
-        } finally {
-            clearTimeout(timer);
         }
     }
 
-    return { register, unregisterModule, registered, collect };
+    return { register, registerJobStates, unregisterModule, registered, collect };
 }
 
 let instance;

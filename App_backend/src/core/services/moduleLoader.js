@@ -218,7 +218,10 @@ function loadModule(app, coreApi, entry, loadedIds) {
       // (moduleUpdateSteps.js). The job waits for it and shows what failed.
       ...(_updateSteps ? { registerUpdateStep: (step) => _updateSteps.register(manifest.id, step) } : {}),
       // This module's part of the daily report (dailyReportParts.js).
-      ...(_dailyReport ? { registerDailyReport: (build, options) => _dailyReport.register(manifest.id, build, options) } : {}),
+      ...(_dailyReport ? {
+        registerDailyReport: (build, options) => _dailyReport.register(manifest.id, build, options),
+        registerJobStates: (read) => _dailyReport.registerJobStates(manifest.id, read)
+      } : {}),
       // Tell people something happened (e-mail + core_notifications), recorded as coming from this module.
       // notifyCc: true says notify() takes `cc` (one e-mail for everyone); an older core would ignore it and send separate mails.
       // notifyExtraTo: true says it takes `extraTo` (plain e-mail addresses of people with no account, into To of that one e-mail).

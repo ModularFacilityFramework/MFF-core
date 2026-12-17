@@ -742,6 +742,47 @@ CREATE TABLE IF NOT EXISTS core_module_background_audit (
   KEY idx_bg_audit_user (user_id, created_at)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 
+-- The daily report (services/dailyReportService.js): one per night, plus those made by hand; what was sent to whom;
+-- who receives it; failed sign-ins counted per day for core's own line.
+CREATE TABLE IF NOT EXISTS core_daily_reports (
+  id BIGINT AUTO_INCREMENT PRIMARY KEY,
+  report_day DATE NOT NULL,
+  kind ENUM('night') NULL,
+  made_by BIGINT NULL,
+  data MEDIUMTEXT NULL,
+  delivered TINYINT(1) NOT NULL DEFAULT 0,
+  created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+  UNIQUE KEY uq_daily_report_night (report_day, kind),
+  CONSTRAINT fk_daily_report_maker FOREIGN KEY (made_by) REFERENCES setup_users(id) ON DELETE SET NULL
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+CREATE TABLE IF NOT EXISTS core_daily_report_sends (
+  id BIGINT AUTO_INCREMENT PRIMARY KEY,
+  report_id BIGINT NOT NULL,
+  user_id BIGINT NULL,
+  name VARCHAR(255) NOT NULL,
+  email VARCHAR(255) NOT NULL,
+  modules TEXT NOT NULL,
+  ok TINYINT(1) NULL,
+  note VARCHAR(500) NULL,
+  pdf_file VARCHAR(100) NULL,
+  sent_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+  UNIQUE KEY uq_daily_report_send (report_id, user_id),
+  CONSTRAINT fk_daily_send_report FOREIGN KEY (report_id) REFERENCES core_daily_reports(id) ON DELETE CASCADE,
+  CONSTRAINT fk_daily_send_user FOREIGN KEY (user_id) REFERENCES setup_users(id) ON DELETE SET NULL
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+CREATE TABLE IF NOT EXISTS core_daily_report_recipients (
+  user_id BIGINT PRIMARY KEY,
+  created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+  CONSTRAINT fk_daily_recipient_user FOREIGN KEY (user_id) REFERENCES setup_users(id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+CREATE TABLE IF NOT EXISTS core_signin_failures (
+  day DATE PRIMARY KEY,
+  failures INT NOT NULL DEFAULT 0
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
 CREATE TABLE IF NOT EXISTS core_tickets (
   id BIGINT AUTO_INCREMENT PRIMARY KEY,
   user_id BIGINT NOT NULL,
@@ -843,6 +884,7 @@ INSERT IGNORE INTO setup_page_access (page_key, page_name, parent_key, page_orde
   ('setup_file_upload', 'File Upload', 'setup', 2, NULL, 1),
   ('setup_suppliers', 'Suppliers', 'setup', 4, 'developer,administrator,facility_manager,facility_staff', 1),
   ('setup_tags', 'Tags', 'setup', 5, NULL, 1),
+  ('daily_reports', 'Daily reports', NULL, 3, 'developer,administrator', 1),
   ('users', 'Users Management', 'setup', 3, 'developer,administrator,facility_manager', 1),
   ('support', 'Support', NULL, 2, NULL, 1),
   ('support_tickets', 'Tickets', 'support', 1, NULL, 1),

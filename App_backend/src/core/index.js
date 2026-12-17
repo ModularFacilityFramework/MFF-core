@@ -352,6 +352,19 @@ const docsService = createDocsService({
         { label: "this checkout's docs link", dir: path.join(__dirname, '..', '..', '..', 'docs') }
     ]
 });
+// The daily report (Daily reports page): built after midnight from each module's part, e-mailed with a PDF
+const { createDailyReports } = require('./services/dailyReportService');
+const { encryptBuffer, decryptBuffer } = require('./services/cryptoService');
+const dailyReports = createDailyReports({
+    pool, parts: require('./services/dailyReportParts').getDailyReportParts(), getModules, canAccess: moduleAccess.canAccess,
+    loadUser: loadUserById, coreNumbers: require('./services/dailyReportCore').createCoreNumbers({ pool, getModules }),
+    renderPdf: (html) => require('./services/pdfService').htmlToPdf(html), sendMail: require('./services/emailService').sendEmail,
+    encrypt: encryptBuffer, decrypt: decryptBuffer, superuserRole: config.superuserRole, logger: require('./services/logger').getLogger('daily-report')
+});
+app.use(`${config.apiBasePath}/daily-reports`, require('./routes/dailyReportsRoutes').createDailyReportsRouter({
+    reports: dailyReports, pool, authenticate: authenticateToken, checkRole, superuserRole: config.superuserRole, logger: require('./services/logger').getLogger('daily-report')
+}));
+
 const moduleCoreApi = {
     _upgrade: upgradeService,
     _identify: identifyService,
@@ -751,6 +764,7 @@ if (require.main === module) {
             ['user name changes', require('./services/usernameChange').ensureUsernameChangeSchema],
             ['storage grants', require('./services/resourcesService').ensureStorageGrantSchema],
             ['Equipment groups', require('./services/equipmentGroupsService').ensureEquipmentSchema],
+            ['Daily reports', require('./services/dailyReportService').ensureDailyReportSchema],
             ['Linux accounts', require('./services/linuxRegisterService').ensureLinuxSchema],
             ['job access', require('./services/jobAccessService').ensureJobSchema]
         ]) {
@@ -855,6 +869,7 @@ if (require.main === module) {
             if (reason === 'deactivated' || reason === 'deleted') return jobAccess.sync();
         });
         jobAccess.start();
+        dailyReports.start();   // after midnight; a midnight missed while MFF was off is made now
 
         // for the next start
         startupWarm.remember(Object.keys(require.cache), {

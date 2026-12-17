@@ -10,6 +10,7 @@ const { encrypt, safeDecrypt } = require('../../services/cryptoService');
 const { sendEmail, sendLocalMail } = require('../../services/emailService');
 const { signAccessToken, signRefreshToken, verifyRefreshToken, signStepToken, verifyStepToken } = require('../../services/jwtService');
 const { tokenDigest } = require('../../services/tokenDigest');
+const { recordSigninFailure } = require('../../services/signinFailures');
 const config = require('../../config/app');
 
 // ─── helpers ─────────────────────────────────────────────────────────────────
@@ -109,6 +110,7 @@ router.post('/mfa/verify-totp',
       const verified = speakeasy.totp.verify({ secret, encoding: 'base32', token: code, window: 1 });
       if (!verified) {
         conn.release();
+        await recordSigninFailure(pool);
         return res.status(401).json({ success: false, message: 'Invalid code' });
       }
       const tokens = await issueTokens(conn, users[0].id, users[0].username);
@@ -146,6 +148,7 @@ router.post('/mfa/verify-recovery',
       );
       if (!rows.length) {
         conn.release();
+        await recordSigninFailure(pool);
         return res.status(401).json({ success: false, message: 'Invalid or already used recovery code' });
       }
       await conn.query('UPDATE setup_mfa_recovery_codes SET used = 1 WHERE id = ?', [Number(rows[0].id)]);
@@ -234,6 +237,7 @@ router.post('/mfa/verify-email',
       );
       if (!rows.length) {
         conn.release();
+        await recordSigninFailure(pool);
         return res.status(401).json({ success: false, message: 'Invalid or expired code' });
       }
       await conn.query('UPDATE setup_mfa_email_otp SET used = 1 WHERE id = ?', [Number(rows[0].id)]);

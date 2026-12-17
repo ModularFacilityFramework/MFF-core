@@ -6,6 +6,7 @@ The format is based on Keep a Changelog, and this project adheres to Semantic Ve
 
 ## [Unreleased]
 ### Added
+- **One component for the boxes of names** (v0.1.389). The boxes of the Access page and of Windows computers are now `coreApi.ui.PeopleBoxes` (new in the module contract): one box and "not in", or a small and a big box and "not in"; saved at once or with Save. Those two pages use it and look and work as before. Equipment groups: "In this group" and "Not in this group" in place of the sharing list.
 - **A new equipment group no longer overwrites the previous one** (v0.1.386). After Create the form closes and the new group is in the list, not opened; "Add an equipment group" always starts empty. An open group is shown as text, and its name, equipment and booking are changed only after "Edit" (Save or Cancel).
 - **Equipment groups use the sharing list** (v0.1.385). People are added to and removed from an equipment group with the same component as sharing (`ShareDialog`): the same search, Add and Remove. Who may change which group is unchanged. `ShareDialog` gained options for core's own membership lists (no levels, no-login people, other headings, buttons off, list only); they are not part of the module contract and sharing is as before.
 - **Daily report, closer to the drawing** (v0.1.384). What went wrong on the last day is said above its bar; every module that answered has its block; the e-mail has round signs and a box for each thing that needs somebody; a day with next to nothing is one page.

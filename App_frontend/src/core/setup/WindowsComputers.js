@@ -2,17 +2,14 @@ import React, { useEffect, useState } from 'react';
 import api from '../api/client';
 import SortHeader from '../tables/SortHeader';
 import { useSortedRows } from '../tables/useSortedRows';
-import { usePageState } from '../hooks/usePageState';
-import { getPageState } from '../pageState';
 import { formatDate } from '../dates';
 import { HelpTip } from '../userHelp/HelpIcon';
 import { userOptionLabel, sortUsersByName } from '../userOptions';
-import ChipArea, { GREEN, RED } from './access/ChipArea';
+import PeopleBoxes from '../components/PeopleBoxes';
 
 // Users & Groups -> Resources -> Windows computers: who may sign in to each Windows computer. Per computer, the boxes of
-// chips of Setup -> Preferences -> Access (access/ChipArea): a small box "Administrators", a big box "Users", and "No
-// access" with every other role, group, equipment group and person. A click in "No access" adds to Users, a click in a box takes out, and
-// chips are dragged from box to box. What is in the boxes is only a draft (kept per user, marked as unsaved) until "Save
+// names (components/PeopleBoxes): a small box "Administrators", a big box "Users", and "No access" with every other role,
+// group, equipment group and person. What is in the boxes is only a draft (kept per user, marked as unsaved) until "Save
 // and apply" is clicked: that saves the boxes and applies them, and the list under them says for each person how it went.
 // Nobody has access until they are added; an MFF administrator or developer gets none by being one, and someone in both
 // boxes is an administrator.
@@ -36,10 +33,7 @@ export const WHY_WORDS = {
 const LEVEL_WORDS = { admin: 'Administrator', user: 'User' };
 const VIA_WORDS = { group: 'a group', equipment: 'an equipment group', role: 'a role' };
 
-const key = (list) => JSON.stringify([...list].map((g) => `${g.type}:${g.id}`).sort());
-const sameBoxes = (a, b) => key(a.admins) === key(b.admins) && key(a.users) === key(b.users);
-const validBox = (list) => Array.isArray(list) && list.every((g) => !!g && typeof g.type === 'string' && typeof g.id === 'number' && typeof g.label === 'string');
-const validDraft = (saved) => saved === null || (!!saved && validBox(saved.admins) && validBox(saved.users));
+const BOXES = [{ key: 'admins', title: 'Administrators' }, { key: 'users', title: 'Users', main: true }];
 
 const PEOPLE_COLUMNS = {
     name: (p) => p.name,
@@ -132,8 +126,6 @@ function FormerTable({ computer, busy, onChange }) {
     );
 }
 
-const keyOf = (item) => `${item.type}:${Number(item.id)}`;
-
 // Everyone who can be put in a box, as the Access editor lists them: the roles, the groups that are not archived and the
 // active accounts.
 function useChoices(roles) {
@@ -165,62 +157,34 @@ function useChoices(roles) {
 }
 
 function Computer({ computer, choices, saving, answer, onChange }) {
-    const draftKey = `core.resources.windows.draft:${computer.id}`;
-    const [draft, setDraft, clearDraft] = usePageState(draftKey, null, validDraft);
     const busy = saving || !!computer.saving;     // asked from here, or said by the server (after a reload)
-    const saved = { admins: computer.boxes.admins, users: computer.boxes.users };
-    const boxes = draft || saved;
-    const dirty = !!draft && !sameBoxes(draft, saved);
-    const nameOf = new Map(choices.map((c) => [keyOf(c), c.name]));
-    const chips = (which) => boxes[which].map((g) => ({ type: g.type, id: g.id, name: nameOf.get(keyOf(g)) || g.label }));
-    const inABox = new Set([...boxes.admins, ...boxes.users].map(keyOf));
-    // take it out of the box it was in (`from`), put it in the box `to`; either may be neither (the "No access" box)
-    const move = (type, id, from, to) => {
-        const key = keyOf({ type, id });
-        const next = { admins: boxes.admins, users: boxes.users };
-        if (next[from]) next[from] = next[from].filter((g) => keyOf(g) !== key);
-        if (next[to] && !next[to].some((g) => keyOf(g) === key)) next[to] = [...next[to], { type, id: Number(id), label: nameOf.get(key) || key }];
-        setDraft(next);
-    };
-    const box = (which, title, style) => (
-        <ChipArea title={title} color={RED} dragKind={which} items={chips(which)} emptyText="None" style={style}
-            hint="Click to remove (or drag to another box)"
-            onClickItem={(type, id) => move(type, id, which, null)} onDropItem={(type, id, from) => move(type, id, from, which)} />
-    );
     const send = (list) => list.map(({ type, id }) => ({ type, id }));
-    const apply = () => onChange(async () => {
-        const sent = { admins: boxes.admins, users: boxes.users };
-        const res = await api.put(`/resources/linux/windows/${encodeURIComponent(computer.id)}/access`,
-            { admins: send(sent.admins), users: send(sent.users) }, REAL);
-        // the boxes can be changed again while this runs: that newer draft is not sent yet, so it is kept
-        if (sameBoxes(getPageState(draftKey) || sent, sent)) clearDraft();
-        return res;
-    });
+    const apply = async (boxes) => {
+        let sent = false;
+        await onChange(async () => {
+            const res = await api.put(`/resources/linux/windows/${encodeURIComponent(computer.id)}/access`,
+                { admins: send(boxes.admins), users: send(boxes.users) }, REAL);
+            sent = true;
+            return res;
+        });
+        return sent;
+    };
     return (
         <section aria-label={computer.name} style={{ border: '1px solid var(--line)', borderRadius: '6px', padding: '10px 12px', marginBottom: '16px' }}>
             <h3 style={{ margin: '0 0 6px' }}>{computer.name}</h3>
             {computer.reason && <div style={note}>{computer.state === 'ready' ? computer.reason : `State: ${computer.state}. ${computer.reason}`}</div>}
-            <div style={{ display: 'flex', gap: '12px', flexWrap: 'wrap', alignItems: 'stretch', marginBottom: '12px' }}>
-                {box('admins', 'Administrators', { flex: 1 })}
-                {box('users', 'Users', { flex: 3, minHeight: '90px' })}
-            </div>
-            <div style={{ display: 'flex' }}>
-                <ChipArea title="No access" color={GREEN} dragKind="available" pool emptyText="Everyone is already granted"
-                    hint="Click to add to Users (or drag to Administrators)" items={choices.filter((c) => !inABox.has(keyOf(c)))}
-                    onClickItem={(type, id) => move(type, id, 'available', 'users')} onDropItem={(type, id, from) => move(type, id, from, null)} />
-            </div>
-            <span style={note}>Click a name under No access to add it to Users; drag it to Administrators to make an administrator.</span>
-            <div style={{ margin: '10px 0', display: 'flex', gap: '10px', alignItems: 'center', flexWrap: 'wrap' }}>
-                <button type="button" disabled={busy} onClick={apply} style={dirty ? { fontWeight: 'bold' } : undefined}>
-                    {busy ? 'Saving and applying…' : 'Save and apply'}
-                </button>
-                {busy && <span role="status">{computer.name} is being saved: this can take a minute. The other computers can be used meanwhile.</span>}
-                {dirty && !busy && <span role="status" style={{ color: 'var(--warning, #b45309)', fontWeight: 'bold' }}>Unsaved changes: nothing has been sent to {computer.name} yet.</span>}
-            </div>
-            {answer && !busy && (
-                <div role={answer.failed ? 'alert' : 'status'} style={{ marginBottom: '8px', ...(answer.failed ? { color: 'var(--danger)' } : {}) }}>{answer.text}</div>
-            )}
-            <span style={note}>Someone in both boxes is an administrator. An MFF administrator or developer has no access here unless added. Somebody who joins or leaves a group, equipment group or role in a box gains or loses access without another save.</span>
+            <PeopleBoxes boxes={BOXES} outTitle="No access" outEmpty="Everyone is already granted" choices={choices}
+                saved={{ admins: computer.boxes.admins, users: computer.boxes.users }} onSave={apply}
+                rememberAs={`core.resources.windows.draft:${computer.id}`} busy={busy}
+                saveLabel="Save and apply" busyLabel="Saving and applying…"
+                busyText={`${computer.name} is being saved: this can take a minute. The other computers can be used meanwhile.`}
+                unsavedText={`Unsaved changes: nothing has been sent to ${computer.name} yet.`}
+                note="Click a name under No access to add it to Users; drag it to Administrators to make an administrator.">
+                {answer && !busy && (
+                    <div role={answer.failed ? 'alert' : 'status'} style={{ marginBottom: '8px', ...(answer.failed ? { color: 'var(--danger)' } : {}) }}>{answer.text}</div>
+                )}
+                <span style={note}>Someone in both boxes is an administrator. An MFF administrator or developer has no access here unless added. Somebody who joins or leaves a group, equipment group or role in a box gains or loses access without another save.</span>
+            </PeopleBoxes>
             <PeopleTable people={computer.people} />
             {computer.notAllowed.map((p) => <div key={p.name} style={note}>Cannot sign in: {p.name} - {p.reason}</div>)}
             <FormerTable computer={computer} busy={busy} onChange={onChange} />

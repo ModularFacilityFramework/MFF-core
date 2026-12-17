@@ -1,6 +1,6 @@
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import api from '../api/client';
-import ShareDialog from '../components/ShareDialog';
+import PeopleBoxes from '../components/PeopleBoxes';
 import SortHeader from '../tables/SortHeader';
 import { useSortedRows } from '../tables/useSortedRows';
 import { usePageState } from '../hooks/usePageState';
@@ -11,7 +11,7 @@ import { WINDOWS_STATE_WORDS } from './WindowsComputers';
 // Users & Groups -> Equipment groups: a second kind of group. Each has a name, one piece of equipment (from Lab, where
 // Lab is installed), a "booking needed" switch and its own members; a person keeps their research group and may be in
 // any number of these. An open group is shown as text; its name, equipment and switch are changed only after "Edit",
-// and the new-group form only ever makes a new group. People are added and removed with the same list as sharing (ShareDialog), and it happens at once. Where a group is on a computer's access
+// and the new-group form only ever makes a new group. People are added and removed in the boxes of names (components/PeopleBoxes), and it happens at once. Where a group is on a computer's access
 // list (Resources -> Windows computers), this page also says how each member stands there, and why not where they cannot
 // sign in.
 
@@ -22,8 +22,7 @@ const field = { display: 'flex', gap: '8px', alignItems: 'center', margin: '8px 
 
 const EMPTY = { name: '', equipmentId: '', bookingNeeded: false };
 const NOT_COUNTING = { inactive: 'inactive', pending: 'waiting for approval' };
-const MEMBER_WORDS = { current: 'In this group', empty: 'Nobody is in this group.', add: 'Add people', added: 'Added' };
-const NO_LEVELS = [];
+const PEOPLE_BOXES = [{ key: 'in', title: 'In this group', empty: 'Nobody is in this group.' }];
 export const BOOKING_WORDS = (needed) => (needed ? 'Booking needed' : 'No booking needed');
 
 const active = (g) => g.members.filter((m) => m.status === 'active');
@@ -98,22 +97,18 @@ function Computers({ group }) {
     ));
 }
 
-// The people of a group, as sharing shows people: the same component, without levels and without groups.
+// The people of a group: the boxes of names. A move is saved at once.
 function People({ group, mayChange, off, refresh }) {
-    const list = useRef([]);
-    list.current = sortUsersByName(group.members).map((m) => ({ type: 'user', id: m.id, label: memberLabel(m) }));
-    const key = list.current.map((m) => `${m.id}:${m.label}`).join('|');
-    // a new function only when the members change, so the list is read again then
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    const load = useCallback(() => list.current, [key]);
-    // the server's refusal is shown by the list itself; the page is read again either way
+    const members = sortUsersByName(group.members).map((m) => ({ type: 'user', id: m.id, label: memberLabel(m) }));
+    // the server's refusal is shown by the boxes; the page is read again either way
     const change = async (work) => { try { await work(); } finally { await refresh(); } };
     return (
         <div style={{ marginTop: '14px' }}>
-            <ShareDialog inline title="People" levels={NO_LEVELS} showGroups={false} includeNoLogin words={MEMBER_WORDS}
-                readOnly={!mayChange} disabled={off} rememberAs={`core.equipmentGroups.people:${group.id}`} loadGrants={load}
-                onGrant={({ id }) => change(() => api.put(`/equipment-groups/${group.id}/members/${id}`, {}))}
-                onRevoke={({ id }) => change(() => api.delete(`/equipment-groups/${group.id}/members/${id}`))} />
+            <h4 style={{ margin: '0 0 4px' }}>People</h4>
+            <PeopleBoxes boxes={PEOPLE_BOXES} outTitle="Not in this group" includeNoLogin value={{ in: members }} readOnly={!mayChange || off}
+                onChange={(value, { item, to }) => change(() => (to
+                    ? api.put(`/equipment-groups/${group.id}/members/${item.id}`, {})
+                    : api.delete(`/equipment-groups/${group.id}/members/${item.id}`)))} />
         </div>
     );
 }

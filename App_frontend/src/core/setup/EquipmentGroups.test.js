@@ -1,7 +1,8 @@
+/* eslint-disable testing-library/no-node-access, testing-library/no-unnecessary-act */
 // Users & Groups -> Equipment groups: make a group, put people in and take them out at once, say how each stands on the
 // computers the group is on, and keep what was open and typed.
 import React from 'react';
-import { render, screen, fireEvent, waitFor, within } from '@testing-library/react';
+import { render, screen, fireEvent, waitFor, within, act } from '@testing-library/react';
 import EquipmentGroups from './EquipmentGroups';
 import api from '../api/client';
 import { __resetPageStateForTests, setPageState } from '../pageState';
@@ -115,48 +116,55 @@ test('an open group is text until "Edit"; Cancel drops what was typed; a draft o
     await waitFor(() => expect(within(section).queryByLabelText('Name')).toBeNull());
 });
 
-// the row of one person in the sharing list: first the people in the group, then the people to add
-const rowsOf = (section, name) => within(section).getAllByRole('listitem').filter((li) => li.textContent.includes(name));
+// the two boxes of names
+const inGroup = (section) => within(section).getByRole('group', { name: 'In this group' });
+const notIn = (section) => within(section).getByRole('group', { name: 'Not in this group' });
+const chip = (box, name) => within(box).getByText((_, el) => el.tagName === 'SPAN' && el.getAttribute('draggable') === 'true' && el.textContent.includes(name));
+const has = (box, name) => box.textContent.includes(name);
 
-test('people are added and removed with the sharing list, at once and with no question asked', async () => {
+test('people are added and removed in the two boxes of names, at once and with no question asked', async () => {
     window.confirm = jest.fn();
     render(<EquipmentGroups mayChange />);
     const section = await open();
-    await within(section).findByText('Pat Person (pat) - no login');
-    expect(api.get).toHaveBeenCalledWith('/directory', { params: { search: '', includeNoLogin: 1 } });
-    expect(within(section).getByLabelText('Search people')).toBeTruthy();
-    expect(within(section).queryByText('A research group')).toBeNull();                  // people only
-    expect(within(section).queryByLabelText('Access level for new shares')).toBeNull();  // no levels
-    expect(within(rowsOf(section, 'Ann Person')[1]).getByRole('button', { name: 'Added' }).disabled).toBe(true);
-    expect(rowsOf(section, 'Old Person')[0].textContent).toContain('inactive, does not count');
-    fireEvent.click(within(rowsOf(section, 'Ben Person')[0]).getByRole('button', { name: 'Add' }));
+    await within(section).findByText((_, el) => el.tagName === 'SPAN' && el.textContent.includes('Pat Person (pat) - no login'));
+    expect(api.get).toHaveBeenCalledWith('/directory', { params: { type: 'users', includeNoLogin: 1 } });
+    expect(has(section, 'A research group')).toBe(false);                               // people only
+    expect(has(inGroup(section), 'Ann Person (ann)')).toBe(true);
+    expect(has(inGroup(section), 'Old Person (old) - inactive, does not count')).toBe(true);
+    expect(has(notIn(section), 'Ann Person')).toBe(false);
+    fireEvent.click(chip(notIn(section), 'Ben Person'));
     await waitFor(() => expect(api.put).toHaveBeenCalledWith('/equipment-groups/1/members/2', {}));
-    await waitFor(() => expect(within(rowsOf(section, 'Ann Person')[0]).getByRole('button', { name: 'Remove' }).disabled).toBe(false));
-    fireEvent.click(within(rowsOf(section, 'Ann Person')[0]).getByRole('button', { name: 'Remove' }));
+    await waitFor(() => expect(api.get.mock.calls.filter(([url]) => url === '/equipment-groups').length).toBeGreaterThan(1));
+    await act(async () => {});                                                          // the boxes are free again
+    fireEvent.click(chip(inGroup(section), 'Ann Person'));
     await waitFor(() => expect(api.delete).toHaveBeenCalledWith('/equipment-groups/1/members/3'));
     expect(window.confirm).not.toHaveBeenCalled();
 });
 
-test('a person added is listed at once, a refusal is shown, and the search is still there after leaving', async () => {
-    const view = render(<EquipmentGroups mayChange />);
-    let section = await open();
-    await within(section).findByText('Ben Person (ben)');
+test('a name is dragged from one box to the other', async () => {
+    render(<EquipmentGroups mayChange />);
+    const section = await open();
+    await within(section).findByText((_, el) => el.tagName === 'SPAN' && el.textContent.includes('Ben Person'));
+    fireEvent.drop(inGroup(section), { dataTransfer: { getData: () => 'user:available:2' } });
+    await waitFor(() => expect(api.put).toHaveBeenCalledWith('/equipment-groups/1/members/2', {}));
+});
+
+test('a person added is listed at once, and a refusal is shown', async () => {
+    render(<EquipmentGroups mayChange />);
+    const section = await open();
+    await within(section).findByText((_, el) => el.tagName === 'SPAN' && el.textContent.includes('Ben Person'));
     api.put.mockImplementationOnce(() => {
         groups = [{ ...robot(), members: [...robot().members, person(2, 'ben', 'Ben')] }, groups[1]];
         return Promise.resolve({ data: {} });
     });
-    fireEvent.click(within(rowsOf(section, 'Ben Person')[0]).getByRole('button', { name: 'Add' }));
-    await waitFor(() => expect(rowsOf(section, 'Ben Person')).toHaveLength(2));
-    await waitFor(() => expect(within(rowsOf(section, 'Ben Person')[0]).getByRole('button', { name: 'Remove' })).toBeTruthy());
-    api.delete.mockRejectedValueOnce({ response: { data: { message: 'You may not change this group.' } } });
-    await waitFor(() => expect(within(rowsOf(section, 'Ben Person')[0]).getByRole('button', { name: 'Remove' }).disabled).toBe(false));
-    fireEvent.click(within(rowsOf(section, 'Ben Person')[0]).getByRole('button', { name: 'Remove' }));
+    fireEvent.click(chip(notIn(section), 'Ben Person'));
+    await waitFor(() => expect(has(inGroup(section), 'Ben Person (ben)')).toBe(true));
+    expect(has(notIn(section), 'Ben Person')).toBe(false);
+    api.delete.mockRejectedValue({ response: { data: { message: 'You may not change this group.' } } });
+    await act(async () => {});
+    fireEvent.click(chip(inGroup(section), 'Ben Person'));
     expect((await within(section).findByRole('alert')).textContent).toBe('You may not change this group.');
-    fireEvent.change(within(section).getByLabelText('Search people'), { target: { value: 'ben' } });
-    view.unmount();
-    render(<EquipmentGroups mayChange />);
-    section = await screen.findByRole('region', { name: 'Robot users' });
-    expect(within(section).getByLabelText('Search people').value).toBe('ben');
+    expect(has(inGroup(section), 'Ben Person (ben)')).toBe(true);
 });
 
 test('says how each member stands on the computers of the group, with the reason', async () => {
@@ -196,8 +204,10 @@ test('somebody who may only look gets no way to change', async () => {
     render(<EquipmentGroups mayChange={false} />);
     const section = await open();
     expect(screen.queryByRole('button', { name: 'Add an equipment group' })).toBeNull();
-    expect(within(section).queryByLabelText('Search people')).toBeNull();
-    expect(within(section).getByText('Ann Person (ann)')).toBeTruthy();
+    expect(within(section).queryByRole('group', { name: 'Not in this group' })).toBeNull();
+    expect(has(inGroup(section), 'Ann Person (ann)')).toBe(true);
+    fireEvent.click(within(inGroup(section)).getByText((_, el) => el.tagName === 'SPAN' && el.textContent.includes('Ann Person (ann)') && !el.querySelector('span')));
+    expect(api.delete).not.toHaveBeenCalled();
     expect(within(section).queryByRole('button', { name: /Add|Remove|Edit|Save|Archive/ })).toBeNull();
     expect(api.get).not.toHaveBeenCalledWith('/directory', expect.anything());
 });
@@ -207,8 +217,8 @@ test('a group that gives administrator rights on a computer says why its buttons
     render(<EquipmentGroups mayChange />);
     const section = await open();
     expect(within(section).getByRole('note').textContent).toContain('"Administrators" box of pc1');
-    await within(section).findByText('Ben Person (ben)');
     for (const name of ['Edit', 'Archive']) expect(within(section).getByRole('button', { name }).disabled).toBe(true);
-    for (const button of within(section).getAllByRole('button', { name: /^(Add|Added|Remove)$/ })) expect(button.disabled).toBe(true);
+    expect(within(section).queryByRole('group', { name: 'Not in this group' })).toBeNull();   // nobody can be moved
+    expect(has(inGroup(section), 'Ann Person (ann)')).toBe(true);
     expect(within(section).queryByLabelText('Name')).toBeNull();
 });

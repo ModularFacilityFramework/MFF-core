@@ -1,8 +1,9 @@
 import React, { useEffect, useState } from 'react';
 import { userOptionLabel, sortUsersByName } from '../../userOptions';
 import api from '../../api/client';
-import { TYPE_ICON, LOCK_ICON, levelLabel, startingLevel } from './types';
-import ChipArea, { GREEN, RED, lockedChipStyle } from './ChipArea';
+import { TYPE_ICON, levelLabel, startingLevel } from './types';
+import { RED } from './ChipArea';
+import PeopleBoxes from '../../components/PeopleBoxes';
 
 // Who may see/use one module, one page within it, or one Core page (Setup -> Preferences
 // -> 🔐 Access). One "Has access" box and one "No access" box - roles, groups and users
@@ -113,7 +114,6 @@ export default function AccessEditor({ mode, moduleId, moduleLabel, pageKey, pag
     const keyOf = (item) => `${item.type}:${item.id}`;
     // a "none" is a refusal: it is listed under "No access"
     const grantedItems = everyone.filter(item => named[keyOf(item)] && named[keyOf(item)] !== 'none');
-    const availableItems = everyone.filter(item => !grantedItems.includes(item));
 
     const grant = (type, id) => setNamed(prev => {
         const key = `${type}:${id}`;
@@ -130,16 +130,6 @@ export default function AccessEditor({ mode, moduleId, moduleLabel, pageKey, pag
         if (level) next[key] = level; else delete next[key];
         return next;
     });
-
-    const lockedChips = lockedRoleNames.length > 0 && (
-        <div>
-            {lockedRoleNames.map(name => (
-                <span key={`locked:${name}`} style={lockedChipStyle} title="Always has access - this cannot be changed">
-                    {LOCK_ICON} {name}
-                </span>
-            ))}
-        </div>
-    );
 
     const save = async () => {
         setSaving(true);
@@ -242,18 +232,11 @@ export default function AccessEditor({ mode, moduleId, moduleLabel, pageKey, pag
             {loading ? (
                 <div style={{ padding: '12px' }}>Loading...</div>
             ) : (
-                <div style={{ display: 'flex', gap: '12px', flexWrap: 'wrap', marginBottom: '14px' }}>
-                    <ChipArea
-                        title="Has access" color={RED} dragKind="granted" hint="Click to remove (or drag to No access)"
-                        items={grantedItems} onClickItem={revoke} onDropItem={grant}
-                        emptyText="None" lockedChips={lockedChips}
-                    />
-                    <ChipArea
-                        title="No access" color={GREEN} dragKind="available" pool hint="Click to grant (or drag to Has access)"
-                        items={availableItems} onClickItem={grant} onDropItem={revoke}
-                        emptyText="Everyone is already granted"
-                    />
-                </div>
+                <PeopleBoxes style={{ marginBottom: '14px' }}
+                    boxes={[{ key: 'granted', title: 'Has access', locked: lockedRoleNames, lockedHint: 'Always has access - this cannot be changed' }]}
+                    outTitle="No access" outEmpty="Everyone is already granted" outHint="Click to grant (or drag to Has access)"
+                    choices={everyone} value={{ granted: grantedItems.map(item => ({ type: item.type, id: item.id, label: item.name })) }}
+                    onChange={(value, { item, to }) => { (to ? grant : revoke)(item.type, item.id); }} />
             )}
 
             {!loading && mode === 'modulePage' && (

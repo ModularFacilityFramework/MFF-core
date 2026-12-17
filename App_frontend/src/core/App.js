@@ -24,6 +24,7 @@ import { notifyProjectsChanged, useProjectStatus } from './projectsClient';
 import ShareDialog from './components/ShareDialog';
 import UserPicker from './components/UserPicker';
 import PeopleAndEmails from './components/PeopleAndEmails';
+import PeopleBoxes from './components/PeopleBoxes';
 import GroupPicker from './components/GroupPicker';
 import JobPositionPicker from './components/JobPositionPicker';
 import ServerFolderPicker from './components/ServerFolderPicker';
@@ -91,12 +92,13 @@ loadModules({
     // Projects: the owner module (Science) registers its provider; every project module shows them through the shared
     // ProjectTabs (the layer at the top of its page) with ProjectTask around what needs a project; ProjectPicker is
     // for dialogs. useProjectStatus() says whether the person has a project. See components/ProjectTabs.js and
-    // projectsClient.js. ShareDialog is the reusable share-with-people/groups dialog.
+    // projectsClient.js. ShareDialog is the reusable share-with-people/groups dialog. People are chosen with
+    // ui.PeopleBoxes (several, the boxes of names) or ui.UserPicker (one), never with a module's own list.
     registerProjectsProvider, useProjectStatus, notifyProjectsChanged,
     // ui.TagPicker / ui.SupplierPicker: core's shared tags and suppliers (backend: coreApi.tags, coreApi.suppliers)
     ui: { TagPicker, SupplierPicker, HelpIcon, HelpTip, HelpMarkdown,
         // true: HelpMarkdown takes module, page and onLink(module, page, anchor) (core v0.1.321)
-        helpMarkdownOnLink: true, HelpContent, ScreenHost, ProjectTabs, ProjectTask, ProjectLockedBanner, ProjectPicker, ShareDialog, UserPicker, PeopleAndEmails, GroupPicker, JobPositionPicker, SortHeader, ServerFolderPicker, DateInput, DateTimeInput,
+        helpMarkdownOnLink: true, HelpContent, ScreenHost, ProjectTabs, ProjectTask, ProjectLockedBanner, ProjectPicker, ShareDialog, PeopleBoxes, UserPicker, PeopleAndEmails, GroupPicker, JobPositionPicker, SortHeader, ServerFolderPicker, DateInput, DateTimeInput,
         // true: the two date boxes call onChange on every text change while there is no date (core v0.1.248), so a page
         // can tell an emptied box from a wrong date. v0.1.247 has the boxes without this.
         dateInputReportsText: true },

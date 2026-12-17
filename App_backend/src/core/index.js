@@ -198,6 +198,7 @@ const { createSuppliersService } = require('./services/suppliersService');
 const { createFeedbackService } = require('./services/feedbackService');
 const tagsService = createTagsService(pool);
 const suppliersService = createSuppliersService(pool);
+const equipmentGroups = require('./services/equipmentGroupsService').createEquipmentGroups({ pool, superuserRole: config.superuserRole });
 const feedbackService = createFeedbackService({
     db: pool,
     sendMail: require('./services/emailService').sendLocalMail,
@@ -374,6 +375,9 @@ const moduleCoreApi = {
     // The shared tag list and the suppliers (services/tagsService.js, suppliersService.js): a module keeps ids only.
     tags: tagsService.forModules,
     suppliers: suppliersService.forModules,
+    // Equipment groups (Users & Groups): who may use which equipment, and whether it has to be booked. forUser(user),
+    // mayUse(user, keyOrEquipmentId), groups(), members(groupId), groupsOf(user), groupsUsing(equipmentId).
+    equipment: equipmentGroups.forModules,
     _notify: notifyService,
     _pages: pagesService,
     authenticateToken,
@@ -739,6 +743,7 @@ if (require.main === module) {
             ['blocked user names', require('./services/reservedNames').ensureReservedNamesSchema],
             ['user name changes', require('./services/usernameChange').ensureUsernameChangeSchema],
             ['storage grants', require('./services/resourcesService').ensureStorageGrantSchema],
+            ['Equipment groups', require('./services/equipmentGroupsService').ensureEquipmentSchema],
             ['Linux accounts', require('./services/linuxRegisterService').ensureLinuxSchema],
             ['job access', require('./services/jobAccessService').ensureJobSchema]
         ]) {

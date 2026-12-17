@@ -25,6 +25,20 @@ CREATE TABLE IF NOT EXISTS setup_groups (
   UNIQUE KEY uq_group_name (group_name)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 
+-- Equipment groups: a second kind of group, one piece of equipment each, with any number of members per person
+-- (services/equipmentGroupsService.js). Separate from setup_groups on purpose. equipment_id is the item in the module
+-- 'lab' (in its own database, so no foreign key) and equipment_name a copy of its name.
+CREATE TABLE IF NOT EXISTS setup_equipment_groups (
+  id BIGINT AUTO_INCREMENT PRIMARY KEY,
+  name VARCHAR(255) NOT NULL,
+  equipment_id BIGINT NULL,
+  equipment_name VARCHAR(255) NULL,
+  booking_needed TINYINT(1) NOT NULL DEFAULT 0,
+  created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+  archived_at TIMESTAMP NULL DEFAULT NULL,
+  UNIQUE KEY uq_equipment_group_name (name)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
 -- A user's job position (PhD student, Postdoc, ...): a lookup table + FK, the same clean pattern as roles. Seeded
 -- below; an admin can add rows. (An ENUM could never be extended later - the schema sync only adds columns.)
 CREATE TABLE IF NOT EXISTS setup_job_positions (
@@ -137,6 +151,16 @@ CREATE TABLE IF NOT EXISTS setup_group_pis (
   KEY idx_group_pis_user (user_id),
   CONSTRAINT fk_group_pis_group FOREIGN KEY (group_id) REFERENCES setup_groups(id) ON DELETE CASCADE,
   CONSTRAINT fk_group_pis_user FOREIGN KEY (user_id) REFERENCES setup_users(id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+CREATE TABLE IF NOT EXISTS setup_equipment_group_members (
+  group_id BIGINT NOT NULL,
+  user_id BIGINT NOT NULL,
+  created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (group_id, user_id),
+  KEY idx_equipment_members_user (user_id),
+  CONSTRAINT fk_equipment_member_group FOREIGN KEY (group_id) REFERENCES setup_equipment_groups(id) ON DELETE CASCADE,
+  CONSTRAINT fk_equipment_member_user FOREIGN KEY (user_id) REFERENCES setup_users(id) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 
 -- Normalized role assignment: role_id references setup_roles.id, not a free-text string.

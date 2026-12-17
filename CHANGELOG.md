@@ -5,6 +5,14 @@ All notable changes to this project will be documented in this file.
 The format is based on Keep a Changelog, and this project adheres to Semantic Versioning.
 
 ## [Unreleased]
+### Added
+- **Equipment groups: the part modules use** (v0.1.376). A second kind of group with its own members, one piece of equipment (Lab's item) and a "booking needed" switch; a person keeps their research group and can be in any number. **For modules:** `coreApi.equipment` (guard with `coreApi.equipment &&`), all async:
+  - `forUser(userOrId)` -> `{ all, equipment: [{ key, equipmentId, name, bookingNeeded, groups: [{ id, name }] }] }`. `all` is true for developers and administrators, who may use everything. `key` is `lab:<id>`, or `group:<groupId>` for a group with no equipment chosen.
+  - `mayUse(userOrId, keyOrEquipmentId)` -> boolean (false on any doubt).
+  - `groups()` -> `[{ id, name, key, equipmentId, equipmentName, bookingNeeded, archived, memberIds }]`; `members(groupId)` -> the active members, no-login accounts included; `groupsOf(userOrId)` -> the person's groups.
+  - `groupsUsing(equipmentId)` -> `[{ id, name, archived }]`, for refusing to delete an item a group names.
+  Only active accounts in a group that is not archived count. New tables `setup_equipment_groups` and `setup_equipment_group_members` are made at start-up. The screens and the use of these groups on computers follow.
+
 ### Fixed
 - **A schema that is not complete is no longer called "up to date"** (v0.1.375). A `schema.sql` that defines a table twice creates it from the first definition only, and the column check compares with a database built from the same file, so it saw nothing. Update, Update all, Install and Apply Schema now also read the file itself: they report a table defined twice, and any column a `CREATE TABLE` names that the table in the database has not. `POST /api/database-management/.../apply-schema` returns these as `problems` (sentences). **For modules:** nothing to change; define each table once.
 

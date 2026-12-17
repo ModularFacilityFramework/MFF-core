@@ -1,7 +1,8 @@
+/* eslint-disable testing-library/no-node-access */
 // Saving module/page access from Setup -> Preferences -> Access. Uses the REAL api client with a recording adapter,
 // so what is asserted is exactly what would go over the wire - with and without a "view as" preview active.
 import React from 'react';
-import { render, screen, fireEvent, waitFor } from '@testing-library/react';
+import { render, screen, fireEvent, waitFor, within } from '@testing-library/react';
 import '@testing-library/jest-dom';
 import api, { startViewAs, stopViewAs } from '../../api/client';
 import { ACCESS_TOKEN_KEY } from '../../config/storageKeys';
@@ -29,6 +30,12 @@ function installAdapter({ patchStatus = 200, users = [], groups = [], roles = []
 beforeEach(() => { localStorage.setItem(ACCESS_TOKEN_KEY, 'REAL'); installAdapter(); });
 afterEach(() => { stopViewAs(); localStorage.clear(); });
 
+// people and groups are added as in sharing
+const add = async (name) => {
+    const found = await screen.findByText(name);
+    fireEvent.click(within(found.closest('li')).getByRole('button', { name: 'Add' }));
+};
+
 function mount(props = {}) {
     const onSaved = jest.fn();
     render(<AccessEditor mode="module" moduleId="finance" moduleLabel="Finance" onClose={() => {}} onSaved={onSaved} {...props} />);
@@ -38,8 +45,8 @@ function mount(props = {}) {
 test('module: loads the grants, grant a role + group + user, Save sends the ids and reports success', async () => {
     const onSaved = mount();
     fireEvent.click(await screen.findByText(/facility_staff/));
-    fireEvent.click(screen.getByText(/Lab A/));
-    fireEvent.click(screen.getByText(/Jane Doe/));
+    await add('Lab A');
+    await add(/Jane Doe/);
     fireEvent.click(screen.getByRole('button', { name: 'Save Changes' }));
     await waitFor(() => expect(onSaved).toHaveBeenCalled());
     const patch = seen.find((r) => r.method === 'patch');

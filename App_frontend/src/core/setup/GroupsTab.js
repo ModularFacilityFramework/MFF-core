@@ -6,6 +6,7 @@ import { usePageState } from '../hooks/usePageState';
 import SortHeader from '../tables/SortHeader';
 import { useSortedRows } from '../tables/useSortedRows';
 import { HelpIcon } from '../userHelp/HelpIcon';
+import ShareDialog from '../components/ShareDialog';
 
 // What the cells of the groups table show, as raw values for sorting.
 const pisText = (group) => ((group.pis || []).length === 0
@@ -23,16 +24,18 @@ export const GROUP_COLUMNS = {
     archived: { value: (g) => g.archived_at, type: 'date' }
 };
 
+const NO_LEVELS = [];
+const PI_WORDS = { current: 'PIs of this group', empty: 'No PI linked yet.', add: 'Add a PI', added: 'Added' };
+
 // Edits a group's PIs: any number of users, exactly one primary. value = [{ user_id, is_primary }].
-export function PiEditor({ value, onChange, candidates }) {
+export function PiEditor({ value, onChange, candidates, rememberAs = 'core.groups.pis' }) {
     const label = (id) => { const c = candidates.find(u => String(u.id) === String(id)); return c ? userOptionLabel(c) : `User #${id}`; };
     const setPrimary = (id) => onChange(value.map(p => ({ ...p, is_primary: String(p.user_id) === String(id) })));
     const remove = (id) => {
         const rest = value.filter(p => String(p.user_id) !== String(id));
         onChange(rest.length > 0 && !rest.some(p => p.is_primary) ? rest.map((p, i) => ({ ...p, is_primary: i === 0 })) : rest);
     };
-    // Choosing someone in the list adds them at once. (It used to need a second "Add" click: picking a PI and then
-    // pressing Save/Create dropped the pick, the group was saved without a PI and nothing said so.)
+    // "Add" in the list puts them in the form at once, so Save/Create never loses a pick.
     const add = (id) => {
         if (!id) return;
         onChange([...value, { user_id: Number(id), is_primary: value.length === 0 }]);
@@ -41,29 +44,24 @@ export function PiEditor({ value, onChange, candidates }) {
     // opened is never locked out: it stays shown above, is kept on save whatever its position, and if it is removed
     // it can be put back (so an edit can always be undone).
     const [initialIds] = useState(() => new Set(value.map(p => String(p.user_id))));
-    const available = sortUsersByName(candidates.filter(c => (c.is_pi || initialIds.has(String(c.id))) && !value.some(p => String(p.user_id) === String(c.id))));
+    const offered = sortUsersByName(candidates.filter(c => c.is_pi || initialIds.has(String(c.id))))
+        .map(c => ({ id: Number(c.id), label: userOptionLabel(c), account_type: c.account_type }));
     return (
         <div style={{ gridColumn: '1 / -1' }}>
-            <label>Principal investigators (one primary):</label>
-            {value.length === 0 && <div style={{ color: 'var(--ink-muted)', margin: '6px 0' }}>No PI linked yet.</div>}
-            {value.map(p => (
-                <div key={p.user_id} style={{ display: 'flex', alignItems: 'center', gap: '10px', margin: '4px 0' }}>
-                    <input type="radio" name="primary-pi" aria-label={`Primary: ${label(p.user_id)}`} checked={!!p.is_primary} onChange={() => setPrimary(p.user_id)} />
-                    <span>{label(p.user_id)}{p.is_primary ? ' - primary' : ''}</span>
-                    <button type="button" onClick={() => remove(p.user_id)} style={{ padding: '2px 8px' }}>Remove</button>
-                </div>
-            ))}
-            <div style={{ display: 'flex', gap: '8px', marginTop: '6px' }}>
-                <select aria-label="Add a PI" value="" onChange={(e) => add(e.target.value)} style={{ flex: 1, padding: '8px' }}>
-                    <option value="">Add a PI...</option>
-                    {available.map(c => <option key={c.id} value={c.id}>{userOptionLabel(c)}{c.account_type === 'no_login' ? ' - no login' : ''}</option>)}
-                </select>
-            </div>
-            {available.length === 0 && !candidates.some(c => c.is_pi) && (
-                <div style={{ color: '#856404', marginTop: '6px' }}>
-                    No user has the job position PI yet, so nobody can be added here. Set a user's Job position to PI in Setup &rarr; Users first.
-                </div>
-            )}
+            <ShareDialog inline title="Principal investigators (one primary)" levels={NO_LEVELS} showGroups={false} words={PI_WORDS}
+                rememberAs={rememberAs} people={{ users: offered }}
+                grants={value.map(p => ({ type: 'user', id: Number(p.user_id), label: `${label(p.user_id)}${p.is_primary ? ' - primary' : ''}` }))}
+                rowExtra={(g) => {
+                    const row = value.find(p => String(p.user_id) === String(g.id));
+                    return <input type="radio" name={`primary-pi:${rememberAs}`} aria-label={`Primary: ${label(g.id)}`} checked={!!(row && row.is_primary)} onChange={() => setPrimary(g.id)} />;
+                }}
+                onGrant={({ id }) => add(id)} onRevoke={({ id }) => remove(id)}>
+                {!candidates.some(c => c.is_pi) && (
+                    <div style={{ color: '#856404', marginTop: '6px' }}>
+                        No user has the job position PI yet, so nobody can be added here. Set a user's Job position to PI in Setup &rarr; Users first.
+                    </div>
+                )}
+            </ShareDialog>
         </div>
     );
 }
@@ -282,7 +280,7 @@ function GroupsTab({ userData }) {
                                 required
                             />
                         </div>
-                        <PiEditor value={createForm.pis} onChange={(pis) => setCreateForm(prev => ({ ...prev, pis }))} candidates={candidates} />
+                        <PiEditor rememberAs="core.groups.pis.create" value={createForm.pis} onChange={(pis) => setCreateForm(prev => ({ ...prev, pis }))} candidates={candidates} />
                     </div>
                     <div style={{ marginTop: '15px', display: 'flex', gap: '10px' }}>
                         <button 
@@ -320,7 +318,7 @@ function GroupsTab({ userData }) {
                                 Current PI is free text only: {editForm.legacyPi}. Choose the user below to link it.
                             </div>
                         )}
-                        <PiEditor value={editForm.pis || []} onChange={(pis) => setEditForm(prev => ({ ...prev, pis }))} candidates={candidates} />
+                        <PiEditor key={editForm.id} rememberAs={`core.groups.pis:${editForm.id}`} value={editForm.pis || []} onChange={(pis) => setEditForm(prev => ({ ...prev, pis }))} candidates={candidates} />
                     </div>
                     <div style={{ marginTop: '15px', display: 'flex', gap: '10px' }}>
                         <button 

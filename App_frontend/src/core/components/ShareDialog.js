@@ -12,12 +12,18 @@
 //                    (e.g. only people with an account in the program shared with). People already shared with stay listed.
 //   showGroups       false = no groups are offered (default true)
 //   inline           true = a panel inside the page (no overlay, no close button); onClose is not used
-// For core's own membership lists (equipment groups), which show people the same way; not part of the module contract:
+// For core's own pages, which all add people this same way; not part of the module contract:
 //   levels={[]}      no access levels: no level selects, onGrant gets level undefined
 //   includeNoLogin   also offer no-login contacts, marked "- no login"
-//   words            { current, empty, add, added }: other headings than the sharing ones
+//   words            { current, empty, add, added, level, types: { <type>: word } }: other words than the sharing ones
 //   disabled         the Add and Remove buttons are off (the page says why)
 //   readOnly         only the list: nothing to add or remove
+//   people           { users: [{id, label, account_type}], groups: [{id, label, type}] }: who may be offered, instead of
+//                    GET /directory, for a page with its own rule about who may be added
+//   grants           the list as the page holds it (a form's or a draft's), instead of loadGrants. A grant may say
+//                    fixed (no Remove) or noLevel (no level select)
+//   rowExtra         (grant) => something more on its line
+//   heading          shown as the title instead of `title`;  children: shown under the title
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import api from '../api/client';
 import { usePageState } from '../hooks/usePageState';
@@ -28,10 +34,13 @@ const errText = (err, fallback) => (err && err.response && err.response.data && 
 
 const SHARE_WORDS = { current: 'Shared with', empty: 'Not shared with anyone yet.', add: null, added: 'Shared' };
 
-export default function ShareDialog({ title = 'Share', levels = DEFAULT_LEVELS, loadGrants, onGrant, onRevoke, onClose, rememberAs = 'core.shareDialog', candidateFilter, showGroups = true, inline = false, includeNoLogin = false, words, disabled = false, readOnly = false }) {
+export default function ShareDialog({ title = 'Share', levels = DEFAULT_LEVELS, loadGrants, onGrant, onRevoke, onClose, rememberAs = 'core.shareDialog', candidateFilter, showGroups = true, inline = false, includeNoLogin = false, words, disabled = false, readOnly = false, people, grants: held, rowExtra, heading, children }) {
     const said = { ...SHARE_WORDS, ...words };
     const levelled = levels.length > 0;
-    const [grants, setGrants] = useState([]);
+    const [loaded, setGrants] = useState([]);
+    const controlled = Array.isArray(held);
+    const own = !!people;
+    const grants = controlled ? held : loaded;
     const [loadError, setLoadError] = useState('');
     const [error, setError] = useState('');
     const [busy, setBusy] = useState(false);
@@ -41,13 +50,14 @@ export default function ShareDialog({ title = 'Share', levels = DEFAULT_LEVELS, 
     const seq = useRef(0);
 
     const reload = useCallback(async () => {
+        if (controlled) return;
         try { setGrants((await loadGrants()) || []); setLoadError(''); }
         catch (err) { setLoadError(errText(err, 'Could not load who this is shared with.')); }
-    }, [loadGrants]);
+    }, [loadGrants, controlled]);
     useEffect(() => { reload(); }, [reload]);
 
     useEffect(() => {
-        if (readOnly) return undefined;
+        if (readOnly || own) return undefined;
         const mine = ++seq.current;
         const t = setTimeout(async () => {
             try {
@@ -56,17 +66,24 @@ export default function ShareDialog({ title = 'Share', levels = DEFAULT_LEVELS, 
             } catch (_) { if (mine === seq.current) setCandidates({ users: [], groups: [] }); }
         }, search ? 250 : 0);
         return () => clearTimeout(t);
-    }, [search, includeNoLogin, readOnly]);
+    }, [search, includeNoLogin, readOnly, own]);
 
-    const run = async (fn) => {
-        setBusy(true); setError('');
-        try { await fn(); await reload(); } catch (err) { setError(errText(err, 'The change was not saved.')); } finally { setBusy(false); }
+    const run = (fn) => {
+        setError('');
+        const failed = (err) => setError(errText(err, 'The change was not saved.'));
+        let out;
+        try { out = fn(); } catch (err) { failed(err); return; }
+        if (controlled && !(out && typeof out.then === 'function')) return;   // a form's or a draft's list: nothing to wait for
+        setBusy(true);
+        Promise.resolve(out).then(reload).catch(failed).finally(() => setBusy(false));
     };
     const has = (type, id) => grants.some((g) => g.type === type && String(g.id) === String(id));
 
+    const typeWord = (type) => (said.types && said.types[type]) || type;
+    const typeColumn = { fontSize: '11px', color: 'var(--ink-muted)', minWidth: '42px' };
     const candidateRow = (type, c) => (
         <li key={`${type}-${c.id}`} style={{ display: 'flex', alignItems: 'center', gap: '8px', padding: '4px 0', borderBottom: '1px solid var(--surface-alt)' }}>
-            <span style={{ fontSize: '11px', color: 'var(--ink-muted)', width: '42px' }}>{type}</span>
+            <span style={typeColumn}>{typeWord(type)}</span>
             <span style={{ flex: 1 }}>{c.label}{c.account_type === 'no_login' ? ' - no login' : ''}</span>
             <button type="button" disabled={disabled || busy || has(type, c.id)} onClick={() => run(() => onGrant({ type, id: c.id, level: levelled ? level : undefined }))}
                 style={{ padding: '3px 10px', border: 'none', borderRadius: '4px', backgroundColor: 'var(--brand)', color: 'white', cursor: 'pointer', opacity: has(type, c.id) ? 0.4 : 1 }}>
@@ -76,34 +93,38 @@ export default function ShareDialog({ title = 'Share', levels = DEFAULT_LEVELS, 
     );
 
     const offered = (type, list) => (typeof candidateFilter === 'function' ? list.filter((c) => { try { return !!candidateFilter(type, c); } catch (_) { return false; } }) : list);
-    const offeredGroups = showGroups ? offered('group', candidates.groups) : [];
-    const offeredUsers = offered('user', candidates.users);
+    const term = search.trim().toLowerCase();
+    const matching = (list) => (list || []).filter((c) => !term || String(c.label).toLowerCase().includes(term));
+    const offeredGroups = showGroups ? offered('group', own ? matching(people.groups) : candidates.groups) : [];
+    const offeredUsers = offered('user', own ? matching(people.users) : candidates.users);
 
     const panel = (
             <div style={inline
                 ? { backgroundColor: 'var(--surface)', borderRadius: '8px', padding: '12px', border: '1px solid var(--line)' }
                 : { backgroundColor: 'var(--surface)', borderRadius: '8px', padding: '16px', width: 'min(560px, 94vw)', maxHeight: '86vh', overflow: 'auto' }}>
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '10px' }}>
-                    <h3 style={{ margin: 0 }}>{title}</h3>
+                    <h3 style={{ margin: 0 }}>{heading || title}</h3>
                     {!inline && <button type="button" onClick={onClose} aria-label="Close" style={{ border: 'none', background: 'transparent', fontSize: '20px', cursor: 'pointer' }}>×</button>}
                 </div>
 
+                {children}
                 {error && <div role="alert" style={{ color: 'var(--danger)', fontSize: '13px', marginBottom: '8px' }}>{error}</div>}
 
                 <h4 style={{ margin: '8px 0 4px' }}>{said.current}</h4>
                 {loadError && <div role="alert" style={{ color: 'var(--danger)', fontSize: '13px' }}>{loadError}</div>}
                 {!loadError && grants.length === 0 && <div style={{ color: 'var(--ink-muted)', fontSize: '13px' }}>{said.empty}</div>}
-                <ul style={{ listStyle: 'none', margin: 0, padding: 0 }}>
+                <ul aria-label={said.current} style={{ listStyle: 'none', margin: 0, padding: 0 }}>
                     {grants.map((g) => (
                         <li key={`${g.type}-${g.id}`} style={{ display: 'flex', alignItems: 'center', gap: '8px', padding: '4px 0', borderBottom: '1px solid var(--surface-alt)' }}>
-                            <span style={{ fontSize: '11px', color: 'var(--ink-muted)', width: '42px' }}>{g.type}</span>
+                            <span style={typeColumn}>{typeWord(g.type)}</span>
+                            {rowExtra && rowExtra(g)}
                             <span style={{ flex: 1 }}>{g.label}</span>
-                            {levelled && !readOnly && (
+                            {levelled && !readOnly && !g.noLevel && (
                                 <select aria-label={`Level for ${g.label}`} value={g.level} disabled={disabled || busy} onChange={(e) => run(() => onGrant({ type: g.type, id: g.id, level: e.target.value }))}>
                                     {levels.map((l) => <option key={l.value} value={l.value}>{l.label}</option>)}
                                 </select>
                             )}
-                            {!readOnly && <button type="button" disabled={disabled || busy} onClick={() => run(() => onRevoke({ type: g.type, id: g.id }))} style={{ padding: '3px 10px', border: '1px solid var(--danger)', color: 'var(--danger)', background: 'white', borderRadius: '4px', cursor: 'pointer' }}>Remove</button>}
+                            {!readOnly && !g.fixed && <button type="button" disabled={disabled || busy} onClick={() => run(() => onRevoke({ type: g.type, id: g.id }))} style={{ padding: '3px 10px', border: '1px solid var(--danger)', color: 'var(--danger)', background: 'white', borderRadius: '4px', cursor: 'pointer' }}>Remove</button>}
                         </li>
                     ))}
                 </ul>
@@ -113,13 +134,13 @@ export default function ShareDialog({ title = 'Share', levels = DEFAULT_LEVELS, 
                     <div style={{ display: 'flex', gap: '8px', marginBottom: '6px' }}>
                         <input type="search" value={search} onChange={(e) => setSearch(e.target.value)} placeholder={showGroups ? 'Search name or group' : 'Search name'} aria-label={showGroups ? 'Search people and groups' : 'Search people'} style={{ flex: 1, padding: '6px' }} />
                         {levelled && (
-                            <select aria-label="Access level for new shares" value={level} onChange={(e) => setLevel(e.target.value)}>
+                            <select aria-label={said.level || 'Access level for new shares'} value={level} onChange={(e) => setLevel(e.target.value)}>
                                 {levels.map((l) => <option key={l.value} value={l.value}>{l.label}</option>)}
                             </select>
                         )}
                     </div>
-                    <ul style={{ listStyle: 'none', margin: 0, padding: 0, maxHeight: '200px', overflow: 'auto' }}>
-                        {offeredGroups.map((c) => candidateRow('group', c))}
+                    <ul aria-label={said.add || 'Add people or groups'} style={{ listStyle: 'none', margin: 0, padding: 0, maxHeight: '200px', overflow: 'auto' }}>
+                        {offeredGroups.map((c) => candidateRow(c.type || 'group', c))}
                         {offeredUsers.map((c) => candidateRow('user', c))}
                     </ul>
                     {offeredUsers.length === 0 && offeredGroups.length === 0 && <div style={{ color: 'var(--ink-muted)', fontSize: '13px' }}>No match.</div>}

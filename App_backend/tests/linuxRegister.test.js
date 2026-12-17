@@ -1017,6 +1017,22 @@ d('Linux account register (real SQL)', () => {
                 expect((await save([], [{ type: 'equipment', id: 999999 }])).body.message).toBe('The equipment group you chose no longer exists. Look at the boxes again.');
             });
 
+            it('needs no yes for somebody put into an equipment group: nobody presses anything, also as administrator', async () => {
+                await asFound();
+                await pool.query('DELETE FROM setup_equipment_group_members');
+                await pool.query('DELETE FROM setup_equipment_groups');
+                const robot = (await pool.query("INSERT INTO setup_equipment_groups (name) VALUES ('Robot users')")).insertId;
+                await save([{ type: 'equipment', id: robot }], []);
+                expect(list()).toEqual([]);
+                await linux.watchWindows();                                       // the baseline
+                await pool.query('INSERT INTO setup_equipment_group_members (group_id, user_id) VALUES (?, ?)', [robot, ids.new1]);
+                await linux.watchWindows();                                       // no save, no apply
+                expect(await accountRows()).toMatchObject([{ name: 'new1', windows_only: 1, wanted: 0 }]);
+                expect(mffCalls[mffCalls.length - 1].accounts).toMatchObject([{ name: 'new1', shell: '/usr/sbin/nologin' }]);
+                expect(list()).toEqual(['new1:in:admin']);
+                expect((await overview()).pending).toMatchObject({ changes: [], hash: '' });
+            });
+
             it('makes the missing home folder of an account that is there, also for somebody already on the computer', async () => {
                 await withPc(['new1']);
                 reports[1].accounts[0].homeMissing = true;

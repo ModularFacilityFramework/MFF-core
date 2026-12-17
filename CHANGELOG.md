@@ -6,6 +6,10 @@ The format is based on Keep a Changelog, and this project adheres to Semantic Ve
 
 ## [Unreleased]
 ### Added
+- **Equipment groups on screen, and on Windows computers** (v0.1.377).
+  - Users & Groups -> Equipment groups: make a group (name, equipment from Lab, "Booking needed"), put people in and take them out at once, archive and restore. Developer, administrator and facility manager change; facility staff look. Without Lab a group works by its name. New routes under `/equipment-groups`.
+  - Resources -> Windows computers: an equipment group can be put in "Users" or "Administrators". Its members follow it: joining gives access, leaving or becoming inactive ends it, unless another group or their own name gives it. A member with no Linux account gets a no-login one by itself. The group's page says how each member stands on each of its computers, and why not. No file or account is deleted by this.
+  - Database (changed at start-up): `core_linux_windows_access.subject_type` and `core_linux_windows_people.source` take `equipment`.
 - **Equipment groups: the part modules use** (v0.1.376). A second kind of group with its own members, one piece of equipment (Lab's item) and a "booking needed" switch; a person keeps their research group and can be in any number. **For modules:** `coreApi.equipment` (guard with `coreApi.equipment &&`), all async:
   - `forUser(userOrId)` -> `{ all, equipment: [{ key, equipmentId, name, bookingNeeded, groups: [{ id, name }] }] }`. `all` is true for developers and administrators, who may use everything. `key` is `lab:<id>`, or `group:<groupId>` for a group with no equipment chosen.
   - `mayUse(userOrId, keyOrEquipmentId)` -> boolean (false on any doubt).

@@ -45,6 +45,8 @@ import BarStrips from './components/charts/BarStrips';
 import LogViewer from './components/LogViewer';
 import EquipmentPicker from './components/EquipmentPicker';
 import ImageCropper from './components/ImageCropper';
+import SearchBox from './components/SearchBox';
+import { useSearchedRows, filterRows } from './tables/useSearchedRows';
 import { fetchSlices, normalizeSlices } from './components/charts/chartData';
 import styles from './styles/AppLayout.module.css';
 import UpdateNotice from './components/UpdateNotice';
@@ -107,7 +109,7 @@ loadModules({
     // ui.TagPicker / ui.SupplierPicker: core's shared tags and suppliers (backend: coreApi.tags, coreApi.suppliers)
     ui: { TagPicker, SupplierPicker, HelpIcon, HelpTip, HelpMarkdown,
         // true: HelpMarkdown takes module, page and onLink(module, page, anchor) (core v0.1.321)
-        helpMarkdownOnLink: true, HelpContent, ScreenHost, ProjectTabs, ProjectTask, ProjectLockedBanner, ProjectPicker, ShareDialog, PeopleBoxes, UserPicker, PeopleAndEmails, GroupPicker, JobPositionPicker, SortHeader, ServerFolderPicker, DateInput, DateTimeInput, Dialog, LogViewer, EquipmentPicker, ImageCropper,
+        helpMarkdownOnLink: true, HelpContent, ScreenHost, ProjectTabs, ProjectTask, ProjectLockedBanner, ProjectPicker, ShareDialog, PeopleBoxes, UserPicker, PeopleAndEmails, GroupPicker, JobPositionPicker, SortHeader, ServerFolderPicker, DateInput, DateTimeInput, Dialog, LogViewer, EquipmentPicker, ImageCropper, SearchBox,
         // true: the two date boxes call onChange on every text change while there is no date (core v0.1.248), so a page
         // can tell an emptied box from a wrong date. v0.1.247 has the boxes without this.
         dateInputReportsText: true },
@@ -121,6 +123,10 @@ loadModules({
     // Every table sorts the same way: const table = useSortedRows(rows, columns, { rememberAs }); one
     // <ui.SortHeader table={table} column="x"> per column; render table.rows. naturalCompare/sortRows for other lists.
     useSortedRows, sortRows, naturalCompare,
+    // Every list longer than a screen has the search box above it, filtering as you type, text kept per user:
+    // const search = useSearchedRows(rows, { rememberAs, fields?, text? }); <ui.SearchBox search={search} />; render search.rows.
+    // filterRows(rows, text, { fields?, text? }) is the same match for a list you keep yourself.
+    useSearchedRows, filterRows,
     // The one shared drill-down pie + its data helpers (a module uses these, never its own copy)
     DrillDownPie, fetchSlices, normalizeSlices,
     // The other graphs, the same way everywhere (value on hover, click, zoom, legend, theme colours): line / scatter /

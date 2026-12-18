@@ -346,3 +346,8 @@ textarea.mff-input { resize: vertical; }
 .mff-crop-ne { right: -10px; top: -10px; cursor: nesw-resize; }
 .mff-crop-sw { left: -10px; bottom: -10px; cursor: nesw-resize; }
 .mff-crop-se { right: -10px; bottom: -10px; cursor: nwse-resize; }
+
+/* ── Search box (coreApi.ui.SearchBox draws these) ───────────────────── */
+.mff-search { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-bottom: 10px; }
+.mff-search-input { flex: 0 1 320px; min-width: 160px; }
+.mff-search-count { font-size: 12px; }

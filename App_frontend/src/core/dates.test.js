@@ -6,7 +6,7 @@ import { naturalCompare, parseDate, sortRows } from './tables/naturalSort';
 const server = require('../../../App_backend/src/core/utils/dates');
 const cases = require('../../../App_backend/tests/dateCases.json');
 
-const FORMATTERS = ['formatDate', 'formatDateTime', 'formatDateShort', 'formatDateTimeShort', 'toIsoDate', 'toIsoDateTime'];
+const FORMATTERS = ['formatDate', 'formatDateTime', 'formatDateShort', 'formatDateTimeShort', 'formatTime', 'formatTimeShort', 'toIsoDate', 'toIsoDateTime'];
 
 describe('dates are shown day month year', () => {
     test.each(cases.same)('%j', (value, date, dateTime, short) => {
@@ -46,6 +46,19 @@ describe('dates inside a text, as the log viewer shows them', () => {
     ];
     test.each(inText)('%j', (from, to) => {
         expect(web.formatDatesInText(from)).toBe(to);
+    });
+
+    test('the server rewrites the same way', () => {
+        for (const [from] of inText) expect(server.formatDatesInText(from)).toBe(web.formatDatesInText(from));
+        expect(server.formatDatesInText('Nov 28 14:20:01', { year: 2026 })).toBe('28 Nov 2026 14:20:01');
+    });
+
+    test('the time of day, with and without seconds', () => {
+        const moment = new Date(2026, 10, 5, 9, 7, 8);
+        expect([web.formatTime(moment), web.formatTimeShort(moment)]).toEqual(['09:07:08', '09:07']);
+        expect([server.formatTime(moment), server.formatTimeShort(moment)]).toEqual(['09:07:08', '09:07']);
+        expect(web.formatTime('2026-11-05', 'none')).toBe('none');
+        expect(web.formatTimeShort('2026-11-05 14:05')).toBe('14:05');
     });
 
     test('the year of a line that has none', () => {

@@ -1,5 +1,5 @@
 // How the shared graphs write numbers and times. Dates are day month year (dates.js).
-import { formatDate, formatTime, formatDateTime } from '../../dates';
+import { formatDate, formatTimeShort, formatDateTime } from '../../dates';
 
 export const DAY = 24 * 3600 * 1000;
 const short = (n, digits = 4) => String(Number(Number(n).toPrecision(digits)));
@@ -51,7 +51,7 @@ export function timeTicks(min, max, count = 6) {
         if (span > 2 * DAY) return { at: t, text: formatDate(t) };
         const newDay = midnight(t) !== day;
         day = midnight(t);
-        return { at: t, text: formatTime(t), under: newDay ? formatDate(t) : '' };
+        return { at: t, text: formatTimeShort(t), under: newDay ? formatDate(t) : '' };
     });
 }
 

@@ -26,6 +26,22 @@ describe('dates are shown day month year', () => {
     });
 });
 
+describe('the time of day and the text rewriter', () => {
+    test('formatTime gives HH:mm:ss, formatTimeShort HH:mm, and a date alone gives empty', () => {
+        const moment = new Date(2026, 10, 5, 9, 7, 8);
+        expect([dates.formatTime(moment), dates.formatTimeShort(moment)]).toEqual(['09:07:08', '09:07']);
+        expect(dates.formatTime('2026-11-05', 'none')).toBe('none');
+        expect(dates.formatTimeShort('nonsense', '-')).toBe('-');
+    });
+
+    test('formatDatesInText writes the dates in a text day first and leaves the times', () => {
+        expect(dates.formatDatesInText('at 2026-11-28T14:20:01.123+0000 it')).toBe('at 28/11/2026 14:20:01.123+0000 it');
+        expect(dates.formatDatesInText('Nov 28 14:20:01', { year: 2026 })).toBe('28 Nov 2026 14:20:01');
+        expect(dates.formatDatesInText('/data/2026-12-09/x')).toBe('/data/2026-12-09/x');
+        expect(dates.formatDatesInText(null)).toBe('');
+    });
+});
+
 describe('what core\'s server writes for people', () => {
     test('the ticket e-mails give the date day first', () => {
         const { createEmailTemplate } = require('../src/core/templates/emailTemplates');

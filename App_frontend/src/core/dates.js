@@ -35,11 +35,9 @@ export const formatDateShort = (value, empty = '') => show(value, empty, shortDa
 // "30 Nov 2026 14:05"
 export const formatDateTimeShort = (value, empty = '') => show(value, empty, (p) => (p.hasTime ? `${shortDay(p)} ${clock(p)}` : shortDay(p)));
 
-// The clock alone, "14:05", for core's graphs. A value that has no time gives `empty`.
-export const formatTime = (value, empty = '') => {
-    const parts = dateParts(value);
-    return parts && parts.hasTime ? clock(parts) : empty;
-};
+// The time of day alone: formatTime "14:05:09", formatTimeShort "14:05". A value that has no time gives `empty`.
+export const formatTime = (value, empty = '') => show(value, empty, (p) => (p.hasTime ? `${clock(p)}:${two(p.second)}` : empty));
+export const formatTimeShort = (value, empty = '') => show(value, empty, (p) => (p.hasTime ? clock(p) : empty));
 
 // The dates inside a text (a log, an error message) written day first; the times stay exactly as they are written.
 //   "2026-11-28T14:20:01.123+0000" -> "28/11/2026 14:20:01.123+0000"     "2026/11/28" -> "28/11/2026"
@@ -112,7 +110,7 @@ export const parseDisplayDateTime = (text) => {
 };
 
 export const dates = Object.freeze({
-    formatDate, formatDateTime, formatDateShort, formatDateTimeShort,
+    formatDate, formatDateTime, formatDateShort, formatDateTimeShort, formatTime, formatTimeShort, formatDatesInText,
     toIsoDate, toIsoDateTime, parseDisplayDate, parseDisplayDateTime, MONTHS_SHORT
 });
 export default dates;

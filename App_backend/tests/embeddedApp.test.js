@@ -74,6 +74,13 @@ beforeAll(async () => {
         rootPaths: ['/api', '/assets'],
         prepare: async ({ user }) => { prepareCalls.push(user.id); if (user.id === 99) throw Object.assign(new Error('no account'), { status: 403 }); return { data: { token: 'T7' }, cookies: { app: 'jar1' } }; },
         upstream: async ({ session, path }) => ({ headers: { 'x-app-token': session.data.token, 'x-path': path }, cookies: { extra: 'e1' } }),
+        intercept: async ({ user, req, res, path }) => {
+            if (path !== '/_signin' || req.method !== 'POST') return false;
+            res.json({ for: user.id, viaCookie: Boolean(req.headers.cookie) });
+            return true;
+        },
+        transformHtml: async ({ html, user }) => html.replace('<title>t</title>', `<title>t</title><!--for ${user.id}-->`),
+        responseHeaders: { 'Document-Isolation-Policy': 'isolate-and-require-corp' },
         upstreamResponse: async ({ status, path }) => { renewals.push([status, path]); return status === 401 ? { retryWith: { cookies: { tok: 'good' } } } : null; },
         injectScript: async ({ user }) => `window.MFF_USER=${user.id};`
     });
@@ -276,6 +283,28 @@ describe('the proxy', () => {
         expect(res.status).toBe(502);
         expect((await res.json()).error).toBe('The program did not answer');
         await new Promise((r) => s.close(r));
+    });
+});
+
+describe('what the module adds', () => {
+    test('a path of its own is answered by the module and never reaches the program', async () => {
+        const { cookie } = await signedIn();
+        seen.length = 0;
+        const res = await call('/api/demo/app/_signin', { method: 'POST', headers: { Cookie: cookie }, body: {} });
+        expect(await res.json()).toEqual({ for: 7, viaCookie: true });
+        expect(seen).toHaveLength(0);
+        expect((await call('/api/demo/app/_signin', { method: 'POST', body: {} })).status).toBe(401);
+        // another method or path still goes through
+        expect((await call('/api/demo/app/_signin', { headers: { Cookie: cookie } })).status).toBe(200);
+        expect(seen).toHaveLength(1);
+    });
+    test('the module may change the HTML, and adds headers to every answer', async () => {
+        const { cookie } = await signedIn();
+        const page = await call('/api/demo/app/page', { headers: { Cookie: cookie } });
+        expect(await page.text()).toContain('<title>t</title><!--for 7-->');
+        expect(page.headers.get('document-isolation-policy')).toBe('isolate-and-require-corp');
+        const plain = await call('/api/demo/app/plain', { headers: { Cookie: cookie } });
+        expect(plain.headers.get('document-isolation-policy')).toBe('isolate-and-require-corp');
     });
 });
 

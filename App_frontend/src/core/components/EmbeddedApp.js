@@ -27,8 +27,10 @@ export function insideOf(path, base) {
 //               after the module's mount path), for example "/ccp4cloud/app-ticket"
 //   to:         an address inside the program to open instead of where the person was, for example "/projects"
 //   title:      the frame's title for screen readers (default "Embedded program")
+//   allow:      the frame's permissions (default lets the program be cross-origin isolated, for SharedArrayBuffer, and use
+//               full screen and the clipboard)
 //   offset:     pixels above the frame taken by the page around it (default 120); the frame fills the rest of the window
-export default function EmbeddedApp({ ticketPath, to, title = 'Embedded program', offset = 120 }) {
+export default function EmbeddedApp({ ticketPath, to, title = 'Embedded program', offset = 120, allow = 'cross-origin-isolated; fullscreen; clipboard-read; clipboard-write' }) {
     const [saved, setSaved] = usePageState(`core.embedded.${ticketPath}`, '', (v) => typeof v === 'string' && v.length <= 2000);
     const [start] = useState(() => to || saved || '');      // read once: moving inside the program must not reload it
     const [state, setState] = useState({ loading: true, url: '', base: '', error: '' });
@@ -73,6 +75,7 @@ export default function EmbeddedApp({ ticketPath, to, title = 'Embedded program'
             ref={frame}
             title={title}
             src={state.url}
+            allow={allow}
             sandbox="allow-scripts allow-same-origin allow-forms allow-popups allow-popups-to-escape-sandbox allow-downloads allow-modals allow-pointer-lock"
             style={{ display: 'block', width: '100%', height: `calc(100vh - ${Number(offset) || 0}px)`, minHeight: 480, border: 0 }}
         />

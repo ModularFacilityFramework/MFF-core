@@ -218,7 +218,7 @@ function createEmbeddedAppService({
     function create(moduleId, { mountPath, registerIdentifiedRoute, registerUpgradeHandler, onUserSignOut }, options = {}) {
         const {
             router, target, rootPaths = [], cookies = 'hold', root = false, page, ticketGuards = [], websocket = true,
-            prepare, upstream, upstreamResponse, injectScript, sessionMinutes = DEFAULT_SESSION_MINUTES, rewriteOrigin = true, label = moduleId
+            prepare, upstream, upstreamResponse, injectScript, intercept, transformHtml: changeHtml, responseHeaders = {}, sessionMinutes = DEFAULT_SESSION_MINUTES, rewriteOrigin = true, label = moduleId
         } = options;
         const path = trimSlash(options.path === undefined ? '/app' : String(options.path));
         if (!router || typeof router.use !== 'function') throw new Error('createEmbeddedApp: options.router (the module\'s Express router) is required');
@@ -228,9 +228,10 @@ function createEmbeddedAppService({
         if (rootPaths !== '*' && !(Array.isArray(rootPaths) && rootPaths.every((r) => typeof r === 'string' && /^\/[A-Za-z0-9._~/-]+$/.test(r) && !r.endsWith('/')))) {
             throw new Error('createEmbeddedApp: options.rootPaths is "*" or a list like ["/api", "/websocket"]');
         }
-        for (const [name, fn] of [['prepare', prepare], ['upstream', upstream], ['upstreamResponse', upstreamResponse], ['injectScript', injectScript]]) {
+        for (const [name, fn] of [['prepare', prepare], ['upstream', upstream], ['upstreamResponse', upstreamResponse], ['injectScript', injectScript], ['intercept', intercept], ['transformHtml', changeHtml]]) {
             if (fn !== undefined && typeof fn !== 'function') throw new Error(`createEmbeddedApp: options.${name} must be a function`);
         }
+        if (!responseHeaders || typeof responseHeaders !== 'object' || Array.isArray(responseHeaders)) throw new Error('createEmbeddedApp: options.responseHeaders is an object { name: value }');
         const minutes = Math.min(Math.max(Number(sessionMinutes) || DEFAULT_SESSION_MINUTES, 1), MAX_SESSION_MINUTES);
         const ticketPath = `${path}-ticket`;
         // root: the program owns the HOST ROOT of the apps origin, for one built for it (absolute /assets, a router at "/").
@@ -404,8 +405,13 @@ function createEmbeddedAppService({
                     return res.send(typeof code === 'string' ? code : '');
                 }
                 if (rest.startsWith('/__mff/')) throw new EmbedError(404, 'Not found');
+                // the module's own answer to a path of its own under the program's address (the body is not read by core)
+                if (intercept && await intercept({ user: req.user, req, res, session: { data: req.mffEmbedSession.data }, path: rest })) {
+                    if (!res.headersSent && !res.writableEnded) res.end();
+                    return;
+                }
 
-                const t = await targetFor({ user: req.user, session: { data: req.mffEmbedSession.data } });
+                const t = await targetFor({ user: req.user, req, session: { data: req.mffEmbedSession.data } });
                 const replayable = req.method === 'GET' || req.method === 'HEAD';
                 const send = async (retried) => {
                     const extras = await upstreamExtras(req, rest);
@@ -482,6 +488,8 @@ function createEmbeddedAppService({
                 out[key] = v;
             }
             if (cookiesToBrowser.length) out['set-cookie'] = cookiesToBrowser;
+            // the module's own headers on every answer (for example Document-Isolation-Policy), over the program's
+            for (const [k, v] of Object.entries(responseHeaders)) out[String(k).toLowerCase()] = v;
             const type = String(upRes.headers['content-type'] || '').toLowerCase();
             const isHtml = type.includes('text/html') && req.method !== 'HEAD' && upRes.statusCode !== 204 && upRes.statusCode !== 304;
             if (!isHtml) {
@@ -505,7 +513,12 @@ function createEmbeddedAppService({
                 buffer = undo(buffer);
                 delete out['content-encoding'];
             }
-            const html = transformHtml(buffer.toString('utf8'), { base, roots: root ? [] : rootPaths, injectInline: !!injectScript, shim: !root });
+            let text = buffer.toString('utf8');
+            if (changeHtml) {
+                const changed = await changeHtml({ user: req.user, req, session: { data: session.data }, path: rest, html: text });
+                if (typeof changed === 'string') text = changed;
+            }
+            const html = transformHtml(text, { base, roots: root ? [] : rootPaths, injectInline: !!injectScript, shim: !root });
             const data = Buffer.from(html, 'utf8');
             out['content-length'] = String(data.length);
             delete out.etag;
@@ -525,7 +538,7 @@ function createEmbeddedAppService({
                 if (after !== '' && !after.startsWith('/') && !after.startsWith('?')) return bye(404, 'Not Found');
                 const { path: rest, search } = restOf(after.startsWith('/') ? after : `/${after}`);
                 if (rest.startsWith('//') || rest.startsWith('/__mff/')) return bye(404, 'Not Found');
-                const t = await targetFor({ user: req.user, session: { data: req.mffEmbedSession.data } });
+                const t = await targetFor({ user: req.user, req, session: { data: req.mffEmbedSession.data } });
                 const extras = await upstreamExtras(req, rest);
                 const headers = upstreamHeaders(req, t, rest, extras, { forUpgrade: true });
                 const up = t.client.request({ host: t.url.hostname, port: t.url.port || (t.url.protocol === 'https:' ? 443 : 80), method: 'GET', path: `${t.prefix}${rest}${search}`, headers });

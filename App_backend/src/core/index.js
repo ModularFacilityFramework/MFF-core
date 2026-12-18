@@ -404,6 +404,10 @@ const moduleCoreApi = {
     // Programs shown inside MFF through core's one proxy: coreApi.createEmbeddedApp (services/embeddedApp.js).
     _embedded: require('./services/embeddedApp').createEmbeddedAppService({
         apiBasePath: config.apiBasePath, getAppsOrigin: () => (appsSettings ? appsSettings.origin : null), authenticateToken,
+        apps: appsListener, upgrade: upgradeService, loadActiveUser: loadActiveUserById,
+        canAccess: moduleAccess.canAccess, canAccessPage: moduleAccess.canAccessPage,
+        refuseCrossSite: appsSettings ? (req) => appsCrossSiteRefusal(req, appsSettings.origin) : null,
+        refuseCrossSiteSocket: appsSettings ? (req) => appsCrossSiteRefusal(req, appsSettings.origin, { safe: true }) : null,
         logger: require('./services/logger').getLogger('embedded-app')
     }),
     _apps: appsListener,

@@ -51,6 +51,7 @@ function splitToken(rawUrl) {
 
 function createModuleUpgradeService({ apiBasePath, getModules, loadUser, loadUserById, canAccess, canAccessPage, refuseCrossSite = null, isAppsOnly = () => false, apps = null, logger = console }) {
   const handlers = new Map(); // moduleId -> [{ path, handler, page }]
+  let rootHandler = null;     // the program that owns the root of the apps origin (embeddedApp.js): it checks everything itself
 
   // Called through moduleLoader.js, bound to the calling module's id. `allowed` is the manifest flag.
   function register(moduleId, allowed, path, handler, options = {}) {
@@ -97,6 +98,7 @@ function createModuleUpgradeService({ apiBasePath, getModules, loadUser, loadUse
       if (String(req.headers.upgrade || '').toLowerCase() !== 'websocket') return refuse(socket, 400, 'Bad Request');
       const { pathname, url, query, token } = splitToken(req.url);
       const target = resolve(pathname);
+      if (!target && onApps && rootHandler) return rootHandler(req, socket, head);
       if (!target) return refuse(socket, 404, 'Not Found');   // no module / no handler registered: nothing to talk to
       const here = onApps
         ? !!apps && !!target.entry.identify && apps.allows(target.moduleId, target.rest)
@@ -158,7 +160,12 @@ function createModuleUpgradeService({ apiBasePath, getModules, loadUser, loadUse
   function attach(server) { server.on('upgrade', (req, socket, head) => handleUpgrade(req, socket, head)); }
   function attachApps(server) { server.on('upgrade', (req, socket, head) => handleUpgrade(req, socket, head, { onApps: true })); }
 
-  return { register, unregisterModule, handleUpgrade, attach, attachApps, resolve };
+  function setRootHandler(handler) {
+    if (rootHandler) throw new Error('Another program already owns the root of the apps origin');
+    rootHandler = handler;
+  }
+
+  return { register, unregisterModule, handleUpgrade, attach, attachApps, resolve, setRootHandler };
 }
 
 module.exports = { createModuleUpgradeService, normalizeHandlerPath, splitToken };

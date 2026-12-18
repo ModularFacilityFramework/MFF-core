@@ -39,6 +39,7 @@ const CONNECT_TIMEOUT_MS = 15 * 1000;
 const MAX_HTML_BYTES = 10 * 1024 * 1024;
 const SHIM = '/__mff/shim.js';
 const INJECT = '/__mff/inject.js';
+const OPEN = '/__mff/open';
 
 const HOP = new Set(['connection', 'keep-alive', 'proxy-authenticate', 'proxy-authorization', 'te', 'trailer', 'transfer-encoding', 'upgrade']);
 
@@ -73,12 +74,13 @@ function rewriteLocation(location, base, targetOrigin) {
 
 // HTML: src/href/action/poster/formaction with a quoted root path -> under the proxy; then the scripts, as the first
 // children of <head> (or of <html>, or at the very start).
-function transformHtml(html, { base, roots, injectInline }) {
+function transformHtml(html, { base, roots, injectInline, shim = true }) {
     const moved = html.replace(/(\s(?:src|href|action|poster|formaction)\s*=\s*)(["'])(\/(?!\/)[^"']*)\2/gi,
         (all, head, quote, value) => (matchesRoot(value, roots, base) ? `${head}${quote}${base}${value}${quote}` : all));
-    const tags = [`<script src="${base}${SHIM}"></script>`];
+    const tags = shim ? [`<script src="${base}${SHIM}"></script>`] : [];
     if (injectInline) tags.push(`<script src="${base}${INJECT}"></script>`);
     const insert = tags.join('');
+    if (!insert) return moved;
     for (const pattern of [/<head(\s[^>]*)?>/i, /<html(\s[^>]*)?>/i]) {
         const found = pattern.exec(moved);
         if (found) return moved.slice(0, found.index + found[0].length) + insert + moved.slice(found.index + found[0].length);
@@ -188,10 +190,21 @@ function safeInside(to) {
 // ---------------------------------------------------------------------------------------------- the service
 
 // getAppsOrigin: () => "https://host:port" | null. signOut: { register(moduleId, handler) } (signOutEvents).
-function createEmbeddedAppService({ apiBasePath, getAppsOrigin = () => null, authenticateToken, logger = console, now = () => Date.now() }) {
+function refuseSocket(socket, status, text) {
+    try { if (socket.writable) socket.write(`HTTP/1.1 ${status} ${text}\r\nConnection: close\r\nContent-Length: 0\r\n\r\n`); } catch (_) { /* gone */ }
+    try { socket.destroy(); } catch (_) { /* gone */ }
+}
+
+// apps / upgrade: the apps listener and the upgrade service, only for a program that owns the root of the apps origin
+// (options.root). loadActiveUser, canAccess, canAccessPage and the two cross-site rules do for it what core's gate does
+// for a module path.
+function createEmbeddedAppService({
+    apiBasePath, getAppsOrigin = () => null, authenticateToken, logger = console, now = () => Date.now(),
+    apps = null, upgrade = null, loadActiveUser = null, canAccess = null, canAccessPage = null, refuseCrossSite = null, refuseCrossSiteSocket = null
+}) {
     function create(moduleId, { mountPath, registerIdentifiedRoute, registerUpgradeHandler, onUserSignOut }, options = {}) {
         const {
-            router, target, rootPaths = [], cookies = 'hold', page, ticketGuards = [], websocket = true,
+            router, target, rootPaths = [], cookies = 'hold', root = false, page, ticketGuards = [], websocket = true,
             prepare, upstream, injectScript, sessionMinutes = DEFAULT_SESSION_MINUTES, rewriteOrigin = true, label = moduleId
         } = options;
         const path = trimSlash(options.path === undefined ? '/app' : String(options.path));
@@ -207,7 +220,9 @@ function createEmbeddedAppService({ apiBasePath, getAppsOrigin = () => null, aut
         }
         const minutes = Math.min(Math.max(Number(sessionMinutes) || DEFAULT_SESSION_MINUTES, 1), MAX_SESSION_MINUTES);
         const ticketPath = `${path}-ticket`;
-        const base = `${apiBasePath}${mountPath}${path}`;
+        // root: the program owns the HOST ROOT of the apps origin, for one built for it (absolute /assets, a router at "/").
+        // Then nothing is moved under a path: its own addresses are left as they are.
+        const base = root ? '' : `${apiBasePath}${mountPath}${path}`;
         const cookieName = `mffembed_${moduleId.replace(/[^A-Za-z0-9]/g, '_')}`;
 
         const sessions = new Map();     // sid -> { userId, expires, jar, data }
@@ -255,8 +270,10 @@ function createEmbeddedAppService({ apiBasePath, getAppsOrigin = () => null, aut
             return found.session.userId;
         };
 
-        registerIdentifiedRoute(path, { identify, ...(page ? { page } : {}) });
-        if (websocket) registerUpgradeHandler(path, (req, socket, head) => proxyUpgrade(req, socket, head), { identify: identifyUpgrade, ...(page ? { page } : {}) });
+        if (!root) {
+            registerIdentifiedRoute(path, { identify, ...(page ? { page } : {}) });
+            if (websocket) registerUpgradeHandler(path, (req, socket, head) => proxyUpgrade(req, socket, head), { identify: identifyUpgrade, ...(page ? { page } : {}) });
+        }
 
         // ---- 1. the ticket
         router.post(ticketPath, authenticateToken, ...ticketGuards, async (req, res) => {
@@ -281,7 +298,9 @@ function createEmbeddedAppService({ apiBasePath, getAppsOrigin = () => null, aut
                 sessions.set(sid, session);
                 const ticket = randomId();
                 tickets.set(ticket, { sid, to, expires: now() + TICKET_MS });
-                const url = `${origin}${base}${to}${to.includes('?') ? '&' : '?'}ticket=${ticket}`;
+                const url = root
+                    ? `${origin}${OPEN}?ticket=${ticket}&to=${encodeURIComponent(to)}`
+                    : `${origin}${base}${to}${to.includes('?') ? '&' : '?'}ticket=${ticket}`;
                 res.set('Cache-Control', 'no-store');
                 return res.json({ url, expiresIn: TICKET_MS / 1000 });
             } catch (err) {
@@ -448,7 +467,7 @@ function createEmbeddedAppService({ apiBasePath, getAppsOrigin = () => null, aut
                 buffer = undo(buffer);
                 delete out['content-encoding'];
             }
-            const html = transformHtml(buffer.toString('utf8'), { base, roots: rootPaths, injectInline: !!injectScript });
+            const html = transformHtml(buffer.toString('utf8'), { base, roots: root ? [] : rootPaths, injectInline: !!injectScript, shim: !root });
             const data = Buffer.from(html, 'utf8');
             out['content-length'] = String(data.length);
             delete out.etag;
@@ -459,10 +478,7 @@ function createEmbeddedAppService({ apiBasePath, getAppsOrigin = () => null, aut
 
         // ---- WebSocket
         async function proxyUpgrade(req, socket, head) {
-            const bye = (status, text) => {
-                try { if (socket.writable) socket.write(`HTTP/1.1 ${status} ${text}\r\nConnection: close\r\nContent-Length: 0\r\n\r\n`); } catch (_) { /* gone */ }
-                try { socket.destroy(); } catch (_) { /* gone */ }
-            };
+            const bye = (status, text) => refuseSocket(socket, status, text);
             try {
                 if (!req.mffEmbedSession) return bye(401, 'Unauthorized');
                 const full = req.url;
@@ -502,7 +518,61 @@ function createEmbeddedAppService({ apiBasePath, getAppsOrigin = () => null, aut
         }
 
         // everything under <path>, after core's sign-in
-        router.use(path, (req, res) => handle(req, res));
+        if (!root) router.use(path, (req, res) => handle(req, res));
+
+        // ---- root: core's gate, done here for the paths no module owns
+        async function signedInRoot(req, { socket = null } = {}) {
+            const found = sessionOf(req);
+            if (!found) throw new EmbedError(401, 'Authentication required');
+            const user = await loadActiveUser(found.session.userId);
+            if (!user) throw new EmbedError(401, 'Authentication required');
+            if (!(await canAccess(user, moduleId))) throw new EmbedError(404, 'Not found');
+            if (page && !(await canAccessPage(user, moduleId, page))) throw new EmbedError(404, 'Not found');
+            req.user = { ...user, identifiedBy: moduleId };
+            req.mffEmbedSession = found.session;
+            return socket;
+        }
+        if (root) {
+            if (!apps || !upgrade || !loadActiveUser || !canAccess || !refuseCrossSite) {
+                logger.warn && logger.warn({ module: moduleId }, 'embedded app: root mode needs the apps origin (APPS_ORIGIN and APPS_BACKEND_PORT); it answers nowhere');
+            } else {
+                apps.setFallback(async (req, res) => {
+                    try {
+                        if (isUnsafePath(req.url)) throw new EmbedError(400, 'Bad request path');
+                        if (refuseCrossSite(req)) throw new EmbedError(403, 'Cross-site request refused');
+                        const { path: p } = restOf(req.url);
+                        if (p === OPEN && req.method === 'GET') {
+                            const ticket = typeof req.query.ticket === 'string' ? req.query.ticket : null;
+                            const issued = ticket && tickets.get(ticket);
+                            if (ticket) tickets.delete(ticket);
+                            if (!issued || issued.expires <= now() || !sessions.has(issued.sid)) throw new EmbedError(401, 'Authentication required');
+                            const secure = String(getAppsOrigin() || '').startsWith('https:');
+                            res.setHeader('Set-Cookie', `${cookieName}=${issued.sid}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${minutes * 60}${secure ? '; Secure' : ''}`);
+                            res.setHeader('Cache-Control', 'no-store');
+                            return res.redirect(303, safeInside(typeof req.query.to === 'string' ? req.query.to : '/'));
+                        }
+                        await signedInRoot(req);
+                        res.setHeader('Referrer-Policy', 'same-origin');
+                        return await handle(req, res);
+                    } catch (err) {
+                        return fail(res, err);
+                    }
+                });
+                if (websocket) {
+                    upgrade.setRootHandler(async (req, socket, head) => {
+                        try {
+                            if (isUnsafePath(req.url)) return refuseSocket(socket, 400, 'Bad Request');
+                            if ((refuseCrossSiteSocket || refuseCrossSite)(req)) return refuseSocket(socket, 403, 'Forbidden');
+                            await signedInRoot(req);
+                            if (req.user.viewAs) return refuseSocket(socket, 403, 'Forbidden');
+                            return proxyUpgrade(req, socket, head);
+                        } catch (err) {
+                            return refuseSocket(socket, err && err.status === 404 ? 404 : 401, 'Unauthorized');
+                        }
+                    });
+                }
+            }
+        }
 
         return {
             path, ticketPath, base,

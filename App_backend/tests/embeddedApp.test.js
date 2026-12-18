@@ -437,3 +437,124 @@ describe('the pure parts', () => {
         expect(() => safeInside('/a#b')).toThrow();
     });
 });
+
+// A program built for the host root (options.root): it owns every address of the apps origin that no module mount
+// answers, with core's own checks done by the helper. Real apps listener and upgrade service.
+describe('root mode', () => {
+    const { createAppsListener, appsCrossSiteRefusal } = require('../src/core/services/appsOrigin');
+    const { createModuleUpgradeService } = require('../src/core/services/moduleUpgrade');
+    const ORIGIN = 'https://apps.test:8444';
+    let listener; let appsServer; let appsPort; let moduleServer; let modulePort; let access; let rootSeen;
+    const rootSockets = new Set();
+
+    beforeAll(async () => {
+        access = { users: { 7: { id: 7, username: 'u' }, 8: { id: 8, username: 'gone' } }, allowed: new Set([7]) };
+        listener = createAppsListener({ origin: ORIGIN, port: 0, appOrigins: ['https://app.test'] });
+        const upgrade = createModuleUpgradeService({ apiBasePath: '/api', getModules: () => [], loadUser: async () => null, canAccess: async () => false, canAccessPage: async () => false, logger: quiet });
+        const service = createEmbeddedAppService({
+            apiBasePath: '/api', getAppsOrigin: () => ORIGIN, logger: quiet,
+            authenticateToken: (req, res, next) => { req.user = { id: Number(req.headers['x-user']) }; next(); },
+            apps: listener, upgrade,
+            loadActiveUser: async (id) => access.users[id] || null,
+            canAccess: async (user, moduleId) => moduleId === 'rooty' && access.allowed.has(user.id),
+            canAccessPage: async () => true,
+            refuseCrossSite: (req) => appsCrossSiteRefusal(req, ORIGIN),
+            refuseCrossSiteSocket: (req) => appsCrossSiteRefusal(req, ORIGIN, { safe: true })
+        });
+        const router = express.Router();
+        service.create('rooty', { mountPath: '/rooty', registerIdentifiedRoute: () => { throw new Error('not for root'); }, registerUpgradeHandler: () => { throw new Error('not for root'); } }, {
+            router, root: true, target: `http://127.0.0.1:${programPort}`, rootPaths: ['/api'],
+            upstream: async () => ({ cookies: { 'cryosparc.session': 'S1' } })
+        });
+        const app = express(); app.use(express.json()); app.use('/api/rooty', router);
+        moduleServer = http.createServer(app);
+        await new Promise((r) => moduleServer.listen(0, '127.0.0.1', r));
+        modulePort = moduleServer.address().port;
+        appsServer = await listener.listen(0);
+        appsPort = appsServer.address().port;
+        upgrade.attachApps(appsServer);
+        for (const s of [moduleServer, appsServer]) s.on('connection', (c) => { rootSockets.add(c); c.on('close', () => rootSockets.delete(c)); });
+        rootSeen = seen;
+    });
+    afterAll(async () => {
+        for (const c of rootSockets) c.destroy();
+        await new Promise((r) => moduleServer.close(r));
+        await new Promise((r) => appsServer.close(r));
+    });
+
+    const apps = (path, headers = {}) => fetch(`http://127.0.0.1:${appsPort}${path}`, { redirect: 'manual', headers });
+    async function ticket(userId = 7, to) {
+        const res = await fetch(`http://127.0.0.1:${modulePort}/api/rooty/app-ticket`, { method: 'POST', headers: { 'x-user': String(userId), 'Content-Type': 'application/json' }, body: JSON.stringify(to ? { to } : {}) });
+        return (await res.json()).url;
+    }
+    async function cookieFor(userId = 7, to) {
+        const url = await ticket(userId, to);
+        const first = await apps(url.replace(ORIGIN, ''));
+        return { first, cookie: (first.headers.get('set-cookie') || '').split(';')[0], url };
+    }
+
+    test('the ticket address is on the root of the apps origin', async () => {
+        const url = await ticket(7, '/projects?a=1');
+        expect(url).toMatch(/^https:\/\/apps\.test:8444\/__mff\/open\?ticket=[0-9a-f]{64}&to=%2Fprojects%3Fa%3D1$/);
+    });
+    test('the ticket gives a cookie for the whole origin, once, and sends the person to the page asked for', async () => {
+        const { first, cookie, url } = await cookieFor(7, '/projects?a=1');
+        expect(first.status).toBe(303);
+        expect(first.headers.get('location')).toBe('/projects?a=1');
+        expect(first.headers.get('set-cookie')).toMatch(/^mffembed_rooty=[0-9a-f]{64}; Path=\/; HttpOnly; SameSite=Lax/);
+        expect(cookie).toMatch(/^mffembed_rooty=/);
+        expect((await apps(url.replace(ORIGIN, ''))).status).toBe(401);
+    });
+    test('every address goes to the program as it is, with its own root paths left alone and no shim', async () => {
+        const { cookie } = await cookieFor();
+        rootSeen.length = 0;
+        const res = await apps('/page?z=1', { Cookie: `${cookie}; mff_session=SECRET` });
+        const html = await res.text();
+        expect(res.status).toBe(200);
+        expect(html).toContain('href="/assets/a.css"');
+        expect(html).toContain('src="/api/x.js"');
+        expect(html).not.toContain('__mff/shim.js');
+        expect(res.headers.get('x-frame-options')).toBeNull();
+        expect(rootSeen[0].url).toBe('/page?z=1');
+        expect(rootSeen[0].headers.cookie).toBe('cryosparc.session=S1');
+        const redirect = await apps('/redirect', { Cookie: cookie });
+        expect(redirect.headers.get('location')).toBe('/login?next=/a');
+    });
+    test('without the cookie, or for a person who may not use the module, nothing is passed on', async () => {
+        rootSeen.length = 0;
+        expect((await apps('/page')).status).toBe(401);
+        const { cookie } = await cookieFor(8);
+        expect((await apps('/page', { Cookie: cookie })).status).toBe(404);
+        access.users[7] = null;
+        const { cookie: other } = await cookieFor(7);
+        expect((await apps('/page', { Cookie: other })).status).toBe(401);
+        access.users[7] = { id: 7, username: 'u' };
+        expect(rootSeen).toHaveLength(0);
+    });
+    test('a request that changes something and does not come from the apps origin is refused', async () => {
+        const { cookie } = await cookieFor();
+        const res = await fetch(`http://127.0.0.1:${appsPort}/echo`, { method: 'POST', headers: { Cookie: cookie, 'Content-Type': 'application/json' }, body: '{}' });
+        expect(res.status).toBe(403);
+    });
+    test('WebSocket at the root of the origin', async () => {
+        const { cookie } = await cookieFor();
+        rootSeen.length = 0;
+        const data = await new Promise((resolve) => {
+            const s = net.connect(appsPort, '127.0.0.1', () => {
+                s.write(`GET /websocket?a=1 HTTP/1.1\r\nHost: x\r\nConnection: Upgrade\r\nUpgrade: websocket\r\nSec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\nSec-WebSocket-Version: 13\r\nCookie: ${cookie}\r\n\r\n`);
+            });
+            let got = '';
+            s.on('data', (d) => { got += d; if (got.includes('\r\n\r\n') && !got.includes('echo:')) s.write('ping'); if (got.includes('echo:ping')) { s.destroy(); resolve(got); } });
+            s.on('close', () => resolve(got));
+            s.on('error', () => resolve(got));
+        });
+        expect(data).toMatch(/^HTTP\/1\.1 101/);
+        expect(data).toContain('echo:ping');
+        const got = rootSeen.find((x) => x.upgrade);
+        expect(got.url).toBe('/websocket?a=1');
+        expect(got.headers.cookie).toBe('cryosparc.session=S1');
+    });
+    test('a second program cannot take the same root', () => {
+        expect(() => listener.setFallback(() => {})).toThrow(/already owns/);
+    });
+});

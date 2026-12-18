@@ -179,7 +179,7 @@ function loadModule(app, coreApi, entry, loadedIds) {
     // Paths this module may sign in itself (moduleIdentify.js). Read before register(), which registers them.
     const identifiedRoutes = normalizeIdentifiedRoutes(manifest.identifiedRoutes, manifest.id);
     // Those of them flagged "origin": "apps" are served on the apps origin only (appsOrigin.js).
-    const appsRoutes = normalizeAppsRoutes(manifest.identifiedRoutes, identifiedRoutes);
+    let appsRoutes = normalizeAppsRoutes(manifest.identifiedRoutes, identifiedRoutes);
     // Without the service that knows them, they could not be kept off the app's own port: the module is not loaded.
     if (appsRoutes.length && !_identify) throw new Error('"origin": "apps" routes need module-signed routes, which are not available');
     if (_identify) _identify.declareApps(manifest.id, appsRoutes);
@@ -280,17 +280,20 @@ function loadModule(app, coreApi, entry, loadedIds) {
         _identify.register(manifest.id, identifiedRoutes, routePath, options);
       },
       // A program of its own shown inside MFF through core's one proxy (services/embeddedApp.js): the one-use ticket, the
-      // cookie, the proxy for HTTP and WebSocket, hooks to sign the person in to the program. Needs the manifest's
-      // "identifiedRoutes": [{ "path": <options.path, default "/app">, "origin": "apps" }] and, unless options.websocket
-      // is false, "websocket": true. Bound to this module.
+      // cookie, the proxy for HTTP and WebSocket, hooks to sign the person in to the program. Served on MFF's own address
+      // under <API_BASE_PATH><mount path><options.path, default "/app">; the manifest needs no "identifiedRoutes" or
+      // "websocket" entry for it (an "origin": "apps" flag on that path is ignored). Bound to this module.
       createEmbeddedApp: (options) => {
         if (!_embedded || !_identify) throw new Error('Embedded apps are not available');
+        const embeddedPath = String((options && options.path) || '/app').replace(/\/+$/, '') || '/app';
+        if (!identifiedRoutes.includes(embeddedPath)) identifiedRoutes.push(embeddedPath);
+        _identify.useOwnOrigin(manifest.id, embeddedPath);
         return _embedded.create(manifest.id, {
           mountPath: manifest.mountPath,
           registerIdentifiedRoute: (routePath, o) => _identify.register(manifest.id, identifiedRoutes, routePath, o),
           registerUpgradeHandler: (handlerPath, handler, o) => {
             if (!_upgrade) throw new Error('WebSocket upgrades are not available');
-            _upgrade.register(manifest.id, manifest.websocket === true, handlerPath, handler, o);
+            _upgrade.register(manifest.id, true, handlerPath, handler, o);
           },
           onUserSignOut: (handler) => signOutEvents.register(manifest.id, handler)
         }, options);
@@ -357,6 +360,7 @@ function loadModule(app, coreApi, entry, loadedIds) {
       coreApi._serviceTokens ? coreApi._serviceTokens.gate(moduleId, userGate) : userGate,
       router
     );
+    appsRoutes = _identify ? _identify.appsPaths(moduleId) : [];     // what is still apps-only after register() (an embedded app is not)
     if (appsRoutes.length) {
       if (_apps) {
         _apps.mount(

@@ -3,8 +3,7 @@ import api from '../api/client';
 import { usePageState } from '../hooks/usePageState';
 
 // The address INSIDE the program that a path reported by its page names ('' for its start page), or null when it is not one: the part under the
-// program's base path (none for a program that owns the root of the apps address), without "#...", never core's own
-// "/__mff/" addresses, a plain path only.
+// program's base path, without "#...", never core's own "/__mff/" addresses, a plain path only.
 export function insideOf(path, base) {
     if (typeof path !== 'string') return null;
     let rest = path.split('#')[0];
@@ -20,7 +19,8 @@ export function insideOf(path, base) {
 
 // A program that runs on the server (CCP4 Cloud, cryoSPARC ...), shown full page in a frame and already signed in with
 // the person's MFF sign-in. The module's backend made it with coreApi.createEmbeddedApp; this asks it for a one-use
-// ticket and opens the address it answers with (on core's apps address). Nothing is typed by the person.
+// ticket and opens the address it answers with (a path on this site: the program is served by MFF itself, under the
+// module's own path). Nothing is typed by the person.
 // Where the person was in the program is kept per user (page state "core.embedded.<ticketPath>"): the program's pages
 // tell this page their address (a small script core puts in them) and the next ticket opens the program there.
 //   ticketPath: the module's ticket route, "/<module mount path><path>-ticket" (embedded.ticketPath of the backend part,
@@ -56,7 +56,7 @@ export default function EmbeddedApp({ ticketPath, to, title = 'Embedded program'
     useEffect(() => {
         if (!state.url) return undefined;
         let origin = '';
-        try { origin = new URL(state.url).origin; } catch (_) { return undefined; }
+        try { origin = new URL(state.url, window.location.href).origin; } catch (_) { return undefined; }
         const heard = (event) => {
             if (event.origin !== origin || !frame.current || event.source !== frame.current.contentWindow) return;
             const data = event.data;

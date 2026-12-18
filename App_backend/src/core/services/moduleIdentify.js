@@ -126,6 +126,14 @@ function createModuleIdentifyService({ loadActiveUser, trusted = new Set(), apps
         routes.set(moduleId, list);
     }
 
+    // An embedded program (embeddedApp.js) is served on MFF's own address, whatever the manifest says about "origin":
+    // its path stops being an apps-only path. Called before the module's routes are mounted.
+    function useOwnOrigin(moduleId, path) {
+        const list = apps.get(moduleId);
+        if (list) apps.set(moduleId, list.filter((a) => a.path !== path));
+    }
+    const appsPaths = (moduleId) => (apps.get(moduleId) || []).map((a) => a.path);
+
     function unregisterModule(moduleId) { routes.delete(moduleId); apps.delete(moduleId); }
     const registeredPaths = (moduleId) => (routes.get(moduleId) || []).map((r) => r.path);
 
@@ -188,7 +196,7 @@ function createModuleIdentifyService({ loadActiveUser, trusted = new Set(), apps
         return found ? { page: found.entry.page, authenticate: middleware(moduleId, found.entry, found.match) } : null;
     }
 
-    return { register, unregisterModule, registeredPaths, signInFor, declareApps, isAppsOnly, allowsOnApps };
+    return { register, unregisterModule, registeredPaths, signInFor, declareApps, useOwnOrigin, appsPaths, isAppsOnly, allowsOnApps };
 }
 
 module.exports = { createModuleIdentifyService, normalizeIdentifiedRoutes, normalizeAppsRoutes, hasDotSegment, isUnsafePath };

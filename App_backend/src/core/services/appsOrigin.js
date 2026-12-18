@@ -98,10 +98,6 @@ function createAppsListener(settings, { before = [], onError = null } = {}) {
 
     const mounts = express.Router();
     app.use(mounts);
-    // ONE program may own every address no module mount answers (coreApi.createEmbeddedApp({ root: true }): a program
-    // built for the host root, such as cryoSPARC). It signs in and checks access itself (services/embeddedApp.js).
-    let fallback = null;
-    app.use((req, res, next) => (fallback ? fallback(req, res, next) : next()));
     app.use((req, res) => res.status(404).json({ error: 'Not found' }));
     app.use((err, req, res, next) => {
         if (onError) onError(err);
@@ -129,12 +125,7 @@ function createAppsListener(settings, { before = [], onError = null } = {}) {
         });
     }
 
-    function setFallback(handler) {
-        if (fallback) throw new Error('Another program already owns the root of the apps origin');
-        fallback = handler;
-    }
-
-    return { app, mount, setFallback, listen, origin: settings.origin, port: settings.port, host: HOST, framePolicy: policy };
+    return { app, mount, listen, origin: settings.origin, port: settings.port, host: HOST, framePolicy: policy };
 }
 
 module.exports = { readAppsSettings, appsCrossSiteRefusal, keepFrameAncestors, createAppsListener, AppsOriginConfigError };

@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import api from '../api/client';
 import PeopleBoxes from '../components/PeopleBoxes';
+import EquipmentPicker from '../components/EquipmentPicker';
 import SortHeader from '../tables/SortHeader';
 import { useSortedRows } from '../tables/useSortedRows';
 import { usePageState } from '../hooks/usePageState';
@@ -35,28 +36,15 @@ const memberLabel = (m) => `${userOptionLabel(m)}${m.status === 'active' ? '' : 
 const said = (err, fallback) => err.response?.data?.message || fallback;
 
 // The name, the equipment and the booking switch: of a new group and of an existing one.
-function Fields({ value, onChange, equipment, current, disabled }) {
+function Fields({ value, onChange, current, disabled }) {
     const set = (patch) => onChange({ ...value, ...patch });
-    const list = equipment.items;
-    // what the group has is shown also when Lab's list cannot be read, or no longer holds it
-    const missing = value.equipmentId !== '' && !list.some((e) => String(e.id) === String(value.equipmentId));
     return (
         <>
             <label className="mff-toolbar">Name
                 <input className="mff-input" type="text" value={value.name} disabled={disabled} maxLength={255} onChange={(e) => set({ name: e.target.value })} />
             </label>
-            <label className="mff-toolbar">Equipment
-                <select className="mff-input" value={String(value.equipmentId)} disabled={disabled} onChange={(e) => set({ equipmentId: e.target.value })}>
-                    <option value="">None</option>
-                    {missing && <option value={String(value.equipmentId)}>{current || `Lab item ${value.equipmentId}`}</option>}
-                    {list.map((e) => (
-                        <option key={e.id} value={String(e.id)}>
-                            {e.name}{e.serialNumber ? ` (${e.serialNumber})` : ''}{e.status === 'retired' || e.status === 'broken' ? ` - ${e.status}` : ''}
-                        </option>
-                    ))}
-                </select>
-            </label>
-            {equipment.reason && <span style={note}>{equipment.reason} The group works by its name.</span>}
+            <EquipmentPicker value={value.equipmentId} disabled={disabled} current={current} afterReason="The group works by its name."
+                onChange={(id) => set({ equipmentId: id === null ? '' : String(id) })} />
             <label className="mff-toolbar">
                 <input type="checkbox" checked={!!value.bookingNeeded} disabled={disabled} onChange={(e) => set({ bookingNeeded: e.target.checked })} />
                 Booking needed
@@ -110,7 +98,7 @@ function People({ group, mayChange, off, refresh }) {
     );
 }
 
-function Group({ group, equipment, mayChange, onChange, refresh, onClose }) {
+function Group({ group, mayChange, onChange, refresh, onClose }) {
     const saved = { name: group.name, equipmentId: group.equipmentId === null ? '' : String(group.equipmentId), bookingNeeded: group.bookingNeeded };
     // null = only looking; the edit form and what is typed in it are remembered
     const [draft, setDraft, clearDraft] = usePageState(`core.equipmentGroups.editing:${group.id}`, null,
@@ -129,7 +117,7 @@ function Group({ group, equipment, mayChange, onChange, refresh, onClose }) {
             {editing ? (
                 <section aria-label={`Edit ${group.name}`}>
                     <h4 style={{ margin: '12px 0 4px' }}>Edit {group.name}</h4>
-                    <Fields value={draft} onChange={setDraft} equipment={equipment} current={group.equipmentName} />
+                    <Fields value={draft} onChange={setDraft} current={group.equipmentName} />
                     <div className="mff-toolbar">
                         <button type="button" className="mff-btn mff-btn-primary" onClick={save} disabled={!draft.name.trim()}>Save</button>
                         <button type="button" className="mff-btn" onClick={clearDraft}>Cancel</button>
@@ -161,7 +149,6 @@ function Group({ group, equipment, mayChange, onChange, refresh, onClose }) {
 
 export default function EquipmentGroups({ mayChange }) {
     const [groups, setGroups] = useState(null);
-    const [equipment, setEquipment] = useState({ items: [], reason: '' });
     const [error, setError] = useState('');
     // Remembered per user (pageState.js): the open group, the new-group form and what is typed in it, archived or not.
     const [openId, setOpenId] = usePageState('core.equipmentGroups.open', null, (v) => v === null || typeof v === 'number');
@@ -181,9 +168,6 @@ export default function EquipmentGroups({ mayChange }) {
 
     useEffect(() => {
         load();
-        api.get('/equipment-groups/equipment')
-            .then((res) => setEquipment({ items: res.data.equipment || [], reason: res.data.available ? '' : res.data.reason || '' }))
-            .catch(() => setEquipment({ items: [], reason: 'Lab\'s list of equipment could not be loaded.' }));
     }, [load]);
 
     // one change, then what the server now says
@@ -230,7 +214,7 @@ export default function EquipmentGroups({ mayChange }) {
             {creating && mayChange && (
                 <section aria-label="New equipment group" className="mff-box">
                     <h3 style={{ margin: 0 }}>New equipment group</h3>
-                    <Fields value={draft} onChange={setDraft} equipment={equipment} />
+                    <Fields value={draft} onChange={setDraft} />
                     <div className="mff-toolbar">
                         <button type="button" className="mff-btn mff-btn-primary" onClick={create} disabled={!draft.name.trim()}>Create</button>
                         <button type="button" className="mff-btn" onClick={() => { clearDraft(); setCreating(false); }}>Cancel</button>
@@ -238,7 +222,7 @@ export default function EquipmentGroups({ mayChange }) {
                 </section>
             )}
 
-            {open && <Group key={open.id} group={open} equipment={equipment} mayChange={mayChange} onChange={change} refresh={load} onClose={() => setOpenId(null)} />}
+            {open && <Group key={open.id} group={open} mayChange={mayChange} onChange={change} refresh={load} onClose={() => setOpenId(null)} />}
 
             {!shown.length ? <span style={note}>{showArchived ? 'No archived equipment group.' : 'No equipment group yet.'}</span> : (
                 <table className="mff-table">

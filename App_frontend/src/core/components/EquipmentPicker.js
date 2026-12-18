@@ -6,7 +6,7 @@ const note = { display: 'block', color: 'var(--ink-muted)', fontSize: '12px' };
 // Choose ONE piece of Lab equipment, or none. The list is Lab's, read through core (GET /equipment-groups/equipment), so
 // every page offers the same list in the same way (the Equipment groups page and Windows computers use this).
 //   value:    the chosen item's number (a number or a numeric text), or '' / null for none
-//   onChange: called with the item's number, or null for "None"
+//   onChange: called with { id, name } of the item chosen, or null for "None"
 //   disabled: shows the box greyed
 //   current:  the name of the item that is chosen now, shown when Lab's list cannot be read or no longer holds it
 //   label:    the text before the box (default "Equipment")
@@ -26,7 +26,7 @@ export default function EquipmentPicker({ value, onChange, disabled, current, la
     return (
         <>
             <label className="mff-toolbar">{label}
-                <select className="mff-input" value={chosen} disabled={disabled} onChange={(e) => onChange(e.target.value === '' ? null : Number(e.target.value))}>
+                <select className="mff-input" value={chosen} disabled={disabled} onChange={(e) => { const found = equipment.items.find((x) => String(x.id) === e.target.value); onChange(e.target.value === '' ? null : { id: Number(e.target.value), name: found ? found.name : '' }); }}>
                     <option value="">None</option>
                     {missing && <option value={chosen}>{current || `Lab item ${chosen}`}</option>}
                     {equipment.items.map((e) => (

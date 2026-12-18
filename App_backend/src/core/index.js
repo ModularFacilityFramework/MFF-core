@@ -194,6 +194,21 @@ const { createFeedbackService } = require('./services/feedbackService');
 const tagsService = createTagsService(pool);
 const suppliersService = createSuppliersService(pool);
 const equipmentGroups = require('./services/equipmentGroupsService').createEquipmentGroups({ pool, superuserRole: config.superuserRole });
+// One Lab item, with Lab's own name: asked as the given person, else as an active administrator (a short token, core's own).
+async function equipmentItem(id, user) {
+    const number = Number(id);
+    if (!Number.isInteger(number) || number < 1) return null;
+    let who = user && Number.isInteger(Number(user.id)) ? { id: Number(user.id), username: user.username } : null;
+    if (!who) {
+        const [admin] = await pool.query(`SELECT u.id, u.username FROM setup_users u JOIN setup_user_roles ur ON ur.user_id = u.id
+            JOIN setup_roles r ON r.id = ur.role_id WHERE u.status = 'active' AND r.role IN ('administrator', 'developer') ORDER BY u.id LIMIT 1`);
+        who = admin ? { id: Number(admin.id), username: admin.username } : null;
+    }
+    if (!who) return null;
+    const token = signAccessToken({ sub: who.id, username: who.username }, { expiresIn: '2m' });
+    const result = await callModule(`Bearer ${token}`, 'lab', 'GET', `/external/equipment/${number}`);
+    return result.ok && result.data && result.data.name ? { id: number, name: result.data.name } : null;
+}
 const feedbackService = createFeedbackService({
     db: pool,
     sendMail: require('./services/emailService').sendLocalMail,
@@ -392,7 +407,12 @@ const moduleCoreApi = {
     suppliers: suppliersService.forModules,
     // Equipment groups (Users & Groups): who may use which equipment, and whether it has to be booked. forUser(user),
     // mayUse(user, keyOrEquipmentId), groups(), members(groupId), groupsOf(user), groupsUsing(equipmentId), setBookingNeeded(equipmentId, on, by).
-    equipment: equipmentGroups.forModules,
+    // item(id, user?) -> { id, name } or null: one Lab item's name, asked of Lab as that person (or as an active administrator
+    // when none is given); null when Lab does not have it or cannot be asked.
+    equipment: { ...equipmentGroups.forModules, item: equipmentItem },
+    // windowsComputers.apply(machineId, byUser): re-works that Windows computer's users (its equipment groups and the
+    // Administrators box), then plan and apply, as a save of the boxes does; the same result as a save gives.
+    windowsComputers: { apply: (machineId, by) => require('./services/linuxRegisterService').applyWindows(machineId, by) },
     _notify: notifyService,
     _pages: pagesService,
     authenticateToken,

@@ -44,7 +44,7 @@ function Fields({ value, onChange, current, disabled }) {
                 <input className="mff-input" type="text" value={value.name} disabled={disabled} maxLength={255} onChange={(e) => set({ name: e.target.value })} />
             </label>
             <EquipmentPicker value={value.equipmentId} disabled={disabled} current={current} afterReason="The group works by its name."
-                onChange={(id) => set({ equipmentId: id === null ? '' : String(id) })} />
+                onChange={(item) => set({ equipmentId: item === null ? '' : String(item.id) })} />
             <label className="mff-toolbar">
                 <input type="checkbox" checked={!!value.bookingNeeded} disabled={disabled} onChange={(e) => set({ bookingNeeded: e.target.checked })} />
                 Booking needed

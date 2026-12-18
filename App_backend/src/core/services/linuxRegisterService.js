@@ -1168,6 +1168,16 @@ function createLinuxRegister({ pool, getModules, selfName = os.userInfo().userna
         });
     }
 
+    // Re-work one computer's users from its equipment groups and Administrators box and apply them, as a box save does
+    // (Fleet calls this after it has changed the computer's equipment). Same result as a save.
+    function applyWindows(machineId, by) {
+        return whileSaving(String(machineId), async () => {
+            const machine = await windowsMachine(machineId);
+            const result = await applyToPc(machine.id, (by && by.username) || 'administrator');
+            return { changed: 0, ...result, notDone: await notDoneOn(machine.id) };
+        });
+    }
+
     // "Delete from this computer": a person who lost access is removed from the computer for good. Never touches a Linux
     // account, home folder or windows_home. Asked of the computer at once; where it is off, kept until it answers.
     function deleteWindowsPerson(machineId, login, by) {
@@ -1726,7 +1736,7 @@ function createLinuxRegister({ pool, getModules, selfName = os.userInfo().userna
 
     return {
         registerProvider, available: () => !!provider(), settings, saveSettings, machines, wantedFor, check, checking, start,
-        overview, equipmentComputers, candidate, add, change, setGrant, setTestMachine, apply, watchWindows, forgetWindowsFailures: () => { windowsFailed.clear(); windowsUnknown.clear(); windowsSaid.clear(); windowsLogged.clear(); noAccountWhy.clear(); }, saveWindowsAccess, deleteWindowsPerson, sync, setSignInRule, setSignIn, passwordChanged,
+        overview, equipmentComputers, applyWindows, candidate, add, change, setGrant, setTestMachine, apply, watchWindows, forgetWindowsFailures: () => { windowsFailed.clear(); windowsUnknown.clear(); windowsSaid.clear(); windowsLogged.clear(); noAccountWhy.clear(); }, saveWindowsAccess, deleteWindowsPerson, sync, setSignInRule, setSignIn, passwordChanged,
         onServers, logChange, setBeforeDisable, endSessions
     };
 }

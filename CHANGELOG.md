@@ -5,6 +5,9 @@ All notable changes to this project will be documented in this file.
 The format is based on Keep a Changelog, and this project adheres to Semantic Versioning.
 
 ## [Unreleased]
+### Changed
+- **A module's place under another is only where its entry sits; never a dependency** (v0.1.424; the user's order of 18/12/2026). Core's list (`MODULE_PLACES`, `services/moduleParent.js`) now decides only the menu entry and the sub-tabs. Removed: the install gate ("installs into the module X, which is not installed"), the check at Update and Update all that did the same, the Update-all ordering (a parent first), the parent counted among a module's requirements on the Modules page, and the Remove refusal while parts are installed. A listed module whose parent is not installed installs and works on its own, shown as an ordinary module; the parent can be removed while its parts stay. `GET /api/modules` still gives each module's `parent` (for the menu and tabs). `parentProblem` and `withParent` are gone. Tests: `moduleParent.test.js`.
+
 ### Reverted
 - **Embedded apps on MFF's own address (v0.1.422) is undone** (v0.1.423; the user's order of 18/12/2026). `coreApi.createEmbeddedApp` is as in v0.1.421 again: the program is shown on the apps origin (`APPS_ORIGIN`, `APPS_BACKEND_PORT`), `root: true` owns the root of that origin, the manifest lists the path with `"origin": "apps"`. Nothing of 0.1.422 remains.
 

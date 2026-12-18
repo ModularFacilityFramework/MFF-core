@@ -3,7 +3,6 @@
 // not-yet-installed module needs, and lets POST /:id/install refuse before
 // touching disk if those needs aren't met.
 const os = require('os');
-const { parentOf } = require('./moduleParent');
 const fs = require('fs');
 const path = require('path');
 const { spawnSync } = require('child_process');
@@ -63,9 +62,9 @@ function fetchRemoteManifest(repoUrl, { timeoutMs = 15000 } = {}) {
 // not be verified, distinct from a real, confirmed [].
 function requirementsFrom(manifest, id) {
     try {
-        return { requires: normalizeRequires(manifest.requires, { selfId: id }), parent: parentOf(id), error: null };
+        return { requires: normalizeRequires(manifest.requires, { selfId: id }), error: null };
     } catch (err) {
-        return { requires: null, parent: null, error: err.message };
+        return { requires: null, error: err.message };
     }
 }
 
@@ -76,7 +75,7 @@ function getRequirementsFor({ id, repo }) {
     try {
         manifest = fetchRemoteManifest(`git@github.com:ModularFacilityFramework/${repo}.git`);
     } catch (err) {
-        return { requires: null, parent: null, error: err.message };
+        return { requires: null, error: err.message };
     }
     return requirementsFrom(manifest, id);
 }

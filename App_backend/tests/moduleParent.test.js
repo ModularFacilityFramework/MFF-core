@@ -1,5 +1,5 @@
 // A module that installs INTO another one (core's list in services/moduleParent.js; a manifest's "parent" decides nothing).
-const { MODULE_PLACES, parentOf, manifestParentLine, parentProblem, withParent } = require('../src/core/services/moduleParent');
+const { MODULE_PLACES, parentOf, manifestParentLine } = require('../src/core/services/moduleParent');
 const { registerModule, getModules } = require('../src/core/services/moduleRegistry');
 
 describe('where a module sits (core\'s one list)', () => {
@@ -29,19 +29,14 @@ describe('where a module sits (core\'s one list)', () => {
     });
 });
 
-describe('installing a part', () => {
-    test('is refused by name while its parent is not installed', () => {
-        expect(parentProblem('crystaleye', 'mx', [{ id: 'slurm' }])).toBe("'crystaleye' installs into the module 'mx', which is not installed. Install 'mx' first, then retry.");
-        expect(parentProblem('crystaleye', 'mx', [{ id: 'mx', parent: null }])).toBeNull();
-        expect(parentProblem('slurm', null, [])).toBeNull();
+describe('a place in the menu is never a dependency', () => {
+    test('moduleParent no longer offers an install gate, a removal rule or an ordering', () => {
+        const mod = require('../src/core/services/moduleParent');
+        expect(Object.keys(mod).sort()).toEqual(['MODULE_PLACES', 'manifestParentLine', 'parentOf']);
     });
-    test('one level only: no part of a part, and a module with parts cannot become one', () => {
-        expect(parentProblem('c', 'b', [{ id: 'a' }, { id: 'b', parent: 'a' }])).toMatch(/itself a part of 'a'/);
-        expect(parentProblem('mx', 'science', [{ id: 'science' }, { id: 'crystaleye', parent: 'mx' }])).toMatch(/crystaleye.*are parts of it/);
-    });
-    test('the parent counts among what must be there first (install gate, order of Update all)', () => {
-        expect(withParent(['slurm'], 'mx')).toEqual(['slurm', 'mx']);
-        expect(withParent(['mx'], 'mx')).toEqual(['mx']);
-        expect(withParent(undefined, null)).toEqual([]);
+    test('the requirements of a manifest say nothing of its place', () => {
+        const { requirementsFrom } = require('../src/core/services/moduleManifestFetcher');
+        expect(requirementsFrom({ requires: ['slurm'] }, 'crystaleye')).toEqual({ requires: ['slurm'], error: null });
+        expect(requirementsFrom({}, 'ccp4cloud')).toEqual({ requires: [], error: null });
     });
 });

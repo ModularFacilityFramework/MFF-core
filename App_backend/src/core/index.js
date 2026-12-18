@@ -401,6 +401,11 @@ app.use(`${config.apiBasePath}/daily-reports`, require('./routes/dailyReportsRou
 const moduleCoreApi = {
     _upgrade: upgradeService,
     _identify: identifyService,
+    // Programs shown inside MFF through core's one proxy: coreApi.createEmbeddedApp (services/embeddedApp.js).
+    _embedded: require('./services/embeddedApp').createEmbeddedAppService({
+        apiBasePath: config.apiBasePath, getAppsOrigin: () => (appsSettings ? appsSettings.origin : null), authenticateToken,
+        logger: require('./services/logger').getLogger('embedded-app')
+    }),
     _apps: appsListener,
     // The public address of the apps origin ("http(s)://host[:port]"), or null when this deployment has none. A module
     // with "origin": "apps" routes builds their URL from it, and keeps that feature off when it is not a string.

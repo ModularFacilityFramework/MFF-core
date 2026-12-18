@@ -175,7 +175,7 @@ function loadModule(app, coreApi, entry, loadedIds) {
     const register = require(path.join(moduleDir, manifest.backendEntry));
     // `_background` is core's internal service (takes the caller as a parameter): never handed to a module, which
     // only gets the versions bound to its own id below.
-    const { _background, _upgrade, _projects, _notify, _pages, _identify, _serviceTokens, _nucleo, _screens, _serverFolders, _apps, _help, _updateSteps, _dailyReport, _secrets, ...publicApi } = coreApi;
+    const { _background, _upgrade, _projects, _notify, _pages, _identify, _serviceTokens, _nucleo, _screens, _serverFolders, _apps, _help, _updateSteps, _dailyReport, _secrets, _embedded, ...publicApi } = coreApi;
     // Paths this module may sign in itself (moduleIdentify.js). Read before register(), which registers them.
     const identifiedRoutes = normalizeIdentifiedRoutes(manifest.identifiedRoutes, manifest.id);
     // Those of them flagged "origin": "apps" are served on the apps origin only (appsOrigin.js).
@@ -278,6 +278,22 @@ function loadModule(app, coreApi, entry, loadedIds) {
       registerIdentifiedRoute: (routePath, options) => {
         if (!_identify) throw new Error('Module-signed routes are not available');
         _identify.register(manifest.id, identifiedRoutes, routePath, options);
+      },
+      // A program of its own shown inside MFF through core's one proxy (services/embeddedApp.js): the one-use ticket, the
+      // cookie, the proxy for HTTP and WebSocket, hooks to sign the person in to the program. Needs the manifest's
+      // "identifiedRoutes": [{ "path": <options.path, default "/app">, "origin": "apps" }] and, unless options.websocket
+      // is false, "websocket": true. Bound to this module.
+      createEmbeddedApp: (options) => {
+        if (!_embedded || !_identify) throw new Error('Embedded apps are not available');
+        return _embedded.create(manifest.id, {
+          mountPath: manifest.mountPath,
+          registerIdentifiedRoute: (routePath, o) => _identify.register(manifest.id, identifiedRoutes, routePath, o),
+          registerUpgradeHandler: (handlerPath, handler, o) => {
+            if (!_upgrade) throw new Error('WebSocket upgrades are not available');
+            _upgrade.register(manifest.id, manifest.websocket === true, handlerPath, handler, o);
+          },
+          onUserSignOut: (handler) => signOutEvents.register(manifest.id, handler)
+        }, options);
       },
       // Service tokens: the manifest's "serviceRoutes" is all a module needs to receive another program's calls
       // (req.service = { name, tokenId }, no req.user). findServiceUser names an account such a call mentions, only if

@@ -35,13 +35,6 @@ const partsOfMoment = (d) => (Number.isNaN(d.getTime()) ? null : {
     hour: d.getHours(), minute: d.getMinutes(), second: d.getSeconds(), millisecond: d.getMilliseconds(), hasTime: true
 });
 
-// A local time built from parts. (In the hour a spring clock change skips, this is the hour after.)
-function momentOf(p) {
-    const d = new Date(2000, p.month - 1, p.day, p.hour, p.minute, p.second, p.millisecond);
-    d.setFullYear(p.year, p.month - 1, p.day);
-    return d.getTime();
-}
-
 // A date text read: { parts } as written, or { moment } for one that names a time zone; null when it is neither.
 function readDate(text) {
     const s = String(text).trim();
@@ -70,15 +63,8 @@ function readDate(text) {
     return null;
 }
 
-// Milliseconds for an ISO or day-first date text; null when it is neither.
-function parseDate(text) {
-    const read = readDate(text);
-    if (!read) return null;
-    return read.parts ? momentOf(read.parts) : read.moment;
-}
-
 // The year, month, day and time a value shows here (dates.js writes them): of a Date, of milliseconds, or of a text
-// parseDate reads. A text without a time zone gives what is written in it, never shifted. null when it is no date.
+// readDate reads. A text without a time zone gives what is written in it, never shifted. null when it is no date.
 function dateParts(value) {
     if (value instanceof Date) return partsOfMoment(value);
     if (typeof value === 'number' || typeof value === 'bigint') return partsOfMoment(new Date(Number(value)));

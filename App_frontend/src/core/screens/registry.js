@@ -4,11 +4,8 @@
 //    box on the page, never a blank screen (render.js).
 // Client actions ({"client": "<name>"}) are the renderer's own only: a screen module is UI only and adds none.
 const widgets = new Map();        // class name -> { moduleId, Component }
-const listeners = new Set();
 
 const NAME = /^[A-Za-z_][A-Za-z0-9_]{0,63}$/;
-const notify = () => listeners.forEach((fn) => { try { fn(); } catch (_) { /* a listener must not break the others */ } });
-export const subscribeRegistry = (fn) => { listeners.add(fn); return () => { listeners.delete(fn); }; };
 
 /**
  * Component props (the contract, contract: 1): { node, props, value, setValue, disabled, send, image, theme, objectName }.
@@ -29,7 +26,6 @@ export function registerWidget(moduleId, className, Component, options = {}) {
     return false;
   }
   widgets.set(className, { moduleId, Component, contract: options.contract || 1 });
-  notify();
   return true;
 }
 

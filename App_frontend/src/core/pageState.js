@@ -19,7 +19,6 @@ const touched = new Set();               // keys changed in this session: a late
 const pending = new Map();               // key -> 'set' | 'delete' waiting to be sent
 const timers = new Map();
 const listeners = new Set();             // fn(changedKey | null)
-let serverLoaded = false;
 
 const lsKey = (key) => nsKey(`pageState:${userId}:${key}`);
 const sameJson = (a, b) => { try { return JSON.stringify(a) === JSON.stringify(b); } catch (_) { return false; } };
@@ -28,7 +27,6 @@ const notify = (key) => listeners.forEach((fn) => { try { fn(key); } catch (_) {
 function userIdFromStorage() {
   try { const u = JSON.parse(localStorage.getItem(USER_DATA_KEY) || 'null'); return u && u.user && u.user.id != null ? u.user.id : null; } catch (_) { return null; }
 }
-function currentUserId() { return userId != null ? userId : userIdFromStorage(); }
 
 export function subscribePageState(fn) { listeners.add(fn); return () => { listeners.delete(fn); }; }
 
@@ -133,7 +131,6 @@ async function loadFromServer(forUser) {
       try { localStorage.setItem(lsKey(key), JSON.stringify({ v: state[key] })); } catch (_) { /* silent */ }
       if (!sameJson(local, state[key])) notify(key);
     });
-    serverLoaded = true;
   } catch (_) { /* silent: the browser copy is used */ }
 }
 
@@ -146,15 +143,12 @@ export function setPageStateUser(id, { quiet = false } = {}) {
   if (next === userId) return;
   userId = next;
   mem.clear(); touched.clear(); pending.clear(); timers.forEach((t) => clearTimeout(t)); timers.clear();
-  serverLoaded = false;
   if (!quiet) notify(null);
   if (next != null) loadFromServer(next);
 }
 
-export function isPageStateServerLoaded() { return serverLoaded; }
-export function pageStateUserId() { return currentUserId(); }
 
 // For tests only
 export function __resetPageStateForTests() {
-  userId = null; mem.clear(); touched.clear(); pending.clear(); timers.forEach((t) => clearTimeout(t)); timers.clear(); serverLoaded = false;
+  userId = null; mem.clear(); touched.clear(); pending.clear(); timers.forEach((t) => clearTimeout(t)); timers.clear();
 }

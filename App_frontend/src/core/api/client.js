@@ -168,7 +168,6 @@ export function getEffectiveToken() {
 }
 
 export function setViewAsLabel(label) { viewAsLabel = label || ''; }
-export function getViewAsLabel() { return viewAsLabel; }
 
 /** Start sending every request as `spec` ({ userId } or { role }). Throws if the server refuses. */
 export async function startViewAs(spec, label = '') {

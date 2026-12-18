@@ -1,6 +1,5 @@
 // A page grant has a level: none, read (look) or write (change). The tables behind it, the one-time move of the grants
 // made before levels existed (they all become "write", so nobody gains or loses anything), and the record of changes.
-const LEVELS = ['none', 'read', 'write'];
 const RANK = { none: 0, read: 1, write: 2 };
 const highest = (levels) => levels.reduce((best, level) => (RANK[level] > RANK[best] ? level : best), 'none');
 const atLeast = (level, needed) => RANK[level] >= RANK[needed];
@@ -86,4 +85,4 @@ async function pinExistingModules(pool, modules) {
     return pinned;
 }
 
-module.exports = { LEVELS, highest, atLeast, levelNeeded, ensurePageLevelSchema, pinExistingModules };
+module.exports = { highest, atLeast, levelNeeded, ensurePageLevelSchema, pinExistingModules };

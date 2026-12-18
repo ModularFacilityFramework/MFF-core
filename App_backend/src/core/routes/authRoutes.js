@@ -56,12 +56,7 @@ router.post('/register-smtp',
     blockRegistrationIfPredetermined,
     registrationRules,
     async (req, res) => {
-    const {
-        username, password, first_name, last_name, email,
-        university, company, faculty, institute, building, room,
-        phone_number, profile_link, photo_link, linkedin_link,
-        group_website
-    } = req.body;
+    const { username, password, first_name, last_name, email } = req.body;
 
     // Validate required fields
     if (!username || !password || !first_name || !last_name || !email) {
@@ -163,12 +158,7 @@ router.post('/register-mail',
     blockRegistrationIfPredetermined,
     registrationRules,
     async (req, res) => {
-    const {
-        username, password, first_name, last_name, email,
-        university, company, faculty, institute, building, room,
-        phone_number, profile_link, photo_link, linkedin_link,
-        group_website
-    } = req.body;
+    const { username, password, first_name, last_name, email } = req.body;
 
     // Validate required fields
     if (!username || !password || !first_name || !last_name || !email) {

@@ -1,10 +1,9 @@
 // Hooks the screen widgets share.
-import { createContext, useCallback, useContext, useEffect, useRef, useSyncExternalStore } from 'react';
-import { evalCondition, evalValue } from './expressions';
+import { createContext, useCallback, useEffect, useRef, useSyncExternalStore } from 'react';
+import { evalCondition } from './expressions';
 
 /** What a node needs from its screen: { session, screenId, bindings, description, names, it, host } */
 export const ScreenContext = createContext(null);
-export const useScreen = () => useContext(ScreenContext);
 
 /** The session's snapshot; the component draws again whenever it changes. */
 export function useSnapshot(session) {
@@ -92,4 +91,3 @@ export function useEvent(ctx, binding, event) {
   });
 }
 
-export const evalProp = (value, scope) => evalValue(value, scope);

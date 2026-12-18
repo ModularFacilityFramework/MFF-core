@@ -2,7 +2,6 @@
 // one emoji per subject type, consistent with this app's own emoji-prefixed labels
 // elsewhere (e.g. "🔐 Access", "🧩 Modules"). Not a new icon system.
 export const TYPE_ICON = { role: '🏷️', group: '👥', equipment: '🔬', user: '👤', link: '🔗' };
-export const TYPE_LABEL = { role: 'Role', group: 'Group', equipment: 'Equipment group', user: 'User', link: 'Link' };
 export const LOCK_ICON = '🔒';
 
 // A page grant's level in plain words. A module without "accessLevels" only opens or does not.

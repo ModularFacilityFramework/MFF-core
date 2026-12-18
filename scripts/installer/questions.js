@@ -41,7 +41,6 @@ const mail = require('./mailfound');
 const sysn = require('./sysnames');
 
 const first = (...xs) => xs.find((x) => x !== undefined && x !== null && x !== '');
-const yn = (b) => (b ? 'yes' : 'no');
 
 function existingOrigin(ctx) {
     const url = ctx.existing.FRONTEND_URL;
@@ -434,4 +433,4 @@ const ADMIN_QUESTIONS = [
     }
 ];
 
-module.exports = { buildQuestions, ADMIN_QUESTIONS, SMTP_CHOICES, yn };
+module.exports = { buildQuestions, ADMIN_QUESTIONS, SMTP_CHOICES };

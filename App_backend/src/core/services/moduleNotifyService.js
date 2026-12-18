@@ -54,7 +54,6 @@ const cleanIds = (v) => [...new Set((Array.isArray(v) ? v : [v]).map(Number))].f
 function createModuleNotifyService({ run, sendEmail, logger = console }) {
     async function notify(moduleId, userIdOrIds, { title, message, link, cc, extraTo } = {}) {
         let extraDropped = 0;
-        let extraCount = 0;
         const hasExtraOption = extraTo !== undefined && extraTo !== null;
         const result = (ok, notified, emailed, error = null, extraEmailed = 0) => ({
             ok, notified, emailed, error, ...(hasExtraOption ? { extraEmailed, extraDropped } : {})
@@ -75,7 +74,6 @@ function createModuleNotifyService({ run, sendEmail, logger = console }) {
                     seenExtra.add(key);
                     extra.push(address);
                 }
-                extraCount = extra.length;
             }
             const shared = (cc !== undefined && cc !== null) || extra.length > 0;
             const ccIds = (cc !== undefined && cc !== null) ? cleanIds(cc).filter((id) => !toIds.includes(id)) : [];

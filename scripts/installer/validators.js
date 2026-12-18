@@ -122,14 +122,6 @@ function validateUnitName(v) {
     return null;
 }
 
-function validateAbsolutePath(v, { required = false } = {}) {
-    if (!v) return required ? 'This cannot be empty.' : null;
-    if (!/^\/[A-Za-z0-9._/@+-]*$/.test(v) || v.includes('//') || v.includes('..')) {
-        return 'Type a full path starting with / (letters, digits and . _ - only, no spaces).';
-    }
-    return null;
-}
-
 // Existing/typed DATA_ENCRYPTION_KEY: must decode to exactly 32 bytes as base64 or hex,
 // the same rule cryptoService.js enforces at startup.
 function validate32ByteKey(v) {
@@ -137,16 +129,6 @@ function validate32ByteKey(v) {
     if (Buffer.from(v, 'base64').length === 32) return null;
     if (/^[0-9a-fA-F]{64}$/.test(v)) return null;
     return 'The key must be exactly 32 bytes, written as base64 or hex.';
-}
-
-function validateGithubToken(v) {
-    if (!v) return null;
-    if (!/^[A-Za-z0-9_-]{20,255}$/.test(v)) return 'That does not look like a GitHub token (letters, digits, _ and - only, at least 20 characters).';
-    return null;
-}
-
-function validateRole(v) {
-    return ROLES.includes(v) ? null : `Choose one of: ${ROLES.join(', ')}.`;
 }
 
 function validateDuration(v) {
@@ -182,7 +164,7 @@ module.exports = {
     ROLES,
     validateHostname, validateOrigin, normalizeOrigin, originHost, validateOriginList, normalizeOriginList,
     normalizeWebPath, validateWebPath, validatePort, validateEmail, validateText, validateSecretText,
-    validateSqlPassword, validateIdentifier, validateUnitName, validateAbsolutePath, validate32ByteKey,
-    validateGithubToken, validateRole, validateDuration, validateLogLevel, validateDirName,
+    validateSqlPassword, validateIdentifier, validateUnitName, validate32ByteKey,
+    validateDuration, validateLogLevel, validateDirName,
     validateUsername, validateAdminPassword, parseYesNo
 };

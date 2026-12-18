@@ -161,20 +161,6 @@ const copyToPublicUploads = async (filename) => {
     await fs.promises.writeFile(dest, plaintext);
 };
 
-/**
- * Remove a file from the public uploads directory (e.g. when unset or replaced).
- * @param {string} filename
- * @returns {Promise<void>}
- */
-const deleteFromPublicUploads = async (filename) => {
-    const dest = insideFolder(getPublicUploadsDir(), filename);
-    try {
-        await fs.promises.unlink(dest);
-    } catch (err) {
-        if (err.code !== 'ENOENT') throw err;
-    }
-};
-
 module.exports = {
     upload,
     initializeUploadsDirectory,
@@ -186,6 +172,5 @@ module.exports = {
     PUBLIC_UPLOAD_DIR_NAME,
     getPublicUploadsDir,
     initializePublicUploadsDirectory,
-    copyToPublicUploads,
-    deleteFromPublicUploads
+    copyToPublicUploads
 };

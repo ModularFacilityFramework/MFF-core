@@ -8,7 +8,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { colourOf } from './colours';
 import Graph from '../components/charts/Plot';
-import { niceTicks } from '../components/charts/format';
 import DrillDownPie from '../components/charts/DrillDownPie';
 import styles from './screens.module.css';
 
@@ -146,6 +145,3 @@ export const BUILTIN_WIDGETS = {
 export function registerBuiltins(register) {
   Object.keys(BUILTIN_WIDGETS).forEach((name) => register('core', name, BUILTIN_WIDGETS[name]));
 }
-
-// (used by the tests)
-export const _internal = { niceTicks };

@@ -31,7 +31,6 @@ describe('dates are shown day month year', () => {
 
 describe('dates inside a text, as the log viewer shows them', () => {
     const inText = [
-        ['at 2026-11-28T14:20:01.123+0000 it', 'at 28/11/2026 14:20:01.123+0000 it'],
         ['2026-11-28 14:20:01', '28/11/2026 14:20:01'],
         ['on 2026/11/28', 'on 28/11/2026'],
         ['20261128-14:20:01 xrdp', '28/11/2026 14:20:01 xrdp'],
@@ -40,12 +39,23 @@ describe('dates inside a text, as the log viewer shows them', () => {
         ['Nov 28 14:20:01 host', '28 Nov 14:20:01 host'],
         ['Sat Nov 28 14:20:01 2026', 'Sat 28 Nov 2026 14:20:01'],
         ['Failed at 2026-12-09.', 'Failed at 09/12/2026.'],
-        ['[2026-12-09T14:05Z] date=2026-12-09', '[09/12/2026 14:05Z] date=09/12/2026'],
+        ['[2026-12-09T14:05] date=2026-12-09', '[09/12/2026 14:05] date=09/12/2026'],
         ['/data/2026-12-09/x run_2026-12-09 a-2026-12-09 app.2026-11-28.log 2026-12-09.tar', '/data/2026-12-09/x run_2026-12-09 a-2026-12-09 app.2026-11-28.log 2026-12-09.tar'],
         ['2026-13-01 and 2026-02-30 are no dates, May 5 times', '2026-13-01 and 2026-02-30 are no dates, May 5 times']
     ];
     test.each(inText)('%j', (from, to) => {
         expect(web.formatDatesInText(from)).toBe(to);
+    });
+
+    test('a time that names its zone is shown in local time, without the zone', () => {
+        const local = (ms) => { const d = new Date(ms); const t = (n) => String(n).padStart(2, '0'); return `${t(d.getDate())}/${t(d.getMonth() + 1)}/${d.getFullYear()} ${t(d.getHours())}:${t(d.getMinutes())}:${t(d.getSeconds())}`; };
+        const at = Date.UTC(2026, 10, 28, 14, 20, 1);
+        for (const zone of ['+0000', '+00:00', 'Z']) {
+            expect(web.formatDatesInText(`at 2026-11-28T14:20:01${zone} it`)).toBe(`at ${local(at)} it`);
+            expect(server.formatDatesInText(`at 2026-11-28T14:20:01${zone} it`)).toBe(`at ${local(at)} it`);
+        }
+        expect(web.formatDatesInText('2026-11-28T14:20:01.123+0100')).toBe(`${local(at - 3600000)}.123`);
+        expect(web.formatDatesInText('2026-11-28T14:20:01')).toBe('28/11/2026 14:20:01');
     });
 
     test('the server rewrites the same way', () => {

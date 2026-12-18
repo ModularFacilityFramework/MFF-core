@@ -35,7 +35,11 @@ describe('the time of day and the text rewriter', () => {
     });
 
     test('formatDatesInText writes the dates in a text day first and leaves the times', () => {
-        expect(dates.formatDatesInText('at 2026-11-28T14:20:01.123+0000 it')).toBe('at 28/11/2026 14:20:01.123+0000 it');
+        const t = (n) => String(n).padStart(2, '0');
+        const local = new Date(Date.UTC(2026, 10, 28, 14, 20, 1));
+        const shown = `${t(local.getDate())}/${t(local.getMonth() + 1)}/${local.getFullYear()} ${t(local.getHours())}:${t(local.getMinutes())}:${t(local.getSeconds())}`;
+        for (const zone of ['+0000', '+00:00', 'Z']) expect(dates.formatDatesInText(`at 2026-11-28T14:20:01${zone} it`)).toBe(`at ${shown} it`);
+        expect(dates.formatDatesInText('at 2026-11-28 14:20:01.123 it')).toBe('at 28/11/2026 14:20:01.123 it');
         expect(dates.formatDatesInText('Nov 28 14:20:01', { year: 2026 })).toBe('28 Nov 2026 14:20:01');
         expect(dates.formatDatesInText('/data/2026-12-09/x')).toBe('/data/2026-12-09/x');
         expect(dates.formatDatesInText(null)).toBe('');

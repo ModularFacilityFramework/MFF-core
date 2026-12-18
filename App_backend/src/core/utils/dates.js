@@ -100,8 +100,9 @@ const formatDateTimeShort = (value, empty = '') => show(value, empty, (p) => (p.
 const formatTime = (value, empty = '') => show(value, empty, (p) => (p.hasTime ? `${clock(p)}:${two(p.second)}` : empty));
 const formatTimeShort = (value, empty = '') => show(value, empty, (p) => (p.hasTime ? clock(p) : empty));
 
-// The dates inside a text (a log, an error message) written day first; the times stay exactly as they are written.
-//   "2026-11-28T14:20:01.123+0000" -> "28/11/2026 14:20:01.123+0000"     "2026/11/28" -> "28/11/2026"
+// The dates inside a text (a log, an error message) written day first; a time without a zone stays exactly as written.
+//   "2026-11-28T14:20:01.123+0100" -> "28/11/2026 13:20:01.123" (a time with a zone is shown in local time, here UTC; no zone: as written)
+//   "2026/11/28" -> "28/11/2026"
 //   "20261128-14:20:01" -> "28/11/2026 14:20:01"                          "Nov 28, 2026" -> "28 Nov 2026"
 //   "28-Nov-2026 14:20:01" -> "28 Nov 2026 14:20:01"
 //   "Nov 28 14:20:01 2026" -> "28 Nov 2026 14:20:01"; without a year -> "28 Nov 14:20:01", or with options.year
@@ -114,6 +115,18 @@ const IN_TEXT = new RegExp([
     `${MON} +(\\d{1,2}) (\\d{2}:\\d{2}:\\d{2}(?:\\.\\d+)?)(?: (\\d{4})(?!\\d))?`,                                       // 13-16
     `${MON}[a-z]* (\\d{1,2}),? (\\d{4})`                                                                              // 17-19
 ].join('|'), 'g');
+// A time that names its zone ("14:20:01+0000", "14:05Z") is shown as formatDateTime shows a moment: in this computer's
+// time, without the zone, and the date may change with it. null where there is no zone (the text stays as written).
+const ZONED_TIME = /^(\d{2}):(\d{2})(?::(\d{2})([.,]\d+)?)?(Z|[+-]\d{2}:?\d{2})$/;
+const inLocalTime = (y, mo, d, time) => {
+    const m = time ? ZONED_TIME.exec(time) : null;
+    if (!m) return null;
+    const [, h, mi, sec, fraction, zone] = m;
+    const offset = zone === 'Z' || zone.length === 6 ? zone : `${zone.slice(0, 3)}:${zone.slice(3)}`;
+    const moment = new Date(Date.parse(`${y}-${mo}-${d}T${h}:${mi}:${sec || '00'}${offset}`));
+    if (Number.isNaN(moment.getTime())) return null;
+    return `${two(moment.getDate())}/${two(moment.getMonth() + 1)}/${four(moment.getFullYear())} ${two(moment.getHours())}:${two(moment.getMinutes())}${sec !== undefined ? `:${two(moment.getSeconds())}` : ''}${fraction || ''}`;
+};
 const PART_OF_NAME_BEFORE = /[A-Za-z0-9_./\\-]$/;
 const PART_OF_NAME_AFTER = /^(?:[A-Za-z0-9_/\\]|[.-][A-Za-z0-9])/;
 const exists = (year, month, d) => month >= 1 && month <= 12 && d >= 1 && d <= daysIn(year, month);
@@ -131,7 +144,7 @@ const formatDatesInText = (text, options = {}) => {
             return exists(year === undefined ? 2000 : Number(year), month, Number(number))
                 ? `${two(number)} ${MONTHS_SHORT[month - 1]}${year === undefined ? '' : ` ${year}`}` : null;
         };
-        if (y !== undefined) return exists(Number(y), Number(mo), Number(d)) ? `${d}/${mo}/${y}${and(time)}` : match;
+        if (y !== undefined) return exists(Number(y), Number(mo), Number(d)) ? (inLocalTime(y, mo, d, time) || `${d}/${mo}/${y}${and(time)}`) : match;
         if (cy !== undefined) return exists(Number(cy), Number(cmo), Number(cd)) ? `${cd}/${cmo}/${cy}${and(ctime)}` : match;
         if (td !== undefined) return named(ty, tm, td) || match;
         if (sm !== undefined) {

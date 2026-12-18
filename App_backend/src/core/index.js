@@ -102,9 +102,7 @@ const serviceTokenService = createServiceTokenService({
     logger: require('./services/logger').getLogger('service-tokens')
 });
 const jsonBody = express.json({ limit: '1mb' });
-// A program shown inside MFF (services/embeddedApp.js) gets its request bodies as they are sent, like a service path.
-const { isEmbeddedPath } = require('./services/embeddedApp');
-app.use((req, res, next) => (serviceTokenService.isServicePath(req) || isEmbeddedPath(req.url) ? next() : jsonBody(req, res, next)));
+app.use((req, res, next) => (serviceTokenService.isServicePath(req) ? next() : jsonBody(req, res, next)));
 app.use(bigIntSerializer);
 
 // Rate limiting for auth endpoints
@@ -405,7 +403,11 @@ const moduleCoreApi = {
     _identify: identifyService,
     // Programs shown inside MFF through core's one proxy: coreApi.createEmbeddedApp (services/embeddedApp.js).
     _embedded: require('./services/embeddedApp').createEmbeddedAppService({
-        apiBasePath: config.apiBasePath, authenticateToken,
+        apiBasePath: config.apiBasePath, getAppsOrigin: () => (appsSettings ? appsSettings.origin : null), authenticateToken,
+        apps: appsListener, upgrade: upgradeService, loadActiveUser: loadActiveUserById,
+        canAccess: moduleAccess.canAccess, canAccessPage: moduleAccess.canAccessPage,
+        refuseCrossSite: appsSettings ? (req) => appsCrossSiteRefusal(req, appsSettings.origin) : null,
+        refuseCrossSiteSocket: appsSettings ? (req) => appsCrossSiteRefusal(req, appsSettings.origin, { safe: true }) : null,
         logger: require('./services/logger').getLogger('embedded-app')
     }),
     _apps: appsListener,

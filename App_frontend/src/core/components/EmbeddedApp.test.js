@@ -24,33 +24,33 @@ const tell = (frame, origin, path) => act(() => {
 });
 
 test('asks the module for a ticket and shows the program in a frame', async () => {
-    api.post.mockResolvedValue({ data: { url: '/api/m/app/?ticket=abc', base: '/api/m/app' } });
+    api.post.mockResolvedValue({ data: { url: 'https://apps.example:8444/api/m/app/?ticket=abc', base: '/api/m/app' } });
     render(<EmbeddedApp ticketPath="/m/app-ticket" to="/projects" title="Program" />);
     expect(screen.getByText(/Opening Program/)).toBeTruthy();
     const frame = await screen.findByTitle('Program');
-    expect(frame.getAttribute('src')).toBe('/api/m/app/?ticket=abc');
+    expect(frame.getAttribute('src')).toBe('https://apps.example:8444/api/m/app/?ticket=abc');
     expect(api.post).toHaveBeenCalledWith('/m/app-ticket', { to: '/projects' });
     expect(frame.getAttribute('sandbox')).toContain('allow-same-origin');
 });
 
 test('says what the server said when it refuses', async () => {
-    api.post.mockRejectedValue({ response: { status: 409, data: { error: 'The program is not running.' } } });
+    api.post.mockRejectedValue({ response: { status: 409, data: { error: 'The apps address is not set up.' } } });
     render(<EmbeddedApp ticketPath="/m/app-ticket" />);
-    await waitFor(() => expect(screen.getByRole('alert').textContent).toBe('The program is not running.'));
+    await waitFor(() => expect(screen.getByRole('alert').textContent).toBe('The apps address is not set up.'));
     expect(api.post).toHaveBeenCalledWith('/m/app-ticket', {});
 });
 
 test('keeps where the person went in the program, and opens there next time', async () => {
-    api.post.mockResolvedValue({ data: { url: '/api/m/app/?ticket=abc', base: '/api/m/app' } });
+    api.post.mockResolvedValue({ data: { url: 'https://apps.example:8444/api/m/app/?ticket=abc', base: '/api/m/app' } });
     const first = render(<EmbeddedApp ticketPath="/m/app-ticket" title="Program" />);
     const frame = await screen.findByTitle('Program');
     expect(api.post).toHaveBeenLastCalledWith('/m/app-ticket', {});
     // a message from something else is not believed
-    tell({ contentWindow: {} }, window.location.origin, '/api/m/app/other');
+    tell({ contentWindow: {} }, 'https://apps.example:8444', '/api/m/app/other');
     tell(frame, 'https://evil.example', '/api/m/app/other');
-    tell(frame, window.location.origin, '/elsewhere');
+    tell(frame, 'https://apps.example:8444', '/elsewhere');
     expect(mockStore['core.embedded./m/app-ticket']).toBeUndefined();
-    tell(frame, window.location.origin, '/api/m/app/projects/3?tab=a#x');
+    tell(frame, 'https://apps.example:8444', '/api/m/app/projects/3?tab=a#x');
     expect(mockStore['core.embedded./m/app-ticket']).toBe('/projects/3?tab=a');
     // moving inside the program does not ask for another ticket
     expect(api.post).toHaveBeenCalledTimes(1);

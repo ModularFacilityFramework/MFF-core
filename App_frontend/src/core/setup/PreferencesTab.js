@@ -517,16 +517,24 @@ function PreferencesTab({ userData, accessiblePages = {} }) {
     };
     const problemOf = (id) => moduleProblems.find((m) => m.id === id);
     const problemText = (p) => p.reasons.map((r) => r.message).join('; ');
+    // "failed" is a job that really failed (its own error is in the text); every other reason is only "not finished yet"
+    const problemFailed = (p) => !!p && p.reasons.some((r) => r.code === 'failed');
     const problemBadge = (p) => (
-        <span title={problemText(p)} style={{ display: 'inline-block', marginLeft: '6px', padding: '1px 6px', borderRadius: '3px', fontSize: '11px', backgroundColor: 'var(--danger)', color: 'var(--on-chrome)' }}>
-            Update failed - retry needed
+        <span title={problemText(p)} style={{ display: 'inline-block', marginLeft: '6px', padding: '1px 6px', borderRadius: '3px', fontSize: '11px', backgroundColor: problemFailed(p) ? 'var(--danger)' : 'var(--status-warn)', color: 'var(--on-chrome)' }}>
+            {problemFailed(p) ? 'Update failed - retry needed' : 'Update not finished'}
         </span>
     );
+    // A module job is running that works on this module: it reads as installing / updating, never as a problem.
+    const busyWith = (id) => moduleJobWaiting && !!moduleJob && (moduleJob.moduleId === id
+        || (moduleJob.modules || []).some((m) => m.id === id) || (moduleJob.after || []).some((c) => c.id === id));
+    // Its code is on disc but it was never installed (no database, nothing loaded, no failed job): just "not installed".
+    const neverInstalled = (mod) => !!mod.alreadyCloned && !mod.pendingRestart && !problemFailed(problemOf(mod.id));
 
     const availableStatus = (mod) => {
-        if (!mod.alreadyCloned) return 'Not installed';
-        if (problemOf(mod.id)) return `Not loaded: ${problemText(problemOf(mod.id))}`;
-        return mod.pendingRestart ? 'Cloned & provisioned — restart backend to register' : 'Cloned, not registered';
+        if (busyWith(mod.id)) return 'Installing...';
+        if (!mod.alreadyCloned || neverInstalled(mod)) return 'Not installed';
+        if (problemFailed(problemOf(mod.id))) return `Install failed: ${problemText(problemOf(mod.id))}`;
+        return 'Installed - the backend has to restart to load it';
     };
 
     // Sorting of every table on this page (each with its own remembered column and direction).
@@ -1397,7 +1405,9 @@ function PreferencesTab({ userData, accessiblePages = {} }) {
                                         <td style={{ padding: '12px', borderBottom: '1px solid var(--line)', color: 'var(--ink-muted)' }}>{mod.id}</td>
                                         <td style={{ padding: '12px', borderBottom: '1px solid var(--line)' }}>
                                             {mod.version}
-                                            {canManageModules && problemOf(mod.id) && problemBadge(problemOf(mod.id))}
+                                            {canManageModules && (busyWith(mod.id)
+                                                ? <span style={{ marginLeft: '6px', fontSize: '11px', color: 'var(--ink-muted)' }}>Updating...</span>
+                                                : problemOf(mod.id) && problemBadge(problemOf(mod.id)))}
                                         </td>
                                         <td style={{ padding: '12px', borderBottom: '1px solid var(--line)', color: 'var(--ink-muted)' }}>
                                             {mod.requires && mod.requires.length > 0 ? mod.requires.join(', ') : '—'}
@@ -1497,8 +1507,10 @@ function PreferencesTab({ userData, accessiblePages = {} }) {
                                                 )}
                                             </td>
                                             <td style={{ padding: '12px', borderBottom: '1px solid var(--line)', color: 'var(--ink-muted)' }}>{mod.id}</td>
-                                            <td style={{ padding: '12px', borderBottom: '1px solid var(--line)', color: !mod.alreadyCloned ? 'var(--ink-muted)' : mod.pendingRestart ? 'var(--status-warn)' : 'var(--danger)' }}>
-                                                {mod.alreadyCloned && problemOf(mod.id) ? <>Not loaded{problemBadge(problemOf(mod.id))}<div style={{ fontSize: '11px', color: 'var(--danger)' }}>{problemText(problemOf(mod.id))}</div></> : availableStatus(mod)}
+                                            <td style={{ padding: '12px', borderBottom: '1px solid var(--line)', color: busyWith(mod.id) || !mod.alreadyCloned || neverInstalled(mod) ? 'var(--ink-muted)' : problemFailed(problemOf(mod.id)) ? 'var(--danger)' : 'var(--status-warn)' }}>
+                                                {!busyWith(mod.id) && mod.alreadyCloned && problemFailed(problemOf(mod.id))
+                                                    ? <>Install failed{problemBadge(problemOf(mod.id))}<div style={{ fontSize: '11px', color: 'var(--danger)' }}>{problemText(problemOf(mod.id))}</div></>
+                                                    : availableStatus(mod)}
                                             </td>
                                             <td style={{ padding: '12px', borderBottom: '1px solid var(--line)' }}>
                                                 {mod.requirementsError ? (
@@ -1526,7 +1538,7 @@ function PreferencesTab({ userData, accessiblePages = {} }) {
                                                 )}
                                             </td>
                                             <td style={{ padding: '12px', borderBottom: '1px solid var(--line)' }}>
-                                                {mod.alreadyCloned ? (
+                                                {mod.alreadyCloned && !neverInstalled(mod) ? (
                                                     <>
                                                     <button
                                                         onClick={() => handleModuleUpdate(mod.id)}
@@ -1547,7 +1559,8 @@ function PreferencesTab({ userData, accessiblePages = {} }) {
                                                     </>
                                                 ) : (
                                                     <button
-                                                        onClick={() => handleModuleInstall(mod.id, mod.repo)}
+                                                        // its folder is already there: the Update route installs it (a second clone would be refused)
+                                                        onClick={() => (mod.alreadyCloned ? handleModuleUpdate(mod.id) : handleModuleInstall(mod.id, mod.repo))}
                                                         disabled={moduleJobWaiting || moduleActionBusy === mod.id || hasUnmetRequirements(mod)}
                                                         style={{ padding: '4px 10px', backgroundColor: 'var(--status-ok)', color: 'var(--on-chrome)', border: 'none', borderRadius: '4px', cursor: 'pointer', fontSize: '12px' }}
                                                         title={

@@ -22,12 +22,13 @@ jest.mock('../config/modules', () => ({ getModules: async () => MODS, onModulesC
 const dev = { user: { id: 1 }, roles: [{ role: 'developer' }] };
 let job;
 let problems;
+let availableList = [];
 function setup(preview) {
     api.get.mockImplementation(async (url) => {
         if (url === '/modules-management/update-all/preview') return { data: { success: true, ...preview } };
         if (url === '/modules-management/job') return { data: { job } };
         if (url === '/modules-management/health') return { data: { modules: problems } };
-        if (url === '/modules-management/available') return { data: { available: [] } };
+        if (url === '/modules-management/available') return { data: { available: availableList } };
         if (url === '/modules-management/access-summary') return { data: {} };
         return { data: [] };
     });
@@ -35,7 +36,7 @@ function setup(preview) {
     setPageState('core.preferences.tab', 'modules');
     return render(<PreferencesTab userData={dev} accessiblePages={{}} />);
 }
-beforeEach(() => { jest.clearAllMocks(); localStorage.clear(); __resetPageStateForTests(); job = null; problems = []; window.confirm = jest.fn(() => true); });
+beforeEach(() => { jest.clearAllMocks(); localStorage.clear(); __resetPageStateForTests(); job = null; problems = []; availableList = []; window.confirm = jest.fn(() => true); });
 
 test('Update all is above the table of per-module buttons', async () => {
     const { container } = setup({ updates: [], unchecked: [] });
@@ -193,4 +194,37 @@ test('the server failing to answer for the list is shown on the page too', async
     openWithList(() => { throw Object.assign(new Error('Request failed'), { response: { data: { message: 'Failed to discover available modules', error: 'boom' } } }); });
     expect(await screen.findByText(/Could not list modules from GitHub: boom/)).toBeInTheDocument();
     expect(screen.getByText('Nothing to show — see the error above.')).toBeInTheDocument();
+});
+
+const CLOUD = { id: 'ccp4cloud', label: 'CCP4 Cloud', repo: 'MFF-Module-CCP4Cloud', alreadyCloned: true, pendingRestart: false, requires: [], missingRequirements: [] };
+
+test('code on disc but never installed: reads "Not installed" with an Install button, never "Update failed"', async () => {
+    availableList = [CLOUD];
+    setup({ updates: [], unchecked: [] });
+    expect(await screen.findByText('CCP4 Cloud')).toBeInTheDocument();
+    const row = screen.getByText('CCP4 Cloud').closest('tr');
+    expect(row).toHaveTextContent('Not installed');
+    expect(row).not.toHaveTextContent('failed');
+    expect(row).not.toHaveTextContent('Not loaded');
+    fireEvent.click(row.querySelector('button'));
+    expect(row.querySelector('button')).toHaveTextContent('Install');
+    expect(api.post).toHaveBeenCalledWith('/modules-management/ccp4cloud/update');
+});
+
+test('while a job works on it, a module reads as installing', async () => {
+    availableList = [CLOUD];
+    job = { id: '1', action: 'update', moduleId: 'ccp4cloud', status: 'building', log: [], after: [{ id: 'ccp4cloud' }] };
+    setup({ updates: [], unchecked: [] });
+    const row = (await screen.findByText('CCP4 Cloud')).closest('tr');
+    await waitFor(() => expect(row).toHaveTextContent('Installing...'));
+});
+
+test('an install that really failed shows that job\'s error', async () => {
+    availableList = [CLOUD];
+    problems = [{ id: 'ccp4cloud', label: 'CCP4 Cloud', registered: false, reasons: [{ code: 'failed', message: 'last update failed (npm): npm ci failed' }] }];
+    setup({ updates: [], unchecked: [] });
+    const row = (await screen.findAllByText('CCP4 Cloud')).map((e) => e.closest('tr')).find(Boolean);
+    await waitFor(() => expect(row).toHaveTextContent('Install failed'));
+    expect(row).toHaveTextContent('npm ci failed');
+    expect(row).toHaveTextContent('Update failed - retry needed');
 });

@@ -18,8 +18,6 @@ const { spawnSync } = require('child_process');
 
 const PACKAGE_FILES = ['package.json', 'package-lock.json', 'npm-shrinkwrap.json'];
 
-const short = (sha) => String(sha || '').slice(0, 7);
-
 function gitOut(dir, args) {
     if (!fs.existsSync(path.join(dir, '.git'))) return null;
     const r = spawnSync('git', ['-C', dir, ...args], { encoding: 'utf8', timeout: 20000 });
@@ -77,6 +75,7 @@ function createModuleHealth({
     production = false,
     loadState = () => null,     // id -> { head, error } as recorded by moduleLoader at backend start, or null
     isRegistered = () => true,
+    wasInstalled = () => true,  // false: its code is on disc but it was never installed (no database yet, nothing loaded)
     lastJob = () => null,       // the persisted module job, for a failure that happened before this file existed
     now = () => Date.now()
 }) {
@@ -118,17 +117,17 @@ function createModuleHealth({
     function buildProblem(id, dir, head) {
         if (!production || !head || entryOf(id).built === head) return null;
         let builtAt;
-        try { builtAt = fs.statSync(path.join(frontendDir, 'build', 'index.html')).mtimeMs; } catch (_) { return 'there is no built site that contains it'; }
+        try { builtAt = fs.statSync(path.join(frontendDir, 'build', 'index.html')).mtimeMs; } catch (_) { return 'there is no built site that contains this module'; }
         const movedAt = headMovedAt(dir);
         // A build made after the code arrived (also a manual `npm run build` on the server) contains it.
-        return movedAt && movedAt > builtAt ? `the live site was built before its code moved to ${short(head)}` : null;
+        return movedAt && movedAt > builtAt ? 'the live site was built before the latest code of this module arrived' : null;
     }
 
     function loadedProblem(id, head) {
         const loaded = loadState(id);
         if (loaded && loaded.error) return `the running backend could not load it: ${loaded.error}`;
-        if (!loaded) return isRegistered(id) ? null : 'the running backend has not loaded it';
-        return loaded.head && head && loaded.head !== head ? `the running backend still has ${short(loaded.head)} loaded; its folder is at ${short(head)}` : null;
+        if (!loaded) return isRegistered(id) ? null : 'the running backend has not loaded it yet';
+        return loaded.head && head && loaded.head !== head ? 'the running backend is still running an older version of it' : null;
     }
 
     // [{ code, message }] - empty when the module is really up to date with its own checkout.
@@ -137,6 +136,9 @@ function createModuleHealth({
         if (!fs.existsSync(dir)) return [];
         const out = [];
         const failure = failureOf(id);
+        // Code on disc that was never installed is simply "not installed", not an unfinished update: only a real
+        // failed Install/Update job (recorded with its own error) says more than that.
+        if (!failure && !wasInstalled(id)) return [];
         if (failure) {
             const message = String(failure.message || '');
             out.push({ code: 'failed', message: message.startsWith(`${failure.step} failed`) ? `last update: ${message}` : `last update failed (${failure.step}): ${message}` });
@@ -191,6 +193,7 @@ function getModuleHealth() {
             production: config.nodeEnv === 'production',
             loadState: (id) => loader.getLoadState(id),
             isRegistered: (id) => require('./moduleRegistry').getModules().some((m) => m.id === id),
+            wasInstalled: (id) => require('./moduleRegistry').getModules().some((m) => m.id === id) || !!require('./moduleDatabaseProvisioner').readModuleDbCredentials(id),
             lastJob: () => require('./moduleFinalizeJob').getFinalizeJob().get()
         });
     }

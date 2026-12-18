@@ -28,7 +28,7 @@ export function useHelpModule(moduleId) {
 
 export function HelpTabButton({ on, onClick }) {
   return (
-    <button type="button" role="tab" aria-selected={on} className={`${layout.tab} ${on ? layout.tabActive : ''} ${styles.helpTab}`}
+    <button type="button" role="tab" aria-selected={on} className={`mff-tab ${layout.tab} ${on ? layout.tabActive : ''} ${styles.helpTab}`}
       onClick={() => { refreshHelp(); onClick(); }}>
       <span aria-hidden="true" className={styles.helpTabMark}>?</span>Help
     </button>

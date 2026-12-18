@@ -72,10 +72,10 @@ test('Requests lists them in tabs with search; a done one shows module, version 
     api.get.mockResolvedValue({ data: { requests: [row(), row({ id: 2, code: 'REQ-2', text: 'Export to PDF', status: 'done', doneModule: 'lab', doneVersion: '0.1.40', doneAt: '2026-12-20 09:00:00' })], staff: false } });
     render(<RequestsTab />);
     expect(await screen.findByText('REQ-1')).toBeTruthy();
-    expect(screen.getByRole('button', { name: 'Open (1)' })).toBeTruthy();
+    expect(screen.getByRole('tab', { name: 'Open (1)' })).toBeTruthy();
     expect(screen.queryByText('REQ-2')).toBeNull();
     expect(screen.queryByText('Assigned to')).toBeNull();                            // a user does not see the staff columns
-    fireEvent.click(screen.getByRole('button', { name: 'Done (1)' }));
+    fireEvent.click(screen.getByRole('tab', { name: 'Done (1)' }));
     expect(screen.getByText('REQ-2')).toBeTruthy();
     expect(screen.getByText(/Done - installed in production \(lab 0\.1\.40, 20\/12\/2026 09:00\)/)).toBeTruthy();
     fireEvent.change(screen.getByRole('searchbox'), { target: { value: 'nothing like this' } });

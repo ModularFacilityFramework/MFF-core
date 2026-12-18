@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { useNavigate, useLocation } from 'react-router-dom';
 import { useAuth } from './context/AuthContext';
+import Tabs from './components/Tabs';
 import api, { buildPublicAssetUrl } from './api/client';
 import { getConfig } from './config/appConfig';
 import { useHoldReload } from './hooks/useHoldReload';
@@ -55,17 +56,6 @@ function MfaChallenge({ mfaSessionToken, onSuccess }) {
 
     const switchMethod = (m) => { setMethod(m); setCode(''); setError(''); setEmailSent(false); };
 
-    const tabStyle = (active) => ({
-        padding: '8px 16px',
-        cursor: 'pointer',
-        fontWeight: active ? 'bold' : 'normal',
-        color: active ? 'var(--brand)' : 'var(--ink-muted)',
-        background: 'none',
-        border: 'none',
-        borderBottom: active ? '2px solid var(--brand)' : '2px solid transparent',
-        fontSize: '14px',
-    });
-
     return (
         <div style={{ maxWidth: '380px', margin: '0 auto', padding: '20px', textAlign: 'left' }}>
             <h3 style={{ textAlign: 'center', marginBottom: '6px' }}>Two-Factor Authentication</h3>
@@ -74,11 +64,9 @@ function MfaChallenge({ mfaSessionToken, onSuccess }) {
             </p>
 
             {/* Method tabs */}
-            <div style={{ display: 'flex', borderBottom: '1px solid var(--line)', marginBottom: '20px', justifyContent: 'center' }}>
-                <button type="button" style={tabStyle(method === 'totp')} onClick={() => switchMethod('totp')}>Authenticator</button>
-                <button type="button" style={tabStyle(method === 'email')} onClick={() => switchMethod('email')}>Email code</button>
-                <button type="button" style={tabStyle(method === 'recovery')} onClick={() => switchMethod('recovery')}>Recovery</button>
-            </div>
+            <Tabs subtabs label="Verification method" value={method} onChange={switchMethod} tabs={[
+                { key: 'totp', label: 'Authenticator' }, { key: 'email', label: 'Email code' }, { key: 'recovery', label: 'Recovery' }
+            ]} />
 
             {error && <div style={{ color: 'var(--danger)', marginBottom: '12px', fontSize: '14px' }}>{error}</div>}
 

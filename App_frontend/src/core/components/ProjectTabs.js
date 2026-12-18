@@ -64,7 +64,7 @@ export function defaultProject(tabs, recent) {
 }
 
 const chip = (colour) => ({ display: 'inline-block', padding: '0 7px', borderRadius: '9px', fontSize: '10px', lineHeight: '16px', color: 'var(--on-chrome)', backgroundColor: colour });
-const barButton = { flex: '0 0 auto', padding: '4px 10px', border: '1px solid var(--line)', borderRadius: '4px', backgroundColor: 'var(--surface)', color: 'var(--ink)', cursor: 'pointer', fontSize: '13px', whiteSpace: 'nowrap' };
+const barButton = { flex: '0 0 auto', padding: '4px 10px', border: '1px solid var(--line)', borderRadius: '4px', backgroundColor: 'var(--surface)', color: 'var(--ink)', cursor: 'pointer', fontSize: 'var(--menu-font-size)', whiteSpace: 'nowrap' };
 
 function Badges({ project, moduleId }) {
     const count = moduleId && project.item_counts ? project.item_counts[moduleId] : undefined;

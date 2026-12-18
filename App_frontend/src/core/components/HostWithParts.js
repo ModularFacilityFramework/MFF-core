@@ -44,7 +44,7 @@ export default function HostWithParts({ group, component: Own, userData }) {
                 {[{ key: OWN, label }, ...parts].map((p) => {
                     const on = p.key === (part ? part.key : OWN);
                     return (
-                        <button type="button" role="tab" aria-selected={on} key={p.key} className={`${styles.partTab} ${on ? styles.partTabOn : ''}`}
+                        <button type="button" role="tab" aria-selected={on} key={p.key} className={`mff-tab ${styles.partTab} ${on ? styles.partTabOn : ''}`}
                             onClick={() => setSaved(p.key)}>
                             {p.label}
                         </button>

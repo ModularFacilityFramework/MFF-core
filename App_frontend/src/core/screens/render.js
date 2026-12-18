@@ -197,7 +197,7 @@ function TabWidget({ ctx, node, binding, scope }) {
     <div className={styles.tabs}>
       <div className={styles.tabBar} role="tablist">
         {pages.map((p, i) => (
-          <button key={i} type="button" role="tab" aria-selected={i === active} className={cls(styles.tab, i === active && styles.tabOn)}
+          <button key={i} type="button" role="tab" aria-selected={i === active} className={cls('mff-tab', styles.tab, i === active && styles.tabOn)}
             onClick={() => { setChosen(keep(i)); changed({ index: i }); }}>{plainText(p.title)}</button>
         ))}
       </div>

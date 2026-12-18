@@ -1,3 +1,4 @@
+import Tabs from '../components/Tabs';
 import React, { useState, useEffect } from 'react';
 import { formatDateTime } from '../dates';
 import { userOptionLabel, sortUsersByName } from '../userOptions';
@@ -1638,114 +1639,15 @@ function PreferencesTab({ userData, accessiblePages = {} }) {
 
     // Render sub-navigation
     const renderSubNavigation = () => (
-        <div style={{
-            display: 'flex',
-            borderBottom: '1px solid var(--line)',
-            marginBottom: '0',
-            backgroundColor: 'var(--surface-alt)'
-        }}>
-            {accessiblePages['setup_preferences_notifications'] !== false && (
-                <div
-                    onClick={() => handleSubTabChange('notifications')}
-                    style={{
-                        padding: '10px 20px',
-                        cursor: 'pointer',
-                        backgroundColor: activeSubTab === 'notifications' ? 'var(--surface)' : 'transparent',
-                        fontWeight: activeSubTab === 'notifications' ? 'bold' : 'normal',
-                        border: activeSubTab === 'notifications' ? '1px solid var(--line)' : 'none',
-                        borderBottom: activeSubTab === 'notifications' ? 'none' : '1px solid var(--line)'
-                    }}
-                >
-                    📧 Notifications
-                </div>
-            )}
-            {accessiblePages['setup_preferences_appearance'] !== false && (
-                <div
-                    onClick={() => handleSubTabChange('appearance')}
-                    style={{
-                        padding: '10px 20px',
-                        cursor: 'pointer',
-                        backgroundColor: activeSubTab === 'appearance' ? 'var(--surface)' : 'transparent',
-                        fontWeight: activeSubTab === 'appearance' ? 'bold' : 'normal',
-                        border: activeSubTab === 'appearance' ? '1px solid var(--line)' : 'none',
-                        borderBottom: activeSubTab === 'appearance' ? 'none' : '1px solid var(--line)'
-                    }}
-                >
-                    🎨 Appearance
-                </div>
-            )}
-            {accessiblePages['setup_preferences_features'] !== false && (
-                <div
-                    onClick={() => handleSubTabChange('pageAccess')}
-                    style={{
-                        padding: '10px 20px',
-                        cursor: 'pointer',
-                        backgroundColor: activeSubTab === 'pageAccess' ? 'var(--surface)' : 'transparent',
-                        fontWeight: activeSubTab === 'pageAccess' ? 'bold' : 'normal',
-                        border: activeSubTab === 'pageAccess' ? '1px solid var(--line)' : 'none',
-                        borderBottom: activeSubTab === 'pageAccess' ? 'none' : '1px solid var(--line)'
-                    }}
-                >
-                    🔐 Access
-                </div>
-            )}
-            <div
-                onClick={() => handleSubTabChange('modules')}
-                style={{
-                    padding: '10px 20px',
-                    cursor: 'pointer',
-                    backgroundColor: activeSubTab === 'modules' ? 'var(--surface)' : 'transparent',
-                    fontWeight: activeSubTab === 'modules' ? 'bold' : 'normal',
-                    border: activeSubTab === 'modules' ? '1px solid var(--line)' : 'none',
-                    borderBottom: activeSubTab === 'modules' ? 'none' : '1px solid var(--line)'
-                }}
-            >
-                🧩 Modules
-            </div>
-            {canManageModules && (
-                <div
-                    onClick={() => handleSubTabChange('database')}
-                    style={{
-                        padding: '10px 20px',
-                        cursor: 'pointer',
-                        backgroundColor: activeSubTab === 'database' ? 'var(--surface)' : 'transparent',
-                        fontWeight: activeSubTab === 'database' ? 'bold' : 'normal',
-                        border: activeSubTab === 'database' ? '1px solid var(--line)' : 'none',
-                        borderBottom: activeSubTab === 'database' ? 'none' : '1px solid var(--line)'
-                    }}
-                >
-                    🗄️ Database
-                </div>
-            )}
-            {canManageModules && isPredeterminedMode && (
-                <div
-                    onClick={() => handleSubTabChange('testers')}
-                    style={{
-                        padding: '10px 20px',
-                        cursor: 'pointer',
-                        backgroundColor: activeSubTab === 'testers' ? 'var(--surface)' : 'transparent',
-                        fontWeight: activeSubTab === 'testers' ? 'bold' : 'normal',
-                        border: activeSubTab === 'testers' ? '1px solid var(--line)' : 'none',
-                        borderBottom: activeSubTab === 'testers' ? 'none' : '1px solid var(--line)'
-                    }}
-                >
-                    🧪 Testers
-                </div>
-            )}
-            <div
-                onClick={() => handleSubTabChange('security')}
-                style={{
-                    padding: '10px 20px',
-                    cursor: 'pointer',
-                    backgroundColor: activeSubTab === 'security' ? 'var(--surface)' : 'transparent',
-                    fontWeight: activeSubTab === 'security' ? 'bold' : 'normal',
-                    border: activeSubTab === 'security' ? '1px solid var(--line)' : 'none',
-                    borderBottom: activeSubTab === 'security' ? 'none' : '1px solid var(--line)'
-                }}
-            >
-                🔒 Security
-            </div>
-        </div>
+        <Tabs label="Preferences" value={activeSubTab} onChange={handleSubTabChange} tabs={[
+            { key: 'notifications', label: '📧 Notifications', hidden: accessiblePages['setup_preferences_notifications'] === false },
+            { key: 'appearance', label: '🎨 Appearance', hidden: accessiblePages['setup_preferences_appearance'] === false },
+            { key: 'pageAccess', label: '🔐 Access', hidden: accessiblePages['setup_preferences_features'] === false },
+            { key: 'modules', label: '🧩 Modules' },
+            { key: 'database', label: '🗄️ Database', hidden: !canManageModules },
+            { key: 'testers', label: '🧪 Testers', hidden: !(canManageModules && isPredeterminedMode) },
+            { key: 'security', label: '🔒 Security' }
+        ]} />
     );
 
     // Render Notifications subsection
@@ -2103,39 +2005,8 @@ function PreferencesTab({ userData, accessiblePages = {} }) {
                 {modulesUnreachable && (
                     <div role="status" style={{ padding: '8px 12px', marginBottom: '10px', backgroundColor: 'var(--warn-soft)', border: '1px solid var(--status-warn)', borderRadius: '4px', color: 'var(--ink)' }}>{CANT_REACH}</div>
                 )}
-                <div style={{ display: 'flex', borderBottom: '1px solid var(--line)', marginBottom: '20px', flexWrap: 'wrap' }}>
-                    <div
-                        onClick={() => setAccessModuleTab('core')}
-                        style={{
-                            padding: '8px 16px',
-                            cursor: 'pointer',
-                            backgroundColor: shownTab === 'core' ? 'var(--surface)' : 'transparent',
-                            fontWeight: shownTab === 'core' ? 'bold' : 'normal',
-                            border: shownTab === 'core' ? '1px solid var(--line)' : 'none',
-                            borderBottom: shownTab === 'core' ? 'none' : '1px solid var(--line)',
-                            fontSize: '13px'
-                        }}
-                    >
-                        Core
-                    </div>
-                    {modulesList.map(mod => (
-                        <div
-                            key={mod.id}
-                            onClick={() => setAccessModuleTab(mod.id)}
-                            style={{
-                                padding: '8px 16px',
-                                cursor: 'pointer',
-                                backgroundColor: shownTab === mod.id ? 'var(--surface)' : 'transparent',
-                                fontWeight: shownTab === mod.id ? 'bold' : 'normal',
-                                border: shownTab === mod.id ? '1px solid var(--line)' : 'none',
-                                borderBottom: shownTab === mod.id ? 'none' : '1px solid var(--line)',
-                                fontSize: '13px'
-                            }}
-                        >
-                            {mod.label}
-                        </div>
-                    ))}
-                </div>
+                <Tabs subtabs label="Access" value={shownTab} onChange={setAccessModuleTab}
+                    tabs={[{ key: 'core', label: 'Core' }, ...modulesList.map((mod) => ({ key: mod.id, label: mod.label }))]} />
                 {shownTab === 'core' ? renderPageAccessSection() : renderModuleAccessPanel(shownTab)}
             </div>
         );

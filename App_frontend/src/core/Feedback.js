@@ -5,6 +5,7 @@
 // "Send feedback" tab is the page's own form for sending one message, not an add form over a list, and stays as it is.
 import React, { useCallback, useEffect, useState } from 'react';
 import api from './api/client';
+import Tabs from './components/Tabs';
 import { formatDateTime } from './dates';
 import { useRoles } from './hooks/useRoles';
 import { usePageState } from './hooks/usePageState';
@@ -157,22 +158,16 @@ function Feedback({ userData }) {
         setSending(false);
     };
 
-    const tab = (key, label) => (
-        <button type="button" role="tab" aria-selected={activeTab === key} onClick={() => setActiveTab(key)}
-            style={{ padding: '10px 20px', border: 'none', borderBottom: activeTab === key ? '2px solid var(--brand)' : '2px solid transparent', background: 'transparent', color: 'var(--ink)', cursor: 'pointer', fontWeight: activeTab === key ? 'bold' : 'normal' }}>
-            {label}
-        </button>
-    );
     const columns = staff ? 7 : 6;
 
     return (
         <div style={{ padding: '20px' }}>
             <h2 style={{ marginTop: 0, color: 'var(--ink)' }}>User Feedback<HelpIcon module="core" page="feedback" /></h2>
             {error && <div role="alert" style={errorBox}>{error}</div>}
-            <div role="tablist" style={{ display: 'flex', marginBottom: '16px', borderBottom: '1px solid var(--line)' }}>
-                {tab('submit', 'Send feedback')}
-                {tab('view', `${staff ? 'All feedback' : 'My feedback'} (${items.length})`)}
-            </div>
+            <Tabs subtabs label="Feedback" value={activeTab} onChange={setActiveTab} tabs={[
+                { key: 'submit', label: 'Send feedback' },
+                { key: 'view', label: `${staff ? 'All feedback' : 'My feedback'} (${items.length})` }
+            ]} />
 
             {activeTab === 'submit' && (
                 <form onSubmit={submit} style={{ maxWidth: '720px' }}>

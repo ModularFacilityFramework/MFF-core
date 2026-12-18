@@ -8,6 +8,7 @@ import TagsTab from './setup/TagsTab';
 import Tickets from './Tickets.js';
 import Feedback from './Feedback.js';
 import RequestsTab from './RequestsTab.js';
+import Tabs from './components/Tabs';
 import AnnouncementsTab from './AnnouncementsTab.js';
 import DailyReports from './DailyReports';
 import { useRoles } from './hooks/useRoles';
@@ -186,7 +187,7 @@ function Dashboard({ page }) {
                             aria-selected={shownTab === tab.key && !showHelp}
                             key={tab.key}
                             onClick={() => choose(tab)}
-                            className={`${styles.tab} ${shownTab === tab.key ? (showHelp ? styles.tabBehind : styles.tabActive) : ''}`}
+                            className={`mff-tab ${styles.tab} ${shownTab === tab.key ? (showHelp ? styles.tabBehind : styles.tabActive) : ''}`}
                         >
                             {tab.label}
                         </button>
@@ -216,68 +217,12 @@ function Dashboard({ page }) {
 
                 {shownTab === 'setup' && accessiblePages['setup'] !== false && (
                     <div>
-                        <div style={{ display: 'flex', borderBottom: '1px solid var(--line)', marginBottom: '20px', backgroundColor: 'var(--surface-alt)' }}>
-                            {accessiblePages['setup_preferences'] !== false && (
-                                <div
-                                    onClick={() => setActiveSetupTab('preferences')}
-                                    style={{
-                                        padding: '10px 20px',
-                                        cursor: 'pointer',
-                                        backgroundColor: activeSetupTab === 'preferences' ? 'var(--surface)' : 'transparent',
-                                        borderBottom: activeSetupTab === 'preferences' ? '2px solid var(--brand)' : 'none',
-                                        fontWeight: activeSetupTab === 'preferences' ? 'bold' : 'normal',
-                                        border: activeSetupTab === 'preferences' ? '1px solid var(--line)' : 'none'
-                                    }}
-                                >
-                                    Preferences
-                                </div>
-                            )}
-                            {accessiblePages['setup_file_upload'] !== false && (
-                                <div
-                                    onClick={() => setActiveSetupTab('file-upload')}
-                                    style={{
-                                        padding: '10px 20px',
-                                        cursor: 'pointer',
-                                        backgroundColor: activeSetupTab === 'file-upload' ? 'var(--surface)' : 'transparent',
-                                        borderBottom: activeSetupTab === 'file-upload' ? '2px solid var(--brand)' : 'none',
-                                        fontWeight: activeSetupTab === 'file-upload' ? 'bold' : 'normal',
-                                        border: activeSetupTab === 'file-upload' ? '1px solid var(--line)' : 'none'
-                                    }}
-                                >
-                                    File Upload
-                                </div>
-                            )}
-                            {seesSuppliers && (
-                                <div
-                                    onClick={() => setActiveSetupTab('suppliers')}
-                                    style={{
-                                        padding: '10px 20px',
-                                        cursor: 'pointer',
-                                        backgroundColor: activeSetupTab === 'suppliers' ? 'var(--surface)' : 'transparent',
-                                        borderBottom: activeSetupTab === 'suppliers' ? '2px solid var(--brand)' : 'none',
-                                        fontWeight: activeSetupTab === 'suppliers' ? 'bold' : 'normal',
-                                        border: activeSetupTab === 'suppliers' ? '1px solid var(--line)' : 'none'
-                                    }}
-                                >
-                                    Suppliers
-                                </div>
-                            )}
-                            {accessiblePages['setup_tags'] !== false && (
-                                <div
-                                    onClick={() => setActiveSetupTab('tags')}
-                                    style={{
-                                        padding: '10px 20px',
-                                        cursor: 'pointer',
-                                        backgroundColor: activeSetupTab === 'tags' ? 'var(--surface)' : 'transparent',
-                                        borderBottom: activeSetupTab === 'tags' ? '2px solid var(--brand)' : 'none',
-                                        fontWeight: activeSetupTab === 'tags' ? 'bold' : 'normal',
-                                        border: activeSetupTab === 'tags' ? '1px solid var(--line)' : 'none'
-                                    }}
-                                >
-                                    Tags
-                                </div>
-                            )}
-                        </div>
+                        <Tabs label="Setup" value={activeSetupTab} onChange={setActiveSetupTab} tabs={[
+                            { key: 'preferences', label: 'Preferences', hidden: accessiblePages['setup_preferences'] === false },
+                            { key: 'file-upload', label: 'File Upload', hidden: accessiblePages['setup_file_upload'] === false },
+                            { key: 'suppliers', label: 'Suppliers', hidden: !seesSuppliers },
+                            { key: 'tags', label: 'Tags', hidden: accessiblePages['setup_tags'] === false }
+                        ]} />
                         <div style={{ backgroundColor: 'var(--surface)', padding: '20px', border: '1px solid var(--line)', borderRadius: '0 0 4px 4px' }}>
                             {activeSetupTab === 'preferences' && accessiblePages['setup_preferences'] !== false && (
                                 <PreferencesTab userData={userData} accessiblePages={accessiblePages} />
@@ -297,68 +242,12 @@ function Dashboard({ page }) {
 
                 {shownTab === 'support' && accessiblePages['support'] !== false && (
                     <div>
-                        <div style={{ display: 'flex', borderBottom: '1px solid var(--line)', marginBottom: '20px', backgroundColor: 'var(--surface-alt)' }}>
-                            {accessiblePages['support_tickets'] !== false && (
-                                <div
-                                    onClick={() => setActiveSupportTab('tickets')}
-                                    style={{
-                                        padding: '10px 20px',
-                                        cursor: 'pointer',
-                                        backgroundColor: activeSupportTab === 'tickets' ? 'var(--surface)' : 'transparent',
-                                        borderBottom: activeSupportTab === 'tickets' ? '2px solid var(--brand)' : 'none',
-                                        fontWeight: activeSupportTab === 'tickets' ? 'bold' : 'normal',
-                                        border: activeSupportTab === 'tickets' ? '1px solid var(--line)' : 'none'
-                                    }}
-                                >
-                                    Tickets
-                                </div>
-                            )}
-                            {accessiblePages['support_feedback'] !== false && (
-                                <div
-                                    onClick={() => setActiveSupportTab('feedback')}
-                                    style={{
-                                        padding: '10px 20px',
-                                        cursor: 'pointer',
-                                        backgroundColor: activeSupportTab === 'feedback' ? 'var(--surface)' : 'transparent',
-                                        borderBottom: activeSupportTab === 'feedback' ? '2px solid var(--brand)' : 'none',
-                                        fontWeight: activeSupportTab === 'feedback' ? 'bold' : 'normal',
-                                        border: activeSupportTab === 'feedback' ? '1px solid var(--line)' : 'none'
-                                    }}
-                                >
-                                    Feedback
-                                </div>
-                            )}
-                            {accessiblePages['support_requests'] !== false && (
-                                <div
-                                    onClick={() => setActiveSupportTab('requests')}
-                                    style={{
-                                        padding: '10px 20px',
-                                        cursor: 'pointer',
-                                        backgroundColor: activeSupportTab === 'requests' ? 'var(--surface)' : 'transparent',
-                                        borderBottom: activeSupportTab === 'requests' ? '2px solid var(--brand)' : 'none',
-                                        fontWeight: activeSupportTab === 'requests' ? 'bold' : 'normal',
-                                        border: activeSupportTab === 'requests' ? '1px solid var(--line)' : 'none'
-                                    }}
-                                >
-                                    Requests
-                                </div>
-                            )}
-                            {canManageUsers && accessiblePages['support_announcements'] !== false && (
-                                <div
-                                    onClick={() => setActiveSupportTab('announcements')}
-                                    style={{
-                                        padding: '10px 20px',
-                                        cursor: 'pointer',
-                                        backgroundColor: activeSupportTab === 'announcements' ? 'var(--surface)' : 'transparent',
-                                        borderBottom: activeSupportTab === 'announcements' ? '2px solid var(--brand)' : 'none',
-                                        fontWeight: activeSupportTab === 'announcements' ? 'bold' : 'normal',
-                                        border: activeSupportTab === 'announcements' ? '1px solid var(--line)' : 'none'
-                                    }}
-                                >
-                                    Announcements
-                                </div>
-                            )}
-                        </div>
+                        <Tabs label="Support" value={activeSupportTab} onChange={setActiveSupportTab} tabs={[
+                            { key: 'tickets', label: 'Tickets', hidden: accessiblePages['support_tickets'] === false },
+                            { key: 'feedback', label: 'Feedback', hidden: accessiblePages['support_feedback'] === false },
+                            { key: 'requests', label: 'Requests', hidden: accessiblePages['support_requests'] === false },
+                            { key: 'announcements', label: 'Announcements', hidden: !(canManageUsers && accessiblePages['support_announcements'] !== false) }
+                        ]} />
                         <div style={{ backgroundColor: 'var(--surface)', padding: '20px', border: '1px solid var(--line)', borderRadius: '0 0 4px 4px' }}>
                             {activeSupportTab === 'tickets' && accessiblePages['support_tickets'] !== false && (
                                 <Tickets userData={userData} />

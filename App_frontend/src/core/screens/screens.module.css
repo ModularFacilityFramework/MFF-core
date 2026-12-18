@@ -92,7 +92,7 @@
 .group legend { padding: 0 4px; color: var(--ink-muted); font-size: 12px; display: flex; gap: 4px; align-items: center; }
 .tabs { display: flex; flex-direction: column; min-height: 0; min-width: 0; }
 .tabBar { display: flex; flex: 0 0 auto; border-bottom: 1px solid var(--line); overflow-x: auto; }
-.tab { height: 26px; padding: 0 12px; border: 0; border-bottom: 2px solid transparent; background: transparent; color: var(--ink); font: inherit; cursor: pointer; white-space: nowrap; }
+.tab { height: 26px; padding: 0 12px; border: 0; border-bottom: 2px solid transparent; background: transparent; color: var(--ink); font: inherit; font-size: var(--menu-font-size); cursor: pointer; white-space: nowrap; }
 .tab:hover { background: var(--surface-hover); }
 .tabOn, .tabOn:hover { border-bottom-color: var(--brand); color: var(--brand); font-weight: 600; }
 .tabBody { flex: 1 1 auto; min-height: 0; min-width: 0; padding: 4px 0 0; overflow: auto; display: flex; flex-direction: column; }

@@ -34,6 +34,10 @@
   --chart-0: #2b71a9; --chart-1: #e9ab40; --chart-2: #2e7d32; --chart-3: #c4261b; --chart-4: #00769b;
   --chart-5: #7b4fa3; --chart-6: #d9622b; --chart-7: #6b7b8c; --chart-8: #b0508a; --chart-9: #8a9a2b;
 
+  /* The ONE size of every menu and tab, at every level (left menu, tab row, sub-tabs, inner tabs): levels differ by the underline or
+     the background, never by font or size. Change it here and it changes everywhere. */
+  --menu-font-size: 13px;
+
   /* AlphaFold's pLDDT confidence bands, read by coreApi.ui.StructureViewer: very high (>90), confident (70-90), low (50-70), very low (<50) */
   --plddt-very-high: #0053d6; --plddt-confident: #65cbf3; --plddt-low: #ffdb13; --plddt-very-low: #ff7d45;
 

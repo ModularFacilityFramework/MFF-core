@@ -313,7 +313,7 @@
   background: transparent;
   color: var(--ink);
   font: inherit;
-  font-size: 13px;
+  font-size: var(--menu-font-size);
   white-space: nowrap;
   cursor: pointer;
 }
@@ -465,7 +465,7 @@
   background: transparent;
   color: var(--ink);
   font: inherit;
-  font-size: 12.5px;
+  font-size: var(--menu-font-size);
   white-space: nowrap;
   cursor: pointer;
 }

@@ -129,7 +129,7 @@ export default function ScreenHost({ module, app, screen, client = screensClient
       {subtabs.length ? (
         <div className={styles.hostTabs} role="tablist">
           {[screen, ...subtabs].map((name) => (
-            <button key={name} type="button" role="tab" aria-selected={name === active} className={[styles.tab, name === active ? styles.tabOn : ''].join(' ')} onClick={() => setActive(name)}>
+            <button key={name} type="button" role="tab" aria-selected={name === active} className={['mff-tab', styles.tab, name === active ? styles.tabOn : ''].join(' ')} onClick={() => setActive(name)}>
               {plainText((entryOf(name) && entryOf(name).description && entryOf(name).description.title) || name)}
             </button>
           ))}

@@ -89,3 +89,33 @@ test('core writes no colour outside the theme', () => {
     }
     expect(found).toEqual([]);
 });
+
+// Menus and tabs have ONE font and size (--menu-font-size): every tab of core is drawn with the shared mff-tab class
+// (coreApi.ui.Tabs does), and no core stylesheet gives a tab a size of its own.
+test('every tab of core is an mff-tab, and none has a font size of its own', () => {
+    const root = path.join(__dirname, '..');
+    const files = (dir) => fs.readdirSync(dir, { withFileTypes: true }).flatMap((e) => {
+        const full = path.join(dir, e.name);
+        if (e.isDirectory()) return e.name === 'node_modules' || fs.existsSync(path.join(full, 'module.manifest.json')) ? [] : files(full);
+        return /\.(js|css)$/.test(e.name) && !/\.test\.js$/.test(e.name) ? [full] : [];
+    });
+    const bad = [];
+    for (const file of files(root)) {
+        const text = fs.readFileSync(file, 'utf8');
+        const name = path.relative(root, file);
+        if (/\.js$/.test(name)) {
+            // a button with role="tab" must carry mff-tab (looked for in the same tag, which can have arrow functions in it)
+            for (const m of text.matchAll(/<button\b/g)) {
+                const tag = text.slice(m.index, m.index + 500);
+                const head = tag.slice(0, tag.search(/>\s*[^=\s]|>\s*$/m) > 0 ? 500 : 500);
+                if (/role=["{']+tab/.test(head.split(/\n\s*>/)[0]) && !/mff-tab/.test(head.split(/\n\s*>/)[0])) bad.push(`${name}: ${tag.slice(0, 60).replace(/\s+/g, ' ')}`);
+            }
+        } else {
+            const css = text.replace(/\/\*[\s\S]*?\*\//g, '');
+            for (const m of css.matchAll(/(\.(?:mff-tab|tab|tabs|tabOn|tabActive|tabBehind|partTab|partTabOn|navButton|navButtonActive|hostTabs|tabBar|helpTab))\b[^{}]*\{([^}]*)\}/g)) {
+                if (/font-size:\s*[0-9.]+(px|rem)/.test(m[2]) && !/navIcon/.test(m[0])) bad.push(`${name}: ${m[1]}`);
+            }
+        }
+    }
+    expect(bad).toEqual([]);
+});

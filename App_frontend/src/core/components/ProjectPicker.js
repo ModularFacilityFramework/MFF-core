@@ -19,6 +19,7 @@
 // Tabs: My projects / Shared with me / All (All only for administrators and developers). The most recently used
 // projects come first in each list (remembered per user across every module). Each row: number, title, owner, read or
 // write badge. "+ New project" appears when the provider can create.
+import Tabs from './Tabs';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { useAuth } from '../context/AuthContext';
 import { useRoles } from '../hooks/useRoles';
@@ -224,12 +225,7 @@ export default function ProjectPicker({ mode = 'single', rememberAs, value, onCh
                 </div>
             )}
 
-            <div role="tablist" style={{ display: 'flex', borderBottom: '1px solid var(--line)', marginBottom: '6px' }}>
-                {tabs.map(([k, label]) => (
-                    <button key={k} type="button" role="tab" aria-selected={tab === k} onClick={() => setTab(k)}
-                        style={{ padding: '6px 14px', border: 'none', background: tab === k ? 'var(--surface)' : 'transparent', fontWeight: tab === k ? 'bold' : 'normal', borderBottom: tab === k ? '2px solid var(--brand)' : '2px solid transparent', cursor: 'pointer' }}>{label}</button>
-                ))}
-            </div>
+            <Tabs subtabs value={tab} onChange={setTab} tabs={tabs.map(([k, label]) => ({ key: k, label }))} />
 
             {error && <div role="alert" style={{ color: 'var(--danger)', fontSize: '13px', padding: '6px 0' }}>{error}</div>}
             {loading && <div style={{ color: 'var(--ink-muted)', fontSize: '12px', padding: '4px 0' }}>Loading...</div>}

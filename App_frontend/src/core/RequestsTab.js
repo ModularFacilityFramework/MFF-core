@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useState } from 'react';
 import { formatDateTime } from './dates';
 import api from './api/client';
 import Dialog from './components/Dialog';
+import Tabs from './components/Tabs';
 import SearchBox from './components/SearchBox';
 import UserPicker from './components/UserPicker';
 import SortHeader from './tables/SortHeader';
@@ -122,15 +123,7 @@ export default function RequestsTab() {
             <h2 style={{ marginTop: 0 }}>Requests<HelpIcon module="core" page="requests" /></h2>
             <div className="mff-meta">{staff ? 'Every request.' : 'Your requests.'} Use "Request a feature or change", just before the help "?" of any page, to add one.</div>
             {error && <div className="mff-error" role="alert">{error}</div>}
-            <div style={{ display: 'flex', margin: '12px 0', borderBottom: '1px solid var(--line)' }}>
-                {TABS.map(([key, label, test]) => (
-                    <button key={key} type="button" onClick={() => setTab(key)} style={{
-                        padding: '10px 20px', border: 'none', cursor: 'pointer', fontSize: '14px',
-                        backgroundColor: tab === key ? 'var(--surface-alt)' : 'transparent',
-                        borderBottom: tab === key ? '2px solid var(--brand)' : 'none', fontWeight: tab === key ? 'bold' : 'normal'
-                    }}>{label} ({list.filter(test).length})</button>
-                ))}
-            </div>
+            <Tabs subtabs label="Request state" value={tab} onChange={setTab} tabs={TABS.map(([key, label, test]) => ({ key, label, count: list.filter(test).length }))} />
             {!inTab.length ? <span className="mff-meta">No request here.</span> : (
                 <>
                     <SearchBox search={search} placeholder="Search requests" />

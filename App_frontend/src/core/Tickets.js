@@ -2,6 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { formatDateTime } from './dates';
 import UserPicker from './components/UserPicker';
 import Dialog from './components/Dialog';
+import Tabs from './components/Tabs';
 import SearchBox from './components/SearchBox';
 import api from './api/client';
 import { usePageState } from './hooks/usePageState';
@@ -241,28 +242,10 @@ function Tickets({ userData }) {
             )}
 
             {/* Ticket Status Tabs */}
-            <div style={{ display: 'flex', marginBottom: '20px', borderBottom: '1px solid var(--line)' }}>
-                {[
-                    { key: 'open', label: 'Open', count: tickets.filter(t => t.status === 'open').length },
-                    { key: 'resolved', label: 'Resolved', count: tickets.filter(t => t.status === 'resolved').length }
-                ].map(tab => (
-                    <button
-                        key={tab.key}
-                        onClick={() => setActiveTab(tab.key)}
-                        style={{
-                            padding: '10px 20px',
-                            border: 'none',
-                            backgroundColor: activeTab === tab.key ? 'var(--surface-alt)' : 'transparent',
-                            borderBottom: activeTab === tab.key ? '2px solid var(--brand)' : 'none',
-                            cursor: 'pointer',
-                            fontSize: '14px',
-                            fontWeight: activeTab === tab.key ? 'bold' : 'normal'
-                        }}
-                    >
-                        {tab.label} ({tab.count})
-                    </button>
-                ))}
-            </div>
+            <Tabs subtabs label="Ticket state" value={activeTab} onChange={setActiveTab} tabs={[
+                { key: 'open', label: 'Open', count: tickets.filter(t => t.status === 'open').length },
+                { key: 'resolved', label: 'Resolved', count: tickets.filter(t => t.status === 'resolved').length }
+            ]} />
 
             {/* New Ticket */}
             {showNewTicketForm && (

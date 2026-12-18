@@ -1,21 +1,30 @@
-// A module that installs INTO another one (module.manifest.json "parent"): services/moduleParent.js.
-const { normalizeParent, parentProblem, withParent } = require('../src/core/services/moduleParent');
+// A module that installs INTO another one (core's list in services/moduleParent.js; a manifest's "parent" decides nothing).
+const { MODULE_PLACES, parentOf, manifestParentLine, parentProblem, withParent } = require('../src/core/services/moduleParent');
 const { registerModule, getModules } = require('../src/core/services/moduleRegistry');
 
-describe('manifest "parent"', () => {
-    test('none, or a module id', () => {
-        expect(normalizeParent({}, 'crystaleye')).toBeNull();
-        expect(normalizeParent({ parent: '' }, 'crystaleye')).toBeNull();
-        expect(normalizeParent({ parent: null }, 'crystaleye')).toBeNull();
-        expect(normalizeParent({ parent: 'mx' }, 'crystaleye')).toBe('mx');
+describe('where a module sits (core\'s one list)', () => {
+    test('the places modules have, and the two added on 18/12/2026', () => {
+        for (const id of ['scouteum', 'guidamx', 'crystaleye', 'ccp4i2', 'xchem', 'ccp4cloud']) expect(parentOf(id)).toBe('mx');
+        for (const id of ['cremp', 'temcontrol', 'cryosparc']) expect(parentOf(id)).toBe('cryoem');
     });
-    test('anything else is refused, and so is a module naming itself', () => {
-        for (const parent of [['mx'], 5, 'Mx', '../mx', 'a b']) expect(() => normalizeParent({ parent }, 'crystaleye')).toThrow(/"parent"/);
-        expect(() => normalizeParent({ parent: 'mx' }, 'mx')).toThrow(/itself/);
+    test('a module not in the list is on its own (also names like "toString")', () => {
+        for (const id of ['slurm', 'mx', 'cryoem', 'toString', '__proto__']) expect(parentOf(id)).toBeNull();
+    });
+    test('one level only: no parent is itself a part, and no module is its own parent', () => {
+        for (const [id, parent] of Object.entries(MODULE_PLACES)) {
+            expect(parent).not.toBe(id);
+            expect(parentOf(parent)).toBeNull();
+        }
+    });
+    test('a manifest\'s own "parent" line decides nothing; it is only reported', () => {
+        expect(manifestParentLine({})).toBeNull();
+        expect(manifestParentLine({ parent: '' })).toBeNull();
+        expect(manifestParentLine({ parent: 'science' })).toBe('science');
+        expect(parentOf('slurm')).toBeNull();     // whatever slurm's manifest says
     });
     test('the registry carries it, null for a module on its own', () => {
         registerModule({ id: 'mx' });
-        registerModule({ id: 'crystaleye', parent: 'mx' });
+        registerModule({ id: 'crystaleye', parent: parentOf('crystaleye') });
         expect(getModules().map((m) => [m.id, m.parent])).toEqual([['mx', null], ['crystaleye', 'mx']]);
     });
 });

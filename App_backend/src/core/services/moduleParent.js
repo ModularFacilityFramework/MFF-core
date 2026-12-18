@@ -1,19 +1,35 @@
-// A module that installs INTO another one: module.manifest.json "parent": "<module id>" (crystaleye into mx, cremp into
-// cryoem). The child stays a module of its own - own repo, version, database, Update, Remove and Access grants - and
+// A module that installs INTO another one (crystaleye into mx, cremp into cryoem), as listed in MODULE_PLACES below. The child stays a module of its own - own repo, version, database, Update, Remove and Access grants - and
 // the web app shows its pages inside the parent's page. The parent needs nothing and works without it.
 //
 // "parent" is not "requires": it gives the child no right to call the parent for a user. It only decides where the
 // child is shown, and that it cannot be installed without the parent (nor the parent removed while a child is there).
 // One level only: a child has no children.
-const ID = /^[a-z][a-z0-9_]{0,63}$/;
+// WHERE a module sits is decided here, in core, in ONE place (the user's order of 18/12/2026: a module never decides
+// where it goes). A module's own "parent" line in module.manifest.json decides nothing; core logs that it is ignored.
+// To move a module, change this list. One level only: a parent is never itself in this list.
+const MODULE_PLACES = Object.freeze({
+    // under MX
+    scouteum: 'mx',
+    guidamx: 'mx',
+    crystaleye: 'mx',
+    ccp4i2: 'mx',
+    xchem: 'mx',
+    ccp4cloud: 'mx',
+    // under CryoEM
+    cremp: 'cryoem',
+    temcontrol: 'cryoem',
+    cryosparc: 'cryoem'
+});
 
-/** The manifest's parent id, or null. Throws when "parent" is there but unusable. */
-function normalizeParent(manifest, selfId) {
+/** The module `id` sits under (core's list above), or null for a module of its own. */
+function parentOf(id) {
+    return Object.prototype.hasOwnProperty.call(MODULE_PLACES, id) ? MODULE_PLACES[id] : null;
+}
+
+/** The "parent" a manifest still carries (ignored), or null. For a log line, never for a decision. */
+function manifestParentLine(manifest) {
     const raw = manifest ? manifest.parent : undefined;
-    if (raw === undefined || raw === null || raw === '') return null;
-    if (typeof raw !== 'string' || !ID.test(raw)) throw new Error(`"parent" must be a module id, got ${JSON.stringify(raw)}`);
-    if (raw === selfId) throw new Error('"parent" cannot be the module itself');
-    return raw;
+    return raw === undefined || raw === null || raw === '' ? null : raw;
 }
 
 /** Why `id` cannot be installed into `parent` given the installed modules ([{ id, parent }]), or null. */
@@ -33,4 +49,4 @@ function withParent(requires, parent) {
     return parent && !list.includes(parent) ? [...list, parent] : list;
 }
 
-module.exports = { normalizeParent, parentProblem, withParent };
+module.exports = { MODULE_PLACES, parentOf, manifestParentLine, parentProblem, withParent };

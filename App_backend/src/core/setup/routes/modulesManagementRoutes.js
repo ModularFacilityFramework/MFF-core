@@ -31,7 +31,7 @@ const { ensureModuleConfig } = require('../../services/moduleConfigService');
 const { getFinalizeJob, sourceNewerThanBuild } = require('../../services/moduleFinalizeJob');
 const moduleAccess = require('../../services/moduleAccessService');
 const { normalizeRequires, requirementsFrom, getRequirementsFor } = require('../../services/moduleManifestFetcher');
-const { normalizeParent, parentProblem, withParent } = require('../../services/moduleParent');
+const { parentOf, parentProblem, withParent } = require('../../services/moduleParent');
 const { discoverModules } = require('../../services/moduleDiscovery');
 const hygiene = require('../../services/moduleInstallHygiene');
 const { pullModule, describeReset } = require('../../services/modulePull');
@@ -214,8 +214,7 @@ function installedModulesForUpdate() {
         if (!readModuleDbCredentials(id) && !getModuleHealth().hasRecordedFailure(id)) continue;
         let requires = [];
         try { requires = normalizeRequires(manifest.requires, { selfId: id }); } catch (_) { /* reported by the update itself */ }
-        let parent = null;
-        try { parent = normalizeParent(manifest, id); } catch (_) { /* reported by the update itself */ }
+        const parent = parentOf(id);
         out.push({ id, label: manifest.label || id, version: manifest.version || null, requires, parent, registered: false });
     }
     return out;
@@ -270,7 +269,7 @@ function updateAllDeps() {
             const installed = new Set(getModules().map((m) => m.id));
             const missing = normalizeRequires(manifest.requires, { selfId: id }).filter((r) => !installed.has(r));
             if (missing.length > 0) throw new Error(`it now requires module(s) that are not installed: ${missing.join(', ')}`);
-            const misplaced = parentProblem(id, normalizeParent(manifest, id), getModules());
+            const misplaced = parentProblem(id, parentOf(id), getModules());
             if (misplaced) throw new Error(misplaced);
             let depsChanged = !fs.existsSync(path.join(dir, 'node_modules'));
             if (before !== after) {
@@ -556,7 +555,7 @@ router.post('/:id/update', ...staffOnly, async (req, res) => {
                 output: result.stdout
             });
         }
-        const misplaced = parentProblem(id, normalizeParent(manifest, id), getModules());
+        const misplaced = parentProblem(id, parentOf(id), getModules());
         if (misplaced) {
             getModuleHealth().recordFailure(id, 'requirements', misplaced);
             return res.status(409).json({ success: false, message: `Pulled '${id}', but ${misplaced}`, output: result.stdout });

@@ -23,7 +23,7 @@ const path = require('path');
 const { registerModule } = require('./moduleRegistry');
 const { normalizeRequires, normalizeOptionalCalls } = require('./moduleManifestFetcher');
 const { getModuleConfig } = require('./moduleConfigService');
-const { normalizeParent } = require('./moduleParent');
+const { parentOf, manifestParentLine } = require('./moduleParent');
 const { moduleAccessGate, requirePage } = require('./moduleAccessService');
 const { setPublicRoutes, setQueryTokenRoutes, setReadRoutes } = require('./moduleRegistry');
 const { headOf } = require('./moduleHealth');
@@ -317,7 +317,10 @@ function loadModule(app, coreApi, entry, loadedIds) {
     // module still can't take down the whole backend or the others.
     const requires = normalizeRequires(manifest.requires, { selfId: moduleId });
     const optionalCalls = normalizeOptionalCalls(manifest.optionalCalls, { selfId: moduleId, requires, pageKeys: declaredPages.map((p) => p.key) });
-    const parent = normalizeParent(manifest, moduleId);
+    const parent = parentOf(moduleId);   // core's own list decides; the manifest's "parent" line decides nothing
+    if (manifestParentLine(manifest) !== null) {
+      console.warn(`Module '${moduleId}': its manifest has a "parent" line; core ignores it (where a module sits is set in core: services/moduleParent.js).`);
+    }
     // Admin-set MODULE_<ID>_DASHBOARD_POSITION (App_backend/.env, same
     // mechanism as any other module config value) overrides wherever the
     // module's own registerDashboardTab({position}) call defaults to - read

@@ -412,7 +412,8 @@ const moduleCoreApi = {
     equipment: { ...equipmentGroups.forModules, item: equipmentItem },
     // windowsComputers.apply(machineId, byUser): re-works that Windows computer's users (its equipment groups and the
     // Administrators box), then plan and apply, as a save of the boxes does; the same result as a save gives.
-    windowsComputers: { apply: (machineId, by) => require('./services/linuxRegisterService').applyWindows(machineId, by) },
+    windowsComputers: { apply: (machineId, by) => require('./services/linuxRegisterService').applyWindows(machineId, by)
+        .then((result) => ({ ...result, message: require('./services/windowsAnswer').windowsMessage(result.notDone) })) },
     _notify: notifyService,
     _pages: pagesService,
     authenticateToken,

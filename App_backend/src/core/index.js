@@ -396,7 +396,7 @@ const moduleCoreApi = {
     tags: tagsService.forModules,
     suppliers: suppliersService.forModules,
     // Equipment groups (Users & Groups): who may use which equipment, and whether it has to be booked. forUser(user),
-    // mayUse(user, keyOrEquipmentId), groups(), members(groupId), groupsOf(user), groupsUsing(equipmentId).
+    // mayUse(user, keyOrEquipmentId), groups(), members(groupId), groupsOf(user), groupsUsing(equipmentId), setBookingNeeded(equipmentId, on, by).
     equipment: equipmentGroups.forModules,
     _notify: notifyService,
     _pages: pagesService,

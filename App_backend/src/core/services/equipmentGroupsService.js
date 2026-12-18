@@ -172,7 +172,7 @@ function createEquipmentGroups({ pool, superuserRole = '' }) {
     async function groupsUsing(equipmentId) {
         const id = wholeNumber(equipmentId);
         if (id === null) return [];
-        return (await list()).filter((g) => g.equipmentId === id).map((g) => ({ id: g.id, name: g.name, archived: g.archived }));
+        return (await list()).filter((g) => g.equipmentId === id).map((g) => ({ id: g.id, name: g.name, archived: g.archived, bookingNeeded: g.bookingNeeded }));
     }
 
     // ── looking after the groups ───────────────────────────────────────────
@@ -248,6 +248,22 @@ function createEquipmentGroups({ pool, superuserRole = '' }) {
         if (result.affectedRows) await record(by, row.name, wholeNumber(userId), 'member', null);
     }
 
+    // Lab's "Booking required" switch: sets booking_needed on every group (archived ones too) naming this item of Lab's, and
+    // records who did it in each group's history. No role check here: the caller (a route needing write on Lab's Equipment page) decides who may.
+    // Throws (404) where no group uses the item.
+    async function setBookingNeeded(equipmentId, on, by) {
+        const id = wholeNumber(equipmentId);
+        const rows = id === null ? [] : await run('SELECT id, name, booking_needed FROM setup_equipment_groups WHERE equipment_id = ?', [id]);
+        if (!rows.length) throw new EquipmentError(404, 'No equipment group uses that equipment.');
+        const value = on === true ? 1 : 0;
+        for (const row of rows) {
+            if (Number(row.booking_needed) === value) continue;
+            await run('UPDATE setup_equipment_groups SET booking_needed = ? WHERE id = ?', [value, row.id]);
+            await record(by, row.name, null, value ? 'booking not needed' : 'booking needed', value ? 'booking needed' : 'booking not needed');
+        }
+        return rows.length;
+    }
+
     // Lab renamed an item: the copy kept with the groups follows.
     async function renameEquipment(items) {
         for (const item of items) {
@@ -258,7 +274,7 @@ function createEquipmentGroups({ pool, superuserRole = '' }) {
     }
 
     // What coreApi.equipment is.
-    const forModules = { forUser, mayUse, groups, members, groupsOf, groupsUsing };
+    const forModules = { forUser, mayUse, groups, members, groupsOf, groupsUsing, setBookingNeeded };
 
     // The list as this person gets it: a group they may not change says why.
     async function listFor(by) {

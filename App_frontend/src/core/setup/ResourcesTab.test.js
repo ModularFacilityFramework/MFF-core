@@ -141,14 +141,15 @@ test('the app\'s own pages show on the role rows', async () => {
     await screen.findByText('Ben Own');
     fireEvent.click(screen.getByRole('button', { name: 'Roles' }));
     fireEvent.click(await screen.findByRole('button', { name: 'App pages of member' }));
-    expect(screen.getByText('Tags: open')).toBeTruthy();
-    expect(screen.getByText('Users Management: not open')).toBeTruthy();
+    const dialog = screen.getByRole('dialog', { name: 'App pages of member' });
+    expect(within(dialog).getByText('Tags: open')).toBeTruthy();
+    expect(within(dialog).getByText('Users Management: not open')).toBeTruthy();
 });
 
 test('list, search, sorting and the open pages are still there after leaving and coming back', async () => {
     const view = render(<ResourcesTab />);
     await screen.findByText('Ben Own');
-    fireEvent.change(screen.getByRole('searchbox', { name: 'Search' }), { target: { value: 'own' } });
+    fireEvent.change(screen.getByRole('searchbox', { name: 'Search users' }), { target: { value: 'own' } });
     fireEvent.click(screen.getByRole('button', { name: 'Sort by Name, descending' }));
     fireEvent.click(screen.getByRole('button', { name: 'Pages of Bench for Ben Own' }));
     await screen.findByRole('combobox', { name: 'Bench setup for Ben Own' });
@@ -156,9 +157,41 @@ test('list, search, sorting and the open pages are still there after leaving and
 
     render(<ResourcesTab />);
     await screen.findByRole('combobox', { name: 'Bench setup for Ben Own' });
-    expect(screen.getByRole('searchbox', { name: 'Search' }).value).toBe('own');
+    expect(screen.getByRole('dialog', { name: 'Pages of Bench: Ben Own' })).toBeTruthy();     // still open, over the page
+    expect(screen.getByRole('searchbox', { name: 'Search users' }).value).toBe('own');
     expect(screen.queryByText('Cleo Group')).toBeNull();
     expect(screen.getByRole('button', { name: 'Sort by Name, descending' }).getAttribute('aria-pressed')).toBe('true');
+});
+
+test('the search box above the list filters as you type, says when nothing matches, and each list keeps its own text', async () => {
+    render(<ResourcesTab />);
+    await screen.findByText('Ben Own');
+    const box = screen.getByRole('searchbox', { name: 'Search users' });
+    fireEvent.change(box, { target: { value: 'blue' } });                  // the group column
+    expect(screen.getByText('Ada Boss')).toBeTruthy();
+    fireEvent.change(box, { target: { value: 'dan rec' } });               // words in any order, in the name
+    expect(screen.queryByText('Ada Boss')).toBeNull();
+    expect(screen.getByText('Dan Record')).toBeTruthy();
+    fireEvent.change(box, { target: { value: 'zzz' } });
+    expect(screen.getByText('No users match.')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Groups' }));
+    await screen.findByRole('checkbox', { name: 'Server storage for Blue lab' });
+    expect(screen.getByRole('searchbox', { name: 'Search groups' }).value).toBe('');
+});
+
+test('what a row opens is a dialog over the page: Escape and the x close it, the list is not pushed down', async () => {
+    render(<ResourcesTab />);
+    await screen.findByText('Ben Own');
+    const rowsBefore = screen.getAllByRole('row').length;
+    fireEvent.click(screen.getByRole('button', { name: 'Pages of Bench for Ben Own' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Pages of Bench: Ben Own' });
+    expect(within(dialog).getByRole('combobox', { name: 'Bench setup for Ben Own' })).toBeTruthy();
+    expect(screen.getAllByRole('row').length - within(dialog).getAllByRole('row').length).toBe(rowsBefore);   // no row was added to the list
+    fireEvent.keyDown(dialog, { key: 'Escape' });
+    expect(screen.queryByRole('dialog')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Pages of Bench for Ben Own' }));
+    fireEvent.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Close' }));
+    expect(screen.queryByRole('dialog')).toBeNull();
 });
 
 test('only developer and administrator get the Resources tab', async () => {
@@ -323,4 +356,129 @@ test('a person is added to the job system from their panel, after seeing what wo
     fireEvent.click(screen.getByRole('button', { name: 'Queue servers' }));
     expect(screen.getByText('node1 lacks: ben')).toBeTruthy();
     expect(window.confirm).not.toHaveBeenCalled();
+});
+
+test('the add-account form is a dialog: its fields are kept, Cancel drops them, Add closes it', async () => {
+    linux = withAccounts();
+    candidate = { name: 'cleo', found: [], problems: [], machinesRead: 1 };
+    const view = render(<ResourcesTab />);
+    await screen.findByRole('checkbox', { name: 'Linux account for Cleo Group' });
+    fireEvent.click(box('Linux account for Cleo Group'));
+    let form = await screen.findByRole('dialog', { name: 'Linux account of Cleo Group' });
+    fireEvent.change(await within(form).findByLabelText('University number'), { target: { value: '40007' } });
+    view.unmount();
+
+    render(<ResourcesTab />);                                         // the half-typed form is still there
+    form = await screen.findByRole('dialog', { name: 'Linux account of Cleo Group' });
+    expect((await within(form).findByLabelText('University number')).value).toBe('40007');
+    fireEvent.click(within(form).getByRole('button', { name: 'Cancel' }));
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(api.post).not.toHaveBeenCalled();
+
+    fireEvent.click(box('Linux account for Cleo Group'));
+    form = await screen.findByRole('dialog', { name: 'Linux account of Cleo Group' });
+    expect((await within(form).findByLabelText('University number')).value).toBe('');      // the draft was dropped
+    fireEvent.keyDown(form, { key: 'Escape' });
+    expect(screen.queryByRole('dialog')).toBeNull();
+
+    fireEvent.click(box('Linux account for Cleo Group'));
+    form = await screen.findByRole('dialog', { name: 'Linux account of Cleo Group' });
+    fireEvent.change(await within(form).findByLabelText('University number'), { target: { value: '40008' } });
+    fireEvent.click(within(form).getByRole('button', { name: 'Add' }));
+    await waitFor(() => expect(api.post).toHaveBeenCalledWith('/resources/linux/accounts', { userId: 3, kind: 'university', uid: 40008 }, { __realToken: true }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+});
+
+test('service accounts: "Add a service account" is a dialog, an account opens in one, and the list has a search box', async () => {
+    linux = withAccounts();
+    linux.accounts.push({ id: 72, userId: null, name: 'backup', uid: 1100001, group: 'backup', gid: 1100001, kind: 'service', wanted: true, takenOver: false,
+        status: { state: 'ready', details: [{ machine: 'main', result: 'ready' }] } });
+    candidate = { name: 'newbot', found: [], problems: [], machinesRead: 1 };
+    render(<ResourcesTab />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Service accounts' }));
+    await screen.findByText('robot');
+    fireEvent.change(screen.getByRole('searchbox', { name: 'Search service accounts' }), { target: { value: 'back' } });
+    expect(screen.queryByText('robot')).toBeNull();
+    expect(screen.getByText('backup')).toBeTruthy();
+    fireEvent.change(screen.getByRole('searchbox', { name: 'Search service accounts' }), { target: { value: 'zzz' } });
+    expect(screen.getByText('No service account matches.')).toBeTruthy();
+    fireEvent.change(screen.getByRole('searchbox', { name: 'Search service accounts' }), { target: { value: '' } });
+
+    fireEvent.click(screen.getByRole('button', { name: 'Add a service account' }));
+    let form = screen.getByRole('dialog', { name: 'Add a service account' });
+    expect(within(form).getByRole('button', { name: 'Look up' }).disabled).toBe(true);
+    fireEvent.change(within(form).getByLabelText('Name of a service account'), { target: { value: 'newbot' } });
+    fireEvent.click(within(form).getByRole('button', { name: 'Cancel' }));
+    expect(screen.queryByRole('dialog')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Add a service account' }));
+    form = screen.getByRole('dialog', { name: 'Add a service account' });
+    expect(within(form).getByLabelText('Name of a service account').value).toBe('');
+    fireEvent.change(within(form).getByLabelText('Name of a service account'), { target: { value: 'newbot' } });
+    fireEvent.click(within(form).getByRole('button', { name: 'Look up' }));
+    expect(screen.queryByRole('dialog', { name: 'Add a service account' })).toBeNull();
+    const account = await screen.findByRole('dialog', { name: 'Linux account of newbot' });
+    expect(await within(account).findByRole('button', { name: 'Add' })).toBeTruthy();
+    fireEvent.click(within(account).getByRole('button', { name: 'Cancel' }));
+
+    fireEvent.click(screen.getAllByRole('button', { name: 'ready' })[0]);
+    expect(await screen.findByRole('dialog', { name: /^Linux account of (robot|backup)$/ })).toBeTruthy();
+});
+
+test('the Linux settings are read as lines and edited in a dialog: Cancel drops the typing, Save closes it', async () => {
+    linux = withAccounts();
+    render(<ResourcesTab />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Machines and settings' }));
+    expect(screen.getByText('/home')).toBeTruthy();
+    expect(screen.queryByLabelText('Home folders are in')).toBeNull();           // no form on the page
+    fireEvent.click(screen.getByRole('button', { name: 'Edit settings' }));
+    let form = screen.getByRole('dialog', { name: 'Linux settings' });
+    fireEvent.change(within(form).getByLabelText('Home folders are in'), { target: { value: '/data/home' } });
+    fireEvent.click(within(form).getByRole('button', { name: 'Cancel' }));
+    expect(screen.queryByRole('dialog')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Edit settings' }));
+    form = screen.getByRole('dialog', { name: 'Linux settings' });
+    expect(within(form).getByLabelText('Home folders are in').value).toBe('/home');
+    fireEvent.change(within(form).getByLabelText('Home folders are in'), { target: { value: '/data/home' } });
+    fireEvent.click(within(form).getByRole('button', { name: 'Save settings' }));
+    await waitFor(() => expect(api.put).toHaveBeenCalledWith('/resources/linux/settings',
+        { homeBase: '/data/home', orgGroup: null, managedGroups: [], protected: [] }, { __realToken: true }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+});
+
+test('the machines and the changes waiting for a yes have a search box (the changes once there are many)', async () => {
+    linux = withAccounts();
+    linux.machines.push({ ...linux.machines[0], id: '3', name: 'desk3', role: 'workstation', wantedVersion: 2 });
+    linux.pending = { hash: 'abc', blocked: [], changes: Array.from({ length: 9 }, (_, i) => ({ accountId: 80 + i, name: `acct${i}`, machineId: '1', machine: 'main', actions: ['create'], enabled: true })) };
+    render(<ResourcesTab />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Machines and settings' }));
+    fireEvent.change(screen.getByRole('searchbox', { name: 'Search machines' }), { target: { value: 'desk' } });
+    expect(screen.getByText('desk3')).toBeTruthy();
+    expect(screen.queryByText("this app's server")).toBeNull();
+    fireEvent.change(screen.getByRole('searchbox', { name: 'Search the changes' }), { target: { value: 'acct4' } });
+    expect(screen.getByText('acct4')).toBeTruthy();
+    expect(screen.queryByText('acct3')).toBeNull();
+    fireEvent.change(screen.getByRole('searchbox', { name: 'Search the changes' }), { target: { value: 'zzz' } });
+    expect(screen.getByText('No change matches.')).toBeTruthy();
+});
+
+test('the job system panel is a dialog: Escape drops the account chosen, Add closes it', async () => {
+    jobs = {
+        available: true, label: 'Queue', readError: null, choices: { accounts: ['blue', 'green'], groupAccount: {} },
+        canDrain: true, drainBehind: false, drained: [], behind: [], wishedBy: {}, grants: { groups: [], roles: [] },
+        people: { 3: { state: 'none', jobState: 'not_added', recorded: false, wanted: null, account: null, accounts: [], offered: 'green' } }
+    };
+    api.post.mockResolvedValue({ data: { commands: [] } });
+    render(<ResourcesTab />);
+    await screen.findByRole('checkbox', { name: 'Queue for Cleo Group' });
+    fireEvent.click(box('Queue for Cleo Group'));
+    let dialog = await screen.findByRole('dialog', { name: 'Queue: Cleo Group' });
+    fireEvent.change(within(dialog).getByRole('combobox', { name: 'Queue account for Cleo Group' }), { target: { value: 'blue' } });
+    fireEvent.keyDown(dialog, { key: 'Escape' });
+    expect(screen.queryByRole('dialog')).toBeNull();
+    fireEvent.click(box('Queue for Cleo Group'));
+    dialog = await screen.findByRole('dialog', { name: 'Queue: Cleo Group' });
+    expect(within(dialog).getByRole('combobox', { name: 'Queue account for Cleo Group' }).value).toBe('green');
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Add' }));
+    await waitFor(() => expect(api.put).toHaveBeenCalledWith('/resources/jobs/users/3', { wanted: true, account: 'green' }, { __realToken: true }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
 });

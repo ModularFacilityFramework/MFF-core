@@ -264,6 +264,44 @@ function createEquipmentGroups({ pool, superuserRole = '' }) {
         return rows.length;
     }
 
+    // Lab's "Equipment groups" choice: afterwards exactly these groups name this item of Lab's. Groups that named it and are not
+    // in the list stop naming it (they keep working by their own name); the others start. A group has ONE item: one that names
+    // ANOTHER item is refused (409, with the group and the item in the message) and nothing is changed. History is recorded with
+    // `by`. A group in a computer's "Administrators" box is changed only by an administrator or developer (403). No role check
+    // otherwise: the caller (a route needing write on Lab's Equipment page) decides who may. equipmentName is the item's name
+    // (optional: the name the groups already hold is kept). Returns the groups now using it, as groupsUsing does.
+    async function setGroupsUsing(equipmentId, groupIds, by, equipmentName) {
+        const id = wholeNumber(equipmentId);
+        if (id === null) throw new EquipmentError(400, 'Unknown equipment.');
+        const wanted = [...new Set((Array.isArray(groupIds) ? groupIds : []).map((g) => wholeNumber(g)))];
+        if (wanted.some((g) => g === null)) throw new EquipmentError(400, 'Unknown equipment group.');
+        const all = await run('SELECT id, name, equipment_id, equipment_name FROM setup_equipment_groups');
+        const byId = new Map(all.map((g) => [Number(g.id), g]));
+        for (const g of wanted) {
+            if (!byId.has(g)) throw new EquipmentError(404, 'That equipment group no longer exists.');
+        }
+        for (const g of wanted.map((n) => byId.get(n))) {
+            if (g.equipment_id !== null && Number(g.equipment_id) !== id) {
+                throw new EquipmentError(409, `The group "${g.name}" already names ${g.equipment_name || 'another piece of equipment'}. A group has one piece of equipment: change it on the Equipment groups page first.`);
+            }
+        }
+        const naming = all.filter((g) => g.equipment_id !== null && Number(g.equipment_id) === id);
+        const name = String(equipmentName || '').trim().slice(0, 255) || (naming.find((g) => g.equipment_name) || {}).equipment_name || null;
+        const start = wanted.map((n) => byId.get(n)).filter((g) => g.equipment_id === null);
+        const stop = naming.filter((g) => !wanted.includes(Number(g.id)));
+        for (const g of [...start, ...stop]) await mustBeAllowed(g.id, by);
+        for (const g of start) {
+            await run('UPDATE setup_equipment_groups SET equipment_id = ?, equipment_name = ? WHERE id = ?', [id, name, g.id]);
+            await record(by, g.name, null, 'no equipment', `equipment ${id}`);
+        }
+        for (const g of stop) {
+            await run('UPDATE setup_equipment_groups SET equipment_id = NULL, equipment_name = NULL WHERE id = ?', [g.id]);
+            await record(by, g.name, null, `equipment ${id}`, 'no equipment');
+        }
+        if (name) await run('UPDATE setup_equipment_groups SET equipment_name = ? WHERE equipment_id = ? AND NOT (equipment_name <=> ?)', [name, id, name]);
+        return groupsUsing(id);
+    }
+
     // Lab renamed an item: the copy kept with the groups follows.
     async function renameEquipment(items) {
         for (const item of items) {
@@ -274,7 +312,7 @@ function createEquipmentGroups({ pool, superuserRole = '' }) {
     }
 
     // What coreApi.equipment is.
-    const forModules = { forUser, mayUse, groups, members, groupsOf, groupsUsing, setBookingNeeded };
+    const forModules = { forUser, mayUse, groups, members, groupsOf, groupsUsing, setBookingNeeded, setGroupsUsing };
 
     // The list as this person gets it: a group they may not change says why.
     async function listFor(by) {

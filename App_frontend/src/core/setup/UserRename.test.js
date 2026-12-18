@@ -1,7 +1,7 @@
 /* eslint-disable testing-library/no-node-access */
-// Renaming from the Edit User form: asked first, the name sent only when changed, and the server's own words shown.
+// Renaming from the Edit User dialog: asked first, the name sent only when changed, and the server's own words shown.
 import React from 'react';
-import { render, screen, fireEvent, waitFor } from '@testing-library/react';
+import { render, screen, fireEvent, waitFor, within } from '@testing-library/react';
 import '@testing-library/jest-dom';
 import api from '../api/client';
 import UsersManagement from './UsersManagement';
@@ -30,8 +30,8 @@ afterEach(() => jest.restoreAllMocks());
 const edit = async () => {
     render(<UsersManagement userData={{ user: { id: 7 }, roles: [{ role: 'administrator' }] }} />);
     await screen.findByText('abell');
-    fireEvent.click(screen.getByRole('button', { name: 'Edit' }));
-    return document.querySelector('input[name="username"]');
+    fireEvent.click(screen.getByRole('button', { name: 'Edit abell' }));
+    return within(screen.getByRole('dialog', { name: 'Edit User' })).getByLabelText('Username');
 };
 const save = () => fireEvent.click(screen.getByRole('button', { name: 'Save Changes' }));
 
@@ -62,5 +62,5 @@ test('a refusal is shown beside the Save button, and the form stays open', async
     fireEvent.change(await edit(), { target: { name: 'username', value: 'taken' } });
     save();
     expect(await screen.findByRole('alert')).toHaveTextContent('Another account already has this user name.');
-    expect(screen.getByText('Edit User')).toBeInTheDocument();
+    expect(screen.getByRole('dialog', { name: 'Edit User' })).toBeInTheDocument();
 });

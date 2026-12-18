@@ -2,6 +2,9 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import api from '../api/client';
 import SortHeader from '../tables/SortHeader';
 import { useSortedRows } from '../tables/useSortedRows';
+import { useSearchedRows } from '../tables/useSearchedRows';
+import Dialog from '../components/Dialog';
+import SearchBox from '../components/SearchBox';
 import { usePageState } from '../hooks/usePageState';
 import { HelpIcon, HelpTip } from '../userHelp/HelpIcon';
 import { levelLabel } from './access/types';
@@ -11,7 +14,10 @@ import WindowsComputers from './WindowsComputers';
 
 // Users & Groups -> Resources (developer/administrator): what one person, group or role gets. The same grants as the
 // Setup screens (Modules and Access), seen the other way round. Each tick changes one grant, then the list is read
-// again; it is also read again when the window gets the focus, so changes made elsewhere show.
+// again; it is also read again when the window gets the focus, so changes made elsewhere show. What a row opens (the
+// pages of a module, the Linux account, the workstations, the job system) is a dialog over the page, never a panel that
+// pushes the list down (the user's rule 4a); which one is open is remembered per user. The list has the search box above
+// it (rule 4b).
 
 // Access administration goes out as the real developer, never as a viewed ("view as") person.
 const REAL = { __realToken: true };
@@ -64,12 +70,13 @@ const failureText = (err) => {
     return err.response?.data?.message || (unanswered ? NOT_KNOWN : 'The change was not saved.');
 };
 
-function PagesPanel({ row, mod, data, busy, onSet }) {
+function PagesPanel({ row, mod, data, busy, onSet, onClose, notice }) {
     const table = useSortedRows(data ? data.pages : [], PAGE_COLUMNS, { rememberAs: 'core.resources.pagesTable' });
-    if (!data) return <div style={note}>Loading…</div>;
+    const title = `Pages of ${mod.label}: ${row.name}`;
+    if (!data) return <Dialog title={title} onClose={onClose} width={640}>{notice}<div style={note}>Loading…</div></Dialog>;
     return (
-        <div>
-            <strong>{mod.label}: pages for {row.name}</strong>
+        <Dialog title={title} onClose={onClose} width={640}>
+            {notice}
             {!data.hasModule && (
                 <span style={note}>
                     {row.kind === 'user'
@@ -106,13 +113,12 @@ function PagesPanel({ row, mod, data, busy, onSet }) {
                     ))}
                 </tbody>
             </table>
-        </div>
+        </Dialog>
     );
 }
 
 function ResourcesTab() {
     const [chosen, setList] = usePageState('core.resources.list', 'users', [...LISTS.map(([key]) => key), SERVICE, WINDOWS]);
-    const [search, setSearch] = usePageState('core.resources.search', '', (s) => typeof s === 'string');
     const [open, setOpen] = usePageState('core.resources.open', null,
         (s) => s === null || (!!s && typeof s.kind === 'string' && typeof s.id === 'number' && typeof s.module === 'string'));
     const [data, setData] = useState(null);
@@ -179,10 +185,8 @@ function ResourcesTab() {
     const ready = !!data && data.list === list;
     const modules = ready ? data.modules : [];
     const rows = ready ? data.rows : [];
-    const wanted = search.trim().toLowerCase();
-    const found = wanted
-        ? rows.filter((r) => [r.name, r.username, r.group, ...(r.roles || [])].some((v) => String(v || '').toLowerCase().includes(wanted)))
-        : rows;
+    // the text typed is kept for each list on its own
+    const search = useSearchedRows(rows, { rememberAs: `core.resources.${list}`, fields: ['name', 'username', 'group', (r) => (r.roles || []).join(' ')] });
     const withLinux = !!linux && !!linux.available;
     const accountOf = (row) => (withLinux ? linux.accounts.find((a) => a.userId === row.id) || null : null);
     const wished = (row) => (withLinux && linux.wishedBy[row.id]) || [];
@@ -193,7 +197,7 @@ function ResourcesTab() {
     const signInCount = (row) => workstations.filter((m) => linux.signInTicks.some((x) => x.kind === row.kind && x.id === row.id && x.machineId === m.id)
         || (row.kind === 'user' && linux.signInFrom[row.id]?.[m.id])).length;
     const jobsOn = (row) => (row.kind === 'user' ? jobTick(jobs.people[row.id]) : jobs.grants[`${row.kind}s`].includes(row.id));
-    const table = useSortedRows(found,
+    const table = useSortedRows(search.rows,
         columnsFor(list, modules, withLinux ? linuxTick : null, workstations.length ? signInCount : null, jobs ? jobsOn : null),
         { rememberAs: `core.resources.${list}` });
 
@@ -213,14 +217,17 @@ function ResourcesTab() {
         setBusy(true);
         setError('');
         setMessage('');
+        let done = true;
         try {
             const res = await what();
             if (res?.data?.message) setMessage(res.data.message);
         } catch (err) {
             setError(failureText(err));
+            done = false;
         }
         await load();
         setBusy(false);
+        return done;
     };
 
     // A change of one Windows computer: it holds only that computer, and its answer is shown there.
@@ -277,6 +284,42 @@ function ResourcesTab() {
     };
     const isOpen = (row) => !!open && open.kind === row.kind && open.id === row.id;
 
+    // what a change answered: read inside the dialog while one is open (the page is behind it), else above the list
+    const [serviceOpen] = usePageState('core.resources.service.open', '', (v) => typeof v === 'string');
+    const notice = (error || message) ? (
+        <>
+            {error && <div role="alert" style={{ color: 'var(--danger)', marginBottom: '8px' }}>{error}</div>}
+            {message && <div role="status" style={{ marginBottom: '8px' }}>{message}</div>}
+        </>
+    ) : null;
+
+    // what the row's button opened, as a dialog over the page. A row that is gone (deleted, or not in this list) opens nothing.
+    const openRow = open && ready ? rows.find((r) => r.kind === open.kind && r.id === open.id) : null;
+    const closeOpen = () => setOpen(null);
+    const openMod = openRow ? modules.find((m) => m.id === open.module) : null;
+    let panel = null;
+    if (openRow && openMod && !openMod.private) {
+        panel = <PagesPanel row={openRow} mod={openMod} busy={busy} onClose={closeOpen} notice={notice}
+            data={pages && pages.key === openKey ? pages : null}
+            onSet={(pageKey, level) => setGrant(openRow, openMod.id, level, pageKey)} />;
+    } else if (openRow && withLinux && openRow.kind === 'user' && open.module === LINUX) {
+        panel = <LinuxPanel key={openRow.id} subject={{ userId: openRow.id }} label={openRow.name} account={accountOf(openRow)} busy={busy} onChange={change} onClose={closeOpen} notice={notice} />;
+    } else if (openRow && workstations.length > 0 && open.module === SIGNIN) {
+        panel = <SignInPanel row={openRow} linux={linux} busy={busy} onChange={change} onClose={closeOpen} notice={notice} />;
+    } else if (openRow && jobs && openRow.kind === 'user' && open.module === JOBS) {
+        panel = <JobPanel key={openRow.id} row={openRow} jobs={jobs} linuxAccount={accountOf(openRow)} busy={busy} onChange={change} onClose={closeOpen} notice={notice} />;
+    } else if (openRow && openRow.kind === 'role' && open.module === APP_PAGES) {
+        panel = (
+            <Dialog title={`App pages of ${openRow.name}`} onClose={closeOpen} width={560}>
+                <span style={note}>Change these in Setup, Preferences, Access.</span>
+                <ul style={{ margin: '6px 0 0' }}>
+                    {openRow.appPages.map((p) => <li key={p.name}>{p.name}: {p.open ? 'open' : 'not open'}</li>)}
+                </ul>
+            </Dialog>
+        );
+    }
+    const dialogOpen = !!panel || (list === SERVICE && !!serviceOpen);
+
     const columnCount = 3 + (list === 'users' ? 1 : 0) + (list === 'roles' ? 1 : 0) + (withLinux ? 1 : 0) + (workstations.length ? 1 : 0) + (jobs ? 1 : 0) + modules.length;
     const lists = [...LISTS, ...(withLinux ? [[SERVICE, 'Service accounts']] : []), [WINDOWS, 'Windows computers']];
 
@@ -291,14 +334,11 @@ function ResourcesTab() {
                         {label}
                     </button>
                 ))}
-                {list !== WINDOWS && (
-                    <input type="search" aria-label="Search" placeholder="Search…" value={search}
-                        onChange={(e) => setSearch(e.target.value)} style={{ padding: '6px 10px', minWidth: '220px' }} />
-                )}
             </div>
 
-            {error && <div role="alert" style={{ color: 'var(--danger)', marginBottom: '8px' }}>{error}</div>}
-            {message && <div role="status" style={{ marginBottom: '8px' }}>{message}</div>}
+            {/* what a change answered: in the dialog while one is open (the page is behind it), else here */}
+            {!dialogOpen && error && <div role="alert" style={{ color: 'var(--danger)', marginBottom: '8px' }}>{error}</div>}
+            {!dialogOpen && message && <div role="status" style={{ marginBottom: '8px' }}>{message}</div>}
             {withLinux && <LinuxMachines linux={linux} busy={busy} onChange={change} />}
             {jobs && <JobNodes jobs={jobs} busy={busy} onChange={change} />}
 
@@ -306,9 +346,11 @@ function ResourcesTab() {
                 ? <WindowsComputers linux={linux} saving={saving} answers={answers} onChange={changeComputer} />
                 : <div>Loading…</div>
             ) : list === SERVICE ? (withLinux
-                ? <ServiceAccounts accounts={linux.accounts.filter((a) => a.userId === null)} search={search} busy={busy} onChange={change} />
+                ? <ServiceAccounts accounts={linux.accounts.filter((a) => a.userId === null)} busy={busy} onChange={change} notice={notice} />
                 : <div>Loading…</div>
             ) : !ready ? <div>Loading…</div> : (
+                <>
+                <SearchBox search={search} placeholder={`Search ${list}`} />
                 <div style={{ overflowX: 'auto' }}>
                     <table style={{ width: '100%', borderCollapse: 'collapse' }}>
                         <thead>
@@ -352,7 +394,7 @@ function ResourcesTab() {
                         </thead>
                         <tbody>
                             {table.rows.length === 0 && (
-                                <tr><td colSpan={columnCount} style={middle}>{wanted && rows.length > 0 ? 'Nothing matches the search' : `No ${list}`}</td></tr>
+                                <tr><td colSpan={columnCount} style={middle}>{search.searching && rows.length > 0 ? `No ${list} match.` : `No ${list}`}</td></tr>
                             )}
                             {table.rows.map((row) => {
                                 const fixed = row.fixedBy.length > 0;
@@ -452,54 +494,16 @@ function ResourcesTab() {
                                                 </td>
                                             )}
                                         </tr>
-                                        {openModule && !openModule.private && (
-                                            <tr>
-                                                <td colSpan={columnCount} style={{ ...cell, background: 'var(--surface-alt)' }}>
-                                                    <PagesPanel row={row} mod={openModule} busy={busy}
-                                                        data={pages && pages.key === openKey ? pages : null}
-                                                        onSet={(pageKey, level) => setGrant(row, openModule.id, level, pageKey)} />
-                                                </td>
-                                            </tr>
-                                        )}
-                                        {withLinux && row.kind === 'user' && isOpen(row) && open.module === LINUX && (
-                                            <tr>
-                                                <td colSpan={columnCount} style={{ ...cell, background: 'var(--surface-alt)' }}>
-                                                    <LinuxPanel subject={{ userId: row.id }} label={row.name} account={accountOf(row)} busy={busy} onChange={change} />
-                                                </td>
-                                            </tr>
-                                        )}
-                                        {workstations.length > 0 && isOpen(row) && open.module === SIGNIN && (
-                                            <tr>
-                                                <td colSpan={columnCount} style={{ ...cell, background: 'var(--surface-alt)' }}>
-                                                    <SignInPanel row={row} linux={linux} busy={busy} onChange={change} />
-                                                </td>
-                                            </tr>
-                                        )}
-                                        {jobs && row.kind === 'user' && isOpen(row) && open.module === JOBS && (
-                                            <tr>
-                                                <td colSpan={columnCount} style={{ ...cell, background: 'var(--surface-alt)' }}>
-                                                    <JobPanel key={row.id} row={row} jobs={jobs} linuxAccount={accountOf(row)} busy={busy} onChange={change} />
-                                                </td>
-                                            </tr>
-                                        )}
-                                        {row.kind === 'role' && isOpen(row) && open.module === APP_PAGES && (
-                                            <tr>
-                                                <td colSpan={columnCount} style={{ ...cell, background: 'var(--surface-alt)' }}>
-                                                    <strong>App pages for {row.name}</strong>
-                                                    <span style={note}>Change these in Setup, Preferences, Access.</span>
-                                                    <ul style={{ margin: '6px 0 0' }}>
-                                                        {row.appPages.map((p) => <li key={p.name}>{p.name}: {p.open ? 'open' : 'not open'}</li>)}
-                                                    </ul>
-                                                </td>
-                                            </tr>
-                                        )}
                                     </React.Fragment>
                                 );
                             })}
                         </tbody>
                     </table>
                 </div>
+                </>
             )}
+
+            {panel}
         </div>
     );
 }

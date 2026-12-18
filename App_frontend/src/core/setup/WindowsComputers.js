@@ -2,6 +2,8 @@ import React, { useEffect, useState } from 'react';
 import api from '../api/client';
 import SortHeader from '../tables/SortHeader';
 import { useSortedRows } from '../tables/useSortedRows';
+import { useSearchedRows } from '../tables/useSearchedRows';
+import SearchBox from '../components/SearchBox';
 import { formatDate } from '../dates';
 import { HelpTip } from '../userHelp/HelpIcon';
 import { userOptionLabel, sortUsersByName } from '../userOptions';
@@ -32,6 +34,11 @@ export const WHY_WORDS = {
 const LEVEL_WORDS = { admin: 'Administrator', user: 'User' };
 const VIA_WORDS = { group: 'a group', equipment: 'an equipment group', role: 'a role' };
 
+// a person list under a computer gets its search box only when it is long (or while it is being searched); the text is
+// kept for each computer on its own
+const SEARCH_FROM = 8;
+const keyOf = (id) => String(id).replace(/[^A-Za-z0-9_.:-]/g, '_').slice(0, 60);
+
 const BOXES = [{ key: 'admins', title: 'Administrators' }, { key: 'users', title: 'Users', main: true }];
 // A computer attached to one Lab item has no Users box: its users come from that item's equipment groups.
 const ADMIN_ONLY = [{ key: 'admins', title: 'Administrators' }];
@@ -50,10 +57,15 @@ const FORMER_COLUMNS = {
     state: (p) => WINDOWS_STATE_WORDS[p.state]
 };
 
-function PeopleTable({ people }) {
-    const table = useSortedRows(people, PEOPLE_COLUMNS, { rememberAs: 'core.resources.windows.people' });
+function PeopleTable({ people, computerId }) {
+    const rememberAs = `core.resources.windows.people:${keyOf(computerId)}`;
+    const search = useSearchedRows(people, { rememberAs, fields: ['name', 'login', (p) => LEVEL_WORDS[p.level], (p) => WINDOWS_STATE_WORDS[p.state], 'reason'] });
+    const table = useSortedRows(search.rows, PEOPLE_COLUMNS, { rememberAs: 'core.resources.windows.people' });
     if (!people.length) return <div style={note}>Nobody has access to this computer yet.</div>;
     return (
+        <>
+        {(people.length > SEARCH_FROM || search.searching) && <SearchBox search={search} placeholder="Search the people" />}
+        {!search.rows.length ? <div style={note}>Nobody matches.</div> : (
         <table className="mff-table" style={{ margin: '4px 0' }}>
             <thead>
                 <tr>
@@ -77,11 +89,15 @@ function PeopleTable({ people }) {
                 ))}
             </tbody>
         </table>
+        )}
+        </>
     );
 }
 
 function FormerTable({ computer, busy, onChange }) {
-    const table = useSortedRows(computer.former, FORMER_COLUMNS, { rememberAs: 'core.resources.windows.former' });
+    const search = useSearchedRows(computer.former, { rememberAs: `core.resources.windows.former:${keyOf(computer.id)}`,
+        fields: ['name', 'login', (p) => WHY_WORDS[p.why] || p.why, (p) => WINDOWS_STATE_WORDS[p.state], 'reason', (p) => formatDate(p.since)] });
+    const table = useSortedRows(search.rows, FORMER_COLUMNS, { rememberAs: 'core.resources.windows.former' });
     if (!computer.former.length) return null;
     const remove = (p) => {
         // permanent: the one thing here that cannot be got back
@@ -91,6 +107,8 @@ function FormerTable({ computer, busy, onChange }) {
     return (
         <div style={{ marginTop: '10px' }}>
             <strong>No longer have access</strong>
+            {(computer.former.length > SEARCH_FROM || search.searching) && <SearchBox search={search} placeholder="Search the former people" />}
+            {!search.rows.length ? <div style={note}>Nobody matches.</div> : (
             <table className="mff-table" style={{ margin: '4px 0' }}>
                 <thead>
                     <tr>
@@ -122,6 +140,7 @@ function FormerTable({ computer, busy, onChange }) {
                     ))}
                 </tbody>
             </table>
+            )}
             <span style={note}>They cannot sign in. Their Windows account is kept, so adding them again brings it back as it was; deleting it cannot be undone.</span>
         </div>
     );
@@ -193,7 +212,7 @@ function Computer({ computer, choices, saving, answer, onChange }) {
                 )}
                 <span style={note}>{fromEquipment ? 'Someone who is in the equipment groups and also an administrator is an administrator. An MFF administrator or developer has no access here unless added. Somebody who joins or leaves one of these groups, or when a group is archived, gains or loses access without another save.' : 'Someone in both boxes is an administrator. An MFF administrator or developer has no access here unless added. Somebody who joins or leaves a group, equipment group or role in a box gains or loses access without another save.'}</span>
             </PeopleBoxes>
-            <PeopleTable people={computer.people} />
+            <PeopleTable people={computer.people} computerId={computer.id} />
             {computer.notAllowed.map((p) => <div key={p.name} style={note}>Cannot sign in: {p.name} - {p.reason}</div>)}
             <FormerTable computer={computer} busy={busy} onChange={onChange} />
         </section>

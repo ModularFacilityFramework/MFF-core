@@ -137,7 +137,7 @@ export default function ImageCropper({ file, aspect = 1, maxWidth, maxHeight, qu
         setBusy(true);
         setProblem('');
         // a picture with see-through parts gets a white back, as JPEG has none
-        ctx.fillStyle = '#ffffff';
+        ctx.fillStyle = (getComputedStyle(document.documentElement).getPropertyValue('--on-chrome') || '').trim() || 'white';
         ctx.fillRect(0, 0, outW, outH);
         ctx.imageSmoothingQuality = 'high';
         ctx.drawImage(img.current, rect.x, rect.y, rect.w, rect.h, 0, 0, outW, outH);

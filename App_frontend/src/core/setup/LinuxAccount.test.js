@@ -89,12 +89,12 @@ test('a check that fails never says there is no account', async () => {
     expect(screen.queryByText('no Linux account')).not.toBeInTheDocument();
 });
 
-test('the approval screen shows it with the name and e-mail', async () => {
+test('the approval dialog shows it with the name and e-mail', async () => {
     await open();
     fireEvent.click(within(rowOf('no@x')).getByRole('button', { name: 'Approve' }));
-    await screen.findByText('Approve No Person');
-    expect(screen.getByText('nobody1, no@x')).toBeInTheDocument();
-    expect(await screen.findByText('no Linux account')).toBeInTheDocument();
+    const dialog = await screen.findByRole('dialog', { name: 'Approve No Person' });
+    expect(within(dialog).getByText('nobody1, no@x')).toBeInTheDocument();
+    expect(await within(dialog).findByText('no Linux account')).toBeInTheDocument();
 });
 
 test('Approve & merge shows it for the registration and for the record\'s own user name', async () => {
@@ -119,20 +119,23 @@ test('Blocked user names: open, add, remove, with the server\'s refusal shown; o
     fireEvent.click(screen.getByRole('button', { name: /Blocked user names/ }));
     expect(await screen.findByText('frontdesk')).toBeInTheDocument();
     expect(screen.getByText('05/03/2026')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Block a name' }));
     const type = (value) => fireEvent.change(screen.getByLabelText('Name to block'), { target: { value } });
     type('taken');
     fireEvent.click(screen.getByText('Block this name'));
-    expect(await screen.findByText('That name is already on the list')).toBeInTheDocument();
+    expect(await within(screen.getByRole('dialog', { name: 'Block a name' })).findByText('That name is already on the list')).toBeInTheDocument();
     type('kiosk');
     fireEvent.click(screen.getByText('Block this name'));
     expect(await screen.findByText('kiosk')).toBeInTheDocument();
+    expect(screen.queryByRole('dialog')).toBeNull();                         // Block closes the dialog
     expect(api.post).toHaveBeenCalledWith('/users/blocked-names', { username: 'kiosk' });
     fireEvent.click(screen.getByRole('button', { name: 'Remove frontdesk' }));
     await waitFor(() => expect(screen.queryByText('frontdesk')).not.toBeInTheDocument());
     expect(api.delete).toHaveBeenCalledWith('/users/blocked-names/frontdesk');
 
+    fireEvent.click(screen.getByRole('button', { name: 'Block a name' }));
     type('half-typed');
     view.unmount();
     await open();
-    expect(await screen.findByLabelText('Name to block')).toHaveValue('half-typed');
+    expect(await screen.findByLabelText('Name to block')).toHaveValue('half-typed');   // the dialog is still open
 });

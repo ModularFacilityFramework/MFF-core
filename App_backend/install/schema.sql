@@ -39,6 +39,14 @@ CREATE TABLE IF NOT EXISTS setup_equipment_groups (
   UNIQUE KEY uq_equipment_group_name (name)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 
+-- The one list of rooms (services/roomsService.js): a module keeps a room's id and asks core for its name. Renamed, never deleted.
+CREATE TABLE IF NOT EXISTS core_rooms (
+  id BIGINT AUTO_INCREMENT PRIMARY KEY,
+  name VARCHAR(255) NOT NULL,
+  created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+  UNIQUE KEY uq_core_room_name (name)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
 -- A user's job position (PhD student, Postdoc, ...): a lookup table + FK, the same clean pattern as roles. Seeded
 -- below; an admin can add rows. (An ENUM could never be extended later - the schema sync only adds columns.)
 CREATE TABLE IF NOT EXISTS setup_job_positions (

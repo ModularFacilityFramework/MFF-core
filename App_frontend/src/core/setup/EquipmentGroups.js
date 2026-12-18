@@ -235,7 +235,7 @@ export default function EquipmentGroups({ mayChange }) {
                                     <SortHeader table={table} column="equipment">Equipment</SortHeader>
                                     <SortHeader table={table} column="booking">Booking</SortHeader>
                                     <SortHeader table={table} column="members">People</SortHeader>
-                                    {mayChange && <th>Edit</th>}
+                                    {mayChange && <th aria-label="Edit"></th>}
                                 </tr>
                             </thead>
                             <tbody>

@@ -22,6 +22,7 @@ function ReportsPage() {
   const [filesSummary, setFilesSummary] = useState(null);
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
+  const [exportError, setExportError] = useState('');
 
   const load = async () => {
     setLoading(true);
@@ -43,6 +44,7 @@ function ReportsPage() {
   useEffect(() => { load(); }, []);
 
   const exportCsv = async (name) => {
+    setExportError('');
     try {
       const res = await api.get(`/reports/${name}.csv`, { responseType: 'blob' });
       const url = URL.createObjectURL(new Blob([res.data], { type: 'text/csv' }));
@@ -50,14 +52,15 @@ function ReportsPage() {
       a.href = url; a.download = `${name}.csv`; a.click();
       URL.revokeObjectURL(url);
     } catch (_) {
-      alert('Export failed');
+      setExportError('Export failed');
     }
   };
 
   return (
     <div style={{ padding: 20 }}>
       <h2>Reports<HelpIcon module="core" page="reports" /></h2>
-      {error && <div style={{ color: 'var(--danger)' }}>{error}</div>}
+      {error && <div className="mff-error" role="alert">{error}</div>}
+      {exportError && <div className="mff-error" role="alert">{exportError}</div>}
       {loading && <div>Loading...</div>}
 
       {usersSummary && (
@@ -84,7 +87,7 @@ function ReportsPage() {
             </div>
           </div>
           <div style={{ marginTop: 8 }}>
-            <button onClick={() => exportCsv('users')}>Export Users CSV</button>
+            <button type="button" className="mff-btn" onClick={() => exportCsv('users')}>Export Users CSV</button>
           </div>
         </section>
       )}
@@ -102,7 +105,7 @@ function ReportsPage() {
             })()}
           </div>
           <div style={{ marginTop: 8 }}>
-            <button onClick={() => exportCsv('files')}>Export Files CSV</button>
+            <button type="button" className="mff-btn" onClick={() => exportCsv('files')}>Export Files CSV</button>
           </div>
         </section>
       )}

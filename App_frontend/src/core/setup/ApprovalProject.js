@@ -7,13 +7,12 @@ import React, { useCallback, useEffect, useState } from 'react';
 import api from '../api/client';
 import SortHeader from '../tables/SortHeader';
 import { useSortedRows } from '../tables/useSortedRows';
+import Dialog from '../components/Dialog';
+import SearchBox from '../components/SearchBox';
 import { notifyProjectsChanged } from '../projectsClient';
 import LinuxAccountText, { useLinuxAccounts } from './LinuxAccount';
 import { HelpTip } from '../userHelp/HelpIcon';
 
-const cell = { textAlign: 'left', padding: '6px 8px', borderBottom: '1px solid var(--line)', verticalAlign: 'top' };
-const input = { width: '100%', padding: '8px', boxSizing: 'border-box', marginBottom: '8px' };
-const errorBox = { border: '1px solid var(--danger)', background: 'var(--danger-soft)', borderRadius: '4px', padding: '8px 12px', marginBottom: '8px' };
 const serverMessage = (err, fallback) => (err && err.response && err.response.data && err.response.data.message) || fallback;
 const ACCESS_TEXT = { none: 'none', read: 'read', write: 'write', owner: 'owner' };
 
@@ -94,34 +93,34 @@ export function ProjectAssignmentFields({ projects, value, onChange }) {
             </label>
             {choice.createProject && (
                 <div style={{ marginLeft: '24px', maxWidth: '560px' }}>
-                    <input value={choice.title} onChange={(e) => set({ title: e.target.value })} placeholder="Project title" aria-label="Project title for them" style={input} />
-                    <textarea value={choice.description} onChange={(e) => set({ description: e.target.value })} placeholder="Description (optional)" aria-label="Project description for them" rows={2} style={input} />
+                    <input className="mff-input mff-input-block mff-field" value={choice.title} onChange={(e) => set({ title: e.target.value })} placeholder="Project title" aria-label="Project title for them" />
+                    <textarea className="mff-input mff-input-block mff-field" value={choice.description} onChange={(e) => set({ description: e.target.value })} placeholder="Description (optional)" aria-label="Project description for them" rows={2} />
                 </div>
             )}
             <p style={{ margin: '10px 0 6px' }}><strong>Give access to existing projects</strong>{chosen > 0 ? ` (${chosen} chosen)` : ''}</p>
             {projects.length === 0 ? <p style={{ color: 'var(--ink-muted)' }}>There is no existing project to give access to.</p> : (
                 <>
-                    <input type="search" value={choice.search} onChange={(e) => set({ search: e.target.value })} placeholder="Search number, title or owner" aria-label="Search projects to give access to" style={{ ...input, maxWidth: '560px' }} />
+                    <SearchBox value={choice.search} onChange={(text) => set({ search: text })} placeholder="Search number, title or owner" label="Search projects to give access to" />
                     <div style={{ maxHeight: '300px', overflow: 'auto', border: '1px solid var(--line)', borderRadius: '4px' }}>
-                        <table style={{ width: '100%', borderCollapse: 'collapse' }}>
+                        <table className="mff-table">
                             <thead>
                                 <tr>
-                                    <SortHeader table={table} column="number" style={cell}>Number</SortHeader>
-                                    <SortHeader table={table} column="title" style={cell}>Project</SortHeader>
-                                    <SortHeader table={table} column="owner" style={cell}>Owner</SortHeader>
-                                    <SortHeader table={table} column="current" style={cell}>Has now</SortHeader>
-                                    <SortHeader table={table} column="give" style={cell}>Give</SortHeader>
+                                    <SortHeader table={table} column="number">Number</SortHeader>
+                                    <SortHeader table={table} column="title">Project</SortHeader>
+                                    <SortHeader table={table} column="owner">Owner</SortHeader>
+                                    <SortHeader table={table} column="current">Has now</SortHeader>
+                                    <SortHeader table={table} column="give">Give</SortHeader>
                                 </tr>
                             </thead>
                             <tbody>
                                 {table.rows.map((p) => (
                                     <tr key={p.id}>
-                                        <td style={cell}>{p.number || p.id}</td>
-                                        <td style={cell}>{p.title}</td>
-                                        <td style={cell}>{p.owner_label}</td>
-                                        <td style={cell}>{ACCESS_TEXT[p.target_access] || 'none'}</td>
-                                        <td style={cell}>
-                                            <select value={choice.grants[String(p.id)] || ''} disabled={p.target_access === 'owner'} aria-label={`Access to ${p.title}`}
+                                        <td>{p.number || p.id}</td>
+                                        <td>{p.title}</td>
+                                        <td>{p.owner_label}</td>
+                                        <td>{ACCESS_TEXT[p.target_access] || 'none'}</td>
+                                        <td>
+                                            <select className="mff-input" value={choice.grants[String(p.id)] || ''} disabled={p.target_access === 'owner'} aria-label={`Access to ${p.title}`}
                                                 onChange={(e) => grant(p.id, e.target.value)}>
                                                 <option value="">no change</option>
                                                 <option value="read">read</option>
@@ -130,7 +129,7 @@ export function ProjectAssignmentFields({ projects, value, onChange }) {
                                         </td>
                                     </tr>
                                 ))}
-                                {table.rows.length === 0 && <tr><td style={cell} colSpan={5}>No project matches.</td></tr>}
+                                {table.rows.length === 0 && <tr><td colSpan={5}>No project matches.</td></tr>}
                             </tbody>
                         </table>
                     </div>
@@ -181,38 +180,42 @@ export function ApprovalPanel({ user, state, onChange, onClose, onDone }) {
         }
     };
     const set = (project) => { setError(''); onChange({ ...state, project, failure: '' }); };
-    const green = { padding: '10px 20px', color: 'var(--on-chrome)', border: 'none', borderRadius: '4px', background: 'var(--status-ok)', cursor: 'pointer', marginRight: '8px' };
-
+    // A dialog over the user list. Cancel (Skip once approved), the x and Escape close it and drop the choice.
     return (
-        <div style={{ padding: '20px' }}>
-            <h2>{approved ? `Give ${name} a project` : `Approve ${name}`}</h2>
+        <Dialog
+            title={approved ? `Give ${name} a project` : `Approve ${name}`}
+            width={820}
+            onClose={onClose}
+            actions={(
+                <>
+                    <button type="button" className="mff-btn" disabled={busy} onClick={onClose}>{approved ? 'Skip' : 'Cancel'}</button>
+                    {!approved && <button type="button" className="mff-btn mff-btn-primary" disabled={busy} onClick={() => confirm(false)}>Approve without a project</button>}
+                    {(!!body || !!problem) && (
+                        <button type="button" className="mff-btn mff-btn-primary" disabled={busy} onClick={() => confirm(true)}>
+                            {approved ? 'Set up the project' : 'Approve and set up the project'}
+                        </button>
+                    )}
+                </>
+            )}
+        >
             {user && !approved && <p>{user.requested_username || user.username}, {user.requested_email || user.email}</p>}
             {!approved && (
                 <p><HelpTip module="core" tab="users" tipKey="linux-account">Linux account</HelpTip>: <LinuxAccountText entry={linuxAccounts[userId]} /></p>
             )}
-            {failure && <div role="alert" style={errorBox}>{failure}</div>}
-            {options.state === 'loading' && <div role="status">Loading projects...</div>}
+            {failure && <div role="alert" className="mff-error">{failure}</div>}
+            {options.state === 'loading' && <div role="status" className="mff-loading">Loading projects...</div>}
             {options.state === 'error' && (
-                <div role="alert" style={errorBox}>{options.error} <button type="button" onClick={options.retry}>Try again</button></div>
+                <div role="alert" className="mff-error">{options.error} <button type="button" className="mff-btn mff-btn-small" onClick={options.retry}>Try again</button></div>
             )}
             {options.state === 'unavailable' && <p>Projects are not available at the moment.</p>}
             {ready && (
                 <>
                     <h3>Project (optional)</h3>
-                    <p style={{ color: 'var(--ink-muted)' }}>They need a project they can write to before they can start work in a project module.</p>
+                    <p className="mff-hint">They need a project they can write to before they can start work in a project module.</p>
                     <ProjectAssignmentFields projects={options.projects} value={choice} onChange={set} />
                 </>
             )}
-            <div style={{ marginTop: '16px' }}>
-                {(!!body || !!problem) && (
-                    <button type="button" style={green} disabled={busy} onClick={() => confirm(true)}>
-                        {approved ? 'Set up the project' : 'Approve and set up the project'}
-                    </button>
-                )}
-                {!approved && <button type="button" style={body || problem ? { ...green, background: 'var(--status-ok)' } : green} disabled={busy} onClick={() => confirm(false)}>Approve without a project</button>}
-                <button type="button" style={{ padding: '10px 20px' }} disabled={busy} onClick={onClose}>{approved ? 'Skip' : 'Cancel'}</button>
-            </div>
-        </div>
+        </Dialog>
     );
 }
 
@@ -249,8 +252,8 @@ export function ProjectCreationSetting() {
                 <input type="checkbox" checked={value} onChange={(e) => save(e.target.checked)} style={{ marginRight: '8px' }} />
                 People who already have a project may create more projects
             </label>
-            <div style={{ color: 'var(--ink-muted)', fontSize: '12px', marginLeft: '24px' }}>Administrators and developers always may. Someone without a project requests one.</div>
-            {error && <div role="alert" style={{ color: 'var(--danger)' }}>{error}</div>}
+            <div className="mff-meta" style={{ marginLeft: '24px' }}>Administrators and developers always may. Someone without a project requests one.</div>
+            {error && <div role="alert" className="mff-error">{error}</div>}
         </div>
     );
 }

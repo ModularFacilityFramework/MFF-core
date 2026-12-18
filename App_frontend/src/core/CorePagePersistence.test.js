@@ -124,16 +124,16 @@ describe('users & groups', () => {
         fireEvent.click(screen.getAllByText('Cancel')[0]);
         view = reload(view, ui);
         await screen.findByText('Smith lab');
-        fireEvent.click(screen.getAllByText('Edit')[0]);
-        await screen.findByText('Edit Group');
+        fireEvent.click(screen.getByRole('button', { name: 'Edit Smith lab' }));
+        await screen.findByRole('dialog', { name: 'Edit Smith lab' });
         view = reload(view, ui);
-        expect(await screen.findByText('Edit Group')).toBeInTheDocument();
+        expect(await screen.findByRole('dialog', { name: 'Edit Smith lab' })).toBeInTheDocument();
         groups = [];
         view.unmount(); __resetPageStateForTests();
         groups = [{ id: 6, group_name: 'Other', pis: [], member_count: 0 }];
         render(ui);
         await screen.findByText('Other');
-        await waitFor(() => expect(screen.queryByText('Edit Group')).toBeNull());
+        await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
     });
 });
 
@@ -162,13 +162,15 @@ describe('support & files', () => {
         view.unmount();
     });
 
-    test('collaboration: the chosen item and the comment being typed (item reloaded without pressing Load)', async () => {
+    test('collaboration: the chosen item and the comment being typed in its dialog (item reloaded without pressing Load)', async () => {
         const ui = <CollaborationPage />;
         let view = render(ui);
         fireEvent.change(document.querySelector('input[type="number"]'), { target: { value: '12' } });
+        fireEvent.click(await screen.findByRole('button', { name: 'Add a comment' }));
         fireEvent.change(screen.getByPlaceholderText('Write a comment'), { target: { value: 'hello' } });
         view = reload(view, ui);
         expect(document.querySelector('input[type="number"]')).toHaveValue(12);
+        expect(await screen.findByPlaceholderText('Write a comment')).toHaveValue('hello');   // the dialog is still open, with the text
         await waitFor(() => expect(api.get).toHaveBeenCalledWith('/comments', { params: { entity: 'files', entityId: 12 } }));
         view.unmount();
     });
@@ -183,10 +185,11 @@ describe('support & files', () => {
         view.unmount();
     });
 
-    test('file upload: category and description for the next upload', async () => {
+    test('file upload: the upload dialog is still open with the category and description typed for the next upload', async () => {
         const ui = <FileUploadTab />;
         let view = render(ui);
-        fireEvent.change(document.querySelector('textarea, input[type="text"]'), { target: { value: 'my notes' } });
+        fireEvent.click(await screen.findByRole('button', { name: 'Upload a file' }));
+        fireEvent.change(document.querySelector('input[type="text"]'), { target: { value: 'my notes' } });
         view = reload(view, ui);
         expect(await screen.findByDisplayValue('my notes')).toBeInTheDocument();
         view.unmount();

@@ -223,6 +223,11 @@ app.use(`${config.apiBasePath}/equipment-groups`, require('./setup/routes/equipm
     callLab: (authorization, path) => callModule(authorization, 'lab', 'GET', path),
     computersOf: (groupId) => require('./services/linuxRegisterService').equipmentComputers(groupId)
 }));
+// The one list of rooms (Users & Groups -> Rooms); a module keeps a room's number and asks core for the name
+const rooms = require('./services/roomsService').createRooms({ pool });
+app.use(`${config.apiBasePath}/rooms`, require('./setup/routes/roomsRoutes').createRoomsRouter({
+    service: rooms, authenticate: authenticateToken, checkRole, logger: require('./services/logger').getLogger('rooms')
+}));
 app.use(`${config.apiBasePath}/feedback`, require('./routes/feedbackRoutes').createFeedbackRouter({ service: feedbackService, authenticate: authenticateToken, checkRole }));
 // Page Access routes
 const pageAccessRoutes = require('./setup/routes/pageAccessRoutes');
@@ -412,6 +417,10 @@ const moduleCoreApi = {
     equipment: { ...equipmentGroups.forModules, item: equipmentItem },
     // windowsComputers.apply(machineId, byUser): re-works that Windows computer's users (its equipment groups and the
     // Administrators box), then plan and apply, as a save of the boxes does; the same result as a save gives.
+    // The one list of rooms. rooms.list() -> [{ id, name }]; rooms.item(id) -> { id, name } or null; rooms.ensure(names) adds each
+    // name not there yet (a module with rooms of its own brings them in once) and gives back those rooms as [{ id, name }].
+    // Keep the room's id, never its name; ask core for the name.
+    rooms: rooms.forModules,
     // windowsComputers.access(machineId) -> { id, name, groups: [{ id, kind, name, level, memberNames }], users: [{ id, name, signIn }],
     // admins: [{ id, name, signIn }] }: who has access to that computer, read from core (names first name first).
     windowsComputers: { access: (machineId) => require('./services/linuxRegisterService').windowsAccess(machineId), apply: (machineId, by) => require('./services/linuxRegisterService').applyWindows(machineId, by)
@@ -787,6 +796,7 @@ if (require.main === module) {
             ['user name changes', require('./services/usernameChange').ensureUsernameChangeSchema],
             ['storage grants', require('./services/resourcesService').ensureStorageGrantSchema],
             ['Equipment groups', require('./services/equipmentGroupsService').ensureEquipmentSchema],
+            ['Rooms', require('./services/roomsService').ensureRoomsSchema],
             ['Daily reports', require('./services/dailyReportService').ensureDailyReportSchema],
             ['Linux accounts', require('./services/linuxRegisterService').ensureLinuxSchema],
             ['job access', require('./services/jobAccessService').ensureJobSchema]

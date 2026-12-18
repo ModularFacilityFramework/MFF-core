@@ -87,7 +87,7 @@ test('the pending list never shows a placeholder; the matched row offers merge i
     expect(row).toHaveTextContent('n.s@uni.example');
     expect(within(row).getByRole('button', { name: /Approve & merge/ })).toBeInTheDocument();
     expect(within(row).queryByRole('button', { name: 'Approve' })).toBeNull();
-    expect(within(row).queryByRole('button', { name: 'Edit' })).toBeNull();
+    expect(within(row).queryByRole('button', { name: /^Edit/ })).toBeNull();
     expect(within(row).getByRole('button', { name: 'Reject' })).toBeInTheDocument();
     // an ordinary pending registration (the qrs123_1 kind) has both
     const dup = rowOf('qrs123_1');
@@ -197,10 +197,12 @@ test('leaving the page and reloading keep the merge screen, record, field choice
         expect(screen.getByLabelText('Search no-login records')).toHaveValue('ann');
         expect(screen.getByRole('checkbox', { name: /same person/ })).not.toBeChecked();
     }
-    fireEvent.click(screen.getByText('Back to users'));
-    await screen.findByText('User Management');
+    fireEvent.click(within(screen.getByRole('dialog', { name: 'Approve & merge' })).getByRole('button', { name: 'Cancel' }));
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(getPageState('core.users.merge')).toBeUndefined();
     view = reload(view);
     await screen.findByText('User Management');
+    expect(screen.queryByRole('dialog')).toBeNull();
 });
 
 test('a remembered screen whose registration or record is gone falls back quietly', async () => {

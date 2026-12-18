@@ -1,11 +1,14 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { formatDate } from '../dates';
 import api from '../api/client';
 import CreateNoLoginUser from './CreateNoLoginUser';
 import MergeAccounts, { MergeLog } from './MergeAccounts';
 import BlockedUserNames from './BlockedUserNames';
+import Dialog from '../components/Dialog';
+import SearchBox from '../components/SearchBox';
 import SortHeader from '../tables/SortHeader';
 import { useSortedRows } from '../tables/useSortedRows';
+import { useSearchedRows } from '../tables/useSearchedRows';
 import { sortUsersByName } from '../userOptions';
 import { usePageState } from '../hooks/usePageState';
 import { canListUsers } from '../hooks/useRoles';
@@ -31,8 +34,9 @@ export function classifyUsers(users) {
 const isNoLogin = (user) => user.account_type === 'no_login';
 const TypeBadge = ({ user }) => (
     <span
+        className={`mff-chip ${isNoLogin(user) ? 'mff-chip-muted' : 'mff-chip-outline'}`}
+        style={{ marginLeft: '6px' }}
         title={isNoLogin(user) ? 'No-login account: a contact/record that cannot log in' : 'Standard account: can log in when active'}
-        style={{ marginLeft: '6px', padding: '1px 6px', borderRadius: '8px', fontSize: '11px', background: isNoLogin(user) ? 'var(--line)' : 'var(--brand-soft)', color: 'var(--ink-muted)' }}
     >
         {isNoLogin(user) ? 'No login' : 'Standard'}
     </span>
@@ -45,7 +49,6 @@ const shownUsername = (user) => user.requested_username || user.username;
 const shownEmail = (user) => user.requested_email || user.email;
 // What may be merged into a record: a waiting registration, or an inactive login account that never logged in.
 const canBeMerged = (user) => !isNoLogin(user) && !user.last_login && (!!user.registration_pending || user.status !== 'active');
-const mergeButton = { marginRight: '5px', padding: '5px 10px', backgroundColor: 'var(--brand)', color: 'var(--on-chrome)', border: 'none' };
 // What is really stored: the first role's name, or '' when the user has none.
 // What each sortable column of the user tables sorts by (the raw values, not the formatted cell text).
 const text = (value) => ({ value, type: 'text' });
@@ -64,17 +67,29 @@ const storedRoleOf = (user) => (user.roles && user.roles[0] && user.roles[0].rol
 // For the lists: every stored role, or an honest "(no role)" - never a guess.
 const rolesLabel = (user) => ((user.roles || []).map(r => r.role).join(', ')) || '(no role)';
 
-// The search box: the typed letters anywhere in the user name, first or last name (or both together), e-mail, group or
-// role, whatever the capitals. A role is found as stored ("facility_staff") or in words ("facility staff").
-export function matchesUserSearch(user, search) {
-    const needle = String(search || '').trim().toLowerCase();
-    if (!needle) return true;
+// What the search box looks in: the user name, first and last name (and both together), e-mail, group and role. A role is
+// found as stored ("facility_staff") or in words ("facility staff"). A registration that matched a record is searched by
+// what the person asked for, not by the stored placeholder. Every typed word must be found (core's useSearchedRows).
+export function userSearchText(user) {
     const roles = (user.roles || []).map((r) => String(r.role || ''));
     return [
         shownUsername(user), user.first_name, user.last_name, `${user.first_name || ''} ${user.last_name || ''}`,
         shownEmail(user), user.group_name, ...roles, ...roles.map((role) => role.replace(/_/g, ' '))
-    ].some((value) => String(value || '').toLowerCase().includes(needle));
+    ].filter(Boolean).join(' ');
 }
+
+// The fields of the edit form that are plain text (the others have their own boxes).
+const PROFILE_FIELDS = [
+    ['university', 'University'], ['company', 'Company'], ['faculty', 'Faculty'], ['institute', 'Institute'],
+    ['building', 'Building'], ['room', 'Room'], ['phone_number', 'Phone Number'],
+    ['profile_link', 'Profile Link', 'url'], ['linkedin_link', 'LinkedIn Link', 'url'], ['group_website', 'Group Website', 'url']
+];
+const Row = ({ name, label, children }) => (
+    <div className="mff-field">
+        <label className="mff-label" htmlFor={`ue-${name}`}>{label}</label>
+        {children}
+    </div>
+);
 
 function UsersManagement({ userData }) {
     const [pendingUsers, setPendingUsers] = useState([]);
@@ -112,15 +127,15 @@ function UsersManagement({ userData }) {
     const [blockedVersion, setBlockedVersion] = useState(0);
     const linuxAccounts = useLinuxAccounts(pendingUsers.map((u) => u.id), mayApprove, blockedVersion);
     const pendingColumns = { ...USER_COLUMNS, linuxAccount: text((u) => (linuxAccounts[u.id] ? linuxAccountText(linuxAccounts[u.id]) : null)) };
-    // One search box narrows all three tables; only what is shown changes.
-    const [search, setSearch] = usePageState('core.users.search', '', (saved) => typeof saved === 'string');
-    const found = (list) => list.filter((user) => matchesUserSearch(user, search));
+    // One search box narrows all three tables (core's useSearchedRows over everybody; the text is kept per user).
+    const allUsers = useMemo(() => [...pendingUsers, ...activeUsers, ...archivedUsers], [pendingUsers, activeUsers, archivedUsers]);
+    const search = useSearchedRows(allUsers, { rememberAs: 'core.users', text: userSearchText });
+    const searching = search.searching;
+    const keep = new Set(search.rows.map((u) => u.id));
+    const found = (list) => (searching ? list.filter((user) => keep.has(user.id)) : list);
     const foundPending = found(pendingUsers);
     const foundActive = found(activeUsers);
     const foundInactive = found(archivedUsers);
-    const totalUsers = pendingUsers.length + activeUsers.length + archivedUsers.length;
-    const shownUsers = foundPending.length + foundActive.length + foundInactive.length;
-    const searching = search.trim() !== '';
     const pendingTable = useSortedRows(foundPending, pendingColumns, { rememberAs: 'core.users.pendingTable' });
     const activeTable = useSortedRows(foundActive, USER_COLUMNS, { rememberAs: 'core.users.activeTable' });
     const inactiveTable = useSortedRows(foundInactive, USER_COLUMNS, { rememberAs: 'core.users.inactiveTable' });
@@ -140,7 +155,7 @@ function UsersManagement({ userData }) {
     // A remembered edit form for a user that no longer exists (deleted since) is dropped quietly.
     useEffect(() => {
         if (loading || !savedForm || savedForm.id == null) return;
-        const all = [...pendingUsers, ...activeUsers, ...archivedUsers];
+        const all = allUsers;
         if (all.length > 0 && !all.some((u) => u.id === savedForm.id)) { resetSavedForm(); setEditPassword(''); }
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [loading, pendingUsers, activeUsers, archivedUsers]);
@@ -148,7 +163,7 @@ function UsersManagement({ userData }) {
     // ... and so is a remembered merge screen whose registration was settled since.
     useEffect(() => {
         if (loading || !merging) return;
-        const all = [...pendingUsers, ...activeUsers, ...archivedUsers];
+        const all = allUsers;
         if (all.length > 0 && !all.some((u) => u.id === merging.sourceId && canBeMerged(u))) resetMerging();
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [loading, pendingUsers, activeUsers, archivedUsers]);
@@ -157,13 +172,15 @@ function UsersManagement({ userData }) {
     // project step left).
     useEffect(() => {
         if (loading || !approval || approval.approved) return;
-        const all = [...pendingUsers, ...activeUsers, ...archivedUsers];
+        const all = allUsers;
         if (all.length > 0 && !pendingUsers.some((u) => u.id === approval.userId)) resetApproval();
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [loading, pendingUsers, activeUsers, archivedUsers]);
 
+    // "Loading" is only for the first read: later reads change the lists quietly, so an open dialog stays as it is.
+    const loadedOnce = useRef(false);
     const fetchUsers = async (forceRefresh = false) => {
-        setLoading(true);
+        if (!loadedOnce.current) setLoading(true);
         try {
             const res = await api.get('/users', forceRefresh ? { cache: false } : { cache: true, ttl: 30000 });
             const users = res.data?.users || res.data?.items || res.data || [];
@@ -173,6 +190,7 @@ function UsersManagement({ userData }) {
             setPendingUsers(pending);
             setActiveUsers(active);
             setArchivedUsers(archived);
+            loadedOnce.current = true;
         } catch (err) {
             setError('Failed to load users. Please try again.');
             console.error('Error fetching users:', err);
@@ -201,6 +219,7 @@ function UsersManagement({ userData }) {
 
     const handleEdit = (user) => {
         setMergedMessage('');
+        setError('');
         setEditForm({
             id: user.id,
             username: user.username || '',
@@ -233,6 +252,7 @@ function UsersManagement({ userData }) {
     };
 
     const handleCancelEdit = () => {
+        setError('');
         setEditForm({});
     };
 
@@ -330,18 +350,6 @@ function UsersManagement({ userData }) {
         }
     };
 
-    // The job position set straight from the row (the Edit form can set it too). '' clears it.
-    const handleSetJobPosition = async (userId, jobPositionId) => {
-        setError('');
-        try {
-            await api.put(`/users/${userId}`, { job_position_id: jobPositionId === '' ? null : Number(jobPositionId) });
-            fetchUsers(true);
-        } catch (err) {
-            setError(err.response?.data?.message || 'Failed to update the job position. Please try again.');
-            console.error('Error updating job position:', err);
-        }
-    };
-
     const handleDeleteUser = async (userId, username) => {
         if (!window.confirm(`Are you sure you want to delete user ${username}? This action cannot be undone.`)) {
             return;
@@ -349,21 +357,10 @@ function UsersManagement({ userData }) {
 
         try {
             await api.delete(`/users/${userId}`);
-            // Force refresh without cache
-            setLoading(true);
-            const res = await api.get('/users', { cache: false });
-            const users = res.data?.users || res.data?.items || res.data || [];
-
-            const { pending, active, inactive: archived } = classifyUsers(users);
-
-            setPendingUsers(pending);
-            setActiveUsers(active);
-            setArchivedUsers(archived);
-            setLoading(false);
+            await fetchUsers(true);
         } catch (err) {
             setError(err.response?.data?.message || 'Failed to delete user. Please try again.');
             console.error('Error deleting user:', err);
-            setLoading(false);
         }
     };
 
@@ -385,22 +382,6 @@ function UsersManagement({ userData }) {
     const canEditUsers = hasRole(['developer', 'administrator', 'facility_manager']);
     const canDeleteUsers = hasRole(['developer', 'facility_manager', 'facility_staff']);
 
-    // Job position cell: a select for those who may edit users, plain text ("—" when none) for the rest.
-    const jobPositionCell = (user) => (
-        <td style={{ padding: '8px', borderBottom: '1px solid var(--line)' }}>
-            {canEditUsers && !isMatched(user) ? (
-                <select
-                    value={user.job_position_id || ''}
-                    onChange={(e) => handleSetJobPosition(user.id, e.target.value)}
-                    aria-label={`Job position of ${shownUsername(user)}`}
-                    style={{ maxWidth: '170px', padding: '3px' }}
-                >
-                    <option value="">—</option>
-                    {jobPositions.map(jp => <option key={jp.id} value={jp.id}>{jp.name}</option>)}
-                </select>
-            ) : (user.job_position || '—')}
-        </td>
-    );
     // exactly the roles the merge endpoints accept
     const canMergeUsers = !!userData?.roles?.some(r => r.role === 'developer' || r.role === 'administrator');
     const openMerge = (user) => { setError(''); setMergedMessage(''); setMerging({ sourceId: user.id, targetId: null, choices: {}, search: '' }); };
@@ -415,580 +396,372 @@ function UsersManagement({ userData }) {
     }
 
     if (loading) {
-        return <div style={{ textAlign: 'center', padding: '20px' }}>Loading user data...</div>;
+        return <div className="mff-loading">Loading user data...</div>;
     }
 
-    if (approval && canMergeUsers) {
-        return (
-            <ApprovalPanel
-                key={approval.userId}
-                user={[...pendingUsers, ...activeUsers, ...archivedUsers].find((u) => u.id === approval.userId)}
-                state={approval}
-                onChange={setApproval}
-                onClose={() => { resetApproval(); fetchUsers(true); }}
-                onDone={(message) => { resetApproval(); setMergedMessage(message); fetchUsers(true); }}
-            />
-        );
-    }
-
-    if (merging && canMergeUsers) {
-        return (
-            <MergeAccounts
-                key={merging.sourceId}
-                state={merging}
-                onChange={setMerging}
-                onClose={() => { resetMerging(); fetchUsers(true); }}
-                onMerged={(message, projectLeft) => {
-                    resetMerging();
-                    setMergedMessage(message);
-                    setLogVersion((v) => v + 1);
-                    // the merge is done but its project step failed: keep the choice and offer it again
-                    if (projectLeft) setApproval({ ...projectLeft, approved: true });
-                    fetchUsers(true);
-                }}
-            />
-        );
-    }
-
-    if (editingUser) {
-        return (
-            <div style={{ padding: '20px' }}>
-                <h2>Edit User</h2>
-
-                <form>
-                    <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '15px' }}>
-                        <div>
-                            <label>Username:</label>
-                            <input
-                                type="text"
-                                name="username"
-                                value={editForm.username}
-                                onChange={handleFormChange}
-                                style={{ width: '100%', padding: '8px', marginBottom: '10px' }}
-                            />
-                        </div>
-                        <div>
-                            <label>Status:</label>
-                            <select
-                                name="status"
-                                value={editForm.status}
-                                onChange={handleFormChange}
-                                style={{ width: '100%', padding: '8px', marginBottom: '10px' }}
-                            >
-                                <option value="active">Active</option>
-                                <option value="inactive">Inactive</option>
-                            </select>
-                        </div>
-                        <div>
-                            <label>Account type:</label>
-                            <select
-                                name="account_type"
-                                value={editForm.account_type}
-                                onChange={handleFormChange}
-                                style={{ width: '100%', padding: '8px', marginBottom: '10px' }}
-                            >
-                                <option value="standard">Standard (can log in)</option>
-                                <option value="no_login">No login (contact / record only)</option>
-                            </select>
-                            {editForm.originalAccountType === 'standard' && editForm.account_type === 'no_login' && (
-                                <div style={{ fontSize: '12px', color: 'var(--status-warn)', marginBottom: '10px' }}>
-                                    Making this a no-login account removes its password and MFA and signs it out everywhere.
-                                </div>
-                            )}
-                        </div>
-                        {editForm.originalAccountType === 'no_login' && editForm.account_type === 'standard' && (
-                            <div>
-                                <label>New password (required to allow login):</label>
-                                <input
-                                    type="password"
-                                    name="password"
-                                    autoComplete="new-password"
-                                    value={editForm.password}
-                                    onChange={handleFormChange}
-                                    style={{ width: '100%', padding: '8px', marginBottom: '10px' }}
-                                />
-                                <div style={{ fontSize: '12px', color: 'var(--ink-muted)' }}>At least 8 characters with an upper-case letter, a lower-case letter and a number.</div>
-                            </div>
-                        )}
-                        <div>
-                            <label>First Name:</label>
-                            <input
-                                type="text"
-                                name="first_name"
-                                value={editForm.first_name}
-                                onChange={handleFormChange}
-                                style={{ width: '100%', padding: '8px', marginBottom: '10px' }}
-                            />
-                        </div>
-                        <div>
-                            <label>Last Name:</label>
-                            <input
-                                type="text"
-                                name="last_name"
-                                value={editForm.last_name}
-                                onChange={handleFormChange}
-                                style={{ width: '100%', padding: '8px', marginBottom: '10px' }}
-                            />
-                        </div>
-                        <div>
-                            <label>Email:</label>
-                            <input
-                                type="email"
-                                name="email"
-                                value={editForm.email}
-                                onChange={handleFormChange}
-                                style={{ width: '100%', padding: '8px', marginBottom: '10px' }}
-                            />
-                        </div>
-                        <div>
-                            <label>Group:</label>
-                            <select
-                                name="group_id"
-                                value={editForm.group_id}
-                                onChange={handleFormChange}
-                                style={{ width: '100%', padding: '8px', marginBottom: '10px' }}
-                            >
-                                <option value="">No Group</option>
-                                {groups.map(group => (
-                                    <option key={group.id} value={group.id}>{group.group_name}</option>
-                                ))}
-                            </select>
-                        </div>
-                        <div>
-                            <label>Job position:</label>
-                            <select
-                                name="job_position_id"
-                                value={editForm.job_position_id}
-                                onChange={handleFormChange}
-                                style={{ width: '100%', padding: '8px', marginBottom: '10px' }}
-                            >
-                                <option value="">Not set</option>
-                                {jobPositions.map(jp => (
-                                    <option key={jp.id} value={jp.id}>{jp.name}</option>
-                                ))}
-                            </select>
-                        </div>
-                        <div>
-                            <label>Role:</label>
-                            <select
-                                name="role"
-                                value={editForm.role}
-                                onChange={handleFormChange}
-                                style={{ width: '100%', padding: '8px', marginBottom: '10px' }}
-                            >
-                                {editForm.role === '' && <option value="">(no role saved - choose one)</option>}
-                                {editForm.role && !['facility_user', 'facility_staff', 'facility_manager', 'facility_superuser', 'administrator', 'developer'].includes(editForm.role) && <option value={editForm.role}>{editForm.role}</option>}
-                                {editForm.role === 'administrator' && !hasRole(['developer', 'administrator']) && <option value="administrator">Administrator</option>}
-                                {editForm.role === 'developer' && !hasRole(['developer']) && <option value="developer">Developer</option>}
-                                <option value="facility_user">Facility User</option>
-                                <option value="facility_staff">Facility Staff</option>
-                                <option value="facility_manager">Facility Manager</option>
-                                <option value="facility_superuser">Facility Superuser</option>
-                                {hasRole(['developer', 'administrator']) && (
-                                    <option value="administrator">Administrator</option>
-                                )}
-                                {hasRole(['developer']) && (
-                                    <option value="developer">Developer</option>
-                                )}
-                            </select>
-                            {editForm.originalRoles && editForm.originalRoles.length > 1 && (
-                                <div style={{ fontSize: '12px', color: 'var(--status-warn)', marginBottom: '10px' }}>
-                                    This user holds several roles ({editForm.originalRoles.join(', ')}). Leave the role unchanged to keep them all; choosing another replaces them with that one.
-                                </div>
-                            )}
-                        </div>
-                        <div>
-                            <label>University:</label>
-                            <input
-                                type="text"
-                                name="university"
-                                value={editForm.university}
-                                onChange={handleFormChange}
-                                style={{ width: '100%', padding: '8px', marginBottom: '10px' }}
-                            />
-                        </div>
-                        <div>
-                            <label>Company:</label>
-                            <input
-                                type="text"
-                                name="company"
-                                value={editForm.company}
-                                onChange={handleFormChange}
-                                style={{ width: '100%', padding: '8px', marginBottom: '10px' }}
-                            />
-                        </div>
-                        <div>
-                            <label>Faculty:</label>
-                            <input
-                                type="text"
-                                name="faculty"
-                                value={editForm.faculty}
-                                onChange={handleFormChange}
-                                style={{ width: '100%', padding: '8px', marginBottom: '10px' }}
-                            />
-                        </div>
-                        <div>
-                            <label>Institute:</label>
-                            <input
-                                type="text"
-                                name="institute"
-                                value={editForm.institute}
-                                onChange={handleFormChange}
-                                style={{ width: '100%', padding: '8px', marginBottom: '10px' }}
-                            />
-                        </div>
-                        <div>
-                            <label>Building:</label>
-                            <input
-                                type="text"
-                                name="building"
-                                value={editForm.building}
-                                onChange={handleFormChange}
-                                style={{ width: '100%', padding: '8px', marginBottom: '10px' }}
-                            />
-                        </div>
-                        <div>
-                            <label>Room:</label>
-                            <input
-                                type="text"
-                                name="room"
-                                value={editForm.room}
-                                onChange={handleFormChange}
-                                style={{ width: '100%', padding: '8px', marginBottom: '10px' }}
-                            />
-                        </div>
-                        <div>
-                            <label>Phone Number:</label>
-                            <input
-                                type="text"
-                                name="phone_number"
-                                value={editForm.phone_number}
-                                onChange={handleFormChange}
-                                style={{ width: '100%', padding: '8px', marginBottom: '10px' }}
-                            />
-                        </div>
-                        <div>
-                            <label>Profile Link:</label>
-                            <input
-                                type="url"
-                                name="profile_link"
-                                value={editForm.profile_link}
-                                onChange={handleFormChange}
-                                style={{ width: '100%', padding: '8px', marginBottom: '10px' }}
-                            />
-                        </div>
-                        <div>
-                            <label>LinkedIn Link:</label>
-                            <input
-                                type="url"
-                                name="linkedin_link"
-                                value={editForm.linkedin_link}
-                                onChange={handleFormChange}
-                                style={{ width: '100%', padding: '8px', marginBottom: '10px' }}
-                            />
-                        </div>
-                        <div>
-                            <label>Group Website:</label>
-                            <input
-                                type="url"
-                                name="group_website"
-                                value={editForm.group_website}
-                                onChange={handleFormChange}
-                                style={{ width: '100%', padding: '8px', marginBottom: '10px' }}
-                            />
-                        </div>
-                    </div>
-
-                    {/* Beside the button: the form is long, and a message at its top would be out of sight. */}
-                    {error && <div role="alert" style={{ color: 'var(--danger)', marginTop: '15px' }}>{error}</div>}
-                    <div style={{ marginTop: '20px', display: 'flex', justifyContent: 'flex-end', gap: '10px' }}>
-                        <button
-                            type="button"
-                            onClick={handleCancelEdit}
-                            style={{ padding: '10px 20px' }}
-                        >
-                            Cancel
-                        </button>
-                        <button
-                            type="button"
-                            onClick={handleSaveUser}
-                            style={{ padding: '10px 20px', backgroundColor: 'var(--brand)', color: 'var(--on-chrome)', border: 'none' }}
-                        >
-                            Save Changes
-                        </button>
-                    </div>
-                </form>
-            </div>
-        );
-    }
-
-    if (creatingNoLogin) {
-        return (
-            <CreateNoLoginUser
-                users={[...pendingUsers, ...activeUsers, ...archivedUsers]}
-                groups={groups}
-                jobPositions={jobPositions}
-                onCancel={() => setCreatingNoLogin(false)}
-                onCreated={() => { setCreatingNoLogin(false); fetchUsers(true); }}
-            />
-        );
-    }
+    const mayCreateNoLogin = hasRole(['developer', 'administrator']);
+    const actions = (extra) => (
+        <div className="mff-toolbar" style={{ margin: 0 }}>{extra}</div>
+    );
+    const editButton = (user) => (
+        <button type="button" className="mff-btn mff-btn-small" aria-label={`Edit ${shownUsername(user)}`} onClick={() => handleEdit(user)}>Edit</button>
+    );
+    const deleteButton = (user) => canDeleteUsers && (
+        <button type="button" className="mff-btn mff-btn-small mff-btn-danger" onClick={() => handleDeleteUser(user.id, shownUsername(user))}>Delete</button>
+    );
+    const typeCell = (user) => <>{shownUsername(user)}<TypeBadge user={user} /></>;
 
     return (
         <div style={{ padding: '20px' }}>
-            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '10px' }}>
+            <div className="mff-toolbar" style={{ justifyContent: 'space-between' }}>
                 <h2>User Management<HelpIcon module="core" page="users" /></h2>
-                {hasRole(['developer', 'administrator']) && <button
+                {mayCreateNoLogin && <button
                     type="button"
+                    className="mff-btn mff-btn-primary"
                     onClick={() => setCreatingNoLogin(true)}
                     title="Add a person who has no login: a PhD student, supervisor or PI. No password, no email is sent."
-                    style={{ padding: '8px 14px', backgroundColor: 'var(--status-ok)', color: 'var(--on-chrome)', border: 'none', borderRadius: '4px', cursor: 'pointer' }}
                 >
                     + Create No-Login User
                 </button>}
             </div>
-            {error && <div style={{ color: 'var(--danger)', marginBottom: '15px' }}>{error}</div>}
-            {mergedMessage && <div role="status" style={{ color: 'var(--status-ok)', marginBottom: '15px' }}>{mergedMessage}</div>}
+            {error && !editingUser && <div role="alert" className="mff-error">{error}</div>}
+            {mergedMessage && <div role="status" className="mff-ok">{mergedMessage}</div>}
             {canMergeUsers && <ProjectCreationSetting />}
 
-            <div style={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: '8px', marginBottom: '10px' }}>
+            <div className="mff-toolbar">
                 <HelpTip module="core" tab="users" tipKey="user-search">Search</HelpTip>
-                <input
-                    type="search"
-                    value={search}
-                    onChange={(e) => setSearch(e.target.value)}
-                    aria-label="Search users"
-                    placeholder="Name, user name, e-mail, group or role…"
-                    style={{ width: '320px', maxWidth: '100%', padding: '6px' }}
-                />
-                <span role="status" style={{ color: 'var(--ink-muted)' }}>{shownUsers} of {totalUsers} users</span>
+                <SearchBox search={search} placeholder="Name, user name, e-mail, group or role…" label="Search users" />
             </div>
 
             <div style={{ marginBottom: '30px' }}>
                 <h3>Pending Approval</h3>
-                <table style={{ width: '100%', borderCollapse: 'collapse' }}>
-                    <thead>
-                        <tr>
-                            <SortHeader table={pendingTable} column="id" style={{ textAlign: 'left', padding: '8px', borderBottom: '1px solid var(--line)' }}>ID</SortHeader>
-                            <SortHeader table={pendingTable} column="username" style={{ textAlign: 'left', padding: '8px', borderBottom: '1px solid var(--line)' }}>Username</SortHeader>
-                            <SortHeader table={pendingTable} column="name" style={{ textAlign: 'left', padding: '8px', borderBottom: '1px solid var(--line)' }}>Name</SortHeader>
-                            <SortHeader table={pendingTable} column="email" style={{ textAlign: 'left', padding: '8px', borderBottom: '1px solid var(--line)' }}>Email</SortHeader>
-                            {mayApprove && <SortHeader table={pendingTable} column="linuxAccount" label="Linux account" style={{ textAlign: 'left', padding: '8px', borderBottom: '1px solid var(--line)' }}><HelpTip module="core" tab="users" tipKey="linux-account">Linux account</HelpTip></SortHeader>}
-                            <SortHeader table={pendingTable} column="group" style={{ textAlign: 'left', padding: '8px', borderBottom: '1px solid var(--line)' }}>Group</SortHeader>
-                            <SortHeader table={pendingTable} column="jobPosition" style={{ textAlign: 'left', padding: '8px', borderBottom: '1px solid var(--line)' }}>Job position</SortHeader>
-                            <SortHeader table={pendingTable} column="role" style={{ textAlign: 'left', padding: '8px', borderBottom: '1px solid var(--line)' }}>Requested Role</SortHeader>
-                            <SortHeader table={pendingTable} column="registered" style={{ textAlign: 'left', padding: '8px', borderBottom: '1px solid var(--line)' }}>Date Registered</SortHeader>
-                            <th style={{ textAlign: 'left', padding: '8px', borderBottom: '1px solid var(--line)' }}>Actions</th>
-                        </tr>
-                    </thead>
-                    <tbody>
-                        {foundPending.length === 0 ? (
+                <div className="mff-table-wrap">
+                    <table className="mff-table">
+                        <thead>
                             <tr>
-                                <td colSpan={mayApprove ? 10 : 9} style={{ textAlign: 'center', padding: '8px' }}>{searching && pendingUsers.length > 0 ? 'No pending users match the search' : 'No pending users'}</td>
+                                <SortHeader table={pendingTable} column="id">ID</SortHeader>
+                                <SortHeader table={pendingTable} column="username">Username</SortHeader>
+                                <SortHeader table={pendingTable} column="name">Name</SortHeader>
+                                <SortHeader table={pendingTable} column="email">Email</SortHeader>
+                                {mayApprove && <SortHeader table={pendingTable} column="linuxAccount" label="Linux account"><HelpTip module="core" tab="users" tipKey="linux-account">Linux account</HelpTip></SortHeader>}
+                                <SortHeader table={pendingTable} column="group">Group</SortHeader>
+                                <SortHeader table={pendingTable} column="jobPosition">Job position</SortHeader>
+                                <SortHeader table={pendingTable} column="role">Requested Role</SortHeader>
+                                <SortHeader table={pendingTable} column="registered">Date Registered</SortHeader>
+                                <th>Actions</th>
                             </tr>
-                        ) : (
-                            pendingTable.rows.map(user => (
-                                <tr key={user.id}>
-                                    <td style={{ padding: '8px', borderBottom: '1px solid var(--line)', color: 'var(--ink-muted)' }}>{user.id}</td>
-                                    <td style={{ padding: '8px', borderBottom: '1px solid var(--line)' }}>{shownUsername(user)}<TypeBadge user={user} />
-                                        {isMatched(user) && (
-                                            <div style={{ fontSize: '12px', color: 'var(--brand-dark)' }}>
-                                                {user.merge_target_id ? `Matches no-login record #${user.merge_target_id} (${user.merge_target_username})` : 'The record it matched has been deleted'}
-                                                {user.merge_target_id && !canMergeUsers ? ' - an administrator has to merge it' : ''}
-                                            </div>
-                                        )}
-                                    </td>
-                                    <td style={{ padding: '8px', borderBottom: '1px solid var(--line)' }}>{user.first_name} {user.last_name}</td>
-                                    <td style={{ padding: '8px', borderBottom: '1px solid var(--line)' }}>{shownEmail(user)}</td>
-                                    {mayApprove && <td style={{ padding: '8px', borderBottom: '1px solid var(--line)' }}><LinuxAccountText entry={linuxAccounts[user.id]} /></td>}
-                                    <td style={{ padding: '8px', borderBottom: '1px solid var(--line)' }}>{user.group_name || 'N/A'}</td>
-                                    {jobPositionCell(user)}
-                                    <td style={{ padding: '8px', borderBottom: '1px solid var(--line)' }}>{rolesLabel(user)}</td>
-                                    <td style={{ padding: '8px', borderBottom: '1px solid var(--line)' }}>{formatDate(user.created_at)}</td>
-                                    <td style={{ padding: '8px', borderBottom: '1px solid var(--line)' }}>
-                                        {canMergeUsers && canBeMerged(user) && (
-                                            <button onClick={() => openMerge(user)} style={mergeButton}
-                                                title="Approve this registration by merging it into an existing no-login record">
-                                                Approve &amp; merge…
-                                            </button>
-                                        )}
-                                        {canEditUsers && (
-                                            <>
-                                                {!(isMatched(user) && user.merge_target_id) && <button
-                                                    onClick={() => handleApproveUser(user.id)}
-                                                    disabled={checkingApproval === user.id}
-                                                    style={{ marginRight: '5px', padding: '5px 10px', backgroundColor: 'var(--status-ok)', color: 'var(--on-chrome)', border: 'none' }}
-                                                >
-                                                    Approve
-                                                </button>}
-                                                <button
-                                                    onClick={() => handleRejectUser(user.id)}
-                                                    style={{ marginRight: '5px', padding: '5px 10px', backgroundColor: 'var(--neutral)', color: 'var(--on-chrome)', border: 'none' }}
-                                                >
-                                                    Reject
-                                                </button>
-                                                {!isMatched(user) && <button
-                                                    onClick={() => handleEdit(user)}
-                                                    style={{ marginRight: '5px', padding: '5px 10px' }}
-                                                >
-                                                    Edit
-                                                </button>}
-                                            </>
-                                        )}
-                                        {canDeleteUsers && (
-                                            <button
-                                                onClick={() => handleDeleteUser(user.id, shownUsername(user))}
-                                                style={{ padding: '5px 10px', backgroundColor: 'var(--danger)', color: 'var(--on-chrome)', border: 'none' }}
-                                            >
-                                                Delete
-                                            </button>
-                                        )}
-                                    </td>
+                        </thead>
+                        <tbody>
+                            {foundPending.length === 0 ? (
+                                <tr>
+                                    <td colSpan={mayApprove ? 10 : 9} style={{ textAlign: 'center' }}>{searching && pendingUsers.length > 0 ? 'No pending users match the search' : 'No pending users'}</td>
                                 </tr>
-                            ))
-                        )}
-                    </tbody>
-                </table>
+                            ) : (
+                                pendingTable.rows.map(user => (
+                                    <tr key={user.id}>
+                                        <td className="mff-muted">{user.id}</td>
+                                        <td>{typeCell(user)}
+                                            {isMatched(user) && (
+                                                <div className="mff-meta">
+                                                    {user.merge_target_id ? `Matches no-login record #${user.merge_target_id} (${user.merge_target_username})` : 'The record it matched has been deleted'}
+                                                    {user.merge_target_id && !canMergeUsers ? ' - an administrator has to merge it' : ''}
+                                                </div>
+                                            )}
+                                        </td>
+                                        <td>{user.first_name} {user.last_name}</td>
+                                        <td>{shownEmail(user)}</td>
+                                        {mayApprove && <td><LinuxAccountText entry={linuxAccounts[user.id]} /></td>}
+                                        <td>{user.group_name || 'N/A'}</td>
+                                        <td>{user.job_position || '—'}</td>
+                                        <td>{rolesLabel(user)}</td>
+                                        <td>{formatDate(user.created_at)}</td>
+                                        <td>
+                                            {actions((
+                                                <>
+                                                    {canMergeUsers && canBeMerged(user) && (
+                                                        <button type="button" className="mff-btn mff-btn-small" onClick={() => openMerge(user)}
+                                                            title="Approve this registration by merging it into an existing no-login record">
+                                                            Approve &amp; merge…
+                                                        </button>
+                                                    )}
+                                                    {canEditUsers && (
+                                                        <>
+                                                            {!(isMatched(user) && user.merge_target_id) && <button
+                                                                type="button"
+                                                                className="mff-btn mff-btn-small mff-btn-primary"
+                                                                onClick={() => handleApproveUser(user.id)}
+                                                                disabled={checkingApproval === user.id}
+                                                            >
+                                                                Approve
+                                                            </button>}
+                                                            <button type="button" className="mff-btn mff-btn-small" onClick={() => handleRejectUser(user.id)}>Reject</button>
+                                                            {!isMatched(user) && editButton(user)}
+                                                        </>
+                                                    )}
+                                                    {deleteButton(user)}
+                                                </>
+                                            ))}
+                                        </td>
+                                    </tr>
+                                ))
+                            )}
+                        </tbody>
+                    </table>
+                </div>
             </div>
 
             <div style={{ marginBottom: '30px' }}>
                 <h3>Active Users</h3>
-                <table style={{ width: '100%', borderCollapse: 'collapse' }}>
-                    <thead>
-                        <tr>
-                            <SortHeader table={activeTable} column="id" style={{ textAlign: 'left', padding: '8px', borderBottom: '1px solid var(--line)' }}>ID</SortHeader>
-                            <SortHeader table={activeTable} column="username" style={{ textAlign: 'left', padding: '8px', borderBottom: '1px solid var(--line)' }}>Username</SortHeader>
-                            <SortHeader table={activeTable} column="name" style={{ textAlign: 'left', padding: '8px', borderBottom: '1px solid var(--line)' }}>Name</SortHeader>
-                            <SortHeader table={activeTable} column="email" style={{ textAlign: 'left', padding: '8px', borderBottom: '1px solid var(--line)' }}>Email</SortHeader>
-                            <SortHeader table={activeTable} column="group" style={{ textAlign: 'left', padding: '8px', borderBottom: '1px solid var(--line)' }}>Group</SortHeader>
-                            <SortHeader table={activeTable} column="jobPosition" style={{ textAlign: 'left', padding: '8px', borderBottom: '1px solid var(--line)' }}>Job position</SortHeader>
-                            <SortHeader table={activeTable} column="role" style={{ textAlign: 'left', padding: '8px', borderBottom: '1px solid var(--line)' }}>Role</SortHeader>
-                            <SortHeader table={activeTable} column="lastLogin" style={{ textAlign: 'left', padding: '8px', borderBottom: '1px solid var(--line)' }}>Last Login</SortHeader>
-                            <th style={{ textAlign: 'left', padding: '8px', borderBottom: '1px solid var(--line)' }}>Actions</th>
-                        </tr>
-                    </thead>
-                    <tbody>
-                        {foundActive.length === 0 ? (
+                <div className="mff-table-wrap">
+                    <table className="mff-table">
+                        <thead>
                             <tr>
-                                <td colSpan="9" style={{ textAlign: 'center', padding: '8px' }}>{searching && activeUsers.length > 0 ? 'No active users match the search' : 'No active users'}</td>
+                                <SortHeader table={activeTable} column="id">ID</SortHeader>
+                                <SortHeader table={activeTable} column="username">Username</SortHeader>
+                                <SortHeader table={activeTable} column="name">Name</SortHeader>
+                                <SortHeader table={activeTable} column="email">Email</SortHeader>
+                                <SortHeader table={activeTable} column="group">Group</SortHeader>
+                                <SortHeader table={activeTable} column="jobPosition">Job position</SortHeader>
+                                <SortHeader table={activeTable} column="role">Role</SortHeader>
+                                <SortHeader table={activeTable} column="lastLogin">Last Login</SortHeader>
+                                <th>Actions</th>
                             </tr>
-                        ) : (
-                            activeTable.rows.map(user => (
-                                <tr key={user.id}>
-                                    <td style={{ padding: '8px', borderBottom: '1px solid var(--line)', color: 'var(--ink-muted)' }}>{user.id}</td>
-                                    <td style={{ padding: '8px', borderBottom: '1px solid var(--line)' }}>{user.username}<TypeBadge user={user} /></td>
-                                    <td style={{ padding: '8px', borderBottom: '1px solid var(--line)' }}>{user.first_name} {user.last_name}</td>
-                                    <td style={{ padding: '8px', borderBottom: '1px solid var(--line)' }}>{user.email}</td>
-                                    <td style={{ padding: '8px', borderBottom: '1px solid var(--line)' }}>{user.group_name || 'N/A'}</td>
-                                    {jobPositionCell(user)}
-                                    <td style={{ padding: '8px', borderBottom: '1px solid var(--line)' }}>{rolesLabel(user)}</td>
-                                    <td style={{ padding: '8px', borderBottom: '1px solid var(--line)' }}>{formatDate(user.last_login, 'Never')}</td>
-                                    <td style={{ padding: '8px', borderBottom: '1px solid var(--line)' }}>
-                                        {canEditUsers && (
-                                            <>
-                                                <button
-                                                    onClick={() => handleEdit(user)}
-                                                    style={{ marginRight: '5px', padding: '5px 10px' }}
-                                                >
-                                                    Edit
-                                                </button>
-                                                <button
-                                                    onClick={() => handleArchiveUser(user.id)}
-                                                    style={{ marginRight: '5px', padding: '5px 10px', backgroundColor: 'var(--neutral)', color: 'var(--on-chrome)', border: 'none' }}
-                                                >
-                                                    Make inactive
-                                                </button>
-                                            </>
-                                        )}
-                                        {canDeleteUsers && (
-                                            <button
-                                                onClick={() => handleDeleteUser(user.id, user.username)}
-                                                style={{ padding: '5px 10px', backgroundColor: 'var(--danger)', color: 'var(--on-chrome)', border: 'none' }}
-                                            >
-                                                Delete
-                                            </button>
-                                        )}
-                                    </td>
+                        </thead>
+                        <tbody>
+                            {foundActive.length === 0 ? (
+                                <tr>
+                                    <td colSpan="9" style={{ textAlign: 'center' }}>{searching && activeUsers.length > 0 ? 'No active users match the search' : 'No active users'}</td>
                                 </tr>
-                            ))
-                        )}
-                    </tbody>
-                </table>
+                            ) : (
+                                activeTable.rows.map(user => (
+                                    <tr key={user.id}>
+                                        <td className="mff-muted">{user.id}</td>
+                                        <td>{user.username}<TypeBadge user={user} /></td>
+                                        <td>{user.first_name} {user.last_name}</td>
+                                        <td>{user.email}</td>
+                                        <td>{user.group_name || 'N/A'}</td>
+                                        <td>{user.job_position || '—'}</td>
+                                        <td>{rolesLabel(user)}</td>
+                                        <td>{formatDate(user.last_login, 'Never')}</td>
+                                        <td>
+                                            {actions((
+                                                <>
+                                                    {canEditUsers && (
+                                                        <>
+                                                            {editButton(user)}
+                                                            <button type="button" className="mff-btn mff-btn-small" onClick={() => handleArchiveUser(user.id)}>Make inactive</button>
+                                                        </>
+                                                    )}
+                                                    {deleteButton(user)}
+                                                </>
+                                            ))}
+                                        </td>
+                                    </tr>
+                                ))
+                            )}
+                        </tbody>
+                    </table>
+                </div>
             </div>
 
             <div>
                 <h3>Inactive Users</h3>
-                <table style={{ width: '100%', borderCollapse: 'collapse' }}>
-                    <thead>
-                        <tr>
-                            <SortHeader table={inactiveTable} column="id" style={{ textAlign: 'left', padding: '8px', borderBottom: '1px solid var(--line)' }}>ID</SortHeader>
-                            <SortHeader table={inactiveTable} column="username" style={{ textAlign: 'left', padding: '8px', borderBottom: '1px solid var(--line)' }}>Username</SortHeader>
-                            <SortHeader table={inactiveTable} column="name" style={{ textAlign: 'left', padding: '8px', borderBottom: '1px solid var(--line)' }}>Name</SortHeader>
-                            <SortHeader table={inactiveTable} column="email" style={{ textAlign: 'left', padding: '8px', borderBottom: '1px solid var(--line)' }}>Email</SortHeader>
-                            <SortHeader table={inactiveTable} column="group" style={{ textAlign: 'left', padding: '8px', borderBottom: '1px solid var(--line)' }}>Group</SortHeader>
-                            <SortHeader table={inactiveTable} column="jobPosition" style={{ textAlign: 'left', padding: '8px', borderBottom: '1px solid var(--line)' }}>Job position</SortHeader>
-                            <SortHeader table={inactiveTable} column="role" style={{ textAlign: 'left', padding: '8px', borderBottom: '1px solid var(--line)' }}>Role</SortHeader>
-                            <SortHeader table={inactiveTable} column="lastLogin" style={{ textAlign: 'left', padding: '8px', borderBottom: '1px solid var(--line)' }}>Last Login</SortHeader>
-                            <th style={{ textAlign: 'left', padding: '8px', borderBottom: '1px solid var(--line)' }}>Actions</th>
-                        </tr>
-                    </thead>
-                    <tbody>
-                        {foundInactive.length === 0 ? (
+                <div className="mff-table-wrap">
+                    <table className="mff-table">
+                        <thead>
                             <tr>
-                                <td colSpan="9" style={{ textAlign: 'center', padding: '8px' }}>{searching && archivedUsers.length > 0 ? 'No inactive users match the search' : 'No inactive users'}</td>
+                                <SortHeader table={inactiveTable} column="id">ID</SortHeader>
+                                <SortHeader table={inactiveTable} column="username">Username</SortHeader>
+                                <SortHeader table={inactiveTable} column="name">Name</SortHeader>
+                                <SortHeader table={inactiveTable} column="email">Email</SortHeader>
+                                <SortHeader table={inactiveTable} column="group">Group</SortHeader>
+                                <SortHeader table={inactiveTable} column="jobPosition">Job position</SortHeader>
+                                <SortHeader table={inactiveTable} column="role">Role</SortHeader>
+                                <SortHeader table={inactiveTable} column="lastLogin">Last Login</SortHeader>
+                                <th>Actions</th>
                             </tr>
-                        ) : (
-                            inactiveTable.rows.map(user => (
-                                <tr key={user.id}>
-                                    <td style={{ padding: '8px', borderBottom: '1px solid var(--line)', color: 'var(--ink-muted)' }}>{user.id}</td>
-                                    <td style={{ padding: '8px', borderBottom: '1px solid var(--line)' }}>{user.username}<TypeBadge user={user} /></td>
-                                    <td style={{ padding: '8px', borderBottom: '1px solid var(--line)' }}>{user.first_name} {user.last_name}</td>
-                                    <td style={{ padding: '8px', borderBottom: '1px solid var(--line)' }}>{user.email}</td>
-                                    <td style={{ padding: '8px', borderBottom: '1px solid var(--line)' }}>{user.group_name || 'N/A'}</td>
-                                    {jobPositionCell(user)}
-                                    <td style={{ padding: '8px', borderBottom: '1px solid var(--line)' }}>{rolesLabel(user)}</td>
-                                    <td style={{ padding: '8px', borderBottom: '1px solid var(--line)' }}>{formatDate(user.last_login, 'Never')}</td>
-                                    <td style={{ padding: '8px', borderBottom: '1px solid var(--line)' }}>
-                                        {canMergeUsers && canBeMerged(user) && (
-                                            <button onClick={() => openMerge(user)} style={mergeButton}
-                                                title="This account never logged in: merge it into an existing no-login record">
-                                                Merge into record…
-                                            </button>
-                                        )}
-                                        {canEditUsers && (
-                                            <>
-                                                <button
-                                                    onClick={() => handleEdit(user)}
-                                                    style={{ marginRight: '5px', padding: '5px 10px' }}
-                                                >
-                                                    Edit
-                                                </button>
-                                                <button
-                                                    onClick={() => handleActivateUser(user.id)}
-                                                    style={{ marginRight: '5px', padding: '5px 10px', backgroundColor: 'var(--status-ok)', color: 'var(--on-chrome)', border: 'none' }}
-                                                >
-                                                    Activate
-                                                </button>
-                                            </>
-                                        )}
-                                        {canDeleteUsers && (
-                                            <button
-                                                onClick={() => handleDeleteUser(user.id, user.username)}
-                                                style={{ padding: '5px 10px', backgroundColor: 'var(--danger)', color: 'var(--on-chrome)', border: 'none' }}
-                                            >
-                                                Delete
-                                            </button>
-                                        )}
-                                    </td>
+                        </thead>
+                        <tbody>
+                            {foundInactive.length === 0 ? (
+                                <tr>
+                                    <td colSpan="9" style={{ textAlign: 'center' }}>{searching && archivedUsers.length > 0 ? 'No inactive users match the search' : 'No inactive users'}</td>
                                 </tr>
-                            ))
-                        )}
-                    </tbody>
-                </table>
+                            ) : (
+                                inactiveTable.rows.map(user => (
+                                    <tr key={user.id}>
+                                        <td className="mff-muted">{user.id}</td>
+                                        <td>{user.username}<TypeBadge user={user} /></td>
+                                        <td>{user.first_name} {user.last_name}</td>
+                                        <td>{user.email}</td>
+                                        <td>{user.group_name || 'N/A'}</td>
+                                        <td>{user.job_position || '—'}</td>
+                                        <td>{rolesLabel(user)}</td>
+                                        <td>{formatDate(user.last_login, 'Never')}</td>
+                                        <td>
+                                            {actions((
+                                                <>
+                                                    {canMergeUsers && canBeMerged(user) && (
+                                                        <button type="button" className="mff-btn mff-btn-small" onClick={() => openMerge(user)}
+                                                            title="This account never logged in: merge it into an existing no-login record">
+                                                            Merge into record…
+                                                        </button>
+                                                    )}
+                                                    {canEditUsers && (
+                                                        <>
+                                                            {editButton(user)}
+                                                            <button type="button" className="mff-btn mff-btn-small mff-btn-primary" onClick={() => handleActivateUser(user.id)}>Activate</button>
+                                                        </>
+                                                    )}
+                                                    {deleteButton(user)}
+                                                </>
+                                            ))}
+                                        </td>
+                                    </tr>
+                                ))
+                            )}
+                        </tbody>
+                    </table>
+                </div>
             </div>
 
             {canMergeUsers && <BlockedUserNames onChanged={() => setBlockedVersion((v) => v + 1)} />}
             {canMergeUsers && <MergeLog open={mergeLogOpen === true} onToggle={setMergeLogOpen} version={logVersion} />}
+
+            {/* Everything that is added or edited here opens over the list, never in its place. */}
+            {approval && canMergeUsers && (
+                <ApprovalPanel
+                    key={approval.userId}
+                    user={allUsers.find((u) => u.id === approval.userId)}
+                    state={approval}
+                    onChange={setApproval}
+                    onClose={() => { resetApproval(); fetchUsers(true); }}
+                    onDone={(message) => { resetApproval(); setMergedMessage(message); fetchUsers(true); }}
+                />
+            )}
+            {merging && canMergeUsers && (
+                <MergeAccounts
+                    key={merging.sourceId}
+                    state={merging}
+                    onChange={setMerging}
+                    onClose={() => { resetMerging(); fetchUsers(true); }}
+                    onMerged={(message, projectLeft) => {
+                        resetMerging();
+                        setMergedMessage(message);
+                        setLogVersion((v) => v + 1);
+                        // the merge is done but its project step failed: keep the choice and offer it again
+                        if (projectLeft) setApproval({ ...projectLeft, approved: true });
+                        fetchUsers(true);
+                    }}
+                />
+            )}
+            {editingUser && canEditUsers && (
+                <Dialog
+                    title="Edit User"
+                    width={820}
+                    onClose={handleCancelEdit}
+                    actions={(
+                        <>
+                            <button type="button" className="mff-btn" onClick={handleCancelEdit}>Cancel</button>
+                            <button type="button" className="mff-btn mff-btn-primary" onClick={handleSaveUser}>Save Changes</button>
+                        </>
+                    )}
+                >
+                    <form onSubmit={(e) => e.preventDefault()}>
+                        <div className="mff-form-grid">
+                            <Row name="username" label="Username">
+                                <input id="ue-username" className="mff-input mff-input-block" type="text" name="username" value={editForm.username} onChange={handleFormChange} />
+                            </Row>
+                            <Row name="status" label="Status">
+                                <select id="ue-status" className="mff-input mff-input-block" name="status" value={editForm.status} onChange={handleFormChange}>
+                                    <option value="active">Active</option>
+                                    <option value="inactive">Inactive</option>
+                                </select>
+                            </Row>
+                            <Row name="account_type" label="Account type">
+                                <select id="ue-account_type" className="mff-input mff-input-block" name="account_type" value={editForm.account_type} onChange={handleFormChange}>
+                                    <option value="standard">Standard (can log in)</option>
+                                    <option value="no_login">No login (contact / record only)</option>
+                                </select>
+                                {editForm.originalAccountType === 'standard' && editForm.account_type === 'no_login' && (
+                                    <div className="mff-meta mff-warn-text">
+                                        Making this a no-login account removes its password and MFA and signs it out everywhere.
+                                    </div>
+                                )}
+                            </Row>
+                            {editForm.originalAccountType === 'no_login' && editForm.account_type === 'standard' && (
+                                <Row name="password" label="New password (required to allow login)">
+                                    <input id="ue-password" className="mff-input mff-input-block" type="password" name="password" autoComplete="new-password" value={editForm.password} onChange={handleFormChange} />
+                                    <div className="mff-meta">At least 8 characters with an upper-case letter, a lower-case letter and a number.</div>
+                                </Row>
+                            )}
+                            <Row name="first_name" label="First Name">
+                                <input id="ue-first_name" className="mff-input mff-input-block" type="text" name="first_name" value={editForm.first_name} onChange={handleFormChange} />
+                            </Row>
+                            <Row name="last_name" label="Last Name">
+                                <input id="ue-last_name" className="mff-input mff-input-block" type="text" name="last_name" value={editForm.last_name} onChange={handleFormChange} />
+                            </Row>
+                            <Row name="email" label="Email">
+                                <input id="ue-email" className="mff-input mff-input-block" type="email" name="email" value={editForm.email} onChange={handleFormChange} />
+                            </Row>
+                            <Row name="group_id" label="Group">
+                                <select id="ue-group_id" className="mff-input mff-input-block" name="group_id" value={editForm.group_id} onChange={handleFormChange}>
+                                    <option value="">No Group</option>
+                                    {groups.map(group => (
+                                        <option key={group.id} value={group.id}>{group.group_name}</option>
+                                    ))}
+                                </select>
+                            </Row>
+                            <Row name="job_position_id" label="Job position">
+                                <select id="ue-job_position_id" className="mff-input mff-input-block" name="job_position_id" value={editForm.job_position_id} onChange={handleFormChange}>
+                                    <option value="">Not set</option>
+                                    {jobPositions.map(jp => (
+                                        <option key={jp.id} value={jp.id}>{jp.name}</option>
+                                    ))}
+                                </select>
+                            </Row>
+                            <Row name="role" label="Role">
+                                <select id="ue-role" className="mff-input mff-input-block" name="role" value={editForm.role} onChange={handleFormChange}>
+                                    {editForm.role === '' && <option value="">(no role saved - choose one)</option>}
+                                    {editForm.role && !['facility_user', 'facility_staff', 'facility_manager', 'facility_superuser', 'administrator', 'developer'].includes(editForm.role) && <option value={editForm.role}>{editForm.role}</option>}
+                                    {editForm.role === 'administrator' && !hasRole(['developer', 'administrator']) && <option value="administrator">Administrator</option>}
+                                    {editForm.role === 'developer' && !hasRole(['developer']) && <option value="developer">Developer</option>}
+                                    <option value="facility_user">Facility User</option>
+                                    <option value="facility_staff">Facility Staff</option>
+                                    <option value="facility_manager">Facility Manager</option>
+                                    <option value="facility_superuser">Facility Superuser</option>
+                                    {hasRole(['developer', 'administrator']) && (
+                                        <option value="administrator">Administrator</option>
+                                    )}
+                                    {hasRole(['developer']) && (
+                                        <option value="developer">Developer</option>
+                                    )}
+                                </select>
+                                {editForm.originalRoles && editForm.originalRoles.length > 1 && (
+                                    <div className="mff-meta mff-warn-text">
+                                        This user holds several roles ({editForm.originalRoles.join(', ')}). Leave the role unchanged to keep them all; choosing another replaces them with that one.
+                                    </div>
+                                )}
+                            </Row>
+                            {PROFILE_FIELDS.map(([name, label, type]) => (
+                                <Row key={name} name={name} label={label}>
+                                    <input id={`ue-${name}`} className="mff-input mff-input-block" type={type || 'text'} name={name} value={editForm[name]} onChange={handleFormChange} />
+                                </Row>
+                            ))}
+                        </div>
+                        {/* Inside the dialog: the form is long, and a message at the top of the page would be out of sight. */}
+                        {error && <div role="alert" className="mff-error">{error}</div>}
+                    </form>
+                </Dialog>
+            )}
+            {creatingNoLogin && mayCreateNoLogin && (
+                <CreateNoLoginUser
+                    users={allUsers}
+                    groups={groups}
+                    jobPositions={jobPositions}
+                    onCancel={() => setCreatingNoLogin(false)}
+                    onCreated={() => { setCreatingNoLogin(false); fetchUsers(true); }}
+                />
+            )}
         </div>
     );
 }

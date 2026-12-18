@@ -5,7 +5,8 @@ import React from 'react';
 import { render, screen, fireEvent, waitFor, within } from '@testing-library/react';
 import '@testing-library/jest-dom';
 import api from '../api/client';
-import UsersManagement, { matchesUserSearch } from './UsersManagement';
+import UsersManagement, { userSearchText } from './UsersManagement';
+import { filterRows } from '../tables/useSearchedRows';
 import { __resetPageStateForTests } from '../pageState';
 import { USER_DATA_KEY } from '../config/storageKeys';
 
@@ -41,28 +42,30 @@ const type = (value) => fireEvent.change(box(), { target: { value } });
 const tableUnder = (title) => screen.getByText(title).parentElement.querySelector('table');
 const idsIn = (title) => [...tableUnder(title).querySelectorAll('tbody tr')].map((tr) => tr.querySelector('td').textContent);
 
-test('what is matched: name, user name, e-mail, group and role, any capitals', () => {
+test('what is matched: name, user name, e-mail, group and role, any capitals, every word in any order', () => {
     const user = users[0];
-    for (const s of ['', '  ', 'ABE', 'ann', 'bel', 'anna bell', '@lab.', 'prote', 'facility_u', 'Facility User']) expect(matchesUserSearch(user, s)).toBe(true);
-    for (const s of ['zorro', 'bell anna', 'staff']) expect(matchesUserSearch(user, s)).toBe(false);
+    const matches = (q) => filterRows([user], q, { text: userSearchText }).length === 1;
+    for (const q of ['', '  ', 'ABE', 'ann', 'bel', 'anna bell', 'bell anna', '@lab.', 'prote', 'facility_u', 'Facility User']) expect(matches(q)).toBe(true);
+    for (const q of ['zorro', 'staff']) expect(matches(q)).toBe(false);
     // a registration that matched a record: what the person asked for, not the stored placeholder
-    expect(matchesUserSearch(users[4], 'newbie')).toBe(true);
-    expect(matchesUserSearch(users[4], 'finn@new')).toBe(true);
-    expect(matchesUserSearch(users[4], '~reg')).toBe(false);
+    const registration = (q) => filterRows([users[4]], q, { text: userSearchText }).length === 1;
+    expect(registration('newbie')).toBe(true);
+    expect(registration('finn@new')).toBe(true);
+    expect(registration('~reg')).toBe(false);
 });
 
 test('typing filters the three tables and the count; clearing brings everyone back', async () => {
     await open();
-    expect(screen.getByText('5 of 5 users')).toBeInTheDocument();
+    expect(screen.queryByRole('status')).toBeNull();   // the count shows while searching
     type('Ann');
-    expect(screen.getByText('2 of 5 users')).toBeInTheDocument();
+    expect(screen.getByText('2 of 5')).toBeInTheDocument();
     expect(idsIn('Active Users')).toEqual(['1', '2']);
     expect(within(tableUnder('Inactive Users')).getByText('No inactive users match the search')).toBeInTheDocument();
     expect(within(tableUnder('Pending Approval')).getByText('No pending users match the search')).toBeInTheDocument();
     type('staff');
     expect(idsIn('Active Users')).toEqual(['3']);
     type('');
-    expect(screen.getByText('5 of 5 users')).toBeInTheDocument();
+    expect(screen.queryByText(/of 5/)).toBeNull();
     expect(idsIn('Active Users')).toEqual(['1', '2', '3']);
 });
 
@@ -74,6 +77,6 @@ test('the sort buttons still work on what is found, and search and sort are kept
     view.unmount();
     await open();
     expect(box()).toHaveValue('ann');
-    expect(screen.getByText('2 of 5 users')).toBeInTheDocument();
+    expect(screen.getByText('2 of 5')).toBeInTheDocument();
     expect(idsIn('Active Users')).toEqual(['2', '1']);
 });

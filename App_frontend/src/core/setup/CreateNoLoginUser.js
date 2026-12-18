@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import api from '../api/client';
 import { usePageState } from '../hooks/usePageState';
+import Dialog from '../components/Dialog';
 
 // "Create No-Login User": a record-only person (PhD student, supervisor, PI ...) with a name, an email and
 // optionally a group. No password, cannot sign in or reset a password, no email is sent. They can be picked in
@@ -17,7 +18,7 @@ const FIELDS = [
     ['building', 'Building'], ['room', 'Room'], ['phone_number', 'Phone number'],
     ['profile_link', 'Profile link', 'url'], ['linkedin_link', 'LinkedIn link', 'url'], ['group_website', 'Group website', 'url']
 ];
-const input = { width: '100%', padding: '8px', marginBottom: '10px' };
+const INPUT = 'mff-input mff-input-block';
 
 // Case-insensitive duplicate check against the users already loaded (the server checks again).
 export function findDuplicate(form, users) {
@@ -72,49 +73,70 @@ function CreateNoLoginUser({ users, groups, jobPositions, onCreated, onCancel })
         }
     };
 
+    // A dialog over the list: Create closes it; Cancel, the x and Escape close it without saving and drop the draft.
     return (
-        <div style={{ padding: '20px', maxWidth: '800px' }}>
-            <h2>Create No-Login User</h2>
-            <p style={{ color: 'var(--ink-muted)' }}>
+        <Dialog
+            title="Create No-Login User"
+            width={720}
+            onClose={cancel}
+            actions={(
+                <>
+                    <button type="button" className="mff-btn" onClick={cancel}>Cancel</button>
+                    <button type="button" className="mff-btn mff-btn-primary" onClick={save} disabled={saving}>
+                        {saving ? 'Creating...' : 'Create No-Login User'}
+                    </button>
+                </>
+            )}
+        >
+            <p className="mff-hint">
                 A record-only person (for example a PhD student, supervisor or PI). They have no password, cannot sign in
                 and no email is sent. They can be added to groups and picked in modules.
             </p>
-            {error && <div style={{ color: 'var(--danger)', marginBottom: '15px' }}>{error}</div>}
             <form onSubmit={save}>
-                <label htmlFor="nl-username">Username *</label>
-                <input id="nl-username" name="username" value={form.username} onChange={change} style={input} />
-                {duplicate && form.username.trim() && duplicate.includes('username') && <div style={{ color: 'var(--danger)', marginTop: '-6px', marginBottom: '8px' }}>{duplicate}</div>}
-                <label htmlFor="nl-first">First name *</label>
-                <input id="nl-first" name="first_name" value={form.first_name} onChange={change} style={input} />
-                <label htmlFor="nl-last">Last name *</label>
-                <input id="nl-last" name="last_name" value={form.last_name} onChange={change} style={input} />
-                <label htmlFor="nl-email">Email *</label>
-                <input id="nl-email" name="email" type="email" value={form.email} onChange={change} style={input} />
-                {duplicate && form.email.trim() && duplicate.includes('email') && <div style={{ color: 'var(--danger)', marginTop: '-6px', marginBottom: '8px' }}>{duplicate}</div>}
-                <label htmlFor="nl-group">Group</label>
-                <select id="nl-group" name="group_id" value={form.group_id} onChange={change} style={input}>
-                    <option value="">No group</option>
-                    {(groups || []).map(g => <option key={g.id} value={g.id}>{g.group_name}</option>)}
-                </select>
-                <label htmlFor="nl-job">Job position</label>
-                <select id="nl-job" name="job_position_id" value={form.job_position_id} onChange={change} style={input}>
-                    <option value="">None</option>
-                    {(jobPositions || []).map(j => <option key={j.id} value={j.id}>{j.name}</option>)}
-                </select>
-                {FIELDS.map(([name, label, type]) => (
-                    <div key={name}>
-                        <label htmlFor={`nl-${name}`}>{label}</label>
-                        <input id={`nl-${name}`} name={name} type={type || 'text'} value={form[name]} onChange={change} style={input} />
+                <div className="mff-form-grid">
+                    <div className="mff-field">
+                        <label className="mff-label" htmlFor="nl-username">Username *</label>
+                        <input id="nl-username" className={INPUT} name="username" value={form.username} onChange={change} />
+                        {duplicate && form.username.trim() && duplicate.includes('username') && <div className="mff-field-error">{duplicate}</div>}
                     </div>
-                ))}
-                <div style={{ marginTop: '20px', display: 'flex', justifyContent: 'flex-end', gap: '10px' }}>
-                    <button type="button" onClick={cancel} style={{ padding: '10px 20px' }}>Cancel</button>
-                    <button type="submit" disabled={saving} style={{ padding: '10px 20px', backgroundColor: 'var(--status-ok)', color: 'var(--on-chrome)', border: 'none' }}>
-                        {saving ? 'Creating...' : 'Create No-Login User'}
-                    </button>
+                    <div className="mff-field">
+                        <label className="mff-label" htmlFor="nl-first">First name *</label>
+                        <input id="nl-first" className={INPUT} name="first_name" value={form.first_name} onChange={change} />
+                    </div>
+                    <div className="mff-field">
+                        <label className="mff-label" htmlFor="nl-last">Last name *</label>
+                        <input id="nl-last" className={INPUT} name="last_name" value={form.last_name} onChange={change} />
+                    </div>
+                    <div className="mff-field">
+                        <label className="mff-label" htmlFor="nl-email">Email *</label>
+                        <input id="nl-email" className={INPUT} name="email" type="email" value={form.email} onChange={change} />
+                        {duplicate && form.email.trim() && duplicate.includes('email') && <div className="mff-field-error">{duplicate}</div>}
+                    </div>
+                    <div className="mff-field">
+                        <label className="mff-label" htmlFor="nl-group">Group</label>
+                        <select id="nl-group" className={INPUT} name="group_id" value={form.group_id} onChange={change}>
+                            <option value="">No group</option>
+                            {(groups || []).map(g => <option key={g.id} value={g.id}>{g.group_name}</option>)}
+                        </select>
+                    </div>
+                    <div className="mff-field">
+                        <label className="mff-label" htmlFor="nl-job">Job position</label>
+                        <select id="nl-job" className={INPUT} name="job_position_id" value={form.job_position_id} onChange={change}>
+                            <option value="">None</option>
+                            {(jobPositions || []).map(j => <option key={j.id} value={j.id}>{j.name}</option>)}
+                        </select>
+                    </div>
+                    {FIELDS.map(([name, label, type]) => (
+                        <div key={name} className="mff-field">
+                            <label className="mff-label" htmlFor={`nl-${name}`}>{label}</label>
+                            <input id={`nl-${name}`} className={INPUT} name={name} type={type || 'text'} value={form[name]} onChange={change} />
+                        </div>
+                    ))}
                 </div>
+                {/* inside the dialog: a message at the top of the page would be out of sight */}
+                {error && <div role="alert" className="mff-error">{error}</div>}
             </form>
-        </div>
+        </Dialog>
     );
 }
 

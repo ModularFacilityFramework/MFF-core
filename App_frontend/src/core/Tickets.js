@@ -1,12 +1,21 @@
 import React, { useState, useEffect } from 'react';
 import { formatDateTime } from './dates';
 import UserPicker from './components/UserPicker';
+import Dialog from './components/Dialog';
+import SearchBox from './components/SearchBox';
 import api from './api/client';
 import { usePageState } from './hooks/usePageState';
+import { useSearchedRows } from './tables/useSearchedRows';
 import { HelpIcon, HelpTip } from './userHelp/HelpIcon';
 
+// Support tickets. "+ New Ticket" above the list, "Add Response" and "View Details" on each ticket open a dialog over the
+// page (the user's rule 4a); Cancel, the x and Escape close it and drop what was typed, what is half-typed stays if the
+// user leaves the page. The search box above the list is core's (rule 4b).
+const SEARCH_FIELDS = ['id', 'title', 'description', 'category', 'priority', 'status', 'user_name', 'assigned_to', 'created_at'];
+
 function Tickets({ userData }) {
-    // Remembered per user (pageState.js): the list tab, the new-ticket form being open and what is typed in it.
+    // Remembered per user (pageState.js): the list tab, the new-ticket form being open and what is typed in it, the ticket
+    // being answered and the answer typed, the ticket whose details are open.
     const [activeTab, setActiveTab] = usePageState('core.tickets.tab', 'open', ['open', 'resolved']);
     const [showNewTicketForm, setShowNewTicketForm] = usePageState('core.tickets.showNew', false);
     const [notification, setNotification] = useState('');
@@ -19,6 +28,11 @@ function Tickets({ userData }) {
         description: ''
     });
 
+    const [respondingId, setRespondingId] = usePageState('core.tickets.responding', null, (v) => v === null || typeof v === 'number');
+    const [responseText, setResponseText, resetResponseText] = usePageState('core.tickets.responseDraft', '', (v) => typeof v === 'string');
+    const [viewingId, setViewingId] = usePageState('core.tickets.viewing', null, (v) => v === null || typeof v === 'number');
+    const [formError, setFormError] = useState('');
+
     const [tickets, setTickets] = useState([]);
     const [notificationUsers, setNotificationUsers] = useState([]);
 
@@ -28,7 +42,6 @@ function Tickets({ userData }) {
     }, []);
 
     const fetchTickets = async () => {
-        setLoading(true);
         try {
             const res = await api.get('/tickets');
             setTickets(res.data || []);
@@ -63,6 +76,8 @@ function Tickets({ userData }) {
         }
     };
 
+    const search = useSearchedRows(getFilteredTickets(), { rememberAs: 'core.tickets.list', fields: SEARCH_FIELDS });
+
     const getPriorityColor = (priority) => {
         switch (priority) {
             case 'high': return 'var(--danger)';
@@ -80,23 +95,24 @@ function Tickets({ userData }) {
         }
     };
 
+    const closeNewTicket = () => { setShowNewTicketForm(false); resetNewTicket(); setFormError(''); };
+
     const handleSubmitTicket = async (e) => {
-        e.preventDefault();
+        if (e) e.preventDefault();
         if (!newTicket.title || !newTicket.description) {
-            setError('Please fill in all required fields');
+            setFormError('Please fill in all required fields');
             return;
         }
 
         try {
             await api.post('/tickets', newTicket);
-            resetNewTicket();
-            setShowNewTicketForm(false);
+            closeNewTicket();
             setNotification('✅ Ticket created successfully!');
             setTimeout(() => setNotification(''), 5000);
             fetchTickets();
         } catch (err) {
             console.error('Error creating ticket:', err);
-            setError('Failed to create ticket. Please try again.');
+            setFormError('Failed to create ticket. Please try again.');
         }
     };
 
@@ -112,15 +128,19 @@ function Tickets({ userData }) {
         }
     };
 
-    const handleAddResponse = async (ticketId, responseMessage) => {
+    const closeResponse = () => { setRespondingId(null); resetResponseText(); setFormError(''); };
+
+    const handleAddResponse = async () => {
+        if (!responseText.trim()) { setFormError('Please write your response'); return; }
         try {
-            await api.post(`/tickets/${ticketId}/response`, { response: responseMessage });
+            await api.post(`/tickets/${respondingId}/response`, { response: responseText.trim() });
+            closeResponse();
             setNotification('✅ Response added successfully!');
             setTimeout(() => setNotification(''), 5000);
             fetchTickets();
         } catch (err) {
             console.error('Error adding response:', err);
-            setError('Failed to add response. Please try again.');
+            setFormError('Failed to add response. Please try again.');
         }
     };
 
@@ -169,6 +189,10 @@ function Tickets({ userData }) {
         }
     };
 
+    const responding = tickets.find((t) => t.id === respondingId) || null;
+    const viewing = tickets.find((t) => t.id === viewingId) || null;
+    const tabTickets = getFilteredTickets();
+
     if (loading) {
         return <div style={{ textAlign: 'center', padding: '20px' }}>Loading tickets...</div>;
     }
@@ -177,9 +201,8 @@ function Tickets({ userData }) {
         <div style={{ padding: '20px' }}>
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '20px' }}>
                 <h2 style={{ margin: 0, color: 'var(--ink)' }}>Support Tickets<HelpIcon module="core" page="tickets" /></h2>
-                <button className="mff-btn mff-btn-primary"
-                    onClick={() => setShowNewTicketForm(true)}
-                   
+                <button type="button" className="mff-btn mff-btn-primary"
+                    onClick={() => { setFormError(''); setShowNewTicketForm(true); }}
                 >
                     + New Ticket
                 </button>
@@ -241,112 +264,92 @@ function Tickets({ userData }) {
                 ))}
             </div>
 
-            {/* New Ticket Modal */}
+            {/* New Ticket */}
             {showNewTicketForm && (
-                <div style={{
-                    position: 'fixed',
-                    top: 0,
-                    left: 0,
-                    right: 0,
-                    bottom: 0,
-                    backgroundColor: 'var(--shade)',
-                    display: 'flex',
-                    justifyContent: 'center',
-                    alignItems: 'center',
-                    zIndex: 1000
-                }}>
-                    <div style={{
-                        backgroundColor: 'var(--surface)',
-                        padding: '30px',
-                        borderRadius: '8px',
-                        width: '90%',
-                        maxWidth: '500px',
-                        maxHeight: '80vh',
-                        overflowY: 'auto'
-                    }}>
-                        <h3 style={{ marginTop: 0, marginBottom: '20px' }}>Create New Ticket</h3>
-                        <form onSubmit={handleSubmitTicket}>
-                            <div style={{ marginBottom: '15px' }}>
-                                <label style={{ display: 'block', marginBottom: '5px', fontWeight: 'bold' }}>
-                                    Title *
+                <Dialog title="Create New Ticket" onClose={closeNewTicket} width={520}
+                    actions={(
+                        <>
+                            <button type="button" className="mff-btn" onClick={closeNewTicket}>Cancel</button>
+                            <button type="button" className="mff-btn mff-btn-primary" onClick={handleSubmitTicket}>Create Ticket</button>
+                        </>
+                    )}>
+                    <form onSubmit={handleSubmitTicket}>
+                        <div className="mff-field">
+                            <label className="mff-label" htmlFor="ticket-title">Title *</label>
+                            <input id="ticket-title" className="mff-input mff-input-block" type="text" value={newTicket.title}
+                                onChange={(e) => setNewTicket({ ...newTicket, title: e.target.value })} placeholder="Brief description of the issue" />
+                        </div>
+
+                        <div style={{ display: 'flex', gap: '15px' }}>
+                            <div className="mff-field" style={{ flex: 1 }}>
+                                <label className="mff-label" htmlFor="ticket-category">Category</label>
+                                <select id="ticket-category" className="mff-input mff-input-block" value={newTicket.category}
+                                    onChange={(e) => setNewTicket({ ...newTicket, category: e.target.value })}>
+                                    <option value="technical">Technical Issue</option>
+                                    <option value="software">Software/System</option>
+                                    <option value="access">Access/Security</option>
+                                    <option value="documentation">Documentation</option>
+                                </select>
+                            </div>
+
+                            <div className="mff-field" style={{ flex: 1 }}>
+                                <label className="mff-label" htmlFor="ticket-priority">
+                                    <HelpTip module="core" tab="tickets" tipKey="priority">Priority</HelpTip>
                                 </label>
-                                <input className="mff-input mff-input-block"
-                                    type="text"
-                                    value={newTicket.title}
-                                    onChange={(e) => setNewTicket({...newTicket, title: e.target.value})}
-                                   
-                                    placeholder="Brief description of the issue"
-                                />
+                                <select id="ticket-priority" className="mff-input mff-input-block" value={newTicket.priority}
+                                    onChange={(e) => setNewTicket({ ...newTicket, priority: e.target.value })}>
+                                    <option value="low">Low</option>
+                                    <option value="medium">Medium</option>
+                                    <option value="high">High</option>
+                                </select>
                             </div>
+                        </div>
 
-                            <div style={{ display: 'flex', gap: '15px', marginBottom: '15px' }}>
-                                <div style={{ flex: 1 }}>
-                                    <label style={{ display: 'block', marginBottom: '5px', fontWeight: 'bold' }}>
-                                        Category
-                                    </label>
-                                    <select className="mff-input mff-input-block"
-                                        value={newTicket.category}
-                                        onChange={(e) => setNewTicket({...newTicket, category: e.target.value})}
-                                       
-                                    >
-                                        <option value="technical">Technical Issue</option>
-                                        <option value="software">Software/System</option>
-                                        <option value="access">Access/Security</option>
-                                        <option value="documentation">Documentation</option>
-                                    </select>
-                                </div>
+                        <div className="mff-field">
+                            <label className="mff-label" htmlFor="ticket-description">Description *</label>
+                            <textarea id="ticket-description" className="mff-input mff-input-block" rows={6} value={newTicket.description}
+                                onChange={(e) => setNewTicket({ ...newTicket, description: e.target.value })} placeholder="Detailed description of the issue..." />
+                        </div>
+                        {formError && <div className="mff-error" role="alert">{formError}</div>}
+                    </form>
+                </Dialog>
+            )}
 
-                                <div style={{ flex: 1 }}>
-                                    <label style={{ display: 'block', marginBottom: '5px', fontWeight: 'bold' }}>
-                                        <HelpTip module="core" tab="tickets" tipKey="priority">Priority</HelpTip>
-                                    </label>
-                                    <select className="mff-input mff-input-block"
-                                        value={newTicket.priority}
-                                        onChange={(e) => setNewTicket({...newTicket, priority: e.target.value})}
-                                       
-                                    >
-                                        <option value="low">Low</option>
-                                        <option value="medium">Medium</option>
-                                        <option value="high">High</option>
-                                    </select>
-                                </div>
-                            </div>
+            {/* Add a response to one ticket */}
+            {responding && (
+                <Dialog title={`Respond to ticket #${responding.id}`} onClose={closeResponse} width={520}
+                    actions={(
+                        <>
+                            <button type="button" className="mff-btn" onClick={closeResponse}>Cancel</button>
+                            <button type="button" className="mff-btn mff-btn-primary" onClick={handleAddResponse}>Add Response</button>
+                        </>
+                    )}>
+                    <div className="mff-hint">{responding.title}</div>
+                    <label className="mff-label" htmlFor="ticket-response">Your response</label>
+                    <textarea id="ticket-response" className="mff-input mff-input-block" rows={6} value={responseText}
+                        onChange={(e) => setResponseText(e.target.value)} placeholder="Enter your response to this ticket" />
+                    {formError && <div className="mff-error" role="alert">{formError}</div>}
+                </Dialog>
+            )}
 
-                            <div style={{ marginBottom: '20px' }}>
-                                <label style={{ display: 'block', marginBottom: '5px', fontWeight: 'bold' }}>
-                                    Description *
-                                </label>
-                                <textarea className="mff-input mff-input-block"
-                                    value={newTicket.description}
-                                    onChange={(e) => setNewTicket({...newTicket, description: e.target.value})}
-                                   
-                                    placeholder="Detailed description of the issue..."
-                                />
-                            </div>
-
-                            <div style={{ display: 'flex', gap: '10px', justifyContent: 'flex-end' }}>
-                                <button className="mff-btn"
-                                    type="button"
-                                    onClick={() => { setShowNewTicketForm(false); resetNewTicket(); }}
-                                   
-                                >
-                                    Cancel
-                                </button>
-                                <button className="mff-btn mff-btn-primary"
-                                    type="submit"
-                                   
-                                >
-                                    Create Ticket
-                                </button>
-                            </div>
-                        </form>
-                    </div>
-                </div>
+            {/* The details of one ticket */}
+            {viewing && (
+                <Dialog title={`Ticket #${viewing.id}`} onClose={() => setViewingId(null)} width={560}
+                    actions={<button type="button" className="mff-btn" onClick={() => setViewingId(null)}>Close</button>}>
+                    <h4 style={{ margin: '0 0 8px' }}>{getCategoryIcon(viewing.category)} {viewing.title}</h4>
+                    <div>Category: <strong>{viewing.category}</strong></div>
+                    <div>Priority: <strong>{viewing.priority}</strong></div>
+                    <div>Status: <strong>{viewing.status}</strong></div>
+                    <div>From: <strong>{viewing.user_name}</strong>{viewing.user_email ? ` (${viewing.user_email})` : ''}</div>
+                    <div>Created: <strong>{formatDateTime(viewing.created_at)}</strong></div>
+                    <p style={{ whiteSpace: 'pre-wrap' }}>{viewing.description}</p>
+                </Dialog>
             )}
 
             {/* Tickets List */}
+            {tabTickets.length > 0 && <SearchBox search={search} placeholder="Search tickets" />}
             <div style={{ display: 'flex', flexDirection: 'column', gap: '15px' }}>
-                {getFilteredTickets().length === 0 ? (
+                {tabTickets.length === 0 ? (
                     <div style={{ 
                         textAlign: 'center', 
                         padding: '40px',
@@ -356,8 +359,10 @@ function Tickets({ userData }) {
                     }}>
                         No {activeTab.replace('_', ' ')} tickets found.
                     </div>
+                ) : !search.rows.length ? (
+                    <div className="mff-muted">No ticket matches.</div>
                 ) : (
-                    getFilteredTickets().map(ticket => (
+                    search.rows.map(ticket => (
                         <div key={ticket.id} style={{
                             backgroundColor: 'var(--surface)',
                             border: '1px solid var(--line)',
@@ -418,11 +423,8 @@ function Tickets({ userData }) {
                                 </div>
                                 <div style={{ display: 'flex', gap: '10px' }}>
                                     <button className="mff-btn mff-btn-primary mff-btn-small" 
-                                        onClick={() => {
-                                            // In a real app, this would open a detailed view modal
-                                            alert(`Ticket Details:\n\nID: #${ticket.id}\nTitle: ${ticket.title}\nCategory: ${ticket.category}\nPriority: ${ticket.priority}\nStatus: ${ticket.status}\nUser: ${ticket.user_name} (${ticket.user_email})\nCreated: ${formatDateTime(ticket.created_at)}\nDescription: ${ticket.description}`);
-                                        }}
-                                       
+                                        aria-label={`View details of ticket ${ticket.id}`}
+                                        onClick={() => setViewingId(ticket.id)}
                                     >
                                         View Details
                                     </button>
@@ -442,13 +444,8 @@ function Tickets({ userData }) {
                                                 {ticket.status !== 'resolved' && <option value="resolved">Mark as Resolved</option>}
                                             </select>
                                             <button className="mff-btn mff-btn-accent mff-btn-small" 
-                                                onClick={() => {
-                                                    const response = prompt('Enter your response to this ticket:');
-                                                    if (response && response.trim()) {
-                                                        handleAddResponse(ticket.id, response.trim());
-                                                    }
-                                                }}
-                                               
+                                                aria-label={`Add response to ticket ${ticket.id}`}
+                                                onClick={() => { setFormError(''); setRespondingId(ticket.id); }}
                                             >
                                                 Add Response
                                             </button>

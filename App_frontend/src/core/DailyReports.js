@@ -6,6 +6,7 @@ import { useSortedRows } from './tables/useSortedRows';
 import { usePageState } from './hooks/usePageState';
 import { userOptionLabel, sortUsersByName } from './userOptions';
 import PeopleBoxes from './components/PeopleBoxes';
+import SearchBox from './components/SearchBox';
 import { HelpIcon } from './userHelp/HelpIcon';
 
 // Daily reports: every night's report as it was sent, whether the e-mail went out, who receives it, and a button that
@@ -169,7 +170,7 @@ export default function DailyReports() {
     const [error, setError] = useState('');
     const [message, setMessage] = useState('');
     const [asking, setAsking] = useState(false);
-    // Remembered per user (pageState.js): the search text and the open report
+    // Remembered per user (pageState.js): the search text (the server does the searching) and the open report
     const [search, setSearch] = usePageState('core.dailyReports.search', '', (v) => typeof v === 'string');
     const [openId, setOpenId] = usePageState('core.dailyReports.open', null, (v) => v === null || typeof v === 'number');
     const [params, setParams] = useSearchParams();
@@ -261,9 +262,8 @@ export default function DailyReports() {
 
             {report && <Report report={report} onClose={() => setOpenId(null)} />}
 
-            <label style={row}>Search
-                <input className="mff-input" type="search" value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Date, module or words" />
-            </label>
+            {/* the server looks in the reports themselves, so this is core's search box with its own text, kept per user */}
+            <SearchBox value={search} onChange={setSearch} placeholder="Search reports: date, module or words" />
             {data === null ? <p>Loading…</p> : !table.rows.length ? <p>{search.trim() ? 'No report matches.' : 'No report yet. The first is made just after midnight.'}</p> : (
                 <table className="mff-table" style={{ marginBottom: '20px' }}>
                     <thead>

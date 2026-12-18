@@ -129,6 +129,8 @@ textarea.mff-input { resize: vertical; }
 }
 .mff-box-head { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-bottom: 8px; }
 .mff-box-title { margin: 0; font-size: 14px; font-weight: 600; color: var(--ink); }
+/* the name on a card or row of items (equipment, projects): big, clear, on its own line, wraps and is never cut off */
+.mff-card-title { display: block; margin: 0 0 4px; font-size: 1.3rem; font-weight: 600; line-height: 1.25; color: var(--ink); overflow-wrap: anywhere; }
 .mff-box-danger { border-color: var(--danger); }
 /* cards side by side */
 .mff-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 12px; margin-bottom: 12px; }

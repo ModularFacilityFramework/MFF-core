@@ -1,12 +1,18 @@
 // Setup -> Suppliers: suppliers, their contacts and coloured supplier tags (coreApi.suppliers for modules).
+// "Add supplier" above the list and "Edit" on a supplier's own row open a dialog over the page (the user's rule 4a), and
+// so do a supplier tag's new/edit form: Save closes it; Cancel, the x and Escape close it and drop what was typed; a
+// half-typed form is kept per user. The list has core's search box above it.
 import React, { useCallback, useEffect, useState } from 'react';
 import api from '../api/client';
 import { useRoles } from '../hooks/useRoles';
 import { usePageState } from '../hooks/usePageState';
 import { useSortedRows } from '../tables/useSortedRows';
+import { useSearchedRows } from '../tables/useSearchedRows';
+import Dialog from '../components/Dialog';
+import SearchBox from '../components/SearchBox';
 import { SortHeader } from '../tables/SortHeader';
 import { HelpIcon, HelpTip } from '../userHelp/HelpIcon';
-import { button, cell, danger, errorBox, field, labelStyle, primary, serverMessage } from '../components/plainStyles';
+import { button, cell, errorBox, field, labelStyle, primary, serverMessage } from '../components/plainStyles';
 
 export const TAG_COLOURS = ['#e74c3c', '#e67e22', '#f1c40f', '#2ecc71', '#1abc9c', '#3498db', '#9b59b6', '#e91e63', '#607d8b', '#795548', '#6c757d', '#17a2b8', '#28a745', '#dc3545', '#fd7e14'];
 const KEEPERS = ['developer', 'administrator', 'facility_manager', 'facility_staff'];
@@ -50,19 +56,32 @@ const Pill = ({ tag, on = true, ...rest }) => {
     );
 };
 
-// The list of supplier tags: add, rename, recolour, delete. Closed until asked for.
+const NEW_TAG = { id: null, name: '', color: 'var(--ink-muted)' };
+
+// The list of supplier tags: add, rename, recolour, delete (each in a dialog). Closed until asked for.
 function TagManager({ tags, canDelete, act }) {
     const [open, setOpen] = usePageState('core.suppliers.tagsOpen', false);
-    const [draft, setDraft, resetDraft] = usePageState('core.suppliers.tagDraft', { id: null, name: '', color: 'var(--ink-muted)' });
-    const editing = draft.id != null && tags.some((t) => t.id === draft.id) ? draft.id : null;
-    const save = (e) => {
-        e.preventDefault();
+    // null = no dialog; otherwise what is typed in it
+    const [draft, setDraft, resetDraft] = usePageState('core.suppliers.tagDraft', null);
+    const [error, setError] = useState('');
+    const editing = draft && draft.id != null && tags.some((t) => t.id === draft.id) ? draft.id : null;
+    const close = () => { setError(''); resetDraft(); };
+    const begin = (value) => { setError(''); setDraft(value); };
+    const save = async (e) => {
+        if (e) e.preventDefault();
         const body = { name: draft.name, color: draft.color };
-        act(() => (editing ? api.put(`/suppliers/tags/${editing}`, body) : api.post('/suppliers/tags', body)), 'The tag could not be saved', resetDraft);
+        try {
+            await (editing ? api.put(`/suppliers/tags/${editing}`, body) : api.post('/suppliers/tags', body));
+        } catch (err) {
+            setError(serverMessage(err, 'The tag could not be saved'));
+            return;
+        }
+        close();
+        act(async () => {}, '');
     };
     const remove = (tag) => {
         if (window.confirm(`Delete the tag "${tag.name}"? It will be removed from all suppliers.`)) {
-            act(() => api.delete(`/suppliers/tags/${tag.id}`), 'The tag could not be deleted', resetDraft);
+            act(() => api.delete(`/suppliers/tags/${tag.id}`), 'The tag could not be deleted', close);
         }
     };
     return (
@@ -73,29 +92,44 @@ function TagManager({ tags, canDelete, act }) {
             </button>
             {open && (
                 <div style={{ marginTop: '8px' }}>
+                    <div className="mff-toolbar">
+                        <button type="button" className="mff-btn mff-btn-small" onClick={() => begin({ ...NEW_TAG })}>Add a supplier tag</button>
+                    </div>
                     <div>
-                        {tags.map((tag) => <Pill key={tag.id} tag={tag} on title="Change this tag" onClick={() => setDraft({ id: tag.id, name: tag.name, color: tag.color })} />)}
+                        {tags.map((tag) => <Pill key={tag.id} tag={tag} on title="Change this tag" onClick={() => begin({ id: tag.id, name: tag.name, color: tag.color })} />)}
                         {!tags.length && <span style={{ color: 'var(--ink-muted)', fontSize: '13px' }}>No supplier tags yet.</span>}
                     </div>
-                    <form onSubmit={save} style={{ display: 'flex', gap: '8px', flexWrap: 'wrap', alignItems: 'center', marginTop: '8px' }}>
-                        <input aria-label="Supplier tag name" placeholder="New tag name…" maxLength={100} style={{ ...field, width: '200px' }}
-                            value={draft.name} onChange={(e) => setDraft({ ...draft, name: e.target.value })} />
+                </div>
+            )}
+            {draft && (
+                <Dialog title={editing ? 'Edit supplier tag' : 'New supplier tag'} onClose={close} width={520}
+                    actions={(
+                        <>
+                            {editing && canDelete && <button type="button" className="mff-btn mff-btn-danger" onClick={() => remove(tags.find((t) => t.id === editing))}>Delete tag</button>}
+                            <button type="button" className="mff-btn" onClick={close}>Cancel</button>
+                            <button type="button" className="mff-btn mff-btn-primary" onClick={save} disabled={!draft.name.trim()}>{editing ? 'Save tag' : '+ Add tag'}</button>
+                        </>
+                    )}>
+                    {error && <div role="alert" style={errorBox}>{error}</div>}
+                    <form onSubmit={save}>
+                        <div className="mff-toolbar">
+                            <input aria-label="Supplier tag name" className="mff-input" placeholder="Tag name…" maxLength={100} autoFocus
+                                value={draft.name} onChange={(e) => setDraft({ ...draft, name: e.target.value })} />
+                        </div>
                         <span role="group" aria-label="Colour">
                             {TAG_COLOURS.map((colour) => (
                                 <button key={colour} type="button" aria-label={`Colour ${colour}`} aria-pressed={draft.color === colour} onClick={() => setDraft({ ...draft, color: colour })}
                                     style={{ width: '18px', height: '18px', borderRadius: '50%', background: colour, border: draft.color === colour ? '3px solid var(--ink)' : '1px solid var(--line)', marginRight: '3px', cursor: 'pointer', padding: 0, verticalAlign: 'middle' }} />
                             ))}
                         </span>
-                        <button type="submit" style={primary} disabled={!draft.name.trim()}>{editing ? 'Save tag' : '+ Add tag'}</button>
-                        {editing && <button type="button" style={button} onClick={resetDraft}>Cancel</button>}
-                        {editing && canDelete && <button type="button" style={danger} onClick={() => remove(tags.find((t) => t.id === editing))}>Delete tag</button>}
                     </form>
-                </div>
+                </Dialog>
             )}
         </div>
     );
 }
 
+// The supplier form, in a dialog over the page.
 function SupplierForm({ form, tags, onChange, onSave, onCancel, saving, error }) {
     const draft = form.draft;
     const set = (changes) => onChange({ ...form, draft: { ...draft, ...changes } });
@@ -107,9 +141,14 @@ function SupplierForm({ form, tags, onChange, onSave, onCancel, saving, error })
         </div>
     );
     return (
-        <form onSubmit={onSave} aria-label={form.id ? 'Edit supplier' : 'Add supplier'}
-            style={{ border: '1px solid var(--line)', borderRadius: '6px', padding: '16px', marginBottom: '16px' }}>
-            <h4 style={{ marginTop: 0 }}>{form.id ? 'Edit supplier' : 'Add supplier'}</h4>
+        <Dialog title={form.id ? 'Edit supplier' : 'Add supplier'} onClose={onCancel} width={820}
+            actions={(
+                <>
+                    <button type="button" className="mff-btn" onClick={onCancel}>Cancel</button>
+                    <button type="button" className="mff-btn mff-btn-primary" onClick={onSave} disabled={saving || !draft.name.trim()}>Save supplier</button>
+                </>
+            )}>
+        <form onSubmit={onSave} aria-label={form.id ? 'Edit supplier' : 'Add supplier'}>
             <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: '0 16px' }}>
                 {text('name', 'Supplier name *', { required: true, maxLength: 255 })}
                 {text('short_name', 'Short name', { maxLength: 100 })}
@@ -159,11 +198,8 @@ function SupplierForm({ form, tags, onChange, onSave, onCancel, saving, error })
             ))}
             <button type="button" style={button} onClick={() => set({ contacts: [...draft.contacts, { ...EMPTY_CONTACT }] })}>+ Add contact</button>
             {error && <div role="alert" style={{ ...errorBox, marginTop: '12px' }}>{error}</div>}
-            <div style={{ display: 'flex', gap: '8px', justifyContent: 'flex-end', marginTop: '12px' }}>
-                <button type="button" style={button} onClick={onCancel}>Cancel</button>
-                <button type="submit" style={primary} disabled={saving || !draft.name.trim()}>Save supplier</button>
-            </div>
         </form>
+        </Dialog>
     );
 }
 
@@ -176,7 +212,6 @@ export default function SuppliersTab({ userData }) {
     const [error, setError] = useState('');
     const [formError, setFormError] = useState('');
     const [saving, setSaving] = useState(false);
-    const [search, setSearch] = usePageState('core.suppliers.search', '');
     const [tagFilter, setTagFilter] = usePageState('core.suppliers.tag', 0);
     const [showInactive, setShowInactive] = usePageState('core.suppliers.inactive', false);
     // the open form and what is typed in it: { id: null for a new one, draft }
@@ -198,12 +233,10 @@ export default function SuppliersTab({ userData }) {
         if (suppliers && form?.id && !suppliers.some((s) => s.id === form.id)) closeForm();
     }, [suppliers, form, closeForm]);
 
-    const wanted = search.trim().toLowerCase();
     const chosenTag = tags.some((t) => t.id === tagFilter) ? tagFilter : 0;
-    const filtered = (suppliers || []).filter((s) => (showInactive || s.is_active)
-        && (!chosenTag || s.tags.some((t) => t.id === chosenTag))
-        && (!wanted || searchText(s).includes(wanted)));
-    const table = useSortedRows(filtered, COLUMNS, { rememberAs: 'core.suppliers.table', defaultSort: { column: 'name', direction: 'asc' } });
+    const filtered = (suppliers || []).filter((s) => (showInactive || s.is_active) && (!chosenTag || s.tags.some((t) => t.id === chosenTag)));
+    const search = useSearchedRows(filtered, { rememberAs: 'core.suppliers.table', text: searchText });
+    const table = useSortedRows(search.rows, COLUMNS, { rememberAs: 'core.suppliers.table', defaultSort: { column: 'name', direction: 'asc' } });
 
     const act = async (work, failed, after) => {
         try {
@@ -217,7 +250,7 @@ export default function SuppliersTab({ userData }) {
     };
     const open = (value) => { setFormError(''); setForm(value); };
     const save = async (e) => {
-        e.preventDefault();
+        if (e) e.preventDefault();
         setSaving(true);
         try {
             if (form.id) await api.put(`/suppliers/${form.id}`, form.draft);
@@ -242,15 +275,14 @@ export default function SuppliersTab({ userData }) {
         <div>
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '12px' }}>
                 <h3 style={{ margin: 0 }}>Suppliers<HelpIcon module="core" page="suppliers" /></h3>
-                {!form && <button type="button" style={primary} onClick={() => open({ id: null, draft: emptySupplier() })}>+ Add supplier</button>}
+                <button type="button" className="mff-btn mff-btn-primary" onClick={() => open({ id: null, draft: emptySupplier() })}>+ Add supplier</button>
             </div>
             {error && <div role="alert" style={errorBox}>{error}</div>}
-            {form && <SupplierForm form={form} tags={tags} onChange={setForm} onSave={save} onCancel={() => open(null)} saving={saving} error={formError} />}
+            {form && <SupplierForm form={form} tags={tags} onChange={setForm} onSave={save} onCancel={() => { setFormError(''); closeForm(); }} saving={saving} error={formError} />}
             <TagManager tags={tags} canDelete={canDelete} act={act} />
             <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap', alignItems: 'center', marginBottom: '8px' }}>
-                <input aria-label="Search suppliers" type="search" placeholder="Search suppliers, contacts, e-mails…" style={{ ...field, width: '280px' }}
-                    value={search} onChange={(e) => setSearch(e.target.value)} />
-                <select aria-label="Filter by tag" style={{ ...field, width: '180px' }} value={chosenTag} onChange={(e) => setTagFilter(Number(e.target.value))}>
+                <SearchBox search={search} placeholder="Search suppliers, contacts, e-mails…" label="Search suppliers" />
+                <select aria-label="Filter by tag" className="mff-input" style={{ width: '180px' }} value={chosenTag} onChange={(e) => setTagFilter(Number(e.target.value))}>
                     <option value={0}>All tags</option>
                     {tags.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}
                 </select>
@@ -298,8 +330,8 @@ export default function SuppliersTab({ userData }) {
                                 <td style={cell}>{s.is_active ? 'Active' : 'Inactive'}</td>
                                 <td style={cell}>
                                     <span style={{ display: 'inline-flex', gap: '6px' }}>
-                                        <button type="button" style={button} onClick={() => open({ id: s.id, draft: draftOf(s) })}>Edit</button>
-                                        {canDelete && <button type="button" style={danger} onClick={() => remove(s)}>Delete</button>}
+                                        <button type="button" className="mff-btn mff-btn-small" aria-label={`Edit ${s.name}`} onClick={() => open({ id: s.id, draft: draftOf(s) })}>Edit</button>
+                                        {canDelete && <button type="button" className="mff-btn mff-btn-danger mff-btn-small" aria-label={`Delete ${s.name}`} onClick={() => remove(s)}>Delete</button>}
                                     </span>
                                 </td>
                             </tr>

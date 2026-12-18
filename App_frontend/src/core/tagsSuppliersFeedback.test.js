@@ -61,24 +61,62 @@ const reload = (view, ui) => { view.unmount(); __resetPageStateForTests(); retur
 const rowNames = () => screen.getAllByRole('row').slice(1).map((r) => r.firstChild.textContent);
 
 describe('tags', () => {
-    test('sorted, dated day month year; search, new name and a rename in progress survive a reload', async () => {
+    test('sorted, dated day month year; the search text and a rename in progress survive a reload', async () => {
         const ui = <TagsTab />;
         let view = render(ui);
         await screen.findByText('Grids');
         expect(rowNames()).toEqual(['Buffers', 'Grids']);
         expect(screen.getByText(/05\/03\/2026/)).toBeInTheDocument();
         expect(screen.getAllByText('Rename')).toHaveLength(1);                 // only a tag this person may change
-        fireEvent.click(screen.getByText('Rename'));
-        fireEvent.change(screen.getByLabelText('New name of Grids'), { target: { value: 'Grids 2' } });
-        fireEvent.change(screen.getByLabelText('New tag'), { target: { value: 'Half typed' } });
         fireEvent.change(screen.getByLabelText('Search tags'), { target: { value: 'gri' } });
+        fireEvent.click(screen.getByRole('button', { name: 'Rename Grids' }));
+        const dialog = screen.getByRole('dialog', { name: 'Rename Grids' });
+        fireEvent.change(within(dialog).getByLabelText('New name of Grids'), { target: { value: 'Grids 2' } });
         view = reload(view, ui);
         await waitFor(() => expect(screen.getByLabelText('New name of Grids')).toHaveValue('Grids 2'));
-        expect(screen.getByLabelText('New tag')).toHaveValue('Half typed');
         expect(screen.getByLabelText('Search tags')).toHaveValue('gri');
         expect(screen.queryByText('Buffers')).toBeNull();
         fireEvent.click(screen.getByText('Save'));
         await waitFor(() => expect(api.put).toHaveBeenCalledWith('/tags/1', { name: 'Grids 2' }));
+        await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    });
+
+    test('"Add a tag" opens a dialog: a half-typed name survives a reload, Cancel and Escape drop it, Save sends it and closes', async () => {
+        const ui = <TagsTab />;
+        let view = render(ui);
+        fireEvent.click(await screen.findByRole('button', { name: 'Add a tag' }));
+        expect(screen.getByRole('dialog', { name: 'New tag' })).toBeInTheDocument();
+        fireEvent.change(screen.getByLabelText('Tag name'), { target: { value: 'Half typed' } });
+        view = reload(view, ui);
+        await waitFor(() => expect(screen.getByLabelText('Tag name')).toHaveValue('Half typed'));
+        fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+        expect(screen.queryByRole('dialog')).toBeNull();
+        fireEvent.click(screen.getByRole('button', { name: 'Add a tag' }));
+        expect(screen.getByLabelText('Tag name')).toHaveValue('');
+        fireEvent.change(screen.getByLabelText('Tag name'), { target: { value: 'Dropped' } });
+        fireEvent.keyDown(screen.getByRole('dialog', { name: 'New tag' }), { key: 'Escape' });
+        expect(screen.queryByRole('dialog')).toBeNull();
+        fireEvent.click(screen.getByRole('button', { name: 'Add a tag' }));
+        expect(screen.getByLabelText('Tag name')).toHaveValue('');
+        expect(api.post).not.toHaveBeenCalled();
+        fireEvent.change(screen.getByLabelText('Tag name'), { target: { value: 'Pipettes' } });
+        fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Add' }));
+        await waitFor(() => expect(api.post).toHaveBeenCalledWith('/tags', { name: 'Pipettes' }));
+        await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+        view.unmount();
+    });
+
+    test('a refusal is shown in the dialog, which stays open; the search box says when nothing matches', async () => {
+        render(<TagsTab />);
+        fireEvent.click(await screen.findByRole('button', { name: 'Add a tag' }));
+        fireEvent.change(screen.getByLabelText('Tag name'), { target: { value: 'Grids' } });
+        api.post.mockRejectedValueOnce({ response: { data: { error: 'That tag already exists.' } } });
+        fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Add' }));
+        expect(await within(screen.getByRole('dialog')).findByRole('alert')).toHaveTextContent('That tag already exists.');
+        expect(screen.getByLabelText('Tag name')).toHaveValue('Grids');
+        fireEvent.click(screen.getByRole('button', { name: 'Close' }));
+        fireEvent.change(screen.getByRole('searchbox', { name: 'Search tags' }), { target: { value: 'zzz' } });
+        expect(screen.getByText('No tag matches.')).toBeInTheDocument();
     });
 
     test('the picker adds a new tag, picks an old one whatever the case, and takes one off', async () => {
@@ -109,7 +147,8 @@ describe('suppliers', () => {
         expect(screen.getByText('Old Co')).toBeInTheDocument();
         fireEvent.change(screen.getByLabelText('Search suppliers'), { target: { value: 'z@example' } });
         expect(screen.queryByText('Old Co')).toBeNull();
-        fireEvent.click(screen.getByText('Edit'));
+        fireEvent.click(screen.getByRole('button', { name: 'Edit Acme' }));
+        expect(screen.getByRole('dialog', { name: 'Edit supplier' })).toBeInTheDocument();
         fireEvent.change(screen.getByLabelText('Supplier name *'), { target: { value: 'Acme Ltd' } });
         view = reload(view, ui);
         await waitFor(() => expect(screen.getByLabelText('Supplier name *')).toHaveValue('Acme Ltd'));
@@ -119,20 +158,72 @@ describe('suppliers', () => {
         await waitFor(() => expect(api.put).toHaveBeenCalledWith('/suppliers/5', expect.objectContaining({
             name: 'Acme Ltd', tag_ids: [3], contacts: [expect.objectContaining({ id: 11, is_primary: true })]
         })));
-        await waitFor(() => expect(screen.queryByRole('form', { name: 'Edit supplier' })).toBeNull());
+        await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    });
+
+    test('Cancel, the x and Escape close the supplier dialog without saving and drop what was typed', async () => {
+        render(<SuppliersTab userData={admin} />);
+        await screen.findByText('Acme');
+        for (const close of [
+            () => fireEvent.click(screen.getByRole('button', { name: 'Cancel' })),
+            () => fireEvent.click(screen.getByRole('button', { name: 'Close' })),
+            () => fireEvent.keyDown(screen.getByRole('dialog', { name: 'Edit supplier' }), { key: 'Escape' })
+        ]) {
+            fireEvent.click(screen.getByRole('button', { name: 'Edit Acme' }));
+            expect(screen.getByLabelText('Supplier name *')).toHaveValue('Acme');
+            fireEvent.change(screen.getByLabelText('Supplier name *'), { target: { value: 'Changed' } });
+            close();
+            expect(screen.queryByRole('dialog')).toBeNull();
+        }
+        expect(api.put).not.toHaveBeenCalled();
+    });
+
+    test('the search box above the list filters as you type and says when nothing matches', async () => {
+        render(<SuppliersTab userData={admin} />);
+        await screen.findByText('Acme');
+        fireEvent.change(screen.getByRole('searchbox', { name: 'Search suppliers' }), { target: { value: 'zzz' } });
+        expect(screen.getByText('No supplier matches.')).toBeInTheDocument();
+        expect(screen.queryByText('Acme')).toBeNull();
+    });
+
+    test('a supplier tag is added and edited in a dialog; Cancel drops the draft, Save sends it and closes', async () => {
+        const ui = <SuppliersTab userData={admin} />;
+        let view = render(ui);
+        await screen.findByText('Acme');
+        fireEvent.click(screen.getByRole('button', { name: /Supplier tags/ }));
+        fireEvent.click(screen.getByRole('button', { name: 'Add a supplier tag' }));
+        fireEvent.change(screen.getByLabelText('Supplier tag name'), { target: { value: 'Half' } });
+        view = reload(view, ui);
+        await waitFor(() => expect(screen.getByLabelText('Supplier tag name')).toHaveValue('Half'));
+        fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+        expect(screen.queryByRole('dialog')).toBeNull();
+        fireEvent.click(screen.getByRole('button', { name: 'Add a supplier tag' }));
+        expect(screen.getByLabelText('Supplier tag name')).toHaveValue('');
+        fireEvent.change(screen.getByLabelText('Supplier tag name'), { target: { value: 'Dry ice' } });
+        fireEvent.click(screen.getByRole('button', { name: 'Colour #2ecc71' }));
+        fireEvent.click(screen.getByRole('button', { name: '+ Add tag' }));
+        await waitFor(() => expect(api.post).toHaveBeenCalledWith('/suppliers/tags', { name: 'Dry ice', color: '#2ecc71' }));
+        await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+        fireEvent.click(screen.getByTitle('Change this tag'));
+        expect(screen.getByRole('dialog', { name: 'Edit supplier tag' })).toBeInTheDocument();
+        fireEvent.keyDown(screen.getByRole('dialog'), { key: 'Escape' });
+        expect(screen.queryByRole('dialog')).toBeNull();
+        expect(api.put).not.toHaveBeenCalled();
     });
 
     test('a new supplier; only one contact is primary', async () => {
         render(<SuppliersTab userData={admin} />);
         fireEvent.click(await screen.findByText('+ Add supplier'));
+        expect(screen.getByRole('dialog', { name: 'Add supplier' })).toBeInTheDocument();
         const form = screen.getByRole('form', { name: 'Add supplier' });
         fireEvent.change(screen.getByLabelText('Supplier name *'), { target: { value: 'New' } });
         fireEvent.click(within(form).getByText('+ Add contact'));
         fireEvent.click(within(form).getAllByText('Set primary')[0]);
         fireEvent.click(within(form).getAllByText('Set primary')[0]);   // now the second one's
-        fireEvent.click(within(form).getByText('Save supplier'));
+        fireEvent.click(screen.getByText('Save supplier'));
         await waitFor(() => expect(api.post).toHaveBeenCalled());
         expect(api.post.mock.calls[0][1].contacts.map((c) => c.is_primary)).toEqual([false, true]);
+        await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
     });
 
     test('someone who does not keep suppliers is told so and nothing is asked for', () => {
@@ -185,6 +276,7 @@ describe('feedback', () => {
         expect(screen.getByText('04/12/2026 09:30')).toBeInTheDocument();
         expect(screen.getByText('Anonymous')).toBeInTheDocument();
         fireEvent.click(screen.getByRole('button', { name: /Fridge/ }));
+        expect(screen.getByRole('dialog', { name: 'Fridge' })).toBeInTheDocument();
         fireEvent.change(screen.getByLabelText('Response'), { target: { value: 'Looking' } });
         fireEvent.change(screen.getByLabelText('Status'), { target: { value: 'planned' } });
         view = reload(view, ui);
@@ -192,10 +284,31 @@ describe('feedback', () => {
         expect(screen.getByLabelText('Status')).toHaveValue('planned');
         fireEvent.click(screen.getByText('Save answer'));
         await waitFor(() => expect(api.put).toHaveBeenCalledWith('/feedback/4', { status: 'planned', response: 'Looking' }));
+        await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
         fireEvent.change(screen.getByLabelText('Filter by status'), { target: { value: 'resolved' } });
         view = reload(view, ui);
         expect(await screen.findByText('No feedback matches.')).toBeInTheDocument();
         view.unmount();
+    });
+
+    test('Cancel and Escape close the message without saving and drop the answer being written; the search box filters', async () => {
+        feedback = { staff: true, items: ITEMS };
+        render(<Feedback userData={admin} />);
+        fireEvent.click(await screen.findByRole('tab', { name: 'All feedback (1)' }));
+        fireEvent.click(screen.getByRole('button', { name: /Fridge/ }));
+        fireEvent.change(screen.getByLabelText('Response'), { target: { value: 'Typed' } });
+        fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+        expect(screen.queryByRole('dialog')).toBeNull();
+        fireEvent.click(screen.getByRole('button', { name: /Fridge/ }));
+        expect(screen.getByLabelText('Response')).toHaveValue('');
+        fireEvent.change(screen.getByLabelText('Response'), { target: { value: 'Typed' } });
+        fireEvent.keyDown(screen.getByRole('dialog', { name: 'Fridge' }), { key: 'Escape' });
+        expect(screen.queryByRole('dialog')).toBeNull();
+        expect(api.put).not.toHaveBeenCalled();
+        fireEvent.change(screen.getByRole('searchbox', { name: 'Search feedback' }), { target: { value: 'leaks' } });   // in the description
+        expect(screen.getByRole('button', { name: /Fridge/ })).toBeInTheDocument();
+        fireEvent.change(screen.getByRole('searchbox', { name: 'Search feedback' }), { target: { value: 'zzz' } });
+        expect(screen.getByText('No feedback matches.')).toBeInTheDocument();
     });
 
     test('a user reads the response and has no answer form', async () => {

@@ -2,7 +2,7 @@
 // Setup -> Users classification (pending registration / active / inactive, independent of account type) and the
 // group PI editor (several PIs, exactly one primary).
 import React from 'react';
-import { render, screen, fireEvent, waitFor } from '@testing-library/react';
+import { render, screen, fireEvent, waitFor, within } from '@testing-library/react';
 import '@testing-library/jest-dom';
 import api from '../api/client';
 import UsersManagement, { classifyUsers } from './UsersManagement';
@@ -128,24 +128,25 @@ describe('UsersManagement: Job position column', () => {
         expect(active.querySelectorAll('thead th')[5].querySelectorAll('button').length).toBe(2);
     });
 
-    test('an admin sets the position from the row ("—" when none); others only read it', async () => {
+    test('the position is shown as text in the row ("—" when none) and set in the Edit dialog; others only read it', async () => {
         const { unmount } = render(<UsersManagement userData={admin} />);
         await screen.findByText('User Management');
-        const none = screen.getByLabelText('Job position of u3');
-        expect(none).toHaveValue('');
-        expect(none.querySelector('option').textContent).toBe('—');
-        expect(screen.getByLabelText('Job position of u2')).toHaveValue('1');
-        fireEvent.change(none, { target: { value: '2' } });
-        await waitFor(() => expect(api.put).toHaveBeenCalledWith('/users/3', { job_position_id: 2 }));
-        fireEvent.change(screen.getByLabelText('Job position of u2'), { target: { value: '' } });
-        await waitFor(() => expect(api.put).toHaveBeenCalledWith('/users/2', { job_position_id: null }));
+        expect(screen.queryByLabelText('Job position of u3')).toBeNull();   // no box in the row any more
+        expect(screen.getByText('u3').closest('tr')).toHaveTextContent('—');
+        expect(screen.getByText('u2').closest('tr')).toHaveTextContent('PI');
+        fireEvent.click(screen.getByRole('button', { name: 'Edit u3' }));
+        const dialog = screen.getByRole('dialog', { name: 'Edit User' });
+        expect(within(dialog).getByLabelText('Job position')).toHaveValue('');
+        fireEvent.change(within(dialog).getByLabelText('Job position'), { target: { name: 'job_position_id', value: '2' } });
+        fireEvent.click(within(dialog).getByRole('button', { name: 'Save Changes' }));
+        await waitFor(() => expect(api.put).toHaveBeenCalledWith('/users/3', expect.objectContaining({ job_position_id: '2' })));
+        await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
         unmount();
 
         render(<UsersManagement userData={viewer} />);
         await screen.findByText('User Management');
-        expect(screen.queryByLabelText('Job position of u3')).toBeNull();
-        const row = screen.getByText('u3').closest('tr');
-        expect(row).toHaveTextContent('—');
+        expect(screen.queryByRole('button', { name: /^Edit / })).toBeNull();
+        expect(screen.getByText('u3').closest('tr')).toHaveTextContent('—');
         expect(screen.getByText('u2').closest('tr')).toHaveTextContent('PI');
     });
 });
@@ -231,8 +232,8 @@ describe('GroupsTab editing a group whose PIs are not job-position PI', () => {
     const openEdit = async () => {
         render(<GroupsTab userData={{ roles: [{ role: 'administrator' }] }} />);
         await screen.findByText('Facility');
-        fireEvent.click(screen.getByText('Edit'));
-        await screen.findByText('Edit Group');
+        fireEvent.click(screen.getByRole('button', { name: 'Edit Facility' }));
+        await screen.findByRole('dialog', { name: 'Edit Facility' });
     };
 
     test('the group can be saved as it is: the linked non-PI PIs are kept and sent unchanged', async () => {
@@ -276,6 +277,7 @@ describe('GroupsTab: choosing a PI is never silently lost', () => {
         render(<GroupsTab userData={admin} />);
         await screen.findByText('Old');
         fireEvent.click(screen.getByText('Create New Group'));
+        await screen.findByRole('dialog', { name: 'New group' });
         fireEvent.change(document.querySelector('input[name="group_name"]'), { target: { name: 'group_name', value: 'Beckham' } });
         await waitFor(() => clickChip('Not a PI of this group', 'Pia Pi'));
         expect(names('Primary PI')).toEqual(['Pia Pi (pia)']);
@@ -287,21 +289,21 @@ describe('GroupsTab: choosing a PI is never silently lost', () => {
         api.put.mockResolvedValue({ data: { message: 'Group updated successfully', pis: [] } });
         render(<GroupsTab userData={admin} />);
         await screen.findByText('Old');
-        fireEvent.click(screen.getByText('Edit'));
+        fireEvent.click(screen.getByRole('button', { name: 'Edit Old' }));
         await waitFor(() => clickChip('Not a PI of this group', 'Pia Pi'));
         fireEvent.click(screen.getByText('Save Changes'));
-        expect(await screen.findByText(/PI .* was not saved/)).toBeInTheDocument();
-        expect(screen.getByText('Edit Group')).toBeInTheDocument();
+        expect(await within(screen.getByRole('dialog')).findByText(/PI .* was not saved/)).toBeInTheDocument();
+        expect(screen.getByRole('dialog', { name: 'Edit Old' })).toBeInTheDocument();
     });
 
     test('a group saved with its PI shows no error and closes', async () => {
         api.put.mockResolvedValue({ data: { message: 'ok', pis: [{ user_id: 3, is_primary: true }] } });
         render(<GroupsTab userData={admin} />);
         await screen.findByText('Old');
-        fireEvent.click(screen.getByText('Edit'));
+        fireEvent.click(screen.getByRole('button', { name: 'Edit Old' }));
         await waitFor(() => clickChip('Not a PI of this group', 'Pia Pi'));
         fireEvent.click(screen.getByText('Save Changes'));
-        await waitFor(() => expect(screen.queryByText('Edit Group')).toBeNull());
+        await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
         expect(screen.queryByText(/was not saved/)).toBeNull();
     });
 
@@ -313,8 +315,40 @@ describe('GroupsTab: choosing a PI is never silently lost', () => {
         });
         render(<GroupsTab userData={admin} />);
         await screen.findByText('Old');
-        fireEvent.click(screen.getByText('Edit'));
+        fireEvent.click(screen.getByRole('button', { name: 'Edit Old' }));
         expect(await screen.findByText(/No user has the job position PI/)).toBeInTheDocument();
+    });
+
+    test('Cancel and Escape close the dialogs without saving and drop the draft; the search box filters the list', async () => {
+        api.get.mockImplementation(async (url) => {
+            if (url === '/groups') return { data: [{ id: 5, group_name: 'Old', created_at: '2026-01-01', member_count: 0, pis: [] }, { id: 6, group_name: 'Newer', created_at: '2026-02-01', member_count: 2, pis: [] }] };
+            if (url === '/groups/pi-candidates') return { data: [] };
+            return { data: [] };
+        });
+        render(<GroupsTab userData={admin} />);
+        await screen.findByText('Old');
+        fireEvent.click(screen.getByText('Create New Group'));
+        fireEvent.change(document.querySelector('input[name="group_name"]'), { target: { name: 'group_name', value: 'Typed' } });
+        fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+        expect(screen.queryByRole('dialog')).toBeNull();
+        fireEvent.click(screen.getByText('Create New Group'));
+        expect(document.querySelector('input[name="group_name"]').value).toBe('');
+        fireEvent.keyDown(screen.getByRole('dialog', { name: 'New group' }), { key: 'Escape' });
+        expect(screen.queryByRole('dialog')).toBeNull();
+        fireEvent.click(screen.getByRole('button', { name: 'Edit Old' }));
+        fireEvent.change(document.querySelector('input[name="group_name"]'), { target: { name: 'group_name', value: 'Other' } });
+        fireEvent.keyDown(screen.getByRole('dialog', { name: 'Edit Old' }), { key: 'Escape' });
+        expect(screen.queryByRole('dialog')).toBeNull();
+        fireEvent.click(screen.getByRole('button', { name: 'Edit Old' }));
+        expect(document.querySelector('input[name="group_name"]').value).toBe('Old');
+        fireEvent.click(screen.getByRole('button', { name: 'Close' }));
+        expect(api.put).not.toHaveBeenCalled();
+        expect(api.post).not.toHaveBeenCalled();
+        fireEvent.change(screen.getByRole('searchbox', { name: 'Search groups' }), { target: { value: 'newer' } });
+        expect(screen.queryByText('Old')).toBeNull();
+        expect(screen.getByText('Newer')).toBeInTheDocument();
+        fireEvent.change(screen.getByRole('searchbox', { name: 'Search groups' }), { target: { value: 'zzz' } });
+        expect(screen.getByText('No groups match.')).toBeInTheDocument();
     });
 });
 

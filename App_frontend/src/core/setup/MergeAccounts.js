@@ -7,12 +7,13 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import api from '../api/client';
 import SortHeader from '../tables/SortHeader';
 import { useSortedRows } from '../tables/useSortedRows';
+import { useSearchedRows } from '../tables/useSearchedRows';
+import Dialog from '../components/Dialog';
+import SearchBox from '../components/SearchBox';
 import LinuxAccountText, { useLinuxAccounts } from './LinuxAccount';
 import { HelpTip } from '../userHelp/HelpIcon';
 import { ProjectAssignmentFields, applyProject, assignmentBody, projectDoneText, useProjectOptions } from './ApprovalProject';
 
-const cell = { textAlign: 'left', padding: '6px 8px', borderBottom: '1px solid var(--line)', verticalAlign: 'top' };
-const note = (color, background) => ({ border: `1px solid ${color}`, background, borderRadius: '4px', padding: '8px 12px', marginBottom: '8px' });
 const serverMessage = (err, fallback) => (err && err.response && err.response.data && err.response.data.message) || fallback;
 const fullName = (u) => `${u.first_name || ''} ${u.last_name || ''}`.trim();
 
@@ -148,14 +149,25 @@ export default function MergeAccounts({ state, onChange, onClose, onMerged }) {
     const others = candidates ? filterRecords(candidates.records.filter((r) => !suggested.some((s) => s.id === r.id)), search) : [];
     const blocked = !plan || plan.blockers.length > 0;
 
+    // A dialog over the user list. Cancel, the x and Escape close it without merging and drop what was chosen.
     return (
-        <div style={{ padding: '20px' }}>
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                <h2>Approve &amp; merge</h2>
-                <button type="button" onClick={onClose} style={{ padding: '8px 16px' }}>Back to users</button>
-            </div>
-            {error && <div role="alert" style={note('var(--danger)', 'var(--danger-soft)')}>{error}</div>}
-            {!candidates && !error && <div role="status">Loading...</div>}
+        <Dialog
+            title="Approve & merge"
+            width={980}
+            onClose={onClose}
+            actions={candidates ? (
+                <>
+                    <button type="button" className="mff-btn" onClick={onClose}>Cancel</button>
+                    <button type="button" className="mff-btn mff-btn-primary" onClick={confirm} disabled={blocked || !samePerson || busy}>
+                        {busy ? 'Merging...' : 'Approve & merge'}
+                    </button>
+                </>
+            ) : (
+                <button type="button" className="mff-btn" onClick={onClose}>Cancel</button>
+            )}
+        >
+            {error && <div role="alert" className="mff-error">{error}</div>}
+            {!candidates && !error && <div role="status" className="mff-loading">Loading...</div>}
 
             {candidates && (
                 <>
@@ -168,7 +180,7 @@ export default function MergeAccounts({ state, onChange, onClose, onMerged }) {
                             <><br />Linux account for the record's user name <strong>{record.username}</strong>: <LinuxAccountText entry={linuxAccounts[targetId]} /></>
                         )}
                     </p>
-                    {candidates.problem && <div role="alert" style={note('var(--danger)', 'var(--danger-soft)')}>{candidates.problem}</div>}
+                    {candidates.problem && <div role="alert" className="mff-error">{candidates.problem}</div>}
 
                     <h3>1. Choose the existing no-login record to keep</h3>
                     {candidates.records.length === 0 && <p>There is no no-login record to merge into.</p>}
@@ -179,8 +191,8 @@ export default function MergeAccounts({ state, onChange, onClose, onMerged }) {
                     )}
                     {candidates.records.length > suggested.length && (
                         <>
-                            <input type="search" value={search} onChange={(e) => update({ search: e.target.value })} aria-label="Search no-login records"
-                                placeholder="Search the other no-login records by name, username, email or group" style={{ width: '100%', padding: '8px', boxSizing: 'border-box' }} />
+                            <SearchBox value={search} onChange={(text) => update({ search: text })} label="Search no-login records"
+                                placeholder="Search the other no-login records by name, username, email or group" />
                             <div aria-label="Other records" style={{ maxHeight: '180px', overflow: 'auto', border: '1px solid var(--line)', borderRadius: '4px', marginTop: '4px' }}>
                                 {others.map((r) => <RecordChoice key={r.id} record={r} selected={targetId === r.id} onSelect={choose} />)}
                                 {others.length === 0 && <div style={{ padding: '8px', color: 'var(--ink-muted)' }}>No record matches.</div>}
@@ -192,25 +204,25 @@ export default function MergeAccounts({ state, onChange, onClose, onMerged }) {
                     {loadingPlan && <div role="status">Preparing the preview...</div>}
                     {plan && (
                         <div data-testid="merge-plan">
-                            {plan.blockers.map((b) => <div key={b} role="alert" style={note('var(--danger)', 'var(--danger-soft)')}><strong>Cannot merge:</strong> {b}</div>)}
-                            {plan.warnings.map((w) => <div key={w} style={note('var(--status-warn)', 'var(--warn-soft)')}>{w}</div>)}
+                            {plan.blockers.map((b) => <div key={b} role="alert" className="mff-error"><strong>Cannot merge:</strong> {b}</div>)}
+                            {plan.warnings.map((w) => <div key={w} className="mff-warning">{w}</div>)}
                             {plan.blockers.length === 0 && <ul>{plan.changes.map((c) => <li key={c}>{c}</li>)}</ul>}
 
-                            <table style={{ width: '100%', borderCollapse: 'collapse', marginBottom: '12px' }}>
+                            <table className="mff-table" style={{ marginBottom: '12px' }}>
                                 <thead>
                                     <tr>
-                                        <SortHeader table={fieldTable} column="field" style={cell}>Field</SortHeader>
-                                        <SortHeader table={fieldTable} column="record" label="Record" style={cell}>Record #{plan.target.id}</SortHeader>
-                                        <SortHeader table={fieldTable} column="registration" label="Registration" style={cell}>Registration #{plan.source.id}</SortHeader>
-                                        <SortHeader table={fieldTable} column="result" style={cell}>After merge</SortHeader>
+                                        <SortHeader table={fieldTable} column="field">Field</SortHeader>
+                                        <SortHeader table={fieldTable} column="record" label="Record">Record #{plan.target.id}</SortHeader>
+                                        <SortHeader table={fieldTable} column="registration" label="Registration">Registration #{plan.source.id}</SortHeader>
+                                        <SortHeader table={fieldTable} column="result">After merge</SortHeader>
                                     </tr>
                                 </thead>
                                 <tbody>
                                     {fieldTable.rows.map((f) => (
                                         <tr key={f.field} style={{ background: f.choice ? 'var(--warn-soft)' : 'transparent' }}>
-                                            <td style={cell}>{f.label}</td>
+                                            <td>{f.label}</td>
                                             {['record', 'registration'].map((side) => (
-                                                <td key={side} style={cell}>
+                                                <td key={side}>
                                                     {f.choice ? (
                                                         <label style={{ cursor: 'pointer' }}>
                                                             <input type="radio" name={`keep-${f.field}`} checked={f.from === side} aria-label={`${f.label}: keep the ${side} value`}
@@ -220,7 +232,7 @@ export default function MergeAccounts({ state, onChange, onClose, onMerged }) {
                                                     ) : f[side]}
                                                 </td>
                                             ))}
-                                            <td style={{ ...cell, fontWeight: 'bold' }}>{f.result}</td>
+                                            <td style={{ fontWeight: 'bold' }}>{f.result}</td>
                                         </tr>
                                     ))}
                                 </tbody>
@@ -244,17 +256,13 @@ export default function MergeAccounts({ state, onChange, onClose, onMerged }) {
                         </div>
                     )}
                     {ready && options.state === 'error' && (
-                        <div role="alert" style={note('var(--status-warn)', 'var(--warn-soft)')}>
-                            {options.error} You can merge now and give a project later. <button type="button" onClick={options.retry}>Try again</button>
+                        <div role="alert" className="mff-warning">
+                            {options.error} You can merge now and give a project later. <button type="button" className="mff-btn mff-btn-small" onClick={options.retry}>Try again</button>
                         </div>
                     )}
-                    <button type="button" onClick={confirm} disabled={blocked || !samePerson || busy}
-                        style={{ padding: '10px 20px', color: 'var(--on-chrome)', border: 'none', borderRadius: '4px', background: blocked || !samePerson || busy ? 'var(--line)' : 'var(--status-ok)', cursor: blocked || !samePerson || busy ? 'not-allowed' : 'pointer' }}>
-                        {busy ? 'Merging...' : 'Approve & merge'}
-                    </button>
                 </>
             )}
-        </div>
+        </Dialog>
     );
 }
 
@@ -270,34 +278,43 @@ export function MergeLog({ open, onToggle, version }) {
             .catch(() => { if (!cancelled) setFailed(true); });
         return () => { cancelled = true; };
     }, [open, version]);
-    const table = useSortedRows(entries || [], LOG_COLUMNS, { rememberAs: 'core.users.mergeLogTable' });
+    const search = useSearchedRows(entries || [], {
+        rememberAs: 'core.users.mergeLogTable',
+        text: (e) => `${formatDateTime(e.created_at)} ${e.performed_by_username || `#${e.performed_by}`} ${actionLabel(e.action)} ${logRecord(e.source_user_id, e.source_username)} ${logRecord(e.target_user_id, e.target_username)}`
+    });
+    const table = useSortedRows(search.rows, LOG_COLUMNS, { rememberAs: 'core.users.mergeLogTable' });
     return (
         <div style={{ marginTop: '30px' }}>
-            <button type="button" onClick={() => onToggle(!open)} aria-expanded={open} style={{ background: 'none', border: 'none', padding: 0, fontSize: '16px', fontWeight: 'bold', cursor: 'pointer' }}>
+            <button type="button" className="mff-btn-link" onClick={() => onToggle(!open)} aria-expanded={open} style={{ fontSize: '16px', fontWeight: 'bold' }}>
                 {open ? '▾' : '▸'} Merge log
             </button>
-            {open && failed && <div role="alert" style={{ color: 'var(--danger)' }}>Could not load the merge log.</div>}
+            {open && failed && <div role="alert" className="mff-error">Could not load the merge log.</div>}
             {open && !failed && entries && (entries.length === 0 ? <p>Nothing has been merged yet.</p> : (
-                <table style={{ width: '100%', borderCollapse: 'collapse', marginTop: '8px' }}>
-                    <thead>
-                        <tr>
-                            {[['when', 'When'], ['who', 'Who'], ['action', 'Action'], ['registration', 'Registration'], ['record', 'Record']].map(([column, title]) => (
-                                <SortHeader key={column} table={table} column={column} style={cell}>{title}</SortHeader>
-                            ))}
-                        </tr>
-                    </thead>
-                    <tbody>
-                        {table.rows.map((e) => (
-                            <tr key={e.id}>
-                                <td style={cell}>{formatDateTime(e.created_at)}</td>
-                                <td style={cell}>{e.performed_by_username || `#${e.performed_by}`}</td>
-                                <td style={cell}>{actionLabel(e.action)}</td>
-                                <td style={cell}>{logRecord(e.source_user_id, e.source_username)}</td>
-                                <td style={cell}>{logRecord(e.target_user_id, e.target_username)}</td>
-                            </tr>
-                        ))}
-                    </tbody>
-                </table>
+                <>
+                    <SearchBox search={search} placeholder="Search the merge log" />
+                    {search.rows.length === 0 ? <p>No merge log entry matches.</p> : (
+                        <table className="mff-table" style={{ marginTop: '8px' }}>
+                            <thead>
+                                <tr>
+                                    {[['when', 'When'], ['who', 'Who'], ['action', 'Action'], ['registration', 'Registration'], ['record', 'Record']].map(([column, title]) => (
+                                        <SortHeader key={column} table={table} column={column}>{title}</SortHeader>
+                                    ))}
+                                </tr>
+                            </thead>
+                            <tbody>
+                                {table.rows.map((e) => (
+                                    <tr key={e.id}>
+                                        <td>{formatDateTime(e.created_at)}</td>
+                                        <td>{e.performed_by_username || `#${e.performed_by}`}</td>
+                                        <td>{actionLabel(e.action)}</td>
+                                        <td>{logRecord(e.source_user_id, e.source_username)}</td>
+                                        <td>{logRecord(e.target_user_id, e.target_username)}</td>
+                                    </tr>
+                                ))}
+                            </tbody>
+                        </table>
+                    )}
+                </>
             ))}
         </div>
     );

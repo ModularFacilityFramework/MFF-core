@@ -5,6 +5,9 @@ import { usePageState } from './hooks/usePageState';
 import { HelpIcon } from './userHelp/HelpIcon';
 import PeopleBoxes from './components/PeopleBoxes';
 import UserPicker from './components/UserPicker';
+import Dialog from './components/Dialog';
+import SearchBox from './components/SearchBox';
+import { useSearchedRows } from './tables/useSearchedRows';
 
 // Sharing is the boxes of names: the small one can edit, the big one can look. A change is saved at once.
 const SHARE_BOXES = [{ key: 'edit', title: 'Can edit', empty: 'Nobody' }, { key: 'view', title: 'Can look', main: true, empty: 'Not shared with anyone yet.' }];
@@ -26,17 +29,24 @@ async function shareRows(items) {
   return [...people, ...others];
 }
 
+// A new comment is written in a dialog over the page ("Add a comment" above the list, the user's rule 4a); the search box
+// above the comments is core's (rule 4b).
+const COMMENT_FIELDS = ['username', 'body', 'created_at'];
+
 function CollaborationPage() {
-  // Remembered per user (pageState.js): the chosen item, the comment being typed and the share form
+  // Remembered per user (pageState.js): the chosen item, the comment being typed (and whether its dialog is open) and the share form
   const [entity, setEntity] = usePageState('core.collaboration.entity', 'files', ['files', 'users']);
   const [entityId, setEntityId] = usePageState('core.collaboration.entityId', '');
 
   const [comments, setComments] = useState([]);
   const [newComment, setNewComment, resetNewComment] = usePageState('core.collaboration.comment', '');
+  const [commenting, setCommenting] = usePageState('core.collaboration.commenting', false);
+  const [commentError, setCommentError] = useState('');
   const [shares, setShares] = useState([]);
   const [error, setError] = useState('');
 
   const canLoad = entity && parseInt(entityId, 10) > 0;
+  const found = useSearchedRows(comments, { rememberAs: 'core.collaboration.comments', fields: COMMENT_FIELDS });
 
   const loadComments = async () => {
     if (!canLoad) return;
@@ -72,14 +82,17 @@ function CollaborationPage() {
     await Promise.all([loadComments(), loadShares()]);
   };
 
+  // Cancel, the x and Escape: close and drop what was typed
+  const closeComment = () => { resetNewComment(); setCommenting(false); setCommentError(''); };
+
   const addComment = async () => {
     if (!newComment.trim() || !canLoad) return;
     try {
       await api.post('/comments', { entity, entityId: Number(entityId), body: newComment.trim() });
-      resetNewComment();
+      closeComment();
       await loadComments();
     } catch (err) {
-      setError(err.response?.data?.message || 'Failed to add comment');
+      setCommentError(err.response?.data?.message || 'Failed to add comment');
     }
   };
 
@@ -97,7 +110,7 @@ function CollaborationPage() {
   return (
     <div style={{ padding: 20 }}>
       <h2>Collaboration<HelpIcon module="core" page="collaboration" /></h2>
-      {error && <div style={{ color: 'var(--danger)' }}>{error}</div>}
+      {error && <div className="mff-error" role="alert">{error}</div>}
       <form onSubmit={onLoad} style={{ display: 'flex', gap: 8, marginBottom: 12 }}>
         <select className="mff-input" value={entity} onChange={(e) => setEntity(e.target.value)}>
           <option value="files">Files</option>
@@ -116,12 +129,13 @@ function CollaborationPage() {
         <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 16 }}>
           <section>
             <h3>Comments</h3>
-            <div style={{ display: 'flex', gap: 8, marginBottom: 8 }}>
-              <input className="mff-input" value={newComment} onChange={(e) => setNewComment(e.target.value)} placeholder="Write a comment" />
-              <button className="mff-btn mff-btn-primary" onClick={addComment}>Add</button>
+            <div className="mff-toolbar">
+              <button type="button" className="mff-btn mff-btn-primary" onClick={() => { setCommentError(''); setCommenting(true); }}>Add a comment</button>
             </div>
+            {comments.length > 0 && <SearchBox search={found} placeholder="Search comments" />}
+            {comments.length > 0 && !found.rows.length && <div className="mff-muted">No comment matches.</div>}
             <ul>
-              {comments.map(c => (
+              {found.rows.map(c => (
                 <li key={c.id}>
                   <div><strong>{c.username}</strong> <small>{formatDateTime(c.created_at)}</small></div>
                   <div>{c.body}</div>
@@ -135,6 +149,21 @@ function CollaborationPage() {
               value={{ edit: shares.filter((s) => s.box === 'edit'), view: shares.filter((s) => s.box === 'view') }} />
           </section>
         </div>
+      )}
+
+      {canLoad && commenting && (
+        <Dialog title="Add a comment" onClose={closeComment} width={520}
+          actions={(
+            <>
+              <button type="button" className="mff-btn" onClick={closeComment}>Cancel</button>
+              <button type="button" className="mff-btn mff-btn-primary" disabled={!newComment.trim()} onClick={addComment}>Add</button>
+            </>
+          )}>
+          <label className="mff-label" htmlFor="collaboration-comment">Comment</label>
+          <textarea id="collaboration-comment" className="mff-input mff-input-block" rows={5} value={newComment}
+            onChange={(e) => setNewComment(e.target.value)} placeholder="Write a comment" />
+          {commentError && <div className="mff-error" role="alert">{commentError}</div>}
+        </Dialog>
       )}
     </div>
   );

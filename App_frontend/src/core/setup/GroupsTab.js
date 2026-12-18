@@ -2,10 +2,13 @@ import React, { useState, useEffect } from 'react';
 import { formatDate } from '../dates';
 import { userOptionLabel, sortUsersByName } from '../userOptions';
 import PeopleBoxes from '../components/PeopleBoxes';
+import Dialog from '../components/Dialog';
+import SearchBox from '../components/SearchBox';
 import api from '../api/client';
 import { usePageState } from '../hooks/usePageState';
 import SortHeader from '../tables/SortHeader';
 import { useSortedRows } from '../tables/useSortedRows';
+import { useSearchedRows } from '../tables/useSearchedRows';
 import { HelpIcon } from '../userHelp/HelpIcon';
 
 // What the cells of the groups table show, as raw values for sorting.
@@ -70,6 +73,9 @@ export function missingPis(sent, data, candidates) {
     return `The group was saved, but the PI ${names.join(', ')} was not saved. Please try again.`;
 }
 
+// what the search box looks in
+const SEARCH_FIELDS = ['group_name', pisText, 'pi_email', 'member_count', latestLogin, 'created_at', 'archived_at'];
+
 const piRowsOf = (group) => (group.pis || []).map(p => ({ user_id: p.user_id, is_primary: !!p.is_primary }));
 
 function GroupsTab({ userData }) {
@@ -77,7 +83,9 @@ function GroupsTab({ userData }) {
     const [groups, setGroups] = useState([]);
     const [error, setError] = useState('');
     const [loading, setLoading] = useState(true);
-    // Remembered per user (pageState.js): the edit form being open (and what is typed in it), the create form and its
+    // what the server said to the last Save or Create; shown inside the dialog that is open
+    const [dialogError, setDialogError] = useState('');
+    // Remembered per user (pageState.js): the edit dialog being open (and what is typed in it), the new-group dialog and its
     // draft, and whether archived groups are shown.
     const [savedForm, setSavedForm, resetSavedForm] = usePageState('core.groups.editForm', null);
     const editingGroup = savedForm ? savedForm : null;
@@ -91,8 +99,9 @@ function GroupsTab({ userData }) {
     const [createForm, setCreateForm, resetCreateForm] = usePageState('core.groups.createDraft', { group_name: '', pis: [] });
     // The "Archived" column only exists in the archived view; a sort on it is kept for when that view is shown again.
     const { archived, ...shownColumns } = GROUP_COLUMNS;
-    const table = useSortedRows(groups.filter(group => !group.archived_at === !showArchived),
-        showArchived ? GROUP_COLUMNS : shownColumns, { rememberAs: 'core.groups.table' });
+    const shown = groups.filter(group => !group.archived_at === !showArchived);
+    const search = useSearchedRows(shown, { rememberAs: 'core.groups.table', fields: SEARCH_FIELDS });
+    const table = useSortedRows(search.rows, showArchived ? GROUP_COLUMNS : shownColumns, { rememberAs: 'core.groups.table' });
 
     useEffect(() => {
         fetchGroups();
@@ -106,8 +115,8 @@ function GroupsTab({ userData }) {
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [loading, groups]);
 
+    // only the first read hides the page; a later read leaves the page (and an open dialog) as it is
     const fetchGroups = async () => {
-        setLoading(true);
         try {
             const response = await api.get('/groups');
             setGroups(response.data);
@@ -120,6 +129,7 @@ function GroupsTab({ userData }) {
     };
 
     const handleEdit = (group) => {
+        setDialogError('');
         setEditForm({
             id: group.id,
             group_name: group.group_name,
@@ -128,8 +138,21 @@ function GroupsTab({ userData }) {
         });
     };
 
+    // Cancel, the x and Escape: nothing is saved and the draft is dropped
     const handleCancelEdit = () => {
+        setDialogError('');
         setEditForm({});
+    };
+
+    const handleOpenCreate = () => {
+        setDialogError('');
+        setShowCreateForm(true);
+    };
+
+    const handleCancelCreate = () => {
+        setDialogError('');
+        setShowCreateForm(false);
+        resetCreateForm();
     };
 
     const handleFormChange = (e) => {
@@ -152,11 +175,12 @@ function GroupsTab({ userData }) {
         try {
             const res = await api.put(`/groups/${editForm.id}`, { group_name: editForm.group_name, pis: editForm.pis });
             const missing = missingPis(editForm.pis, res && res.data, candidates);
-            if (missing) { setError(missing); fetchGroups(); return; }
+            if (missing) { setDialogError(missing); fetchGroups(); return; }
             fetchGroups();
+            setDialogError('');
             setEditForm({});
         } catch (err) {
-            setError((err.response && err.response.data && err.response.data.error) || 'Failed to update group. Please try again.');
+            setDialogError((err.response && err.response.data && err.response.data.error) || 'Failed to update group. Please try again.');
             console.error('Error updating group:', err);
         }
     };
@@ -165,12 +189,13 @@ function GroupsTab({ userData }) {
         try {
             const res = await api.post('/groups', createForm);
             const missing = missingPis(createForm.pis, res && res.data, candidates);
-            if (missing) { setError(missing); fetchGroups(); return; }
+            if (missing) { setDialogError(missing); fetchGroups(); return; }
             fetchGroups();
+            setDialogError('');
             setShowCreateForm(false);
             resetCreateForm();
         } catch (err) {
-            setError((err.response && err.response.data && err.response.data.error) || 'Failed to create group. Please try again.');
+            setDialogError((err.response && err.response.data && err.response.data.error) || 'Failed to create group. Please try again.');
             console.error('Error creating group:', err);
         }
     };
@@ -234,17 +259,11 @@ function GroupsTab({ userData }) {
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '20px' }}>
                 <h2>Group Management<HelpIcon module="core" page="groups" /></h2>
                 <div style={{ display: 'flex', gap: '10px' }}>
-                    <button className="mff-btn mff-btn-primary" 
-                        onClick={() => setShowArchived(!showArchived)}
-                       
-                    >
+                    <button type="button" className="mff-btn mff-btn-primary" onClick={() => setShowArchived(!showArchived)}>
                         {showArchived ? 'Show Active' : 'Show Archived'}
                     </button>
                     {canManageGroups && (
-                        <button className="mff-btn mff-btn-primary" 
-                            onClick={() => setShowCreateForm(true)}
-                           
-                        >
+                        <button type="button" className="mff-btn mff-btn-primary" onClick={handleOpenCreate}>
                             Create New Group
                         </button>
                     )}
@@ -253,53 +272,40 @@ function GroupsTab({ userData }) {
 
             {error && <div style={{ color: 'var(--danger)', marginBottom: '15px' }}>{error}</div>}
 
-            {showCreateForm && (
-                <div style={{ marginBottom: '30px', padding: '20px', border: '1px solid var(--line)', borderRadius: '5px' }}>
-                    <h3>Create New Group</h3>
+            {showCreateForm && canManageGroups && (
+                <Dialog title="New group" onClose={handleCancelCreate} width={760}
+                    actions={(
+                        <>
+                            <button type="button" className="mff-btn" onClick={handleCancelCreate}>Cancel</button>
+                            <button type="button" className="mff-btn mff-btn-primary" onClick={handleCreateGroup}>Create Group</button>
+                        </>
+                    )}>
+                    {dialogError && <div role="alert" style={{ color: 'var(--danger)', marginBottom: '12px' }}>{dialogError}</div>}
                     <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '15px' }}>
                         <div>
-                            <label>Group Name:</label>
-                            <input className="mff-input mff-input-block" 
-                                type="text" 
-                                name="group_name" 
-                                value={createForm.group_name} 
-                                onChange={handleCreateFormChange} 
-                                style={{ marginBottom: '10px' }} 
-                                required
-                            />
+                            <label htmlFor="group-create-name">Group Name:</label>
+                            <input id="group-create-name" className="mff-input mff-input-block" type="text" name="group_name"
+                                value={createForm.group_name} onChange={handleCreateFormChange} style={{ marginBottom: '10px' }} required />
                         </div>
                         <PiEditor value={createForm.pis} onChange={(pis) => setCreateForm(prev => ({ ...prev, pis }))} candidates={candidates} />
                     </div>
-                    <div style={{ marginTop: '15px', display: 'flex', gap: '10px' }}>
-                        <button className="mff-btn mff-btn-primary" 
-                            onClick={handleCreateGroup}
-                           
-                        >
-                            Create Group
-                        </button>
-                        <button 
-                            onClick={() => { setShowCreateForm(false); resetCreateForm(); }}
-                            style={{ padding: '10px 20px' }}
-                        >
-                            Cancel
-                        </button>
-                    </div>
-                </div>
+                </Dialog>
             )}
 
-            {editingGroup && (
-                <div style={{ marginBottom: '30px', padding: '20px', border: '1px solid var(--line)', borderRadius: '5px' }}>
-                    <h3>Edit Group</h3>
+            {editingGroup && canManageGroups && (
+                <Dialog title={`Edit ${(groups.find(g => g.id === editForm.id) || {}).group_name || 'group'}`} onClose={handleCancelEdit} width={760}
+                    actions={(
+                        <>
+                            <button type="button" className="mff-btn" onClick={handleCancelEdit}>Cancel</button>
+                            <button type="button" className="mff-btn mff-btn-primary" onClick={handleSaveGroup}>Save Changes</button>
+                        </>
+                    )}>
+                    {dialogError && <div role="alert" style={{ color: 'var(--danger)', marginBottom: '12px' }}>{dialogError}</div>}
                     <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '15px' }}>
                         <div>
-                            <label>Group Name:</label>
-                            <input className="mff-input mff-input-block" 
-                                type="text" 
-                                name="group_name" 
-                                value={editForm.group_name} 
-                                onChange={handleFormChange} 
-                                style={{ marginBottom: '10px' }} 
-                            />
+                            <label htmlFor="group-edit-name">Group Name:</label>
+                            <input id="group-edit-name" className="mff-input mff-input-block" type="text" name="group_name"
+                                value={editForm.group_name || ''} onChange={handleFormChange} style={{ marginBottom: '10px' }} />
                         </div>
                         {editForm.legacyPi && (
                             <div style={{ gridColumn: '1 / -1', color: 'var(--status-warn)' }}>
@@ -308,22 +314,10 @@ function GroupsTab({ userData }) {
                         )}
                         <PiEditor value={editForm.pis || []} onChange={(pis) => setEditForm(prev => ({ ...prev, pis }))} candidates={candidates} />
                     </div>
-                    <div style={{ marginTop: '15px', display: 'flex', gap: '10px' }}>
-                        <button className="mff-btn mff-btn-primary" 
-                            onClick={handleSaveGroup}
-                           
-                        >
-                            Save Changes
-                        </button>
-                        <button 
-                            onClick={handleCancelEdit}
-                            style={{ padding: '10px 20px' }}
-                        >
-                            Cancel
-                        </button>
-                    </div>
-                </div>
+                </Dialog>
             )}
+
+            {shown.length > 0 && <SearchBox search={search} placeholder="Search groups" />}
 
             <table className="mff-table">
                 <thead>
@@ -344,7 +338,7 @@ function GroupsTab({ userData }) {
                     {table.rows.length === 0 ? (
                         <tr>
                             <td colSpan={showArchived ? "8" : "7"} style={{ textAlign: 'center', padding: '8px' }}>
-                                {showArchived ? 'No archived groups found' : 'No active groups found'}
+                                {shown.length > 0 ? 'No groups match.' : (showArchived ? 'No archived groups found' : 'No active groups found')}
                             </td>
                         </tr>
                     ) : (
@@ -371,9 +365,9 @@ function GroupsTab({ userData }) {
                                             <>
                                                 {!showArchived ? (
                                                     <>
-                                                        <button
+                                                        <button type="button" className="mff-btn mff-btn-small" aria-label={`Edit ${group.group_name}`}
                                                             onClick={() => handleEdit(group)}
-                                                            style={{ marginRight: '5px', padding: '5px 10px' }}
+                                                            style={{ marginRight: '5px' }}
                                                         >
                                                             Edit
                                                         </button>

@@ -2,6 +2,8 @@ import React, { useState, useEffect } from 'react';
 import { formatDateTime } from '../dates';
 import { userOptionLabel, sortUsersByName } from '../userOptions';
 import PeopleBoxes from '../components/PeopleBoxes';
+import Dialog from '../components/Dialog';
+import SearchBox from '../components/SearchBox';
 import api, { buildFileUrl, buildPublicAssetUrl, errorMessage } from '../api/client';
 import { getConfigSync } from '../config/appConfig';
 import { getModules, onModulesChanged } from '../config/modules';
@@ -12,6 +14,7 @@ import { useRoles, canListUsers } from '../hooks/useRoles';
 import { usePageState } from '../hooks/usePageState';
 import SortHeader from '../tables/SortHeader';
 import { useSortedRows } from '../tables/useSortedRows';
+import { useSearchedRows } from '../tables/useSearchedRows';
 import { nsKey } from '../config/storageKeys';
 import { useHoldReload } from '../hooks/useHoldReload';
 import { reloadNow } from '../appUpdate';
@@ -50,6 +53,15 @@ const closedToOthers = (page, lockedRoles) => {
     return !page.is_enabled || (roles.length > 0 && roles.every((r) => lockedRoles.includes(r.name)));
 };
 const textColumn = (value) => ({ value, type: 'text' });
+// The pages that matched a search, with the pages above them and the pages under them (the list is a tree).
+const pagesWithKin = (all, matched) => {
+    const byKey = new Map(all.map((p) => [p.page_key, p]));
+    const keep = new Set();
+    const addUp = (p) => { for (let at = p; at && !keep.has(at.page_key); at = byKey.get(at.parent_key)) keep.add(at.page_key); };
+    const addDown = (key) => all.forEach((p) => { if (p.parent_key === key && !keep.has(p.page_key)) { keep.add(p.page_key); addDown(p.page_key); } });
+    matched.forEach((p) => { addUp(p); addDown(p.page_key); });
+    return all.filter((p) => keep.has(p.page_key));
+};
 // When a database backup was made, read from its file name ("core_2026-11-30T14-05-09-123Z.sql.gz", a UTC time). The
 // name itself is never shown: it holds the date year first.
 export const backupTaken = (filename) => {
@@ -96,7 +108,9 @@ function PreferencesTab({ userData, accessiblePages = {} }) {
     // Page access state
     const [pages, setPages] = useState([]);
     const [loadingPages, setLoadingPages] = useState(false);
-    const [corePageEditing, setCorePageEditing] = useState(null);
+    // The access editors open in a dialog over the page (the user's rule 4a); which one is open is remembered per user,
+    // so the dialog is still open after a reload.
+    const [corePageEditing, setCorePageEditing] = usePageState('core.preferences.corePageEditing', null, (v) => v === null || typeof v === 'number');
     // developer/administrator (+ SUPERUSER_ROLE) - always has access, shown as locked
     // chips everywhere access is displayed. Picked up from whichever access-related
     // fetch runs first (fetchPages or fetchAccessSummary both carry it).
@@ -121,7 +135,6 @@ function PreferencesTab({ userData, accessiblePages = {} }) {
     const fetchUserFiles = async () => {
         try {
             const response = await api.get('/files', { cache: true, ttl: 60000 });
-            console.log('Files API response:', response.data); // Debug log
 
             // Get all files and filter for images
             const allFiles = response.data || [];
@@ -135,7 +148,6 @@ function PreferencesTab({ userData, accessiblePages = {} }) {
                 return hasImageCategory || hasImageType || hasImageMimetype || hasImageExtension;
             });
 
-            console.log('Filtered image files:', imageFiles); // Debug log
             setUserFiles(imageFiles);
             setError('');
         } catch (err) {
@@ -432,33 +444,26 @@ function PreferencesTab({ userData, accessiblePages = {} }) {
     // Per-module access (who may see a module): { <moduleId>: {users, groups, roles} } for every
     // module with at least one grant, and which module's editor is open.
     const [accessSummary, setAccessSummary] = useState({});
-    const [accessEditing, setAccessEditing] = useState(null);
+    // the module whose access is being edited (from the Modules tab or from the module's own tab on the Access tab)
+    const [accessEditing, setAccessEditing] = usePageState('core.preferences.moduleAccessEditing', null, (v) => v === null || typeof v === 'string');
 
     // ─── Access tab (Setup -> Preferences -> 🔐 Access): 'core' or an installed module's
     // id - which inner tab is selected. Only an installed module gets one (modulesList,
-    // already fetched for the Modules tab). Resetting the *Version counters just forces
-    // the relevant <AccessEditor> to remount (discarding any unsaved edit) when its own
-    // Cancel is clicked. moduleAccessOpen is the module-level editor's own collapsed-by-
-    // default toggle - same pattern pageEditing already uses per page row, so the module
-    // panel and its page rows now behave the same way instead of one always being open.
+    // already fetched for the Modules tab).
     // a remembered module tab is only honoured while that module is still in the list (once the list is known)
     const [accessModuleTab, setAccessModuleTab] = usePageState('core.preferences.accessModuleTab', 'core',
         (v) => v === 'core' || !modulesKnown || modulesList.some((m) => m.id === v));
-    const [moduleAccessOpen, setModuleAccessOpen] = usePageState('core.preferences.moduleAccessOpen', false);
-    const [moduleEditorVersion, setModuleEditorVersion] = useState(0);
     const [modulePages, setModulePages] = useState([]);
     const [modulePagesSummary, setModulePagesSummary] = useState({});
     // what everyone else with the module has on each page: { pageKey: 'none' | 'read' | 'write' }
     const [modulePagesEveryone, setModulePagesEveryone] = useState({});
     const [modulePagesLoading, setModulePagesLoading] = useState(false);
-    const [pageEditing, setPageEditing] = useState(null);
-    const [pageEditorVersion, setPageEditorVersion] = useState(0);
+    // the page of a module whose access is being edited: 'moduleId:pageKey'
+    const [pageEditing, setPageEditing] = usePageState('core.preferences.modulePageEditing', null, (v) => v === null || typeof v === 'string');
 
     useEffect(() => {
         if (activeSubTab !== 'pageAccess' || !accessModuleTab || accessModuleTab === 'core') return;
         setModulePagesLoading(true);
-        setPageEditing(null);
-        setModuleAccessOpen(false);
         api.get(`/modules-management/${accessModuleTab}/pages`)
             .then(res => {
                 setModulePages(res.data?.pages || []);
@@ -529,25 +534,44 @@ function PreferencesTab({ userData, accessiblePages = {} }) {
         version: textColumn((m) => m.to),
         result: textColumn(updateResultText)
     }, { rememberAs: 'core.preferences.updateResultsTable' });
-    const installedTable = useSortedRows(modulesList, {
+    // The search box above each long list (rule 4b); what is left is then sorted.
+    const installedSearch = useSearchedRows(modulesList, {
+        rememberAs: 'core.preferences.installedModulesTable',
+        fields: ['label', 'id', 'version', (m) => (m.requires || []).join(' '), (m) => grantedNames(accessSummary[m.id], lockedRoles).join(' ')]
+    });
+    const installedTable = useSortedRows(installedSearch.rows, {
         module: textColumn((m) => m.label),
         id: textColumn((m) => m.id),
         version: textColumn((m) => m.version),
         requirements: textColumn((m) => m.requires),
         access: textColumn((m) => grantedNames(accessSummary[m.id], lockedRoles))
     }, { rememberAs: 'core.preferences.installedModulesTable' });
-    const availableTable = useSortedRows(availableModules, {
+    const availableSearch = useSearchedRows(availableModules, {
+        rememberAs: 'core.preferences.availableModulesTable',
+        fields: ['label', 'id', 'repo', availableStatus, (m) => (m.requires || []).join(' ')]
+    });
+    const availableTable = useSortedRows(availableSearch.rows, {
         module: textColumn((m) => m.label),
         id: textColumn((m) => m.id),
         status: textColumn(availableStatus),
         requirements: textColumn((m) => m.requires)
     }, { rememberAs: 'core.preferences.availableModulesTable' });
-    const modulePagesTable = useSortedRows(modulePages, {
+    const modulePagesSearch = useSearchedRows(modulePages, {
+        rememberAs: 'core.preferences.modulePagesTable',
+        fields: ['label', 'key', (page) => grantedNames(modulePagesSummary[page.key], lockedRoles).join(' ')]
+    });
+    const modulePagesTable = useSortedRows(modulePagesSearch.rows, {
         page: textColumn((page) => page.label),
         access: textColumn((page) => grantedNames(modulePagesSummary[page.key], lockedRoles))
     }, { rememberAs: 'core.preferences.modulePagesTable' });
+    // a tree: a page that matches is shown with the pages above it and under it, so it is still in its place
+    const corePagesSearch = useSearchedRows(pages, {
+        rememberAs: 'core.preferences.corePagesTable',
+        fields: ['page_name', 'page_key', (page) => grantedNames(rolesGranted(page), lockedRoles).join(' ')]
+    });
+    const shownCorePages = corePagesSearch.searching ? pagesWithKin(pages, corePagesSearch.rows) : pages;
     // a tree: pages are sorted among the pages that share their parent
-    const corePagesTable = useSortedRows(pages, {
+    const corePagesTable = useSortedRows(shownCorePages, {
         page: textColumn((page) => page.page_name),
         access: textColumn((page) => grantedNames(rolesGranted(page), lockedRoles))
     }, { rememberAs: 'core.preferences.corePagesTable' });
@@ -686,8 +710,11 @@ function PreferencesTab({ userData, accessiblePages = {} }) {
     // route re-checks this itself too; this is just so the tab doesn't appear at all on
     // a normal deployment). See docs/MFF-Core_predetermined-mode.md.
     const isPredeterminedMode = getConfigSync().deploymentMode === 'predetermined';
-    const [testerCount, setTesterCount] = usePageState('core.preferences.testerCount', 10);
-    const [testerRole, setTesterRole] = usePageState('core.preferences.testerRole', 'facility_user');
+    // "Add testers" opens a dialog (rule 4a): its two fields and whether it is open are kept per user; Cancel, x and
+    // Escape drop what was typed.
+    const [testerFormOpen, setTesterFormOpen] = usePageState('core.preferences.testerFormOpen', false, (v) => typeof v === 'boolean');
+    const [testerCount, setTesterCount, resetTesterCount] = usePageState('core.preferences.testerCount', 10);
+    const [testerRole, setTesterRole, resetTesterRole] = usePageState('core.preferences.testerRole', 'facility_user');
     const [testerBusy, setTesterBusy] = useState(false);
     const [testerError, setTesterError] = useState('');
     const [resetBusy, setResetBusy] = useState(false);
@@ -704,6 +731,7 @@ function PreferencesTab({ userData, accessiblePages = {} }) {
             const a = document.createElement('a');
             a.href = url; a.download = 'predetermined-testers.xlsx'; a.click();
             URL.revokeObjectURL(url);
+            return true;
         } catch (err) {
             // err.response.data is a Blob here (responseType: 'blob' applies to error
             // responses too) - the backend's JSON error body has to be read back out of it.
@@ -720,15 +748,23 @@ function PreferencesTab({ userData, accessiblePages = {} }) {
         } finally {
             setBusy(false);
         }
+        return false;
     };
 
-    const handleGenerateTesters = () => {
+    const closeTesterForm = () => {
+        resetTesterCount();
+        resetTesterRole();
+        setTesterError('');
+        setTesterFormOpen(false);
+    };
+
+    const handleGenerateTesters = async () => {
         const count = parseInt(testerCount, 10);
         if (!Number.isInteger(count) || count < 1) {
             setTesterError('Count must be a positive number.');
             return;
         }
-        downloadTestersXlsx('/predetermined-testers/generate', { count, role: testerRole }, setTesterBusy, setTesterError);
+        if (await downloadTestersXlsx('/predetermined-testers/generate', { count, role: testerRole }, setTesterBusy, setTesterError)) closeTesterForm();
     };
 
     const handleResetTesterPasswords = () => {
@@ -1158,46 +1194,26 @@ function PreferencesTab({ userData, accessiblePages = {} }) {
                 send out yourself. Numbering continues from the highest existing <code>tester###</code> account, so
                 running this again adds a further batch rather than overwriting the first.
             </p>
-            {testerError && <div style={{ color: 'var(--danger)', fontSize: '13px', marginBottom: '10px' }}>{testerError}</div>}
-            <div style={{ display: 'flex', gap: '12px', alignItems: 'flex-end', flexWrap: 'wrap' }}>
-                <div>
-                    <label style={{ display: 'block', fontSize: '13px', color: 'var(--ink-muted)', marginBottom: '4px' }}>
-                        Number of testers
+            <button type="button" className="mff-btn mff-btn-primary" onClick={() => setTesterFormOpen(true)}>Add testers</button>
+            {testerFormOpen && (
+                <Dialog title="Add testers" onClose={closeTesterForm} width={480}
+                    actions={(
+                        <>
+                            <button type="button" className="mff-btn" onClick={closeTesterForm} disabled={testerBusy}>Cancel</button>
+                            <button type="button" className="mff-btn mff-btn-primary" onClick={handleGenerateTesters} disabled={testerBusy}>
+                                {testerBusy ? 'Generating...' : 'Generate & Download Excel'}
+                            </button>
+                        </>
+                    )}>
+                    {testerError && <div role="alert" style={{ color: 'var(--danger)', fontSize: '13px', marginBottom: '10px' }}>{testerError}</div>}
+                    <label className="mff-toolbar">Number of testers
+                        <input className="mff-input" type="number" min="1" value={testerCount} onChange={(e) => setTesterCount(e.target.value)} />
                     </label>
-                    <input
-                        type="number"
-                        min="1"
-                        value={testerCount}
-                        onChange={(e) => setTesterCount(e.target.value)}
-                        style={{ padding: '8px 12px', border: '1px solid var(--line)', borderRadius: '4px', width: '120px' }}
-                    />
-                </div>
-                <div>
-                    <label style={{ display: 'block', fontSize: '13px', color: 'var(--ink-muted)', marginBottom: '4px' }}>
-                        Role
+                    <label className="mff-toolbar">Role
+                        <input className="mff-input" type="text" value={testerRole} onChange={(e) => setTesterRole(e.target.value)} />
                     </label>
-                    <input
-                        type="text"
-                        value={testerRole}
-                        onChange={(e) => setTesterRole(e.target.value)}
-                        style={{ padding: '8px 12px', border: '1px solid var(--line)', borderRadius: '4px', width: '200px' }}
-                    />
-                </div>
-                <button
-                    onClick={handleGenerateTesters}
-                    disabled={testerBusy}
-                    style={{
-                        padding: '9px 18px',
-                        backgroundColor: testerBusy ? 'var(--neutral)' : 'var(--brand)',
-                        color: 'var(--on-chrome)',
-                        border: 'none',
-                        borderRadius: '4px',
-                        cursor: testerBusy ? 'default' : 'pointer'
-                    }}
-                >
-                    {testerBusy ? 'Generating...' : 'Generate & Download Excel'}
-                </button>
-            </div>
+                </Dialog>
+            )}
 
             <hr style={{ margin: '25px 0', border: 'none', borderTop: '1px solid var(--line)' }} />
 
@@ -1357,6 +1373,9 @@ function PreferencesTab({ userData, accessiblePages = {} }) {
                     No modules installed.
                 </div>
             ) : (
+                <>
+                <SearchBox search={installedSearch} placeholder="Search installed modules" />
+                {!installedSearch.rows.length ? <div style={{ padding: '12px', color: 'var(--ink-muted)' }}>No installed module matches.</div> : (
                 <div style={{ border: '1px solid var(--line)', borderRadius: '4px', overflow: 'auto' }}>
                     <table style={{ width: '100%', borderCollapse: 'collapse' }}>
                         <thead style={{ backgroundColor: 'var(--surface-alt)' }}>
@@ -1390,11 +1409,12 @@ function PreferencesTab({ userData, accessiblePages = {} }) {
                                                             <AccessSummary granted={accessSummary[mod.id]} lockedRoles={lockedRoles} emptyLabel={MODULE_LOCKED_LABEL} />
                                                             {mod.restrictedByModule && <ModuleLimitNote what="module" />}
                                                             <button
-                                                                onClick={() => setAccessEditing(accessEditing === mod.id ? null : mod.id)}
+                                                                onClick={() => setAccessEditing(mod.id)}
+                                                                aria-label={`Edit access of ${mod.label}`}
                                                                 style={{ padding: '4px 10px', backgroundColor: 'var(--chart-5)', color: 'var(--on-chrome)', border: 'none', borderRadius: '4px', cursor: 'pointer', fontSize: '12px' }}
                                                                 title="Choose which roles, groups and users can see this module"
                                                             >
-                                                                {accessEditing === mod.id ? 'Close' : 'Edit access'}
+                                                                Edit access
                                                             </button>
                                                         </>
                                                     )}
@@ -1421,32 +1441,13 @@ function PreferencesTab({ userData, accessiblePages = {} }) {
                                             </td>
                                         )}
                                     </tr>
-                                    {canManageModules && !mod.private && accessEditing === mod.id && (
-                                        <tr>
-                                            <td colSpan={6} style={{ padding: '0 12px 12px', borderBottom: '1px solid var(--line)' }}>
-                                                <AccessEditor
-                                                    key={accessEditing}
-                                                    mode="module"
-                                                    moduleId={accessEditing}
-                                                    moduleLabel={mod.label}
-                                                    lockedRoles={lockedRoles}
-                                                    onClose={() => setAccessEditing(null)}
-                                                    onSaved={(message, savedGrant) => {
-                                                        setAccessEditing(null);
-                                                        setModuleActionError('');
-                                                        setModuleActionMessage(message);
-                                                        setAccessSummary(prev => ({ ...prev, [accessEditing]: savedGrant }));
-                                                        fetchAccessSummary();
-                                                    }}
-                                                />
-                                            </td>
-                                        </tr>
-                                    )}
                                 </React.Fragment>
                             ))}
                         </tbody>
                     </table>
                 </div>
+                )}
+                </>
             )}
 
             {canManageModules && (
@@ -1467,6 +1468,9 @@ function PreferencesTab({ userData, accessiblePages = {} }) {
                             {discoveryError ? 'Nothing to show — see the error above.' : 'Nothing available — every module repo on GitHub is already installed.'}
                         </div>
                     ) : (
+                        <>
+                        <SearchBox search={availableSearch} placeholder="Search modules to install" />
+                        {!availableSearch.rows.length ? <div style={{ padding: '12px', color: 'var(--ink-muted)' }}>No module to install matches.</div> : (
                         <div style={{ border: '1px solid var(--line)', borderRadius: '4px', overflow: 'auto' }}>
                             <table style={{ width: '100%', borderCollapse: 'collapse' }}>
                                 <thead style={{ backgroundColor: 'var(--surface-alt)' }}>
@@ -1560,6 +1564,8 @@ function PreferencesTab({ userData, accessiblePages = {} }) {
                                 </tbody>
                             </table>
                         </div>
+                        )}
+                        </>
                     )}
                     {skippedRepos.length > 0 && (
                         <div style={{ marginTop: '8px', fontSize: '12px', color: 'var(--ink-muted)' }}>
@@ -1934,31 +1940,31 @@ function PreferencesTab({ userData, accessiblePages = {} }) {
                                 src={loginLogo}
                                 alt="Login Logo Preview"
                                 style={{
-                                    maxHeight: '120px',
-                                    maxWidth: '300px',
+                                    maxHeight: '60px',
+                                    maxWidth: '150px',
                                     objectFit: 'contain',
                                     border: '1px solid var(--line)',
                                     borderRadius: '4px',
                                     backgroundColor: 'var(--surface)',
-                                    padding: '10px'
+                                    padding: '4px'
                                 }}
                             />
                         ) : (
                             <div style={{
-                                height: '120px',
-                                width: '200px',
+                                height: '60px',
+                                width: '100px',
                                 backgroundColor: 'var(--brand)',
                                 borderRadius: '8px',
                                 display: 'flex',
                                 alignItems: 'center',
                                 justifyContent: 'center',
                                 color: 'var(--on-chrome)',
-                                fontSize: '16px',
+                                fontSize: '12px',
                                 fontWeight: 'bold',
                                 flexDirection: 'column',
-                                gap: '10px'
+                                gap: '2px'
                             }}>
-                                <span style={{ fontSize: '36px' }}>🔐</span>
+                                <span style={{ fontSize: '20px' }}>🔐</span>
                                 <span>Login Logo</span>
                             </div>
                         )}
@@ -2147,44 +2153,30 @@ function PreferencesTab({ userData, accessiblePages = {} }) {
         }
         return (
             <div>
-                <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap', marginBottom: moduleAccessOpen ? '10px' : 0 }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap' }}>
                     <strong>Module access:</strong>
                     {mod.private ? <PrivateAccess /> : (
                         <>
                             <AccessSummary granted={accessSummary[moduleId]} lockedRoles={lockedRoles} emptyLabel={MODULE_LOCKED_LABEL} />
                             {mod.restrictedByModule && <ModuleLimitNote what="module" />}
                             <button
-                                onClick={() => setModuleAccessOpen(v => !v)}
+                                onClick={() => setAccessEditing(moduleId)}
+                                aria-label={`Edit access of ${mod.label}`}
                                 style={{ padding: '4px 10px', backgroundColor: 'var(--chart-5)', color: 'var(--on-chrome)', border: 'none', borderRadius: '4px', cursor: 'pointer', fontSize: '12px' }}
                             >
-                                {moduleAccessOpen ? 'Close' : 'Edit access'}
+                                Edit access
                             </button>
                         </>
                     )}
                 </div>
-                {!mod.private && moduleAccessOpen && (
-                    <AccessEditor
-                        key={`${moduleId}:module:${moduleEditorVersion}`}
-                        mode="module"
-                        moduleId={moduleId}
-                        moduleLabel={mod.label}
-                        lockedRoles={lockedRoles}
-                        onClose={() => { setModuleEditorVersion(v => v + 1); setModuleAccessOpen(false); }}
-                        onSaved={(message, savedGrant) => {
-                            setModuleEditorVersion(v => v + 1);
-                            setModuleAccessOpen(false);
-                            setModuleActionError('');
-                            setModuleActionMessage(message);
-                            setAccessSummary(prev => ({ ...prev, [moduleId]: savedGrant }));
-                            fetchAccessSummary();
-                        }}
-                    />
-                )}
 
                 <h4 style={{ marginTop: '24px', marginBottom: '10px' }}>Pages</h4>
                 {modulePagesLoading ? (
                     <div style={{ padding: '12px', color: 'var(--ink-muted)' }}>Loading pages...</div>
                 ) : mod.declaredPages && mod.declaredPages.length > 0 ? (
+                    <>
+                    <SearchBox search={modulePagesSearch} placeholder="Search pages" />
+                    {!modulePagesSearch.rows.length ? <div style={{ padding: '12px', color: 'var(--ink-muted)' }}>No page matches.</div> : (
                     <div style={{ border: '1px solid var(--line)', borderRadius: '4px', overflow: 'auto' }}>
                         <table style={{ width: '100%', borderCollapse: 'collapse' }}>
                             <thead style={{ backgroundColor: 'var(--surface-alt)' }}>
@@ -2214,50 +2206,22 @@ function PreferencesTab({ userData, accessiblePages = {} }) {
                                             <td style={{ padding: '10px 12px', borderBottom: '1px solid var(--line)' }}>
                                                 {!mod.private && (
                                                     <button
-                                                        onClick={() => setPageEditing(pageEditing === page.key ? null : page.key)}
+                                                        onClick={() => setPageEditing(`${moduleId}:${page.key}`)}
+                                                        aria-label={`Edit access of ${page.label}`}
                                                         style={{ padding: '4px 10px', backgroundColor: 'var(--chart-5)', color: 'var(--on-chrome)', border: 'none', borderRadius: '4px', cursor: 'pointer', fontSize: '12px' }}
                                                     >
-                                                        {pageEditing === page.key ? 'Close' : 'Edit access'}
+                                                        Edit access
                                                     </button>
                                                 )}
                                             </td>
                                         </tr>
-                                        {!mod.private && pageEditing === page.key && (
-                                            <tr>
-                                                <td colSpan={3} style={{ padding: 0, borderBottom: '1px solid var(--line)' }}>
-                                                    <AccessEditor
-                                                        key={`${moduleId}:${page.key}:${pageEditorVersion}`}
-                                                        mode="modulePage"
-                                                        moduleId={moduleId}
-                                                        moduleLabel={mod.label}
-                                                        pageKey={page.key}
-                                                        pageLabel={page.label}
-                                                        openByDefault={page.openByDefault === true}
-                                                        adminPage={page.admin === true}
-                                                        lockedRoles={lockedRoles}
-                                                        onClose={() => setPageEditorVersion(v => v + 1)}
-                                                        onSaved={(message, savedGrant) => {
-                                                            setPageEditorVersion(v => v + 1);
-                                                            setPageEditing(null);
-                                                            setModulePagesSummary(prev => ({ ...prev, [page.key]: savedGrant }));
-                                                            api.get(`/modules-management/${moduleId}/pages`)
-                                                                .then(res => {
-                                                                    setModulePagesSummary(res.data?.summary || {});
-                                                                    setModulePagesEveryone(res.data?.everyone || {});
-                                                                })
-                                                                .catch(() => {});
-                                                            setModuleActionError('');
-                                                            setModuleActionMessage(message);
-                                                        }}
-                                                    />
-                                                </td>
-                                            </tr>
-                                        )}
                                     </React.Fragment>
                                 ))}
                             </tbody>
                         </table>
                     </div>
+                    )}
+                    </>
                 ) : (
                     <div style={{ padding: '12px', color: 'var(--ink-muted)', fontStyle: 'italic' }}>
                         This module has not declared any pages for per-page access control.
@@ -2301,26 +2265,14 @@ function PreferencesTab({ userData, accessiblePages = {} }) {
                         </td>
                         <td style={{ padding: '12px', borderBottom: '1px solid var(--line)' }}>
                             <button
-                                onClick={() => setCorePageEditing(corePageEditing === page.id ? null : page.id)}
+                                onClick={() => setCorePageEditing(page.id)}
+                                aria-label={`Edit access of ${page.page_name}`}
                                 style={{ padding: '4px 10px', backgroundColor: 'var(--chart-5)', color: 'var(--on-chrome)', border: 'none', borderRadius: '4px', cursor: 'pointer', fontSize: '12px' }}
                             >
-                                {corePageEditing === page.id ? 'Close' : 'Edit access'}
+                                Edit access
                             </button>
                         </td>
                     </tr>
-                    {corePageEditing === page.id && (
-                        <tr>
-                            <td colSpan={3} style={{ padding: 0, borderBottom: '1px solid var(--line)' }}>
-                                <AccessEditor
-                                    mode="corePage"
-                                    corePageId={page.id}
-                                    corePageLabel={page.page_name}
-                                    onClose={() => setCorePageEditing(null)}
-                                    onSaved={() => { setCorePageEditing(null); fetchPages(); }}
-                                />
-                            </td>
-                        </tr>
-                    )}
                     {childPages(page.page_key).map(child => renderPageRow(child, depth + 1))}
                 </React.Fragment>
             );
@@ -2336,6 +2288,9 @@ function PreferencesTab({ userData, accessiblePages = {} }) {
                 {loadingPages ? (
                     <div style={{ textAlign: 'center', padding: '20px' }}>Loading pages...</div>
                 ) : (
+                    <>
+                    <SearchBox search={corePagesSearch} placeholder="Search pages" />
+                    {!shownCorePages.length && corePagesSearch.searching ? <div style={{ padding: '12px', color: 'var(--ink-muted)' }}>No page matches.</div> : (
                     <div style={{ border: '1px solid var(--line)', borderRadius: '4px', overflow: 'auto' }}>
                         <table style={{ width: '100%', borderCollapse: 'collapse' }}>
                             <thead style={{ backgroundColor: 'var(--surface-alt)' }}>
@@ -2350,6 +2305,8 @@ function PreferencesTab({ userData, accessiblePages = {} }) {
                             </tbody>
                         </table>
                     </div>
+                    )}
+                    </>
                 )}
             </div>
         );
@@ -2385,7 +2342,7 @@ function PreferencesTab({ userData, accessiblePages = {} }) {
     };
 
     const mfaConfirm = async (e) => {
-        e.preventDefault();
+        if (e && e.preventDefault) e.preventDefault();
         setMfaError(''); setMfaLoading(true);
         try {
             const res = await api.post('/auth/mfa/setup/confirm', { code: mfaCode.trim() });
@@ -2416,6 +2373,10 @@ function PreferencesTab({ userData, accessiblePages = {} }) {
         finally { setMfaLoading(false); }
     };
 
+    // Cancel, x and Escape on the set-up dialog: nothing is kept (the QR code, the secret and the typed code are never
+    // saved in the browser).
+    const mfaCancelSetup = () => { setMfaSetupStep('idle'); setMfaCode(''); setMfaQr(''); setMfaSecret(''); };
+
     const mfaFinishSetup = () => {
         setMfaSetupStep('idle'); setMfaStatus(null); setMfaCode(''); setMfaQr(''); setMfaSecret(''); setMfaRecoveryCodes([]);
         api.get('/auth/mfa/setup/status').then(res => { if (res.data?.success) setMfaStatus(res.data); }).catch(() => {});
@@ -2427,33 +2388,40 @@ function PreferencesTab({ userData, accessiblePages = {} }) {
 
             {mfaError && <div style={{ color: 'var(--danger)', marginBottom: '12px', fontSize: '14px' }}>{mfaError}</div>}
 
-            {/* Recovery codes display */}
+            {/* Recovery codes: shown once, in a dialog. There is no x or Escape: the codes are not shown again, so it is closed with Done. */}
             {mfaSetupStep === 'recovery' && (
-                <div style={{ backgroundColor: 'var(--warn-soft)', border: '1px solid var(--status-warn)', borderRadius: '6px', padding: '16px', marginBottom: '20px' }}>
-                    <strong>Save your recovery codes</strong>
-                    <p style={{ fontSize: '13px', margin: '8px 0 12px', color: 'var(--status-warn)' }}>
+                <Dialog title="Save your recovery codes" width={520}
+                    actions={(
+                        <>
+                            <button type="button" className="mff-btn" onClick={() => { navigator.clipboard.writeText(mfaRecoveryCodes.join('\n')).then(() => { setMfaCodesCopied(true); setTimeout(() => setMfaCodesCopied(false), 2000); }); }}>
+                                {mfaCodesCopied ? 'Copied!' : 'Copy all codes'}
+                            </button>
+                            <button type="button" className="mff-btn mff-btn-primary" onClick={mfaFinishSetup}>Done — I've saved my codes</button>
+                        </>
+                    )}>
+                    <p style={{ fontSize: '13px', margin: '0 0 12px', color: 'var(--status-warn)' }}>
                         These 10 single-use codes allow you to log in if you lose your authenticator app. Store them safely — you won't see them again.
                     </p>
-                    <div style={{ fontFamily: 'monospace', display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '6px', marginBottom: '12px' }}>
+                    <div style={{ fontFamily: 'monospace', display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '6px' }}>
                         {mfaRecoveryCodes.map((c, i) => (
                             <div key={i} style={{ backgroundColor: 'var(--surface)', border: '1px solid var(--line)', borderRadius: '4px', padding: '6px 10px', fontSize: '14px' }}>{c}</div>
                         ))}
                     </div>
-                    <button onClick={() => { navigator.clipboard.writeText(mfaRecoveryCodes.join('\n')).then(() => { setMfaCodesCopied(true); setTimeout(() => setMfaCodesCopied(false), 2000); }); }}
-                        style={{ padding: '8px 16px', backgroundColor: 'var(--accent)', color: 'var(--on-accent)', border: 'none', borderRadius: '4px', cursor: 'pointer', fontSize: '13px', marginRight: '10px' }}>
-                        {mfaCodesCopied ? 'Copied!' : 'Copy all codes'}
-                    </button>
-                    <button onClick={mfaFinishSetup} style={{ padding: '8px 16px', backgroundColor: 'var(--status-ok)', color: 'var(--on-chrome)', border: 'none', borderRadius: '4px', cursor: 'pointer', fontSize: '13px' }}>
-                        Done — I've saved my codes
-                    </button>
-                </div>
+                </Dialog>
             )}
 
             {/* QR setup */}
             {mfaSetupStep === 'qr' && (
-                <div style={{ border: '1px solid var(--line)', borderRadius: '6px', padding: '20px', marginBottom: '20px' }}>
-                    <h4 style={{ marginTop: 0 }}>Scan QR Code</h4>
-                    <p style={{ fontSize: '14px', color: 'var(--ink-muted)' }}>Open your authenticator app and scan this code, then enter the 6-digit code to confirm.</p>
+                <Dialog title="Scan QR Code" onClose={mfaCancelSetup} width={480}
+                    actions={(
+                        <>
+                            <button type="button" className="mff-btn" onClick={mfaCancelSetup}>Cancel</button>
+                            <button type="button" className="mff-btn mff-btn-primary" onClick={mfaConfirm} disabled={mfaLoading}>
+                                {mfaLoading ? 'Verifying...' : 'Enable MFA'}
+                            </button>
+                        </>
+                    )}>
+                    <p style={{ fontSize: '14px', color: 'var(--ink-muted)', marginTop: 0 }}>Open your authenticator app and scan this code, then enter the 6-digit code to confirm.</p>
                     <div style={{ textAlign: 'center', margin: '16px 0' }}>
                         <img src={mfaQr} alt="TOTP QR Code" style={{ width: '180px', height: '180px', border: '3px solid var(--brand)', borderRadius: '6px' }} />
                     </div>
@@ -2462,23 +2430,14 @@ function PreferencesTab({ userData, accessiblePages = {} }) {
                         <div style={{ marginTop: '8px', padding: '10px', backgroundColor: 'var(--surface-alt)', borderRadius: '4px', fontFamily: 'monospace', wordBreak: 'break-all' }}>{mfaSecret}</div>
                     </details>
                     <form onSubmit={mfaConfirm}>
-                        <input type="text" inputMode="numeric" placeholder="6-digit code" value={mfaCode} onChange={e => setMfaCode(e.target.value)} maxLength={8}
-                            style={{ width: '100%', padding: '10px', fontSize: '20px', textAlign: 'center', letterSpacing: '6px', marginBottom: '12px', boxSizing: 'border-box' }}
+                        <input className="mff-input" type="text" inputMode="numeric" placeholder="6-digit code" aria-label="6-digit code" value={mfaCode} onChange={e => setMfaCode(e.target.value)} maxLength={8}
+                            style={{ width: '100%', fontSize: '20px', textAlign: 'center', letterSpacing: '6px', boxSizing: 'border-box' }}
                             autoFocus disabled={mfaLoading} />
-                        <div style={{ display: 'flex', gap: '10px' }}>
-                            <button type="submit" disabled={mfaLoading} style={{ flex: 1, padding: '10px', backgroundColor: 'var(--status-ok)', color: 'var(--on-chrome)', border: 'none', borderRadius: '4px', cursor: 'pointer' }}>
-                                {mfaLoading ? 'Verifying...' : 'Enable MFA'}
-                            </button>
-                            <button type="button" onClick={() => { setMfaSetupStep('idle'); setMfaCode(''); setMfaQr(''); setMfaSecret(''); }} style={{ padding: '10px 16px', backgroundColor: 'var(--neutral)', color: 'var(--on-chrome)', border: 'none', borderRadius: '4px', cursor: 'pointer' }}>
-                                Cancel
-                            </button>
-                        </div>
                     </form>
-                </div>
+                </Dialog>
             )}
 
             {/* Current status card */}
-            {mfaSetupStep === 'idle' && (
                 <div style={{ border: '1px solid var(--line)', borderRadius: '6px', padding: '20px' }}>
                     {!mfaStatus ? (
                         <div style={{ color: 'var(--ink-muted)', fontSize: '14px' }}>Loading status...</div>
@@ -2515,9 +2474,80 @@ function PreferencesTab({ userData, accessiblePages = {} }) {
                         </>
                     )}
                 </div>
-            )}
         </div>
     );
+
+    // The access editors: a dialog over the page. Save closes it; Cancel, x and Escape close it without saving.
+    const renderAccessDialogs = () => {
+        if (activeSubTab !== 'modules' && activeSubTab !== 'pageAccess') return null;
+        const moduleBeing = accessEditing ? modulesList.find((m) => m.id === accessEditing && !m.private) : null;
+        const [pageModuleId, ...pageKeyParts] = (pageEditing || '').split(':');
+        const pageKeyBeing = pageKeyParts.join(':');
+        const pageModule = pageEditing && activeSubTab === 'pageAccess' && pageModuleId === accessModuleTab
+            ? modulesList.find((m) => m.id === pageModuleId && !m.private) : null;
+        const pageBeing = pageModule ? modulePages.find((pg) => pg.key === pageKeyBeing) : null;
+        const corePageBeing = corePageEditing !== null && activeSubTab === 'pageAccess' ? pages.find((pg) => pg.id === corePageEditing) : null;
+        return (
+            <>
+                {canManageModules && moduleBeing && (
+                    <Dialog title={`Edit access of ${moduleBeing.label}`} onClose={() => setAccessEditing(null)} width={900}>
+                        <AccessEditor
+                            mode="module"
+                            moduleId={moduleBeing.id}
+                            moduleLabel={moduleBeing.label}
+                            lockedRoles={lockedRoles}
+                            onClose={() => setAccessEditing(null)}
+                            onSaved={(message, savedGrant) => {
+                                setAccessEditing(null);
+                                setModuleActionError('');
+                                setModuleActionMessage(message);
+                                setAccessSummary(prev => ({ ...prev, [moduleBeing.id]: savedGrant }));
+                                fetchAccessSummary();
+                            }}
+                        />
+                    </Dialog>
+                )}
+                {pageBeing && (
+                    <Dialog title={`Edit access of ${pageBeing.label}`} onClose={() => setPageEditing(null)} width={900}>
+                        <AccessEditor
+                            mode="modulePage"
+                            moduleId={pageModule.id}
+                            moduleLabel={pageModule.label}
+                            pageKey={pageBeing.key}
+                            pageLabel={pageBeing.label}
+                            openByDefault={pageBeing.openByDefault === true}
+                            adminPage={pageBeing.admin === true}
+                            lockedRoles={lockedRoles}
+                            onClose={() => setPageEditing(null)}
+                            onSaved={(message, savedGrant) => {
+                                setPageEditing(null);
+                                setModulePagesSummary(prev => ({ ...prev, [pageBeing.key]: savedGrant }));
+                                api.get(`/modules-management/${pageModule.id}/pages`)
+                                    .then(res => {
+                                        setModulePagesSummary(res.data?.summary || {});
+                                        setModulePagesEveryone(res.data?.everyone || {});
+                                    })
+                                    .catch(() => {});
+                                setModuleActionError('');
+                                setModuleActionMessage(message);
+                            }}
+                        />
+                    </Dialog>
+                )}
+                {corePageBeing && (
+                    <Dialog title={`Edit access of ${corePageBeing.page_name}`} onClose={() => setCorePageEditing(null)} width={900}>
+                        <AccessEditor
+                            mode="corePage"
+                            corePageId={corePageBeing.id}
+                            corePageLabel={corePageBeing.page_name}
+                            onClose={() => setCorePageEditing(null)}
+                            onSaved={() => { setCorePageEditing(null); fetchPages(); }}
+                        />
+                    </Dialog>
+                )}
+            </>
+        );
+    };
 
     return (
         <div>
@@ -2536,6 +2566,7 @@ function PreferencesTab({ userData, accessiblePages = {} }) {
                 {activeSubTab === 'testers' && canManageModules && isPredeterminedMode && renderTestersSection()}
                 {activeSubTab === 'security' && renderSecuritySection()}
             </div>
+            {renderAccessDialogs()}
         </div>
     );
 }

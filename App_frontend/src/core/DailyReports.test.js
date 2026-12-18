@@ -88,6 +88,15 @@ test('search is sent to the server and remembered', async () => {
     expect(await screen.findByRole('searchbox')).toHaveValue('stock');
 });
 
+test('the search box is core\'s, above the list, and says when nothing matches', async () => {
+    const view = show();
+    const box = await screen.findByRole('searchbox', { name: 'Search reports: date, module or words' });
+    page = { ...page, reports: [] };
+    fireEvent.change(box, { target: { value: 'nothing like it' } });
+    expect(await screen.findByText('No report matches.')).toBeInTheDocument();
+    view.unmount();
+});
+
 test('recipients are added and removed at once; others only see who they are', async () => {
     const view = show();
     const region = await screen.findByRole('region', { name: 'Who receives it' });

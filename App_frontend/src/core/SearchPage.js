@@ -3,6 +3,7 @@ import { userOptionLabel } from './userOptions';
 import api from './api/client';
 import { usePageState } from './hooks/usePageState';
 import { HelpIcon } from './userHelp/HelpIcon';
+import SearchBox from './components/SearchBox';
 
 function SearchPage() {
   // Remembered per user (pageState.js): the search text and what is searched; the search is run again on return
@@ -11,6 +12,7 @@ function SearchPage() {
   const [results, setResults] = useState(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
+  const [message, setMessage] = useState('');
 
   const runSearch = async (e) => {
     if (e) e.preventDefault();
@@ -31,9 +33,12 @@ function SearchPage() {
     if (!q.trim()) return;
     try {
       await api.post('/search/saved-searches', { name: q.slice(0, 32), entity, query: { q, entity } });
-      alert('Search saved');
+      setError('');
+      setMessage('Search saved');
+      loadSaved();
     } catch (_) {
-      alert('Failed to save search');
+      setMessage('');
+      setError('Failed to save search');
     }
   };
 
@@ -50,17 +55,19 @@ function SearchPage() {
   return (
     <div style={{ padding: 20 }}>
       <h2>Advanced Search<HelpIcon module="core" page="search" /></h2>
-      <form onSubmit={runSearch} style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
-        <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search keywords" style={{ flex: 1 }}/>
-        <select value={entity} onChange={(e) => setEntity(e.target.value)}>
+      <form onSubmit={runSearch} style={{ display: 'flex', gap: 8, alignItems: 'flex-start' }}>
+        {/* the server does the searching when Search is pressed, so core's search box is used with its own text, kept per user */}
+        <div style={{ flex: 1 }}><SearchBox value={q} onChange={setQ} placeholder="Search keywords" /></div>
+        <select className="mff-input" aria-label="What to search" value={entity} onChange={(e) => setEntity(e.target.value)}>
           <option value="all">All</option>
           <option value="users">Users</option>
           <option value="files">Files</option>
         </select>
-        <button type="submit" disabled={loading}>{loading ? 'Searching...' : 'Search'}</button>
-        <button type="button" onClick={saveCurrent}>Save</button>
+        <button type="submit" className="mff-btn mff-btn-primary" disabled={loading}>{loading ? 'Searching...' : 'Search'}</button>
+        <button type="button" className="mff-btn" onClick={saveCurrent}>Save</button>
       </form>
-      {error && <div style={{ color: 'var(--danger)', marginTop: 8 }}>{error}</div>}
+      {error && <div className="mff-error" role="alert" style={{ marginTop: 8 }}>{error}</div>}
+      {message && <div className="mff-ok" role="status" style={{ marginTop: 8 }}>{message}</div>}
 
       {saved.length > 0 && (
         <div style={{ marginTop: 16 }}>
@@ -68,7 +75,7 @@ function SearchPage() {
           <ul>
             {saved.map(s => (
               <li key={s.id}>
-                <button onClick={() => { setQ(s.query.q || ''); setEntity(s.entity || 'all'); }}>Load</button>
+                <button type="button" className="mff-btn mff-btn-small" onClick={() => { setQ(s.query.q || ''); setEntity(s.entity || 'all'); }}>Load</button>
                 <span style={{ marginLeft: 8 }}>{s.name} — {s.entity}</span>
               </li>
             ))}

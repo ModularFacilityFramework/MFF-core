@@ -258,3 +258,27 @@ test('an equipment group can be put in a box like a group; an archived one is no
     fireEvent.click(screen.getByRole('button', { name: 'Save and apply' }));
     await waitFor(() => expect(api.put).toHaveBeenCalledWith('/resources/linux/windows/5/access', { admins: [], users: [{ type: 'equipment', id: 4 }] }, REAL));
 });
+
+test('the list of people under a computer has a search box once it is long, and the text is kept for that computer', async () => {
+    linux.windows.computers[0].people = Array.from({ length: 9 }, (_, i) => ({ name: `Person ${i}`, login: `p${i}`, level: 'user', via: 'user', state: 'done', reason: null }));
+    const view = render(<ResourcesTab />);
+    await open();
+    const box = await screen.findByRole('searchbox', { name: 'Search the people' });
+    fireEvent.change(box, { target: { value: 'person 4' } });
+    expect(screen.getByText('Person 4')).toBeTruthy();
+    expect(screen.queryByText('Person 3')).toBeNull();
+    fireEvent.change(box, { target: { value: 'zzz' } });
+    expect(screen.getByText('Nobody matches.')).toBeTruthy();
+    view.unmount();
+    render(<ResourcesTab />);
+    await open();
+    expect((await screen.findByRole('searchbox', { name: 'Search the people' })).value).toBe('zzz');
+});
+
+test('a short list of people has no search box', async () => {
+    linux.windows.computers[0].people = [{ name: 'Ann Person', login: 'ann', level: 'user', via: 'user', state: 'done', reason: null }];
+    render(<ResourcesTab />);
+    await open();
+    expect(screen.getByText('Ann Person')).toBeTruthy();
+    expect(screen.queryByRole('searchbox', { name: 'Search the people' })).toBeNull();
+});

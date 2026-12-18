@@ -174,13 +174,13 @@ describe('checkUpdates with real git repos', () => {
 });
 
 describe('routes are developer/administrator only, like every other module action', () => {
-    test('Update all and its preview use the same auth + role guard as the single Update', () => {
+    test('Update all uses the same auth + role guard as the single Update', () => {
         const { ensureTestEnv } = require('./testEnv');
         ensureTestEnv();
         const router = require('../src/core/setup/routes/modulesManagementRoutes');
         const find = (method, p) => router.stack.find((l) => l.route && l.route.path === p && l.route.methods[method]).route.stack.map((s) => s.handle);
         const single = find('post', '/:id/update');
-        for (const [m, p] of [['post', '/update-all'], ['get', '/update-all/preview']]) {
+        for (const [m, p] of [['post', '/update-all']]) {
             const h = find(m, p);
             expect(h[0]).toBe(single[0]);   // authenticateToken
             expect(h[1]).toBe(single[1]);   // checkRole(['developer','administrator'])

@@ -27,7 +27,7 @@
 //     createsDirectly(user)                          -> boolean     (default false: may create with no project and no request)
 //     status(user)    -> { has_project?, can_request?, is_approver?, pending_request?: { id, title, created_at }, request_link? }
 //     requests: { create(user, { title, description, group_id, pi_user_id }) -> Request, mine(user) -> Request[], cancel(user, id) }
-//     items(user, projectId, { moduleId })           -> Item[] | null   (null: not readable)
+//     items(user, projectId, { moduleId })           -> accepted, no longer asked: nothing in MFF lists a project's items
 //     assignment: { options(approver, targetUserId) -> { projects: [...] },
 //                   apply(approver, targetUserId, { create, grants }) -> { created: Project | null, granted: n } }
 //   }
@@ -40,8 +40,6 @@ const ADMIN_ROLES = ['administrator', 'developer'];
 const FIELDS = ['id', 'number', 'title', 'owner_id', 'owner_label', 'access', 'item_count', 'updated_at'];
 const REQUEST_FIELDS = ['id', 'title', 'description', 'group_id', 'group_label', 'pi_user_id', 'pi_label', 'status',
     'decision_note', 'project_id', 'created_at', 'decided_at'];
-const ITEM_FIELDS = ['id', 'module_id', 'item_type', 'item_id', 'title', 'status', 'created_by', 'created_by_label',
-    'created_at', 'updated_at'];
 const OPTION_FIELDS = ['id', 'number', 'title', 'owner_label'];
 const TARGET_ACCESS = ['none', 'read', 'write', 'owner'];
 const GRANT_LEVELS = ['read', 'write'];
@@ -94,14 +92,6 @@ function toProject(p) {
 const isOwnWork = (p) => !!p && p.can_write === true && !p.archived && !p.is_template;
 
 const toRequest = (r) => (r && typeof r === 'object' && present(r.id) ? pick(r, REQUEST_FIELDS) : null);
-
-function toItem(i) {
-    if (!i || typeof i !== 'object' || !present(i.id)) return null;
-    const out = pick(i, ITEM_FIELDS);
-    const link = appLink(i.link);
-    if (link) out.link = link;
-    return out;
-}
 
 class ProjectsError extends Error {
     constructor(status, message) {
@@ -329,14 +319,6 @@ function createProjectsService({ loadUserById, loadActiveUserById, canAccessModu
         return { cancelled: true };
     }
 
-    async function items(user, projectId, { moduleId } = {}) {
-        const provider = requirePart('items', 'Project items are not available');
-        // Core asks "may this user read it" first, so a lax items() cannot show a project get() refuses.
-        if (!(await get(user, projectId))) return null;
-        const rows = await provider.items(user, projectId, { moduleId: moduleId || undefined });
-        return Array.isArray(rows) ? rows.map(toItem).filter(Boolean) : null;
-    }
-
     // ── registration approval: give the new person a project in the same step ───────────────────────
     async function assignmentOptions(approver, targetUserId) {
         if (!isAdmin(approver)) throw new ProjectsError(403, 'Only administrators and developers can give projects at approval');
@@ -491,7 +473,7 @@ function createProjectsService({ loadUserById, loadActiveUserById, canAccessModu
 
     return {
         register, unregisterModule, providerInfo, status, list, get, create, access, mayCreate, hasWritableProject,
-        createRequest, myRequests, cancelRequest, items, assignmentOptions, applyAssignment, publicApi, publicApiFor, workspace
+        createRequest, myRequests, cancelRequest, assignmentOptions, applyAssignment, publicApi, publicApiFor, workspace
     };
 }
 

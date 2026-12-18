@@ -117,11 +117,6 @@ async function answers(token) {
     const out = {};
     const modules = await request(app).get(`${API}/modules`).set(h);
     out.modules = modules.body.map((m) => ({ id: m.id, pages: m.pages }));
-    const mine = await request(app).get(`${API}/page-access/my-pages`).set(h);
-    out.myPages = mine.body.pages.map((p) => p.page_key);
-    for (const key of ['setup', 'support', 'users']) {
-        out[`check:${key}`] = (await request(app).get(`${API}/page-access/check/${key}`).set(h)).body.canAccess;
-    }
     for (const id of ['abc', 'slurm', 'open']) {
         for (const route of ['ping', 'setup', 'run', 'results']) {
             const r = await request(moduleApp).get(`/${id}/${route}`).set(h);
@@ -200,7 +195,6 @@ describe('what the developer sees is NOT what a restricted user sees (the bug)',
         expect(fu['abc/setup'][0]).toBe(403);
         expect(fu['abc/results'][0]).toBe(403);
         expect(fu['abc/run']).toEqual([200, { page: 'run' }]);
-        expect(fu.myPages).toEqual(['support']);
     });
 
     test('a role-less user sees no restricted module', async () => {

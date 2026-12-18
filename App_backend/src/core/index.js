@@ -58,7 +58,6 @@ try {
 
 // Import routes
 const authRoutes = require('./routes/authRoutes');
-const emailRoutes = require('./routes/emailRoutes');
 const userRoutes = require('./setup/routes/userRoutes');
 const fileRoutes = require('./routes/fileRoutes');
 
@@ -150,7 +149,6 @@ app.use(`${config.apiBasePath}/public-files`, express.static(getPublicUploadsDir
 
 // Apply routes
 app.use(`${config.apiBasePath}/auth`, authRoutes);
-app.use(`${config.apiBasePath}/email`, emailRoutes);
 app.use(`${config.apiBasePath}/users`, userRoutes);
 app.use(`${config.apiBasePath}/files`, fileRoutes);
 // Search routes
@@ -174,9 +172,6 @@ app.use(`${config.apiBasePath}/auth`, mfaRoutes);
 // Shares routes
 const sharesRoutes = require('./routes/sharesRoutes');
 app.use(`${config.apiBasePath}/shares`, sharesRoutes);
-// Notifications routes
-const notificationsRoutes = require('./routes/notificationsRoutes');
-app.use(`${config.apiBasePath}/notifications`, notificationsRoutes);
 // Groups routes
 const groupsRoutes = require('./setup/routes/groupsRoutes');
 app.use(`${config.apiBasePath}/groups`, groupsRoutes);

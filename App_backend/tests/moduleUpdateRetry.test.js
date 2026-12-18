@@ -138,7 +138,6 @@ beforeAll(async () => {
 });
 afterAll(() => fs.rmSync(top, { recursive: true, force: true }));
 
-const preview = async () => (await request(app).get('/m/update-all/preview')).body;
 const health = async () => (await request(app).get('/m/health')).body.modules;
 
 test('a healthy module is up to date: a real npm ci (dev and peer packages omitted) is not mistaken for a broken one', async () => {
@@ -164,10 +163,7 @@ test('production sequence: pull works, npm ci fails, the build fails', async () 
     expect(git(path.join(core, 'ai'), 'rev-list', '--count', 'HEAD..@{u}').trim()).toBe('0');   // nothing left to pull
 });
 
-test('it is NOT "up to date" afterwards: the preview and the health list say why', async () => {
-    const p = await preview();
-    expect(p.updates).toHaveLength(1);
-    expect(p.updates[0]).toMatchObject({ id: 'ai', behind: 0, retry: true });
+test('it is NOT "up to date" afterwards: the health list says why', async () => {
     const codes = (await health())[0].reasons.map((r) => r.code);
     expect(codes).toEqual(['failed', 'deps', 'build', 'loaded']);
     console.log('reasons after the failed update:\n  ' + (await health())[0].reasons.map((r) => r.message).join('\n  '));
@@ -191,7 +187,6 @@ test('a backend restart drops the broken module from the registry; it is still o
     const h = await health();
     expect(h[0]).toMatchObject({ id: 'ai', registered: false });
     expect(h[0].reasons.some((r) => /could not load it/.test(r.message))).toBe(true);
-    expect((await preview()).updates.map((u) => u.id)).toEqual(['ai']);
 });
 
 test('retry that fails again: job failed, still listed', async () => {
@@ -200,7 +195,7 @@ test('retry that fails again: job failed, still listed', async () => {
     const job = await settle();
     expect(mockEnv.installs).toEqual(['ai']);
     expect(job.status).toBe('failed');
-    expect((await preview()).updates).toHaveLength(1);
+    expect(await health()).toHaveLength(1);
 });
 
 test('retry with the cause fixed: install, build and restart run again although there is nothing to pull', async () => {

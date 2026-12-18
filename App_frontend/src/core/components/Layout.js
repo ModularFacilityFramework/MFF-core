@@ -201,8 +201,7 @@ function Layout({ userData, onLogout }) {
                     const rolesToCheck = (userData?.roles || []).map(r => typeof r === 'string' ? r : r.role);
 
                     // developer/administrator/SUPERUSER_ROLE always see everything, same
-                    // bypass the backend itself applies (GET /page-access/check,
-                    // /my-pages) - read from the API response instead of hardcoding
+                    // bypass the backend itself applies - read from the API response instead of hardcoding
                     // 'developer' here, so this never drifts from the backend again.
                     const lockedRoles = res.data.lockedRoles || ['developer'];
                     const isBypassed = rolesToCheck.some(role => lockedRoles.includes(role));

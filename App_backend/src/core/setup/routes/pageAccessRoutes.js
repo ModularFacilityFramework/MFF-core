@@ -5,10 +5,7 @@ const pool = require('../../config/database');
 const moduleAccessService = require('../../services/moduleAccessService');
 const { FIXED_ACCESS_MESSAGE } = require('../../services/fixedRoles');
 
-const { splitRoles, mayOpenCorePage } = require('../../services/corePages');
-
-const roleNamesOf = (user) => (user.roles || []).map((r) => (typeof r === 'string' ? r : r.role)).filter(Boolean);
-const mayOpen = (page, roleNames) => mayOpenCorePage(page, roleNames, moduleAccessService.getLockedRoles());
+const { splitRoles } = require('../../services/corePages');
 
 // Get all pages with their access configuration
 router.get('/', authenticateToken, async (req, res) => {
@@ -27,50 +24,6 @@ router.get('/', authenticateToken, async (req, res) => {
     } catch (err) {
         console.error('Error fetching page access:', err);
         res.status(500).json({ success: false, message: 'Failed to fetch page access configuration', error: err.message });
-    }
-});
-
-// Get pages accessible by current user
-router.get('/my-pages', authenticateToken, async (req, res) => {
-    try {
-        const conn = await pool.getConnection();
-
-        const pages = await conn.query(`
-            SELECT id, page_key, page_name, parent_key, page_order, allowed_roles, is_enabled
-            FROM setup_page_access
-            ORDER BY page_order ASC, page_name ASC
-        `);
-
-        conn.release();
-
-        const roleNames = roleNamesOf(req.user);
-        res.json({ success: true, pages: (pages || []).filter((page) => mayOpen(page, roleNames)) });
-    } catch (err) {
-        console.error('Error fetching accessible pages:', err);
-        res.status(500).json({ success: false, message: 'Failed to fetch accessible pages', error: err.message });
-    }
-});
-
-// Check if user can access a specific page
-router.get('/check/:pageKey', authenticateToken, async (req, res) => {
-    try {
-        const { pageKey } = req.params;
-        const conn = await pool.getConnection();
-
-        const pages = await conn.query(`
-            SELECT id, page_key, allowed_roles, is_enabled
-            FROM setup_page_access
-            WHERE page_key = ?
-            LIMIT 1
-        `, [pageKey]);
-
-        conn.release();
-
-        // A page with no row is open
-        res.json({ success: true, canAccess: pages.length === 0 || mayOpen(pages[0], roleNamesOf(req.user)) });
-    } catch (err) {
-        console.error('Error checking page access:', err);
-        res.status(500).json({ success: false, message: 'Failed to check page access', error: err.message });
     }
 });
 

@@ -300,17 +300,6 @@ function updateAllDeps() {
     };
 }
 
-router.get('/update-all/preview', ...staffOnly, async (req, res) => {
-    try {
-        const mods = installedModulesForUpdate();
-        const { updates, unchecked } = await checkAllUpdates(mods);
-        res.json({ success: true, updates, unchecked });
-    } catch (err) {
-        logError({ reason: err.message }, 'Update all: could not check the modules for updates');
-        res.status(500).json({ success: false, message: 'Could not check the modules for updates', error: err.message });
-    }
-});
-
 router.post('/update-all', ...staffOnly, async (req, res) => {
     if (refuseIfFinalizing(res)) return;
     try {

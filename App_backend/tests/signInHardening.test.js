@@ -130,12 +130,6 @@ d('sign-in and access rules (real app)', () => {
         }
     });
 
-    test('only administrators send mail through the server', async () => {
-        const res = await request(app).post(`${API}/email/send-local-mail`).set(bearer(tokenFor('ann')))
-            .send({ to: 'someone@example.org', subject: 's', body: 'b' });
-        expect(res.status).toBe(403);
-    });
-
     test('refresh tokens are stored as digests, and stored ones are converted', async () => {
         const { tokenDigest, digestStoredTokens } = require('../src/core/services/tokenDigest');
         const token = jwt.signRefreshToken({ sub: ids.ann, username: 'ann' });

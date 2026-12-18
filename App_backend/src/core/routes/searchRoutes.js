@@ -57,9 +57,4 @@ router.get('/', authenticateToken, async (req, res) => {
   }
 });
 
-// Lightweight health endpoint for diagnostics of the search router
-router.get('/health', (req, res) => {
-  res.json({ ok: true, service: 'search' });
-});
-
 module.exports = router;

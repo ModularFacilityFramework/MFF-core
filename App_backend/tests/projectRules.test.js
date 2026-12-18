@@ -251,7 +251,7 @@ describe('GET /api/projects/status', () => {
     });
 });
 
-describe('project requests and items', () => {
+describe('project requests', () => {
     const requestsProvider = () => ({
         create: jest.fn(async (user, data) => ({ id: 1, ...data, status: 'pending', secret: 1 })),
         mine: jest.fn(async () => [{ id: 1, title: 'x', status: 'pending' }, { title: 'no id' }]),
@@ -272,24 +272,9 @@ describe('project requests and items', () => {
         expect(requests.cancel).toHaveBeenCalledWith(USERS.nobody, '1');
     });
 
-    test('a provider without requests or items answers 404', async () => {
+    test('a provider without requests answers 404', async () => {
         const { as } = setup();
         expect((await as('writer').get('/api/projects/requests')).status).toBe(404);
-        expect((await as('writer').get('/api/projects/2/items')).status).toBe(404);
-    });
-
-    test('items only for a project the user can read; module filter passed on; links stay inside the app', async () => {
-        const items = jest.fn(async () => [
-            { id: 1, module_id: 'abcfold', title: 'a', link: '/dashboard?tab=abcfold', path: '/secret' },
-            { id: 2, title: 'b', link: 'https://evil.example' }
-        ]);
-        const { as } = setup({ owner: provider({ items }) });
-        const rows = (await as('reader').get('/api/projects/2/items?module_id=abcfold')).body;
-        expect(rows).toEqual([{ id: 1, module_id: 'abcfold', title: 'a', link: '/dashboard?tab=abcfold' }, { id: 2, title: 'b' }]);
-        expect(items).toHaveBeenCalledWith(USERS.reader, '2', { moduleId: 'abcfold' });
-        items.mockClear();
-        expect((await as('nobody').get('/api/projects/2/items')).status).toBe(404);
-        expect(items).not.toHaveBeenCalled();
     });
 });
 

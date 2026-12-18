@@ -291,10 +291,12 @@ d('module and page access (real SQL)', () => {
         });
 
         test('they open every page, also one that is switched off; others do not', async () => {
-            const mine = async (name) => (await request(app).get(`${API}/page-access/my-pages`).set(as(name))).body.pages.map((row) => row.page_key).sort();
-            expect(await mine('dev')).toEqual(['off', 'on', 'theirs']);
-            expect(await mine('adm')).toEqual(['off', 'on', 'theirs']);
-            expect(await mine('fs')).toEqual(['on']);
+            const { mayOpenCorePage } = require('../src/core/services/corePages');
+            const { pages, lockedRoles } = (await request(app).get(`${API}/page-access`).set(as('adm'))).body;
+            const mine = (role) => pages.filter((row) => mayOpenCorePage(row, [role], lockedRoles)).map((row) => row.page_key).sort();
+            expect(mine('developer')).toEqual(['off', 'on', 'theirs']);
+            expect(mine('administrator')).toEqual(['off', 'on', 'theirs']);
+            expect(mine('facility_staff')).toEqual(['on']);
         });
 
         test('a page that lists only them reads as not enabled, so saving it unchanged does not open it', async () => {

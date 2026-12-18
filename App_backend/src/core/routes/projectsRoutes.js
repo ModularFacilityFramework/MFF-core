@@ -58,11 +58,6 @@ function createProjectsRouter({ service, settings, authenticateToken, logger = c
         return project ? res.json(project) : notFound(res);
     }));
 
-    router.get('/:id/items', handle(async (req, res) => {
-        const rows = await service.items(req.user, req.params.id, { moduleId: text(req.query.module_id) });
-        return rows ? res.json(rows) : notFound(res);
-    }));
-
     router.post('/', handle(async (req, res) => {
         const { title, description } = req.body || {};
         res.status(201).json(await service.create(req.user, { title, description }));

@@ -128,13 +128,6 @@ router.post('/core/backup', ...staffOnly, async (req, res) => {
     }
 });
 
-// GET /database-management/core/backups
-router.get('/core/backups', ...staffOnly, (req, res) => {
-    const dir = coreBackupsDir();
-    const files = fs.readdirSync(dir).filter((f) => f.endsWith('.sql.gz')).sort().reverse();
-    res.json({ success: true, backups: files });
-});
-
 // GET /database-management/core/download-backup/:filename
 router.get('/core/download-backup/:filename', ...staffOnly, (req, res) => {
     const { filename } = req.params;

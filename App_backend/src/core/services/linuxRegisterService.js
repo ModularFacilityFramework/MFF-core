@@ -32,6 +32,7 @@
 const os = require('os');
 const fs = require('fs/promises');
 const crypto = require('crypto');
+const { isAdministrator } = require('./staffAccess');
 
 const NAME_RULE = /^[a-z_][a-z0-9_.-]{0,31}$/;
 const GROUP_RULE = /^[A-Za-z_][A-Za-z0-9_.-]{0,31}$/;
@@ -167,6 +168,15 @@ const TABLES = [
         since TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
         deleting TINYINT(1) NOT NULL DEFAULT 0,
         PRIMARY KEY (machine_id, login)
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4`,
+    // who administers one Lab item (coreApi.equipment.adminsOf / setAdmins)
+    `CREATE TABLE IF NOT EXISTS core_equipment_admins (
+        equipment_id BIGINT NOT NULL,
+        subject_type ENUM('user','group') NOT NULL,
+        subject_id BIGINT NOT NULL,
+        changed_by VARCHAR(50) NULL,
+        changed_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+        PRIMARY KEY (equipment_id, subject_type, subject_id)
     ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4`,
     "ALTER TABLE core_linux_windows_access MODIFY subject_type ENUM('user','group','role','equipment') NOT NULL",
     "ALTER TABLE core_linux_windows_people MODIFY source ENUM('user','group','role','equipment') NOT NULL DEFAULT 'user'"
@@ -1197,6 +1207,90 @@ function createLinuxRegister({ pool, getModules, selfName = os.userInfo().userna
         return { id: computer.id, name: computer.name, groups, users: who('user'), admins: who('admin') };
     }
 
+    // The people and groups who administer one Lab item (coreApi.equipment.adminsOf): the item's own list, together with the
+    // people and groups in the "Administrators" box of every Windows computer attached to the item (so what was set on the
+    // Windows computers page shows too). -> { users: [{ id, name }], groups: [{ id, name }], computers: [{ id, name }] }, people
+    // first name first, groups by name.
+    async function equipmentAdmins(equipmentId) {
+        const item = Number(equipmentId);
+        if (!Number.isInteger(item) || item < 1) throw new LinuxError(400, 'That is not a piece of equipment.');
+        const attached = (await machines()).filter((m) => m.os === 'windows' && m.equipmentId === item);
+        const found = await run('SELECT subject_type, subject_id FROM core_equipment_admins WHERE equipment_id = ?', [item]);
+        const boxes = attached.length
+            ? await run(`SELECT subject_type, subject_id FROM core_linux_windows_access WHERE level = 'admin' AND subject_type IN ('user','group')
+                AND machine_id IN (${attached.map(() => '?').join(',')})`, attached.map((m) => String(m.id)))
+            : [];
+        const ids = (type) => unique([...found, ...boxes].filter((r) => r.subject_type === type).map((r) => Number(r.subject_id)));
+        const userIds = ids('user');
+        const groupIds = ids('group');
+        const users = userIds.length ? await run(`SELECT id, username, first_name, last_name FROM setup_users WHERE id IN (${userIds.map(() => '?').join(',')})`, userIds) : [];
+        const groups = groupIds.length ? await run(`SELECT id, group_name FROM setup_groups WHERE id IN (${groupIds.map(() => '?').join(',')})`, groupIds) : [];
+        const byName = (a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0);
+        return {
+            users: users.map((u) => ({ id: Number(u.id), name: fullNameOf(u) || u.username })).sort(byName),
+            groups: groups.map((g) => ({ id: Number(g.id), name: g.group_name })).sort(byName),
+            computers: attached.map((m) => ({ id: String(m.id), name: m.name || String(m.id) }))
+        };
+    }
+
+    // Afterwards exactly these people and groups administer the item: the item's list is replaced, and on every Windows computer
+    // attached to it the people and groups in the "Administrators" box become the same (other kinds of entry in a box, a role or
+    // an equipment group, and the "Users" box are left as they are) and are applied as a save of the boxes does. By: the person
+    // asking (history). No role check for an item with no Windows computer; where one is attached the box gives administrator
+    // rights there, so only an administrator or developer may change it (403). 400 for bad numbers, 409 for a person or group that no
+    // longer exists. -> what adminsOf gives, with `computers` as [{ id, name, changed, notDone }] for the ones that were saved.
+    async function setEquipmentAdmins(equipmentId, input, by) {
+        const item = Number(equipmentId);
+        if (!Number.isInteger(item) || item < 1) throw new LinuxError(400, 'That is not a piece of equipment.');
+        const list = (value, what) => {
+            if (value === undefined || value === null) return [];
+            if (!Array.isArray(value) || value.some((n) => !Number.isInteger(Number(n)) || Number(n) < 1)) throw new LinuxError(400, `The ${what} must be a list of numbers.`);
+            return unique(value.map(Number));
+        };
+        const wantUsers = list(input && input.userIds, 'people');
+        const wantGroups = list(input && input.groupIds, 'groups');
+        for (const [type, ids] of [['user', wantUsers], ['group', wantGroups]]) {
+            if (!ids.length) continue;
+            const found = await run(`SELECT id FROM ${SUBJECT_TABLE[type]} WHERE id IN (${ids.map(() => '?').join(',')})`, ids);
+            if (found.length !== ids.length) throw new LinuxError(409, `A ${SUBJECT_WORDS[type]} you chose no longer exists. Look at the boxes again.`);
+        }
+        const now = await equipmentAdmins(item);
+        const same = (have, want) => have.length === want.length && have.every((id) => want.includes(id));
+        const unchanged = same(now.users.map((u) => u.id), wantUsers) && same(now.groups.map((g) => g.id), wantGroups);
+        const attached = (await machines()).filter((m) => m.os === 'windows' && m.equipmentId === item);
+        const actor = (by && by.username) || 'administrator';
+        if (attached.length && !unchanged && !isAdministrator(by)) {
+            throw new LinuxError(403, `${attached.map((m) => m.name || m.id).join(', ')} gives administrator rights, so only an administrator or developer can change who administers this equipment.`);
+        }
+        const before = await run('SELECT subject_type, subject_id FROM core_equipment_admins WHERE equipment_id = ?', [item]);
+        await run('DELETE FROM core_equipment_admins WHERE equipment_id = ?', [item]);
+        for (const [type, ids] of [['user', wantUsers], ['group', wantGroups]]) {
+            for (const id of ids) await run('INSERT INTO core_equipment_admins (equipment_id, subject_type, subject_id, changed_by) VALUES (?, ?, ?, ?)', [item, type, id, actor]);
+        }
+        const had = (type, id) => before.some((r) => r.subject_type === type && Number(r.subject_id) === id);
+        const wanted = (type, id) => (type === 'user' ? wantUsers : wantGroups).includes(id);
+        const touched = unique([...before.map((r) => `${r.subject_type}:${Number(r.subject_id)}`), ...wantUsers.map((i) => `user:${i}`), ...wantGroups.map((i) => `group:${i}`)]);
+        for (const key of touched) {
+            const [type, text] = key.split(':');
+            const id = Number(text);
+            if (had(type, id) === wanted(type, id)) continue;
+            await run(
+                `INSERT INTO core_grant_changes (changed_by, changed_by_username, module_id, page_key, subject_type, subject_id, old_value, new_value)
+                 VALUES (?, ?, 'core:equipment', ?, ?, ?, ?, ?)`,
+                [(by && by.id) || null, (by && by.username) || null, `equipment-admins:${item}`.slice(0, 64), type, id, had(type, id) ? 'admin' : null, wanted(type, id) ? 'admin' : null]);
+        }
+        const saved = [];
+        for (const m of attached) {
+            const rows = await run('SELECT subject_type, subject_id, level FROM core_linux_windows_access WHERE machine_id = ?', [String(m.id)]);
+            const box = (level, keep) => rows.filter((r) => r.level === level && keep(r)).map((r) => ({ type: r.subject_type, id: Number(r.subject_id) }));
+            const admins = [...box('admin', (r) => r.subject_type !== 'user' && r.subject_type !== 'group'),
+                ...wantUsers.map((id) => ({ type: 'user', id })), ...wantGroups.map((id) => ({ type: 'group', id }))];
+            const result = await saveWindowsAccess(m.id, { admins, users: box('user', () => true) }, by);
+            saved.push({ id: String(m.id), name: m.name || String(m.id), changed: result.changed, notDone: result.notDone });
+        }
+        return { ...(await equipmentAdmins(item)), computers: saved.length ? saved : [] };
+    }
+
     // Re-work one computer's users from its equipment groups and Administrators box and apply them, as a box save does
     // (Fleet calls this after it has changed the computer's equipment). Same result as a save.
     function applyWindows(machineId, by) {
@@ -1765,7 +1859,7 @@ function createLinuxRegister({ pool, getModules, selfName = os.userInfo().userna
 
     return {
         registerProvider, available: () => !!provider(), settings, saveSettings, machines, wantedFor, check, checking, start,
-        overview, equipmentComputers, applyWindows, windowsAccess, candidate, add, change, setGrant, setTestMachine, apply, watchWindows, forgetWindowsFailures: () => { windowsFailed.clear(); windowsUnknown.clear(); windowsSaid.clear(); windowsLogged.clear(); noAccountWhy.clear(); }, saveWindowsAccess, deleteWindowsPerson, sync, setSignInRule, setSignIn, passwordChanged,
+        overview, equipmentComputers, applyWindows, windowsAccess, equipmentAdmins, setEquipmentAdmins, candidate, add, change, setGrant, setTestMachine, apply, watchWindows, forgetWindowsFailures: () => { windowsFailed.clear(); windowsUnknown.clear(); windowsSaid.clear(); windowsLogged.clear(); noAccountWhy.clear(); }, saveWindowsAccess, deleteWindowsPerson, sync, setSignInRule, setSignIn, passwordChanged,
         onServers, logChange, setBeforeDisable, endSessions
     };
 }

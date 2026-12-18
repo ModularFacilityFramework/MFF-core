@@ -425,7 +425,14 @@ const moduleCoreApi = {
     // mayUse(user, keyOrEquipmentId), groups(), members(groupId), groupsOf(user), groupsUsing(equipmentId), setBookingNeeded(equipmentId, on, by).
     // item(id, user?) -> { id, name } or null: one Lab item's name, asked of Lab as that person (or as an active administrator
     // when none is given); null when Lab does not have it or cannot be asked.
-    equipment: { ...equipmentGroups.forModules, item: equipmentItem },
+    // equipment.adminsOf(equipmentId) -> { users: [{ id, name }], groups: [{ id, name }], computers: [{ id, name }] }: who administers
+    // that Lab item (people first name first): its own list together with the Administrators box of its attached Windows computers.
+    // equipment.setAdmins(equipmentId, { userIds, groupIds }, by): afterwards exactly these administer it, in the list and in the
+    // Administrators box of each attached Windows computer (applied there); 403 for others than an administrator or developer
+    // where a computer is attached, 409 for a person or group that is gone, history with `by`.
+    equipment: { ...equipmentGroups.forModules, item: equipmentItem,
+        adminsOf: (equipmentId) => require('./services/linuxRegisterService').equipmentAdmins(equipmentId),
+        setAdmins: (equipmentId, input, by) => require('./services/linuxRegisterService').setEquipmentAdmins(equipmentId, input, by) },
     // windowsComputers.apply(machineId, byUser): re-works that Windows computer's users (its equipment groups and the
     // Administrators box), then plan and apply, as a save of the boxes does; the same result as a save gives.
     // The one list of rooms. rooms.list() -> [{ id, name }]; rooms.item(id) -> { id, name } or null; rooms.ensure(names) adds each

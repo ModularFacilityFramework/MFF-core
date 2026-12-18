@@ -49,6 +49,7 @@ import SearchBox from './components/SearchBox';
 import RoomPicker from './components/RoomPicker';
 import StructureViewer from './components/StructureViewer';
 import EquipmentGroupBoxes from './components/EquipmentGroupBoxes';
+import EquipmentAdminBoxes from './components/EquipmentAdminBoxes';
 import { useSearchedRows, filterRows } from './tables/useSearchedRows';
 import { fetchSlices, normalizeSlices } from './components/charts/chartData';
 import styles from './styles/AppLayout.module.css';
@@ -112,7 +113,7 @@ loadModules({
     // ui.TagPicker / ui.SupplierPicker: core's shared tags and suppliers (backend: coreApi.tags, coreApi.suppliers)
     ui: { TagPicker, SupplierPicker, HelpIcon, HelpTip, HelpMarkdown,
         // true: HelpMarkdown takes module, page and onLink(module, page, anchor) (core v0.1.321)
-        helpMarkdownOnLink: true, HelpContent, ScreenHost, ProjectTabs, ProjectTask, ProjectLockedBanner, ProjectPicker, ShareDialog, PeopleBoxes, UserPicker, PeopleAndEmails, GroupPicker, JobPositionPicker, SortHeader, ServerFolderPicker, DateInput, DateTimeInput, Dialog, LogViewer, EquipmentPicker, ImageCropper, SearchBox, RoomPicker, EquipmentGroupBoxes, StructureViewer,
+        helpMarkdownOnLink: true, HelpContent, ScreenHost, ProjectTabs, ProjectTask, ProjectLockedBanner, ProjectPicker, ShareDialog, PeopleBoxes, UserPicker, PeopleAndEmails, GroupPicker, JobPositionPicker, SortHeader, ServerFolderPicker, DateInput, DateTimeInput, Dialog, LogViewer, EquipmentPicker, ImageCropper, SearchBox, RoomPicker, EquipmentGroupBoxes, EquipmentAdminBoxes, StructureViewer,
         // true: the two date boxes call onChange on every text change while there is no date (core v0.1.248), so a page
         // can tell an emptied box from a wrong date. v0.1.247 has the boxes without this.
         dateInputReportsText: true },

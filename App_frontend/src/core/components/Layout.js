@@ -18,7 +18,7 @@ import { currentPageOptions, focusKeyAction } from '../focusMode';
 import { useActivePart } from '../activePart';
 import { useShell } from './shellContext';
 import HelpPanel from '../userHelp/HelpPanel';
-import RequestButton from './RequestButton';
+import RequestHost from './RequestButton';
 import styles from '../styles/AppLayout.module.css';
 
 // Guard against 'undefined'/'null' string values stored in localStorage
@@ -326,7 +326,6 @@ function Layout({ userData, onLogout }) {
                             <span aria-hidden="true">⤢</span> Focus
                         </button>
                     )}
-                    <RequestButton className={styles.headerButton} />
                     <Link to="/search" className={styles.headerButton} title="Search" aria-label="Search">
                         <span aria-hidden="true">⌕</span>
                     </Link>
@@ -341,6 +340,9 @@ function Layout({ userData, onLogout }) {
                     </button>
                 </div>
             </header>
+
+            {/* The one box of "Request a feature or change" (its button is part of every help "?") */}
+            <RequestHost savedClassName={styles.requestSaved} />
 
             {/* Config Error Warning */}
             {configError && !focused && (

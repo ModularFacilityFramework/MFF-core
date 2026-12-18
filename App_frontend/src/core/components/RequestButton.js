@@ -4,10 +4,12 @@ import api from '../api/client';
 import Dialog from './Dialog';
 import { useShell } from './shellContext';
 import { usePageState } from '../hooks/usePageState';
+import { onOpenRequest } from './requestStore';
 
-// The "Request a feature or change" button in the header of every page, core's and every module's. It opens core's Dialog with
-// one text box; Send keeps the text with the page and tab it came from, the project the page shows, the person and the time
-// (the server adds the last two). Support -> Requests lists them. What is half-typed is kept per user.
+// "Request a feature or change": the button is part of core's help icon (userHelp/HelpIcon.js), just before a page's "?", so
+// every page of core and of every module has it. A click opens core's Dialog (this host, once, in the app shell) with one
+// text box; Send keeps the text with the page and tab it came from (route and title), the project the page shows, the person
+// and the time (the server adds the last two). Support -> Requests lists them. What is half-typed is kept per user.
 const pageTitleNow = () => {
     const menu = document.querySelector('[aria-current="page"]');
     const tab = document.querySelector('[role="tab"][aria-selected="true"]');
@@ -15,25 +17,23 @@ const pageTitleNow = () => {
         .filter((t, i, all) => all.indexOf(t) === i).join(' > ');
 };
 
-export default function RequestButton({ className }) {
+export default function RequestHost({ savedClassName }) {
     const location = useLocation();
     const shell = useShell();
     const [open, setOpen] = usePageState('core.request.open', false, (v) => typeof v === 'boolean');
     const [text, setText, clearText] = usePageState('core.request.draft', '', (v) => typeof v === 'string');
-    // where the person was when the box was opened (the page does not change while it is open)
-    const [where, setWhere] = useState(null);
+    const [where, setWhere] = useState(null);       // where the person was when the box was opened
     const [error, setError] = useState('');
     const [saved, setSaved] = useState('');
     const timer = useRef(null);
+    const now = () => ({ pagePath: `${location.pathname}${location.search}`, pageTitle: pageTitleNow(), projectLabel: shell.projectLabel || '' });
+    const latest = useRef(now);
+    latest.current = now;
     useEffect(() => () => clearTimeout(timer.current), []);
+    useEffect(() => onOpenRequest(() => { setWhere(latest.current()); setError(''); setOpen(true); }), [setOpen]);
 
-    const show = () => {
-        setWhere({ pagePath: `${location.pathname}${location.search}`, pageTitle: pageTitleNow(), projectLabel: shell.projectLabel || '' });
-        setError('');
-        setOpen(true);
-    };
     const close = () => { setOpen(false); clearText(); setError(''); };
-    const here = where || { pagePath: `${location.pathname}${location.search}`, pageTitle: pageTitleNow(), projectLabel: shell.projectLabel || '' };
+    const here = where || now();
     const send = async () => {
         setError('');
         try {
@@ -48,10 +48,7 @@ export default function RequestButton({ className }) {
     };
     return (
         <>
-            <button type="button" className={className} onClick={show} title="Tell us what you would like added or changed" aria-label="Request a feature or change">
-                Request a feature or change
-            </button>
-            {saved && <span role="status" className="mff-meta" style={{ color: 'var(--on-chrome)' }}>{saved}</span>}
+            {saved && <div role="status" className={savedClassName}>{saved}</div>}
             {open && (
                 <Dialog title="Request a feature or change" onClose={close} width={520}
                     actions={(

@@ -120,7 +120,7 @@ export default function RequestsTab() {
     return (
         <div style={{ padding: '20px' }}>
             <h2 style={{ marginTop: 0 }}>Requests<HelpIcon module="core" page="requests" /></h2>
-            <div className="mff-meta">{staff ? 'Every request.' : 'Your requests.'} Use "Request a feature or change" at the top of any page to add one.</div>
+            <div className="mff-meta">{staff ? 'Every request.' : 'Your requests.'} Use "Request a feature or change", just before the help "?" of any page, to add one.</div>
             {error && <div className="mff-error" role="alert">{error}</div>}
             <div style={{ display: 'flex', margin: '12px 0', borderBottom: '1px solid var(--line)' }}>
                 {TABS.map(([key, label, test]) => (

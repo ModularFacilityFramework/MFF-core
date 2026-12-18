@@ -479,3 +479,17 @@
 .partBody {
   min-width: 0;
 }
+
+/* "Saved as REQ-12", after a request is sent */
+.requestSaved {
+    position: fixed;
+    right: 12px;
+    bottom: 12px;
+    z-index: 60;
+    padding: 8px 12px;
+    border-radius: 4px;
+    background: var(--ok-soft);
+    border: 1px solid var(--status-ok);
+    color: var(--status-ok);
+    font-size: 13px;
+}

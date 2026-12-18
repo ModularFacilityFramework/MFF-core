@@ -249,6 +249,21 @@ describe('HelpIcon, HelpTip and the panel', () => {
     });
 });
 
+describe('the request button of the help icon', () => {
+    test('a page\'s own "?" has "Request a feature or change" just before it; a "?" for one section has not; a click opens the one box', async () => {
+        const { onOpenRequest } = require('../components/requestStore');
+        const opened = jest.fn();
+        const off = onOpenRequest(opened);
+        render(<div><h2>Lab<HelpIcon module="lab" page="labtab" /></h2><h3>Booking<HelpIcon module="lab" page="labtab" anchor="booking" /></h3></div>);
+        await settle();
+        const buttons = screen.getAllByRole('button').map((b) => b.getAttribute('aria-label'));
+        expect(buttons).toEqual(['Request a feature or change', 'Help: Benches', 'Help: Booking']);
+        fireEvent.click(screen.getByRole('button', { name: 'Request a feature or change' }));
+        expect(opened).toHaveBeenCalledTimes(1);
+        off();
+    });
+});
+
 describe('feedback and preview', () => {
     const Panel = () => <div><HelpIcon module="lab" page="labtab" /><HelpPanel /></div>;
     const open = async () => {

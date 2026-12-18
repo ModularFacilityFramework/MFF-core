@@ -1,9 +1,10 @@
 /* eslint-disable testing-library/no-node-access */
 // "Request a feature or change": the header button and its box, and Support -> Requests.
 import React from 'react';
-import { render, screen, fireEvent, waitFor, within } from '@testing-library/react';
+import { render, screen, fireEvent, waitFor, within, act } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
-import RequestButton from './components/RequestButton';
+import RequestHost from './components/RequestButton';
+import { openRequest } from './components/requestStore';
 import RequestsTab from './RequestsTab';
 import api from './api/client';
 import { __resetPageStateForTests } from './pageState';
@@ -26,10 +27,10 @@ const inPage = (ui) => render(<MemoryRouter initialEntries={['/dashboard?tab=lab
     {ui}
 </MemoryRouter>);
 
-test('the button opens a box with one text; Send saves it with the page, tab and the person is added by the server', async () => {
+test('the help icon\'s request button (openRequest) opens a box with one text; Send saves it with the page, tab and the person is added by the server', async () => {
     api.post.mockResolvedValue({ data: { request: { id: 12, code: 'REQ-12' } } });
-    inPage(<RequestButton />);
-    fireEvent.click(screen.getByRole('button', { name: 'Request a feature or change' }));
+    inPage(<RequestHost />);
+    act(() => openRequest());
     const send = screen.getByRole('button', { name: 'Send' });
     expect(send.disabled).toBe(true);
     fireEvent.change(screen.getByLabelText(/What would you like/), { target: { value: 'A colour column please' } });
@@ -41,24 +42,24 @@ test('the button opens a box with one text; Send saves it with the page, tab and
 });
 
 test('Cancel and Escape close it without saving; what was typed is kept for the next time it is opened or after a reload', async () => {
-    const view = inPage(<RequestButton />);
-    fireEvent.click(screen.getByRole('button', { name: 'Request a feature or change' }));
+    const view = inPage(<RequestHost />);
+    act(() => openRequest());
     fireEvent.change(screen.getByLabelText(/What would you like/), { target: { value: 'half a thought' } });
     view.unmount();                                  // leaving the page: the box and its text come back
     __resetPageStateForTests();
-    inPage(<RequestButton />);
+    inPage(<RequestHost />);
     expect(screen.getByLabelText(/What would you like/).value).toBe('half a thought');
     fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
     expect(screen.queryByLabelText(/What would you like/)).toBeNull();
     expect(api.post).not.toHaveBeenCalled();
-    fireEvent.click(screen.getByRole('button', { name: 'Request a feature or change' }));
+    act(() => openRequest());
     expect(screen.getByLabelText(/What would you like/).value).toBe('');
 });
 
 test('a refused request says why and keeps the box open', async () => {
     api.post.mockRejectedValue({ response: { data: { message: 'Keep it under 5000 characters.' } } });
-    inPage(<RequestButton />);
-    fireEvent.click(screen.getByRole('button', { name: 'Request a feature or change' }));
+    inPage(<RequestHost />);
+    act(() => openRequest());
     fireEvent.change(screen.getByLabelText(/What would you like/), { target: { value: 'abc' } });
     fireEvent.click(screen.getByRole('button', { name: 'Send' }));
     expect((await screen.findByRole('alert')).textContent).toBe('Keep it under 5000 characters.');

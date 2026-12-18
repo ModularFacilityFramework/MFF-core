@@ -6,6 +6,7 @@ import React, { useEffect, useId, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { openHelp, useModuleHelp } from './helpStore';
 import { appWidth } from './helpDock';
+import { openRequest } from '../components/requestStore';
 import styles from './help.module.css';
 
 const lower = (v) => String(v || '').toLowerCase();
@@ -16,11 +17,21 @@ export function HelpIcon({ module, page, anchor, label }) {
   if (!found) return null;
   const section = anchor && found.anchors.find((a) => a.id === anchor);
   const name = `Help: ${label || (section ? section.title : found.title)}`;
+  // A page's own "?" (not one that points at a section) is preceded by "Request a feature or change": the user's order, so
+  // every page of core and of every module has it with no change of its own.
   return (
-    <button type="button" className={styles.icon} title={name} aria-label={name}
-      onClick={(e) => { e.stopPropagation(); e.preventDefault(); openHelp(module, found.page, anchor); }}>
-      ?
-    </button>
+    <>
+      {!anchor && (
+        <button type="button" className={styles.request} title="Tell us what you would like added or changed" aria-label="Request a feature or change"
+          onClick={(e) => { e.stopPropagation(); e.preventDefault(); openRequest(); }}>
+          Request a feature or change
+        </button>
+      )}
+      <button type="button" className={styles.icon} title={name} aria-label={name}
+        onClick={(e) => { e.stopPropagation(); e.preventDefault(); openHelp(module, found.page, anchor); }}>
+        ?
+      </button>
+    </>
   );
 }
 

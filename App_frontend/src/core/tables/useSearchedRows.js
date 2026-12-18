@@ -45,11 +45,13 @@ export function filterRows(rows, query, options) {
     return rows.filter((r) => { const t = rowText(r, options); return words.every((w) => t.includes(w)); });
 }
 
+const NO_ROWS = [];
+
 export function useSearchedRows(rows, { rememberAs, fields, text } = {}) {
     const [saved, setSaved] = usePageState(rememberAs ? `${rememberAs}.search` : 'core.table.unremembered.search', '', (v) => typeof v === 'string');
     const query = rememberAs ? saved : '';
-    const list = Array.isArray(rows) ? rows : [];
-    const found = useMemo(() => filterRows(list, query, { fields, text }), [list, query, fields, text]); // eslint-disable-line react-hooks/exhaustive-deps
+    const list = Array.isArray(rows) ? rows : NO_ROWS;
+    const found = useMemo(() => filterRows(list, query, { fields, text }), [list, query, fields, text]);
     return { rows: found, query, setQuery: setSaved, searching: query.trim() !== '', total: list.length };
 }
 

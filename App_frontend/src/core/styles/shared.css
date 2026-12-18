@@ -353,3 +353,6 @@ textarea.mff-input { resize: vertical; }
 .mff-search { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-bottom: 10px; }
 .mff-search-input { flex: 0 1 320px; min-width: 160px; }
 .mff-search-count { font-size: 12px; }
+
+/* ── Structure viewer (coreApi.ui.StructureViewer draws these) ───────── */
+.mff-structure-view { position: relative; width: 100%; border: 1px solid var(--line); border-radius: 4px; background: var(--surface); overflow: hidden; }

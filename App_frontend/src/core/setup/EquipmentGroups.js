@@ -2,8 +2,11 @@ import React, { useCallback, useEffect, useState } from 'react';
 import api from '../api/client';
 import PeopleBoxes from '../components/PeopleBoxes';
 import EquipmentPicker from '../components/EquipmentPicker';
+import Dialog from '../components/Dialog';
+import SearchBox from '../components/SearchBox';
 import SortHeader from '../tables/SortHeader';
 import { useSortedRows } from '../tables/useSortedRows';
+import { useSearchedRows } from '../tables/useSearchedRows';
 import { usePageState } from '../hooks/usePageState';
 import { userOptionLabel, sortUsersByName } from '../userOptions';
 import { HelpIcon } from '../userHelp/HelpIcon';
@@ -11,8 +14,9 @@ import { WINDOWS_STATE_WORDS } from './WindowsComputers';
 
 // Users & Groups -> Equipment groups: a second kind of group. Each has a name, one piece of equipment (from Lab, where
 // Lab is installed), a "booking needed" switch and its own members; a person keeps their research group and may be in
-// any number of these. An open group is shown as text; its name, equipment and switch are changed only after "Edit",
-// and the new-group form only ever makes a new group. People are added and removed in the boxes of names (components/PeopleBoxes), and it happens at once. Where a group is on a computer's access
+// any number of these. Everything that is added or edited opens in a dialog over the page (the user's rule 4a): "Add an
+// equipment group" above the list, "Edit" on the group's own row. A group's name opens its card (also a dialog) with its
+// people and computers. The list has the search box above it (rule 4b). People are added and removed in the boxes of names (components/PeopleBoxes), and it happens at once. Where a group is on a computer's access
 // list (Resources -> Windows computers), this page also says how each member stands there, and why not where they cannot
 // sign in.
 
@@ -24,6 +28,10 @@ const PEOPLE_BOXES = [{ key: 'in', title: 'In this group', empty: 'Nobody is in 
 export const BOOKING_WORDS = (needed) => (needed ? 'Booking needed' : 'No booking needed');
 
 const active = (g) => g.members.filter((m) => m.status === 'active');
+
+// what the search box looks in, besides the name and the equipment: the words shown for booking, and the people's names
+const BOOKING_FIELD = (g) => BOOKING_WORDS(g.bookingNeeded);
+const MEMBER_FIELD = (g) => g.members.map((m) => `${m.first_name || ''} ${m.last_name || ''} ${m.username || ''}`).join(' ');
 
 const GROUP_COLUMNS = {
     name: (g) => g.name,
@@ -98,44 +106,46 @@ function People({ group, mayChange, off, refresh }) {
     );
 }
 
-function Group({ group, mayChange, onChange, refresh, onClose }) {
-    const saved = { name: group.name, equipmentId: group.equipmentId === null ? '' : String(group.equipmentId), bookingNeeded: group.bookingNeeded };
-    // null = only looking; the edit form and what is typed in it are remembered
+const savedOf = (group) => ({ name: group.name, equipmentId: group.equipmentId === null ? '' : String(group.equipmentId), bookingNeeded: group.bookingNeeded });
+
+// Edit one group: a dialog over the page. Save closes it; Cancel, x and Escape close it and drop what was typed. What is
+// typed stays if the user leaves the page or reloads (the dialog is still open when they come back).
+function EditGroup({ group, onChange, onClose }) {
     const [draft, setDraft, clearDraft] = usePageState(`core.equipmentGroups.editing:${group.id}`, null,
         (v) => v === null || (!!v && typeof v.name === 'string'));
+    const value = draft || savedOf(group);
+    const close = () => { clearDraft(); onClose(); };
+    const save = async () => { if (await onChange(() => api.put(`/equipment-groups/${group.id}`, bodyOf(value)))) close(); };
+    return (
+        <Dialog title={`Edit ${group.name}`} onClose={close} width={560}
+            actions={(
+                <>
+                    <button type="button" className="mff-btn" onClick={close}>Cancel</button>
+                    <button type="button" className="mff-btn mff-btn-primary" onClick={save} disabled={!value.name.trim()}>Save</button>
+                </>
+            )}>
+            <Fields value={value} onChange={setDraft} current={group.equipmentName} />
+        </Dialog>
+    );
+}
+
+// The card of one group: what it is, its people and the computers it is on. Opened from the list, in a dialog.
+function Group({ group, mayChange, onChange, refresh, onClose, onEdit }) {
     // in a computer's "Administrators" box: only an administrator changes it, and the server says so too
     const off = !!group.lockedReason;
-    const editing = !!draft && mayChange && !off;
-    const save = async () => { if (await onChange(() => api.put(`/equipment-groups/${group.id}`, bodyOf(draft)))) clearDraft(); };
     return (
-        <section aria-label={group.name} className="mff-box">
-            <div style={{ display: 'flex', justifyContent: 'space-between', gap: '10px', flexWrap: 'wrap' }}>
-                <h3 style={{ margin: 0 }}>{group.name}{group.archived ? ' (archived)' : ''}</h3>
-                <button type="button" className="mff-btn" onClick={onClose}>Close</button>
-            </div>
+        <Dialog title={group.name} onClose={onClose} width={900}>
+            {group.archived && <p style={{ margin: '0 0 8px', fontWeight: 600 }}>Archived</p>}
             {mayChange && off && <p role="note" style={{ margin: '8px 0', fontWeight: 600 }}>{group.lockedReason}</p>}
-            {editing ? (
-                <section aria-label={`Edit ${group.name}`}>
-                    <h4 style={{ margin: '12px 0 4px' }}>Edit {group.name}</h4>
-                    <Fields value={draft} onChange={setDraft} current={group.equipmentName} />
-                    <div className="mff-toolbar">
-                        <button type="button" className="mff-btn mff-btn-primary" onClick={save} disabled={!draft.name.trim()}>Save</button>
-                        <button type="button" className="mff-btn" onClick={clearDraft}>Cancel</button>
-                    </div>
-                </section>
-            ) : (
-                <>
-                    <div style={{ margin: '8px 0' }}>Equipment: <strong>{group.equipmentName || 'None'}</strong></div>
-                    <div style={{ margin: '8px 0' }}>Booking: <strong>{BOOKING_WORDS(group.bookingNeeded)}</strong></div>
-                    {mayChange && (
-                        <div className="mff-toolbar">
-                            <button type="button" className="mff-btn" disabled={off} onClick={() => setDraft(saved)}>Edit</button>
-                            <button type="button" className="mff-btn" disabled={off} onClick={() => onChange(() => api.patch(`/equipment-groups/${group.id}/${group.archived ? 'restore' : 'archive'}`, {}))}>
-                                {group.archived ? 'Restore' : 'Archive'}
-                            </button>
-                        </div>
-                    )}
-                </>
+            <div style={{ margin: '8px 0' }}>Equipment: <strong>{group.equipmentName || 'None'}</strong></div>
+            <div style={{ margin: '8px 0' }}>Booking: <strong>{BOOKING_WORDS(group.bookingNeeded)}</strong></div>
+            {mayChange && (
+                <div className="mff-toolbar">
+                    <button type="button" className="mff-btn" disabled={off} onClick={onEdit}>Edit</button>
+                    <button type="button" className="mff-btn" disabled={off} onClick={() => onChange(() => api.patch(`/equipment-groups/${group.id}/${group.archived ? 'restore' : 'archive'}`, {}))}>
+                        {group.archived ? 'Restore' : 'Archive'}
+                    </button>
+                </div>
             )}
             {group.archived && <span style={note}>An archived group gives nobody access to its equipment or computers.</span>}
 
@@ -143,15 +153,16 @@ function Group({ group, mayChange, onChange, refresh, onClose }) {
 
             <h4 style={{ margin: '14px 0 4px' }}>Computers</h4>
             <Computers group={group} />
-        </section>
+        </Dialog>
     );
 }
 
 export default function EquipmentGroups({ mayChange }) {
     const [groups, setGroups] = useState(null);
     const [error, setError] = useState('');
-    // Remembered per user (pageState.js): the open group, the new-group form and what is typed in it, archived or not.
+    // Remembered per user (pageState.js): the open group, the group being edited, the new-group dialog and what is typed in it, archived or not.
     const [openId, setOpenId] = usePageState('core.equipmentGroups.open', null, (v) => v === null || typeof v === 'number');
+    const [editId, setEditId] = usePageState('core.equipmentGroups.editId', null, (v) => v === null || typeof v === 'number');
     const [creating, setCreating] = usePageState('core.equipmentGroups.creating', false);
     const [draft, setDraft, clearDraft] = usePageState('core.equipmentGroups.newDraft', EMPTY, (v) => !!v && typeof v.name === 'string');
     const [showArchived, setShowArchived] = usePageState('core.equipmentGroups.showArchived', false);
@@ -185,16 +196,18 @@ export default function EquipmentGroups({ mayChange }) {
     };
 
     const shown = (groups || []).filter((g) => g.archived === !!showArchived);
-    const table = useSortedRows(shown, GROUP_COLUMNS, { rememberAs: 'core.equipmentGroups.table' });
+    const search = useSearchedRows(shown, { rememberAs: 'core.equipmentGroups.table', fields: ['name', 'equipmentName', BOOKING_FIELD, MEMBER_FIELD] });
+    const table = useSortedRows(search.rows, GROUP_COLUMNS, { rememberAs: 'core.equipmentGroups.table' });
     const open = (groups || []).find((g) => g.id === openId) || null;
+    const editing = mayChange ? (groups || []).find((g) => g.id === editId && !g.lockedReason) || null : null;
 
-    // always an empty form, and no group open beside it
+    // always an empty form
     const add = () => { setOpenId(null); clearDraft(); setCreating(true); };
+    const closeNew = () => { clearDraft(); setCreating(false); };
     // the new group is then in the list, not opened: its fields must not look like the form just filled in
     const create = async () => {
         if (await change(() => api.post('/equipment-groups', bodyOf(draft)))) {
-            clearDraft();
-            setCreating(false);
+            closeNew();
             setShowArchived(false);
         }
     };
@@ -211,45 +224,58 @@ export default function EquipmentGroups({ mayChange }) {
             </div>
             {error && <div role="alert" style={{ color: 'var(--danger)', marginBottom: '12px' }}>{error}</div>}
 
-            {creating && mayChange && (
-                <section aria-label="New equipment group" className="mff-box">
-                    <h3 style={{ margin: 0 }}>New equipment group</h3>
-                    <Fields value={draft} onChange={setDraft} />
-                    <div className="mff-toolbar">
-                        <button type="button" className="mff-btn mff-btn-primary" onClick={create} disabled={!draft.name.trim()}>Create</button>
-                        <button type="button" className="mff-btn" onClick={() => { clearDraft(); setCreating(false); }}>Cancel</button>
-                    </div>
-                </section>
+            {!shown.length ? <span style={note}>{showArchived ? 'No archived equipment group.' : 'No equipment group yet.'}</span> : (
+                <>
+                    <SearchBox search={search} placeholder="Search equipment groups" />
+                    {!search.rows.length ? <span style={note}>No equipment group matches.</span> : (
+                        <table className="mff-table">
+                            <thead>
+                                <tr>
+                                    <SortHeader table={table} column="name">Group</SortHeader>
+                                    <SortHeader table={table} column="equipment">Equipment</SortHeader>
+                                    <SortHeader table={table} column="booking">Booking</SortHeader>
+                                    <SortHeader table={table} column="members">People</SortHeader>
+                                    {mayChange && <th>Edit</th>}
+                                </tr>
+                            </thead>
+                            <tbody>
+                                {table.rows.map((g) => (
+                                    <tr key={g.id}>
+                                        <td>
+                                            <button type="button" aria-expanded={g.id === openId} onClick={() => setOpenId(g.id)}
+                                                style={{ background: 'none', border: 'none', padding: 0, color: 'var(--brand)', cursor: 'pointer', fontWeight: g.id === openId ? 'bold' : 'normal' }}>
+                                                {g.name}
+                                            </button>
+                                        </td>
+                                        <td>{g.equipmentName || 'None'}</td>
+                                        <td>{BOOKING_WORDS(g.bookingNeeded)}</td>
+                                        <td>{active(g).length}</td>
+                                        {mayChange && (
+                                            <td>
+                                                <button type="button" className="mff-btn mff-btn-small" aria-label={`Edit ${g.name}`} disabled={!!g.lockedReason} title={g.lockedReason || undefined}
+                                                    onClick={() => setEditId(g.id)}>Edit</button>
+                                            </td>
+                                        )}
+                                    </tr>
+                                ))}
+                            </tbody>
+                        </table>
+                    )}
+                </>
             )}
 
-            {open && <Group key={open.id} group={open} mayChange={mayChange} onChange={change} refresh={load} onClose={() => setOpenId(null)} />}
-
-            {!shown.length ? <span style={note}>{showArchived ? 'No archived equipment group.' : 'No equipment group yet.'}</span> : (
-                <table className="mff-table">
-                    <thead>
-                        <tr>
-                            <SortHeader table={table} column="name">Group</SortHeader>
-                            <SortHeader table={table} column="equipment">Equipment</SortHeader>
-                            <SortHeader table={table} column="booking">Booking</SortHeader>
-                            <SortHeader table={table} column="members">People</SortHeader>
-                        </tr>
-                    </thead>
-                    <tbody>
-                        {table.rows.map((g) => (
-                            <tr key={g.id}>
-                                <td>
-                                    <button type="button" aria-expanded={g.id === openId} onClick={() => setOpenId(g.id)}
-                                        style={{ background: 'none', border: 'none', padding: 0, color: 'var(--brand)', cursor: 'pointer', fontWeight: g.id === openId ? 'bold' : 'normal' }}>
-                                        {g.name}
-                                    </button>
-                                </td>
-                                <td>{g.equipmentName || 'None'}</td>
-                                <td>{BOOKING_WORDS(g.bookingNeeded)}</td>
-                                <td>{active(g).length}</td>
-                            </tr>
-                        ))}
-                    </tbody>
-                </table>
+            {open && <Group key={`open-${open.id}`} group={open} mayChange={mayChange} onChange={change} refresh={load} onClose={() => setOpenId(null)} onEdit={() => setEditId(open.id)} />}
+            {editing && <EditGroup key={`edit-${editing.id}`} group={editing} onChange={change} onClose={() => setEditId(null)} />}
+            {creating && mayChange && (
+                <Dialog title="New equipment group" onClose={closeNew} width={560}
+                    actions={(
+                        <>
+                            <button type="button" className="mff-btn" onClick={closeNew}>Cancel</button>
+                            <button type="button" className="mff-btn mff-btn-primary" onClick={create} disabled={!draft.name.trim()}>Create</button>
+                        </>
+                    )}>
+                    <Fields value={draft} onChange={setDraft} />
+                </Dialog>
             )}
         </div>
     );

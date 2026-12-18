@@ -4,7 +4,7 @@ import React from 'react';
 // Use it with the hook (the text is then kept per user):
 //     const search = coreApi.useSearchedRows(items, { rememberAs: 'mymodule.items' });
 //     <ui.SearchBox search={search} placeholder="Search items" />   ...   search.rows.map(...)
-// or on its own, with your own text: <ui.SearchBox value={text} onChange={setText} />.
+// A × button empties it. Or on its own, with your own text: <ui.SearchBox value={text} onChange={setText} />.
 //   search       what useSearchedRows gave (then value and onChange are not needed)
 //   value, onChange   the text and (text) => ... when there is no `search`
 //   placeholder  default "Search"; label: the name for screen readers (default the placeholder)
@@ -19,6 +19,7 @@ export default function SearchBox({ search, value, onChange, placeholder = 'Sear
         <div className="mff-search">
             <input className="mff-input mff-search-input" type="search" value={text} placeholder={placeholder} aria-label={label || placeholder}
                 onChange={(e) => set(e.target.value)} />
+            {searching && <button type="button" className="mff-btn mff-btn-small" aria-label="Clear search" onClick={() => set('')}>×</button>}
             {searching && left !== undefined && all !== undefined && <span className="mff-muted mff-search-count" role="status">{left} of {all}</span>}
         </div>
     );

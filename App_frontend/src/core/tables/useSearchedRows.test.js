@@ -41,9 +41,10 @@ test('all rows with nothing typed; filters as you type; says how many are left',
     type('ada');
     expect(names()).toEqual(['Ada Lovelace']);
     expect(screen.getByRole('status')).toHaveTextContent('1 of 3');
-    type('');
+    fireEvent.click(screen.getByRole('button', { name: 'Clear search' }));
     expect(names()).toHaveLength(3);
     expect(screen.queryByRole('status')).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Clear search' })).toBeNull();
 });
 
 test('every word must be found, in any order; capitals and accents do not matter', () => {

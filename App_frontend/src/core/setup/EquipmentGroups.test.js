@@ -41,19 +41,19 @@ beforeEach(() => {
 
 const open = async (name = 'Robot users') => {
     fireEvent.click(await screen.findByRole('button', { name }));
-    return screen.findByRole('region', { name });
+    return screen.findByRole('dialog', { name });
 };
 
 test('lists each group with its equipment, the booking switch and how many count', async () => {
     render(<EquipmentGroups mayChange />);
-    expect(await screen.findByRole('row', { name: /Robot users\s+Robot\s+Booking needed\s+1$/ })).toBeTruthy();
-    expect(screen.getByRole('row', { name: /Bench\s+None\s+No booking needed\s+0$/ })).toBeTruthy();
+    expect(await screen.findByRole('row', { name: /Robot users\s+Robot\s+Booking needed\s+1\b/ })).toBeTruthy();
+    expect(screen.getByRole('row', { name: /Bench\s+None\s+No booking needed\s+0\b/ })).toBeTruthy();
 });
 
 test('a new group is made with a name, equipment and booking; the form closes and nothing is opened', async () => {
     render(<EquipmentGroups mayChange />);
     fireEvent.click(await screen.findByRole('button', { name: 'Add an equipment group' }));
-    const form = screen.getByRole('region', { name: 'New equipment group' });
+    const form = screen.getByRole('dialog', { name: 'New equipment group' });
     expect(within(form).getByRole('button', { name: 'Create' }).disabled).toBe(true);
     fireEvent.change(within(form).getByLabelText('Name'), { target: { value: 'Readers' } });
     await within(form).findByRole('option', { name: 'Reader - retired' });
@@ -61,8 +61,8 @@ test('a new group is made with a name, equipment and booking; the form closes an
     fireEvent.click(within(form).getByLabelText('Booking needed'));
     fireEvent.click(within(form).getByRole('button', { name: 'Create' }));
     await waitFor(() => expect(api.post).toHaveBeenCalledWith('/equipment-groups', { name: 'Readers', equipmentId: 9, bookingNeeded: true }));
-    await waitFor(() => expect(screen.queryByRole('region', { name: 'New equipment group' })).toBeNull());
-    expect(screen.queryByRole('button', { name: 'Close' })).toBeNull();
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'New equipment group' })).toBeNull());
+    expect(screen.queryByRole('dialog')).toBeNull();
 });
 
 test('two groups made one after the other are both there, each with its own name and equipment', async () => {
@@ -76,8 +76,8 @@ test('two groups made one after the other are both there, each with its own name
     await open();                                                   // a group that was open is closed by "Add"
     const make = async (name, equipmentId) => {
         fireEvent.click(screen.getByRole('button', { name: 'Add an equipment group' }));
-        expect(screen.queryByRole('button', { name: 'Close' })).toBeNull();
-        const form = screen.getByRole('region', { name: 'New equipment group' });
+        expect(screen.queryByRole('dialog', { name: 'Robot users' })).toBeNull();
+        const form = screen.getByRole('dialog', { name: 'New equipment group' });
         expect(within(form).getByLabelText('Name').value).toBe('');
         expect(within(form).getByLabelText('Equipment').value).toBe('');
         fireEvent.change(within(form).getByLabelText('Name'), { target: { value: name } });
@@ -94,7 +94,7 @@ test('two groups made one after the other are both there, each with its own name
     expect(api.put).not.toHaveBeenCalled();
 });
 
-test('an open group is text until "Edit"; Cancel drops what was typed; a draft of before opens no form', async () => {
+test('"Edit" is on the group\'s own row and opens a dialog; Cancel drops what was typed; Save closes it', async () => {
     setPageState('core.equipmentGroups.draft:1', { name: 'Typed before', equipmentId: '9', bookingNeeded: false });
     render(<EquipmentGroups mayChange />);
     const section = await open();
@@ -102,18 +102,51 @@ test('an open group is text until "Edit"; Cancel drops what was typed; a draft o
     expect(within(section).queryByRole('button', { name: 'Save' })).toBeNull();
     expect(section.textContent).toContain('Equipment: Robot');
     expect(section.textContent).toContain('Booking: Booking needed');
-    fireEvent.click(within(section).getByRole('button', { name: 'Edit' }));
-    const form = within(section).getByRole('region', { name: 'Edit Robot users' });
-    expect(within(form).getByRole('heading', { name: 'Edit Robot users' })).toBeTruthy();
+    fireEvent.click(within(section).getByRole('button', { name: 'Close' }));
+    expect(screen.queryByRole('dialog')).toBeNull();
+    // the same from the row, with no card open
+    fireEvent.click(screen.getByRole('button', { name: 'Edit Robot users' }));
+    let form = screen.getByRole('dialog', { name: 'Edit Robot users' });
     fireEvent.change(within(form).getByLabelText('Name'), { target: { value: 'Other' } });
     fireEvent.click(within(form).getByRole('button', { name: 'Cancel' }));
-    expect(within(section).queryByLabelText('Name')).toBeNull();
-    fireEvent.click(within(section).getByRole('button', { name: 'Edit' }));
-    expect(within(section).getByLabelText('Name').value).toBe('Robot users');
-    fireEvent.change(within(section).getByLabelText('Name'), { target: { value: 'Robot team' } });
-    fireEvent.click(within(section).getByRole('button', { name: 'Save' }));
+    expect(screen.queryByRole('dialog')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Edit Robot users' }));
+    form = screen.getByRole('dialog', { name: 'Edit Robot users' });
+    expect(within(form).getByLabelText('Name').value).toBe('Robot users');
+    fireEvent.change(within(form).getByLabelText('Name'), { target: { value: 'Robot team' } });
+    fireEvent.click(within(form).getByRole('button', { name: 'Save' }));
     await waitFor(() => expect(api.put).toHaveBeenCalledWith('/equipment-groups/1', { name: 'Robot team', equipmentId: 7, bookingNeeded: true }));
-    await waitFor(() => expect(within(section).queryByLabelText('Name')).toBeNull());
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+});
+
+test('Escape and the x close the edit dialog without saving', async () => {
+    render(<EquipmentGroups mayChange />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Edit Robot users' }));
+    let form = screen.getByRole('dialog', { name: 'Edit Robot users' });
+    fireEvent.change(within(form).getByLabelText('Name'), { target: { value: 'Other' } });
+    fireEvent.keyDown(form, { key: 'Escape' });
+    expect(screen.queryByRole('dialog')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Edit Robot users' }));
+    form = screen.getByRole('dialog', { name: 'Edit Robot users' });
+    expect(within(form).getByLabelText('Name').value).toBe('Robot users');
+    fireEvent.click(within(form).getByRole('button', { name: 'Close' }));
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(api.put).not.toHaveBeenCalled();
+});
+
+test('the search box above the list filters as you type, and its text is kept', async () => {
+    const view = render(<EquipmentGroups mayChange />);
+    const box = await screen.findByRole('searchbox', { name: 'Search equipment groups' });
+    fireEvent.change(box, { target: { value: 'bench' } });
+    expect(screen.queryByRole('button', { name: 'Robot users' })).toBeNull();
+    expect(screen.getByRole('button', { name: 'Bench' })).toBeTruthy();
+    fireEvent.change(box, { target: { value: 'ann' } });                 // a person in the group
+    expect(screen.getByRole('button', { name: 'Robot users' })).toBeTruthy();
+    fireEvent.change(box, { target: { value: 'zzz' } });
+    expect(screen.getByText('No equipment group matches.')).toBeTruthy();
+    view.unmount();
+    render(<EquipmentGroups mayChange />);
+    expect((await screen.findByRole('searchbox', { name: 'Search equipment groups' })).value).toBe('zzz');
 });
 
 // the two boxes of names
@@ -179,15 +212,17 @@ test('the open group and unsaved changes are still there after leaving; a refusa
     const view = render(<EquipmentGroups mayChange />);
     let section = await open();
     fireEvent.click(within(section).getByRole('button', { name: 'Edit' }));
-    fireEvent.change(within(section).getByLabelText('Name'), { target: { value: 'Robot people' } });
+    let form = screen.getByRole('dialog', { name: 'Edit Robot users' });
+    fireEvent.change(within(form).getByLabelText('Name'), { target: { value: 'Robot people' } });
     view.unmount();
     render(<EquipmentGroups mayChange />);
-    section = await screen.findByRole('region', { name: 'Robot users' });
-    expect(within(section).getByLabelText('Name').value).toBe('Robot people');
+    section = await screen.findByRole('dialog', { name: 'Robot users' });
+    form = await screen.findByRole('dialog', { name: 'Edit Robot users' });
+    expect(within(form).getByLabelText('Name').value).toBe('Robot people');
     api.put.mockRejectedValueOnce({ response: { data: { message: 'An equipment group with that name already exists.' } } });
-    fireEvent.click(within(section).getByRole('button', { name: 'Save' }));
+    fireEvent.click(within(form).getByRole('button', { name: 'Save' }));
     expect(await screen.findByRole('alert')).toHaveProperty('textContent', 'An equipment group with that name already exists.');
-    expect(within(section).getByLabelText('Name').value).toBe('Robot people');
+    expect(within(form).getByLabelText('Name').value).toBe('Robot people');
 });
 
 test('without Lab the group works by its name, and keeps what it had', async () => {
@@ -196,8 +231,9 @@ test('without Lab the group works by its name, and keeps what it had', async () 
     const section = await open();
     expect(section.textContent).toContain('Equipment: Robot');
     fireEvent.click(within(section).getByRole('button', { name: 'Edit' }));
-    expect(await within(section).findByText('Lab is not installed. The group works by its name.')).toBeTruthy();
-    expect(within(section).getByLabelText('Equipment').value).toBe('7');
+    const form = screen.getByRole('dialog', { name: 'Edit Robot users' });
+    expect(await within(form).findByText('Lab is not installed. The group works by its name.')).toBeTruthy();
+    expect(within(form).getByLabelText('Equipment').value).toBe('7');
 });
 
 test('somebody who may only look gets no way to change', async () => {
@@ -209,6 +245,7 @@ test('somebody who may only look gets no way to change', async () => {
     fireEvent.click(within(inGroup(section)).getByText((_, el) => el.tagName === 'SPAN' && el.textContent.includes('Ann Person (ann)') && !el.querySelector('span')));
     expect(api.delete).not.toHaveBeenCalled();
     expect(within(section).queryByRole('button', { name: /Add|Remove|Edit|Save|Archive/ })).toBeNull();
+    expect(screen.queryByRole('button', { name: /^Edit / })).toBeNull();
     expect(api.get).not.toHaveBeenCalledWith('/directory', expect.anything());
 });
 
@@ -218,6 +255,7 @@ test('a group that gives administrator rights on a computer says why its buttons
     const section = await open();
     expect(within(section).getByRole('note').textContent).toContain('"Administrators" box of pc1');
     for (const name of ['Edit', 'Archive']) expect(within(section).getByRole('button', { name }).disabled).toBe(true);
+    expect(screen.getByRole('button', { name: 'Edit Robot users' }).disabled).toBe(true);
     expect(within(section).queryByRole('group', { name: 'Not in this group' })).toBeNull();   // nobody can be moved
     expect(has(inGroup(section), 'Ann Person (ann)')).toBe(true);
     expect(within(section).queryByLabelText('Name')).toBeNull();

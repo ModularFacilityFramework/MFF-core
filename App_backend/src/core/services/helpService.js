@@ -15,14 +15,14 @@ const MAX_PARTS = 500;
 const MODULE_ID = /^[a-z0-9][a-z0-9_-]{0,63}$/;
 const PAGE = /^[a-z0-9][a-z0-9._-]{0,99}$/;
 const ANCHOR = /^[a-z0-9-]{1,100}$/;
-const STAFF_ROLES = ['developer', 'administrator', 'facility_manager', 'facility_staff'];
+const { STAFF_ROLES, isStaff: userIsStaff } = require('./staffAccess');
 // Any comment that starts with "staff" opens a block and "/staff" closes it, however it is spaced or worded: a typing
 // slip must hide text, never show it.
 const STAFF_MARK = /<!--\s*(\/?)\s*staff\b[\s\S]*?-->/gi;
 const OPEN = '<!-- staff -->';
 const CLOSE = '<!-- /staff -->';
 
-const isStaff = (user) => !!user && (user.roles || []).some((r) => STAFF_ROLES.includes(r));
+const isStaff = (user) => !!user && userIsStaff(user);
 
 // Front matter between two "---" lines. { meta, body }
 function splitFrontMatter(text) {

@@ -28,12 +28,14 @@ function normalizeRoles(userData) {
   return out;
 }
 
-const MANAGE_USERS_ROLES = new Set([
+// Staff: the one list (the backend's staffAccess.js, coreApi.isStaff). Administrator: the roles that always have every page.
+const STAFF_ROLES = new Set([
   'developer',
   'administrator',
   'facility_manager',
   'facility_staff',
 ]);
+const ADMINISTRATOR_ROLES = new Set(['developer', 'administrator']);
 
 /**
  * May this user read the full list of accounts (GET /users)? The server says so (/auth/me, `user.can_list_users`,
@@ -58,7 +60,9 @@ export function canListUsers(userData) {
  *   hasRole: (role:string)=>boolean,
  *   hasAnyRole: (roles:string[])=>boolean,
  *   hasAllRoles: (roles:string[])=>boolean,
- *   canManageUsers: boolean,
+ *   isStaff: boolean,          // developer, administrator, facility_manager or facility_staff
+ *   isAdministrator: boolean,  // developer or administrator
+ *   canManageUsers: boolean,   // the same as isStaff
  * }}
  */
 export function useRoles(userData) {
@@ -70,9 +74,10 @@ export function useRoles(userData) {
   const hasAnyRole = (rs) => Array.isArray(rs) && rs.some((r) => hasRole(r));
   const hasAllRoles = (rs) => Array.isArray(rs) && rs.every((r) => hasRole(r));
 
-  const canManageUsers = roles.some((r) => MANAGE_USERS_ROLES.has(r.toLowerCase()));
+  const isStaff = roles.some((r) => STAFF_ROLES.has(r.toLowerCase()));
+  const isAdministrator = roles.some((r) => ADMINISTRATOR_ROLES.has(r.toLowerCase()));
 
-  return { roles, hasRole, hasAnyRole, hasAllRoles, canManageUsers };
+  return { roles, hasRole, hasAnyRole, hasAllRoles, isStaff, isAdministrator, canManageUsers: isStaff };
 }
 
 // Optional default export for convenience (does not affect named import usage)

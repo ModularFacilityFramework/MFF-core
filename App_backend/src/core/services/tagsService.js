@@ -3,7 +3,7 @@
 // schema.sql is the source of truth for new installs; ensureTagsSchema() brings an older deployment up at startup.
 const { ServiceError, text } = require('./serviceError');
 
-const TAG_STAFF_ROLES = ['developer', 'administrator', 'facility_manager', 'facility_staff'];
+const { STAFF_ROLES: TAG_STAFF_ROLES } = require('./staffAccess');
 
 const CREATE_TABLE = `
     CREATE TABLE IF NOT EXISTS core_tags (

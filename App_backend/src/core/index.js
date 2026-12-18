@@ -404,6 +404,11 @@ const moduleCoreApi = {
     authenticateTokenFromHeaderOrQuery,
     checkRole,
     pool,
+    // The one staff check (services/staffAccess.js): isStaff(req.user) is developer, administrator, facility_manager or
+    // facility_staff; isAdministrator(req.user) is developer, administrator (and SUPERUSER_ROLE); staffRoles is the list, for checkRole().
+    isStaff: (user) => require('./services/staffAccess').isStaff(user, config.superuserRole),
+    isAdministrator: (user) => require('./services/staffAccess').isAdministrator(user, config.superuserRole),
+    staffRoles: require('./services/staffAccess').STAFF_ROLES.slice(),
     listRoles: () => getAllRoles(pool),
     getUserRoles: (user) => getRolesForUser(user, pool),
     listUsers: () => getAllUsers(pool),

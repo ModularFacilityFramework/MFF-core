@@ -207,7 +207,14 @@ async function equipmentItem(id, user) {
     if (!who) return null;
     const token = signAccessToken({ sub: who.id, username: who.username }, { expiresIn: '2m' });
     const result = await callModule(`Bearer ${token}`, 'lab', 'GET', `/external/equipment/${number}`);
-    return result.ok && result.data && result.data.name ? { id: number, name: result.data.name } : null;
+    if (!(result.ok && result.data && result.data.name)) return null;
+    // the item's room: Lab keeps the room's number (core's list of rooms); core says its name. Lab's own text is used only when
+    // Lab sent no number (or core no longer has the room).
+    const data = result.data;
+    const raw = data.roomId !== undefined ? data.roomId : data.room_id;
+    const found = raw === null || raw === undefined || raw === '' ? null : await rooms.item(raw);
+    const said = typeof data.roomName === 'string' ? data.roomName : (typeof data.room === 'string' ? data.room : (data.room && data.room.name) || '');
+    return { id: number, name: data.name, roomId: found ? found.id : null, roomName: found ? found.name : (said || null) };
 }
 const feedbackService = createFeedbackService({
     db: pool,

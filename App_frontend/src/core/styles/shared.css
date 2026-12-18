@@ -318,3 +318,31 @@ textarea.mff-input { resize: vertical; }
 .mff-log > .mff-pre { max-height: 480px; margin: 0; }
 .mff-log > .mff-hint { margin-bottom: 8px; }
 .mff-log-latest { position: absolute; right: 22px; bottom: 12px; box-shadow: 0 0 0 1px var(--line); }
+
+/* ── Image cropper (coreApi.ui.ImageCropper draws these) ─────────────── */
+.mff-crop-stage { display: flex; justify-content: center; }
+.mff-crop-wrap { position: relative; display: inline-block; max-width: 100%; overflow: hidden; line-height: 0; user-select: none; touch-action: none; }
+.mff-crop-img { display: block; max-width: 100%; max-height: 60vh; width: auto; height: auto; }
+.mff-crop-frame {
+  position: absolute;
+  box-sizing: border-box;
+  border: 2px solid var(--on-chrome);
+  box-shadow: 0 0 0 9999px var(--shade);
+  cursor: move;
+  touch-action: none;
+  outline: none;
+}
+.mff-crop-frame:focus-visible { border-color: var(--brand-light); }
+.mff-crop-handle {
+  position: absolute;
+  width: 18px;
+  height: 18px;
+  box-sizing: border-box;
+  border: 2px solid var(--on-chrome);
+  background: var(--brand);
+  touch-action: none;
+}
+.mff-crop-nw { left: -10px; top: -10px; cursor: nwse-resize; }
+.mff-crop-ne { right: -10px; top: -10px; cursor: nesw-resize; }
+.mff-crop-sw { left: -10px; bottom: -10px; cursor: nesw-resize; }
+.mff-crop-se { right: -10px; bottom: -10px; cursor: nwse-resize; }

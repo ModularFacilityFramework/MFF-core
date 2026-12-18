@@ -205,7 +205,7 @@ function createEmbeddedAppService({
     function create(moduleId, { mountPath, registerIdentifiedRoute, registerUpgradeHandler, onUserSignOut }, options = {}) {
         const {
             router, target, rootPaths = [], cookies = 'hold', root = false, page, ticketGuards = [], websocket = true,
-            prepare, upstream, injectScript, sessionMinutes = DEFAULT_SESSION_MINUTES, rewriteOrigin = true, label = moduleId
+            prepare, upstream, upstreamResponse, injectScript, sessionMinutes = DEFAULT_SESSION_MINUTES, rewriteOrigin = true, label = moduleId
         } = options;
         const path = trimSlash(options.path === undefined ? '/app' : String(options.path));
         if (!router || typeof router.use !== 'function') throw new Error('createEmbeddedApp: options.router (the module\'s Express router) is required');
@@ -215,7 +215,7 @@ function createEmbeddedAppService({
         if (rootPaths !== '*' && !(Array.isArray(rootPaths) && rootPaths.every((r) => typeof r === 'string' && /^\/[A-Za-z0-9._~/-]+$/.test(r) && !r.endsWith('/')))) {
             throw new Error('createEmbeddedApp: options.rootPaths is "*" or a list like ["/api", "/websocket"]');
         }
-        for (const [name, fn] of [['prepare', prepare], ['upstream', upstream], ['injectScript', injectScript]]) {
+        for (const [name, fn] of [['prepare', prepare], ['upstream', upstream], ['upstreamResponse', upstreamResponse], ['injectScript', injectScript]]) {
             if (fn !== undefined && typeof fn !== 'function') throw new Error(`createEmbeddedApp: options.${name} must be a function`);
         }
         const minutes = Math.min(Math.max(Number(sessionMinutes) || DEFAULT_SESSION_MINUTES, 1), MAX_SESSION_MINUTES);
@@ -389,22 +389,43 @@ function createEmbeddedAppService({
                 if (rest.startsWith('/__mff/')) throw new EmbedError(404, 'Not found');
 
                 const t = await targetFor({ user: req.user, session: { data: req.mffEmbedSession.data } });
-                const extras = await upstreamExtras(req, rest);
-                const headers = upstreamHeaders(req, t, rest, extras);
-                let body = null;
-                if (req.body !== undefined && req.body !== null && typeof req.body === 'object' && Object.keys(req.body).length) {
-                    body = Buffer.from(JSON.stringify(req.body));          // core's own parser has read it (the app's own port)
-                    headers['content-length'] = String(body.length);
-                    delete headers['transfer-encoding'];
-                }
-                const up = t.client.request({ host: t.url.hostname, port: t.url.port || (t.url.protocol === 'https:' ? 443 : 80), method: req.method, path: `${t.prefix}${rest}${search}`, headers }, (upRes) => {
-                    clearTimeout(connectTimer);
-                    answer(req, res, upRes, t, rest).catch((err) => fail(res, err));
-                });
-                const connectTimer = setTimeout(() => up.destroy(new EmbedError(504, 'The program did not answer')), CONNECT_TIMEOUT_MS);
-                up.on('error', (err) => { clearTimeout(connectTimer); fail(res, err); });
-                res.on('close', () => { if (!res.writableEnded) up.destroy(); });
-                if (body) up.end(body); else req.pipe(up);
+                const replayable = req.method === 'GET' || req.method === 'HEAD';
+                const send = async (retried) => {
+                    const extras = await upstreamExtras(req, rest);
+                    const headers = upstreamHeaders(req, t, rest, extras);
+                    let body = null;
+                    if (req.body !== undefined && req.body !== null && typeof req.body === 'object' && Object.keys(req.body).length) {
+                        body = Buffer.from(JSON.stringify(req.body));          // core's own parser has read it (the app's own port)
+                        headers['content-length'] = String(body.length);
+                        delete headers['transfer-encoding'];
+                    }
+                    const up = t.client.request({ host: t.url.hostname, port: t.url.port || (t.url.protocol === 'https:' ? 443 : 80), method: req.method, path: `${t.prefix}${rest}${search}`, headers }, async (upRes) => {
+                        clearTimeout(connectTimer);
+                        try {
+                            // the module may answer a refused or redirected request with a fresh sign-in of its own
+                            if (upstreamResponse && (upRes.statusCode === 401 || upRes.statusCode === 403 || (upRes.statusCode >= 300 && upRes.statusCode < 400 && upRes.headers.location))) {
+                                const said = await upstreamResponse({
+                                    user: req.user, req, session: { data: req.mffEmbedSession.data }, path: rest,
+                                    status: upRes.statusCode, location: upRes.headers.location || null, headers: { ...upRes.headers }
+                                });
+                                const fresh = said && said.retryWith && said.retryWith.cookies;
+                                if (fresh && typeof fresh === 'object') {
+                                    for (const [k, v] of Object.entries(fresh)) req.mffEmbedSession.jar[k] = String(v);
+                                    // a request with no body is asked again once; any other waits for the next one
+                                    if (!retried && replayable) { upRes.resume(); await send(true); return; }
+                                }
+                            }
+                            await answer(req, res, upRes, t, rest);
+                        } catch (err) {
+                            fail(res, err);
+                        }
+                    });
+                    const connectTimer = setTimeout(() => up.destroy(new EmbedError(504, 'The program did not answer')), CONNECT_TIMEOUT_MS);
+                    up.on('error', (err) => { clearTimeout(connectTimer); fail(res, err); });
+                    res.on('close', () => { if (!res.writableEnded) up.destroy(); });
+                    if (body) up.end(body); else if (replayable) up.end(); else req.pipe(up);
+                };
+                await send(false);
             } catch (err) {
                 fail(res, err);
             }
@@ -578,6 +599,13 @@ function createEmbeddedAppService({
             path, ticketPath, base,
             // ends the sessions of one person (for example when the module changes their password in the program)
             end: (userId) => { for (const [k, s] of sessions) if (s.userId === Number(userId)) sessions.delete(k); },
+            // replaces (or, with null, removes) cookies the program holds for one person, in all their open sessions
+            setCookies: (userId, set) => {
+                for (const s of sessions.values()) {
+                    if (s.userId !== Number(userId)) continue;
+                    for (const [k, v] of Object.entries(set || {})) { if (v === null) delete s.jar[k]; else s.jar[k] = String(v); }
+                }
+            },
             _sessions: sessions, _tickets: tickets
         };
     }

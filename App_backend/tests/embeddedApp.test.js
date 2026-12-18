@@ -11,6 +11,7 @@ const {
 const quiet = { warn: () => {}, error: () => {} };
 let program; let programPort; let seen;
 const sockets = new Set();
+const renewals = [];
 let server; let port; let appsOrigin; let reg; let embedded; let prepareCalls;
 
 function startProgram() {
@@ -25,6 +26,10 @@ function startProgram() {
                 return res.end('<!doctype html><html><head><title>t</title><link href="/assets/a.css" rel="stylesheet"><script src="/api/x.js"></script></head><body><a href="/other">o</a><img src="//cdn.example/x.png"><form action="/api/post"></form></body></html>');
             }
             if (req.url.startsWith('/redirect')) { res.writeHead(302, { Location: '/login?next=/a' }); return res.end(); }
+            if (req.url.startsWith('/guarded')) {
+                if (String(req.headers.cookie || '').includes('tok=good')) { res.writeHead(200, { 'Content-Type': 'text/plain' }); return res.end('in'); }
+                res.writeHead(401, { 'Content-Type': 'text/plain' }); return res.end('login please');
+            }
             if (req.url.startsWith('/redirect-abs')) { res.writeHead(302, { Location: `http://127.0.0.1:${programPort}/z` }); return res.end(); }
             if (req.url.startsWith('/echo')) { res.writeHead(200, { 'Content-Type': 'application/json', 'Set-Cookie': ['other=1; Path=/'] }); return res.end(JSON.stringify({ body })); }
             res.writeHead(200, { 'Content-Type': 'text/plain' });
@@ -69,6 +74,7 @@ beforeAll(async () => {
         rootPaths: ['/api', '/assets'],
         prepare: async ({ user }) => { prepareCalls.push(user.id); if (user.id === 99) throw Object.assign(new Error('no account'), { status: 403 }); return { data: { token: 'T7' }, cookies: { app: 'jar1' } }; },
         upstream: async ({ session, path }) => ({ headers: { 'x-app-token': session.data.token, 'x-path': path }, cookies: { extra: 'e1' } }),
+        upstreamResponse: async ({ status, path }) => { renewals.push([status, path]); return status === 401 ? { retryWith: { cookies: { tok: 'good' } } } : null; },
         injectScript: async ({ user }) => `window.MFF_USER=${user.id};`
     });
 
@@ -99,7 +105,7 @@ afterAll(async () => {
     await new Promise((r) => server.close(r));
     await new Promise((r) => program.close(r));
 });
-beforeEach(() => { seen.length = 0; prepareCalls.length = 0; appsOrigin = 'https://apps.test:8444'; });
+beforeEach(() => { renewals.length = 0; seen.length = 0; prepareCalls.length = 0; appsOrigin = 'https://apps.test:8444'; });
 
 const call = (path, { method = 'GET', headers = {}, body } = {}) => fetch(`http://127.0.0.1:${port}${path}`, {
     method, redirect: 'manual', headers: { ...(body ? { 'Content-Type': 'application/json' } : {}), ...headers }, body: body ? JSON.stringify(body) : undefined
@@ -266,6 +272,41 @@ describe('the proxy', () => {
         expect(res.status).toBe(502);
         expect((await res.json()).error).toBe('The program did not answer');
         await new Promise((r) => s.close(r));
+    });
+});
+
+describe('a program that loses its sign-in', () => {
+    test('a read that is refused is asked again once with the fresh cookie the module gave', async () => {
+        const { cookie } = await signedIn();
+        seen.length = 0;
+        const res = await call('/api/demo/app/guarded', { headers: { Cookie: cookie } });
+        expect(res.status).toBe(200);
+        expect(await res.text()).toBe('in');
+        expect(seen.map((x) => x.url)).toEqual(['/guarded', '/guarded']);
+        expect(renewals).toEqual([[401, '/guarded']]);
+        // kept: the next request goes straight through
+        seen.length = 0;
+        expect((await call('/api/demo/app/guarded', { headers: { Cookie: cookie } })).status).toBe(200);
+        expect(seen).toHaveLength(1);
+    });
+    test('a request with a body is not asked again, but the next one works', async () => {
+        const { cookie } = await signedIn();
+        seen.length = 0;
+        const first = await call('/api/demo/app/guarded', { method: 'POST', headers: { Cookie: cookie }, body: { a: 1 } });
+        expect(first.status).toBe(401);
+        expect(seen).toHaveLength(1);
+        expect((await call('/api/demo/app/guarded', { method: 'POST', headers: { Cookie: cookie }, body: { a: 1 } })).status).toBe(200);
+    });
+    test('setCookies replaces what the program holds for a person, and null removes it', async () => {
+        const { cookie } = await signedIn();
+        embedded.setCookies(7, { app: 'new', extra2: 'x' });
+        seen.length = 0;
+        await call('/api/demo/app/plain', { headers: { Cookie: cookie } });
+        expect(seen[0].headers.cookie).toBe('app=new; extra2=x; extra=e1');
+        embedded.setCookies(7, { extra2: null });
+        seen.length = 0;
+        await call('/api/demo/app/plain', { headers: { Cookie: cookie } });
+        expect(seen[0].headers.cookie).toBe('app=new; extra=e1');
     });
 });
 

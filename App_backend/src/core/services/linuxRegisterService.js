@@ -1168,6 +1168,35 @@ function createLinuxRegister({ pool, getModules, selfName = os.userInfo().userna
         });
     }
 
+    // Who has access to one Windows computer, as the Windows computers page shows it, for a module to show (Fleet). -> { id, name,
+    // groups: [{ id, kind: 'group'|'equipment'|'role', name, level: 'user'|'admin', memberNames }] (the groups in the boxes, and for
+    // a computer attached to a Lab item its equipment groups, as users), users: [{ id, name, signIn }] (everybody who may sign in as
+    // an ordinary user, however they got there), admins: [{ id, name, signIn }] (everybody who is an administrator there).
+    // Names are first name first. signIn is false for somebody who cannot sign in (no campus login). 404 when not a Windows computer.
+    async function windowsAccess(machineId) {
+        const machine = await windowsMachine(machineId);
+        const [list, people, set, rows] = await Promise.all([machines(), peopleRows(), setup(), records()]);
+        const computer = (await windowsOverview(list, people, set, rows)).computers.find((c) => c.id === String(machine.id));
+        if (!computer) throw new LinuxError(404, 'That is not a listed Windows computer.');
+        const active = people.filter((p) => p.status === 'active' && !Number(p.registration_pending));
+        const namesOf = (row) => active.filter((p) => covers(row, p)).map((p) => fullNameOf(p) || p.username).sort((a, b) => (a < b ? -1 : 1));
+        const groups = [];
+        for (const level of ['admin', 'user']) {
+            for (const g of computer.boxes[level === 'admin' ? 'admins' : 'users']) {
+                if (g.type === 'user') continue;
+                if (level === 'user' && computer.equipment) continue; // its Users box is not used
+                groups.push({ id: g.id, kind: g.type, name: g.label, level, memberNames: namesOf({ subject_type: g.type, subject_id: g.id }) });
+            }
+        }
+        if (computer.equipment) {
+            const found = await run('SELECT id, name FROM setup_equipment_groups WHERE equipment_id = ? AND archived_at IS NULL', [computer.equipment.id]);
+            for (const g of found) groups.push({ id: Number(g.id), kind: 'equipment', name: g.name, level: 'user', memberNames: namesOf({ subject_type: 'equipment', subject_id: g.id }) });
+        }
+        const who = (level) => computer.people.filter((p) => p.level === level)
+            .map((p) => ({ id: p.userId, name: p.name, signIn: p.state !== 'blocked' }));
+        return { id: computer.id, name: computer.name, groups, users: who('user'), admins: who('admin') };
+    }
+
     // Re-work one computer's users from its equipment groups and Administrators box and apply them, as a box save does
     // (Fleet calls this after it has changed the computer's equipment). Same result as a save.
     function applyWindows(machineId, by) {
@@ -1736,7 +1765,7 @@ function createLinuxRegister({ pool, getModules, selfName = os.userInfo().userna
 
     return {
         registerProvider, available: () => !!provider(), settings, saveSettings, machines, wantedFor, check, checking, start,
-        overview, equipmentComputers, applyWindows, candidate, add, change, setGrant, setTestMachine, apply, watchWindows, forgetWindowsFailures: () => { windowsFailed.clear(); windowsUnknown.clear(); windowsSaid.clear(); windowsLogged.clear(); noAccountWhy.clear(); }, saveWindowsAccess, deleteWindowsPerson, sync, setSignInRule, setSignIn, passwordChanged,
+        overview, equipmentComputers, applyWindows, windowsAccess, candidate, add, change, setGrant, setTestMachine, apply, watchWindows, forgetWindowsFailures: () => { windowsFailed.clear(); windowsUnknown.clear(); windowsSaid.clear(); windowsLogged.clear(); noAccountWhy.clear(); }, saveWindowsAccess, deleteWindowsPerson, sync, setSignInRule, setSignIn, passwordChanged,
         onServers, logChange, setBeforeDisable, endSessions
     };
 }

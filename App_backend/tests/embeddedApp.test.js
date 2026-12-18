@@ -137,9 +137,10 @@ describe('the ticket', () => {
     test('answers with the program\'s address on the apps origin', async () => {
         const res = await call('/api/demo/app-ticket', { method: 'POST', headers: { Authorization: 'Bearer good' }, body: { to: '/projects?id=3' } });
         expect(res.status).toBe(200);
-        const { url, expiresIn } = await res.json();
+        const { url, expiresIn, base } = await res.json();
         expect(url).toMatch(/^https:\/\/apps\.test:8444\/api\/demo\/app\/projects\?id=3&ticket=[0-9a-f]{64}$/);
         expect(expiresIn).toBe(60);
+        expect(base).toBe('/api/demo/app');
         expect(prepareCalls).toEqual([7]);
     });
     test('an address inside the program that is not a plain path is refused', async () => {
@@ -193,7 +194,7 @@ describe('the proxy', () => {
         const res = await call('/api/demo/app/page', { headers: { Cookie: cookie } });
         expect(res.status).toBe(200);
         const html = await res.text();
-        expect(html).toMatch(/<head><script src="\/api\/demo\/app\/__mff\/shim\.js"><\/script><script src="\/api\/demo\/app\/__mff\/inject\.js"><\/script>/);
+        expect(html).toMatch(/<head><script src="\/api\/demo\/app\/__mff\/shim\.js"><\/script><script src="\/api\/demo\/app\/__mff\/track\.js"><\/script><script src="\/api\/demo\/app\/__mff\/inject\.js"><\/script>/);
         expect(html).toContain('href="/api/demo/app/assets/a.css"');
         expect(html).toContain('src="/api/demo/app/api/x.js"');
         expect(html).toContain('action="/api/demo/app/api/post"');
@@ -250,6 +251,9 @@ describe('the proxy', () => {
         const inject = await call('/api/demo/app/__mff/inject.js', { headers: { Cookie: cookie } });
         expect(await inject.text()).toBe('window.MFF_USER=7;');
         expect(inject.headers.get('cache-control')).toBe('no-store');
+        const track = await (await call('/api/demo/app/__mff/track.js', { headers: { Cookie: cookie } })).text();
+        expect(() => new Function(track)).not.toThrow();
+        expect(track).toContain("mffEmbed:'location'");
         expect((await call('/api/demo/app/__mff/other', { headers: { Cookie: cookie } })).status).toBe(404);
         expect(seen).toHaveLength(0);
     });
@@ -450,8 +454,8 @@ describe('the pure parts', () => {
     });
     test('transformHtml puts the scripts first and only moves quoted root paths', () => {
         const out = transformHtml('<html><head></head><body><a href=\'/api/a\'>x</a></body></html>', { base: '/b', roots: ['/api'], injectInline: false });
-        expect(out).toBe('<html><head><script src="/b/__mff/shim.js"></script></head><body><a href=\'/b/api/a\'>x</a></body></html>');
-        expect(transformHtml('plain', { base: '/b', roots: [], injectInline: false })).toBe('<script src="/b/__mff/shim.js"></script>plain');
+        expect(out).toBe('<html><head><script src="/b/__mff/shim.js"></script><script src="/b/__mff/track.js"></script></head><body><a href=\'/b/api/a\'>x</a></body></html>');
+        expect(transformHtml('plain', { base: '/b', roots: [], injectInline: false })).toBe('<script src="/b/__mff/shim.js"></script><script src="/b/__mff/track.js"></script>plain');
     });
     test('the shim is valid script and names the base and the roots', () => {
         const code = shimSource({ base: '/api/m/app', roots: ['/api', '/websocket'] });
@@ -555,6 +559,7 @@ describe('root mode', () => {
         expect(html).toContain('href="/assets/a.css"');
         expect(html).toContain('src="/api/x.js"');
         expect(html).not.toContain('__mff/shim.js');
+        expect(html).toContain('<script src="/__mff/track.js"></script>');
         expect(res.headers.get('x-frame-options')).toBeNull();
         expect(rootSeen[0].url).toBe('/page?z=1');
         expect(rootSeen[0].headers.cookie).toBe('cryosparc.session=S1');

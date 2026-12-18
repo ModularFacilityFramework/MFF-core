@@ -40,6 +40,7 @@ const MAX_HTML_BYTES = 10 * 1024 * 1024;
 const SHIM = '/__mff/shim.js';
 const INJECT = '/__mff/inject.js';
 const OPEN = '/__mff/open';
+const TRACK = '/__mff/track.js';
 
 const HOP = new Set(['connection', 'keep-alive', 'proxy-authenticate', 'proxy-authorization', 'te', 'trailer', 'transfer-encoding', 'upgrade']);
 
@@ -78,9 +79,9 @@ function transformHtml(html, { base, roots, injectInline, shim = true }) {
     const moved = html.replace(/(\s(?:src|href|action|poster|formaction)\s*=\s*)(["'])(\/(?!\/)[^"']*)\2/gi,
         (all, head, quote, value) => (matchesRoot(value, roots, base) ? `${head}${quote}${base}${value}${quote}` : all));
     const tags = shim ? [`<script src="${base}${SHIM}"></script>`] : [];
+    tags.push(`<script src="${base}${TRACK}"></script>`);
     if (injectInline) tags.push(`<script src="${base}${INJECT}"></script>`);
     const insert = tags.join('');
-    if (!insert) return moved;
     for (const pattern of [/<head(\s[^>]*)?>/i, /<html(\s[^>]*)?>/i]) {
         const found = pattern.exec(moved);
         if (found) return moved.slice(0, found.index + found[0].length) + insert + moved.slice(found.index + found[0].length);
@@ -134,6 +135,18 @@ Element.prototype.setAttribute=function(n,v){var l=String(n).toLowerCase();if(l=
 })();
 `;
 }
+
+// Tells the page that shows the program (MFF) where in the program the person is, so that it can open it there again.
+// Runs only in a frame; says nothing but the address inside the program (path, query, hash).
+const TRACK_SOURCE = `(function(){
+if(window.parent===window)return;
+var last='';
+function send(){var p=location.pathname+location.search+location.hash;if(p===last)return;last=p;try{window.parent.postMessage({mffEmbed:'location',path:p},'*');}catch(e){}}
+['pushState','replaceState'].forEach(function(k){var o=history[k];history[k]=function(){var r=o.apply(this,arguments);send();return r;};});
+window.addEventListener('popstate',send);window.addEventListener('hashchange',send);window.addEventListener('load',send);
+send();
+})();
+`;
 
 // "name=value; Path=...; Max-Age=0" -> { name, value, remove }
 function parseSetCookie(line) {
@@ -302,7 +315,7 @@ function createEmbeddedAppService({
                     ? `${origin}${OPEN}?ticket=${ticket}&to=${encodeURIComponent(to)}`
                     : `${origin}${base}${to}${to.includes('?') ? '&' : '?'}ticket=${ticket}`;
                 res.set('Cache-Control', 'no-store');
-                return res.json({ url, expiresIn: TICKET_MS / 1000 });
+                return res.json({ url, base, expiresIn: TICKET_MS / 1000 });
             } catch (err) {
                 const status = err && err.status >= 400 && err.status < 600 ? err.status : 500;
                 if (status === 500) logger.error && logger.error({ module: moduleId, err: err && err.message }, 'embedded app: the ticket could not be made');
@@ -380,6 +393,10 @@ function createEmbeddedAppService({
                 if (rest === SHIM) {
                     res.set({ 'Content-Type': 'application/javascript; charset=utf-8', 'Cache-Control': 'no-cache' });
                     return res.send(shimSource({ base, roots: rootPaths }));
+                }
+                if (rest === TRACK) {
+                    res.set({ 'Content-Type': 'application/javascript; charset=utf-8', 'Cache-Control': 'no-cache' });
+                    return res.send(TRACK_SOURCE);
                 }
                 if (rest === INJECT) {
                     const code = injectScript ? await injectScript({ user: req.user, req, session: { data: req.mffEmbedSession.data } }) : '';

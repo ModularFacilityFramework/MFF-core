@@ -33,6 +33,8 @@ const LEVEL_WORDS = { admin: 'Administrator', user: 'User' };
 const VIA_WORDS = { group: 'a group', equipment: 'an equipment group', role: 'a role' };
 
 const BOXES = [{ key: 'admins', title: 'Administrators' }, { key: 'users', title: 'Users', main: true }];
+// A computer attached to one Lab item has no Users box: its users come from that item's equipment groups.
+const ADMIN_ONLY = [{ key: 'admins', title: 'Administrators' }];
 
 const PEOPLE_COLUMNS = {
     name: (p) => p.name,
@@ -156,13 +158,14 @@ function useChoices(roles) {
 }
 
 function Computer({ computer, choices, saving, answer, onChange }) {
+    const fromEquipment = computer.equipment || null;
     const busy = saving || !!computer.saving;     // asked from here, or said by the server (after a reload)
     const send = (list) => list.map(({ type, id }) => ({ type, id }));
     const apply = async (boxes) => {
         let sent = false;
         await onChange(async () => {
             const res = await api.put(`/resources/linux/windows/${encodeURIComponent(computer.id)}/access`,
-                { admins: send(boxes.admins), users: send(boxes.users) }, REAL);
+                { admins: send(boxes.admins), users: send(boxes.users || computer.boxes.users) }, REAL);
             sent = true;
             return res;
         });
@@ -172,17 +175,23 @@ function Computer({ computer, choices, saving, answer, onChange }) {
         <section aria-label={computer.name} style={{ border: '1px solid var(--line)', borderRadius: '6px', padding: '10px 12px', marginBottom: '16px' }}>
             <h3 style={{ margin: '0 0 6px' }}>{computer.name}</h3>
             {computer.reason && <div style={note}>{computer.state === 'ready' ? computer.reason : `State: ${computer.state}. ${computer.reason}`}</div>}
-            <PeopleBoxes boxes={BOXES} outTitle="No access" outEmpty="Everyone is already granted" choices={choices}
-                saved={{ admins: computer.boxes.admins, users: computer.boxes.users }} onSave={apply}
-                rememberAs={`core.resources.windows.draft:${computer.id}`} busy={busy}
+            {fromEquipment && (
+                <div style={{ margin: '4px 0 8px' }}>
+                    <div>Users come from {fromEquipment.name} (groups: {fromEquipment.groups.length ? fromEquipment.groups.join(', ') : 'none'})</div>
+                    <div style={note}>{fromEquipment.users.length ? fromEquipment.users.join(', ') : 'Nobody is in these groups yet.'}</div>
+                </div>
+            )}
+            <PeopleBoxes boxes={fromEquipment ? ADMIN_ONLY : BOXES} outTitle="No access" outEmpty="Everyone is already granted" choices={choices}
+                saved={fromEquipment ? { admins: computer.boxes.admins } : { admins: computer.boxes.admins, users: computer.boxes.users }} onSave={apply}
+                rememberAs={`core.resources.windows.draft${fromEquipment ? '-admins' : ''}:${computer.id}`} busy={busy}
                 saveLabel="Save and apply" busyLabel="Saving and applying…"
                 busyText={`${computer.name} is being saved: this can take a minute. The other computers can be used meanwhile.`}
                 unsavedText={`Unsaved changes: nothing has been sent to ${computer.name} yet.`}
-                note="Click a name under No access to add it to Users; drag it to Administrators to make an administrator.">
+                note={fromEquipment ? 'Click a name under No access to make an administrator.' : 'Click a name under No access to add it to Users; drag it to Administrators to make an administrator.'}>
                 {answer && !busy && (
                     <div role={answer.failed ? 'alert' : 'status'} style={{ marginBottom: '8px', ...(answer.failed ? { color: 'var(--danger)' } : {}) }}>{answer.text}</div>
                 )}
-                <span style={note}>Someone in both boxes is an administrator. An MFF administrator or developer has no access here unless added. Somebody who joins or leaves a group, equipment group or role in a box gains or loses access without another save.</span>
+                <span style={note}>{fromEquipment ? 'Someone who is in the equipment groups and also an administrator is an administrator. An MFF administrator or developer has no access here unless added. Somebody who joins or leaves one of these groups, or when a group is archived, gains or loses access without another save.' : 'Someone in both boxes is an administrator. An MFF administrator or developer has no access here unless added. Somebody who joins or leaves a group, equipment group or role in a box gains or loses access without another save.'}</span>
             </PeopleBoxes>
             <PeopleTable people={computer.people} />
             {computer.notAllowed.map((p) => <div key={p.name} style={note}>Cannot sign in: {p.name} - {p.reason}</div>)}

@@ -137,6 +137,8 @@ const TABLES = [
     "ALTER TABLE core_linux_machines ADD COLUMN IF NOT EXISTS os VARCHAR(8) NOT NULL DEFAULT 'linux'",
     "ALTER TABLE core_linux_machines ADD COLUMN IF NOT EXISTS can_windows_home TINYINT(1) NOT NULL DEFAULT 0",
     "ALTER TABLE core_linux_machines ADD COLUMN IF NOT EXISTS windows_plan MEDIUMTEXT NULL",
+    "ALTER TABLE core_linux_machines ADD COLUMN IF NOT EXISTS equipment_id BIGINT NULL",
+    "ALTER TABLE core_linux_machines ADD COLUMN IF NOT EXISTS equipment_name VARCHAR(255) NULL",
     "ALTER TABLE setup_linux_accounts ADD COLUMN IF NOT EXISTS windows_only TINYINT(1) NOT NULL DEFAULT 0",
     `CREATE TABLE IF NOT EXISTS setup_linux_signin (
         subject_type ENUM('user','group','role') NOT NULL,
@@ -257,7 +259,10 @@ function createLinuxRegister({ pool, getModules, selfName = os.userInfo().userna
     const testPassed = async () => !!(await stored()).testPassed;
     // the settings with who is ticked to sign in where
     const setup = async () => ({ ...(await settings()), ticks: await run('SELECT subject_type, subject_id, machine_id FROM setup_linux_signin'),
-        winAccess: await run('SELECT machine_id, subject_type, subject_id, level FROM core_linux_windows_access') });
+        winAccess: await run('SELECT machine_id, subject_type, subject_id, level FROM core_linux_windows_access'),
+        // Windows computer id -> the Lab item it is attached to (its users are that item's equipment groups)
+        pcEquipment: Object.fromEntries((await run('SELECT machine_id, equipment_id FROM core_linux_machines WHERE equipment_id IS NOT NULL'))
+            .map((r) => [String(r.machine_id), Number(r.equipment_id)])) });
 
     async function saveSettings(input) {
         const group = (g) => g && GROUP_RULE.test(g.name) && Number.isInteger(g.gid) && g.gid >= 1000 && g.gid <= MAX_NUMBER;
@@ -290,7 +295,8 @@ function createLinuxRegister({ pool, getModules, selfName = os.userInfo().userna
             helperApplies: !!r.helper_applies,
             wantedVersion: Number(r.wanted_version), outsideRule: !!r.outside_rule, signIn: r.signin,
             canEndSessions: !!r.can_end_sessions, os: r.os === 'windows' ? 'windows' : 'linux',
-            canWindowsHome: !!r.can_windows_home, windowsPlan: parse(r.windows_plan)
+            canWindowsHome: !!r.can_windows_home, windowsPlan: parse(r.windows_plan),
+            equipmentId: r.equipment_id === null || r.equipment_id === undefined ? null : Number(r.equipment_id), equipmentName: r.equipment_name || null
         }));
     }
 
@@ -365,6 +371,8 @@ function createLinuxRegister({ pool, getModules, selfName = os.userInfo().userna
             (SELECT GROUP_CONCAT(ur.role_id) FROM setup_user_roles ur WHERE ur.user_id = u.id) AS role_ids,
             (SELECT GROUP_CONCAT(em.group_id) FROM setup_equipment_group_members em
                 JOIN setup_equipment_groups eg ON eg.id = em.group_id AND eg.archived_at IS NULL WHERE em.user_id = u.id) AS equipment_ids,
+            (SELECT GROUP_CONCAT(DISTINCT eg.equipment_id) FROM setup_equipment_group_members em
+                JOIN setup_equipment_groups eg ON eg.id = em.group_id AND eg.archived_at IS NULL AND eg.equipment_id IS NOT NULL WHERE em.user_id = u.id) AS equipment_items,
             (SELECT a.kind FROM setup_linux_accounts a WHERE a.user_id = u.id) AS linux_kind
         FROM setup_users u`);
     // A person has a campus login unless their account here is an outside one (or a service).
@@ -379,8 +387,15 @@ function createLinuxRegister({ pool, getModules, selfName = os.userInfo().userna
     const SOURCE_ORDER = ['user', 'group', 'equipment', 'role'];
     // What a person may do on a Windows computer: { level: 'admin' | 'user', source } or null. Being in both boxes is
     // being an administrator. Nobody has access by being an MFF administrator or developer.
+    // A computer attached to one piece of Lab equipment has no "Users" box: its users are the active members of that
+    // equipment's groups that are not archived (the Administrators box works as before). What was in its Users box is kept
+    // and comes back if the computer is detached.
+    const equipmentOf = (machine, set) => ((set.pcEquipment || {})[String(machine.id)] ?? null);
+    const inItem = (p, item) => String(p.equipment_items || '').split(',').filter(Boolean).map(Number).includes(Number(item));
     function accessOn(p, machine, set) {
-        const mine = (set.winAccess || []).filter((r) => String(r.machine_id) === String(machine.id) && covers(r, p));
+        const item = equipmentOf(machine, set);
+        const mine = (set.winAccess || []).filter((r) => String(r.machine_id) === String(machine.id) && covers(r, p) && (item === null || r.level === 'admin'));
+        if (item !== null && inItem(p, item)) mine.push({ subject_type: 'equipment', level: 'user' });
         if (!mine.length) return null;
         const level = mine.some((r) => r.level === 'admin') ? 'admin' : 'user';
         const source = SOURCE_ORDER.find((s) => mine.some((r) => r.level === level && r.subject_type === s));
@@ -654,6 +669,16 @@ function createLinuxRegister({ pool, getModules, selfName = os.userInfo().userna
                 can_end_sessions = VALUES(can_end_sessions), os = VALUES(os), can_windows_home = VALUES(can_windows_home)`,
         [String(machine.id), ...known, machine.applyEnabled === true ? 1 : 0, Number(machine.wantedVersion) >= 2 ? 2 : 1,
             machine.outsideRule === true ? 1 : 0, machine.canEndSessions === true ? 1 : 0, machine.os, machine.windowsHome === true ? 1 : 0]);
+        // the Lab item a Windows computer is attached to, as the machine module says (nothing said, or not a number: what is kept stays)
+        if (windows && listed.equipmentId !== undefined) {
+            const item = listed.equipmentId === null || listed.equipmentId === '' ? null : Number(listed.equipmentId);
+            if (item === null || (Number.isInteger(item) && item > 0)) {
+                await run('UPDATE core_linux_machines SET equipment_id = ?, equipment_name = ? WHERE machine_id = ?',
+                    [item, item === null ? null : String(listed.equipmentName || '').slice(0, 255) || null, String(listed.id)]);
+                set.pcEquipment = { ...(set.pcEquipment || {}) };
+                if (item === null) delete set.pcEquipment[String(listed.id)]; else set.pcEquipment[String(listed.id)] = item;
+            }
+        }
         // who has lost access is noted at once, also while the computer cannot be asked (what it held is as last read)
         if (windows) await reconcileWindows(machine, null, people, set);
         if (machine.state !== 'ready') return;     // what it said before is kept
@@ -1164,7 +1189,7 @@ function createLinuxRegister({ pool, getModules, selfName = os.userInfo().userna
         const wrows = await windowsPeople();
         const pending = windowsPendingOf(list, people, set, rows, wrows);
         const [groups, roles, equipment] = await Promise.all([run('SELECT id, group_name FROM setup_groups'), run('SELECT id, role FROM setup_roles'),
-            run('SELECT id, name, archived_at FROM setup_equipment_groups')]);
+            run('SELECT id, name, archived_at, equipment_id FROM setup_equipment_groups')]);
         const byId = new Map(people.map((p) => [Number(p.user_id), p]));
         const labelOf = (type, id) => {
             if (type === 'user') { const p = byId.get(Number(id)); return p ? `${fullNameOf(p) || p.username} (${p.username})` : null; }
@@ -1220,8 +1245,17 @@ function createLinuxRegister({ pool, getModules, selfName = os.userInfo().userna
                 else if (state === 'blocked') windowsUnknown.delete(failedKey(m.id, r.login));
                 return { ...of(r), why: r.why, since: r.since, state, reason, deleting: !!Number(r.deleting) };
             }).sort((a, b) => (a.since < b.since ? 1 : -1));
+            // attached to one Lab item: its users are the active members of that item's equipment groups (not archived)
+            const item = equipmentOf(m, set);
+            const itemGroups = item === null ? [] : equipment.filter((g) => !g.archived_at && Number(g.equipment_id) === item);
+            const equipmentLine = item === null ? null : {
+                id: item, name: m.equipmentName || `Lab item ${item}`, groups: itemGroups.map((g) => g.name).sort(),
+                users: people.filter((p) => p.status === 'active' && !Number(p.registration_pending) && inItem(p, item))
+                    .map((p) => fullNameOf(p) || p.username).sort((a, b) => (a < b ? -1 : 1))
+            };
             return {
                 id: m.id, name: m.name, state: m.state, reason: ready ? null : away, saving: savingPcs.has(String(m.id)),
+                equipment: equipmentLine,
                 boxes: { admins: box('admin'), users: box('user') }, people: people_.sort((a, b) => (a.name < b.name ? -1 : 1)), former, notAllowed: noLogin
             };
         });
@@ -1232,7 +1266,14 @@ function createLinuxRegister({ pool, getModules, selfName = os.userInfo().userna
     async function equipmentComputers(groupId) {
         const id = Number(groupId);
         const [list, people, set, rows] = await Promise.all([machines(), peopleRows(), setup(), records()]);
-        const entries = (set.winAccess || []).filter((r) => r.subject_type === 'equipment' && Number(r.subject_id) === id);
+        const [group] = await run('SELECT equipment_id, archived_at FROM setup_equipment_groups WHERE id = ?', [id]);
+        const item = group && !group.archived_at && group.equipment_id !== null ? Number(group.equipment_id) : null;
+        // a computer attached to a Lab item has no Users box: its box entries for users are not used
+        const entries = (set.winAccess || []).filter((r) => r.subject_type === 'equipment' && Number(r.subject_id) === id
+            && !(r.level === 'user' && equipmentOf({ id: r.machine_id }, set) !== null));
+        const attached = item === null ? [] : Object.keys(set.pcEquipment || {}).filter((mid) => set.pcEquipment[mid] === item)
+            .map((mid) => ({ machine_id: mid, level: 'user' }));
+        entries.push(...attached.filter((a) => !entries.some((r) => String(r.machine_id) === a.machine_id)));
         if (!entries.length) return [];
         const members = people.filter((p) => p.status === 'active' && !Number(p.registration_pending)
             && covers({ subject_type: 'equipment', subject_id: id }, p));

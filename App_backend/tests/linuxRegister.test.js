@@ -1017,6 +1017,51 @@ d('Linux account register (real SQL)', () => {
                 expect((await save([], [{ type: 'equipment', id: 999999 }])).body.message).toBe('The equipment group you chose no longer exists. Look at the boxes again.');
             });
 
+            it('a computer attached to a Lab item: its users are the members of that item\'s groups, joined with the Administrators box', async () => {
+                await asFound();
+                await pool.query('DELETE FROM setup_equipment_group_members');
+                await pool.query('DELETE FROM setup_equipment_groups');
+                const group = async (name, item) => (await pool.query('INSERT INTO setup_equipment_groups (name, equipment_id) VALUES (?, ?)', [name, item])).insertId;
+                const g1 = await group('Robot A', 77);
+                const g2 = await group('Robot B', 77);
+                const other = await group('Other item', 78);
+                const join = (g, user) => pool.query('INSERT INTO setup_equipment_group_members (group_id, user_id) VALUES (?, ?)', [g, user]);
+                await join(g1, ids.new1);
+                await join(g2, ids.split);
+                await join(other, ids.old1);
+                // the Users box is kept, but not used while the computer is attached
+                await save([], [person(ids.old1)]);
+                expect(list()).toEqual(['old1:in']);
+                const pc = machines.find((m) => m.id === '5');
+                pc.equipmentId = 77;
+                pc.equipmentName = 'Robot';
+                await settled();
+                await settled();
+                expect(list()).toEqual(['new1:in', 'old1:out', 'split:in']);
+                const now = await computer();
+                expect(now.equipment).toEqual({ id: 77, name: 'Robot', groups: ['Robot A', 'Robot B'], users: ['new1 Person', 'split Person'] });
+                expect(now.boxes.users).toEqual([{ type: 'user', id: ids.old1, label: expect.any(String) }]);
+                expect((await peopleOf()).new1).toMatchObject({ via: 'equipment', level: 'user' });
+                // somebody in both is an administrator; an MFF administrator or developer gets nothing by being one
+                await save([person(ids.new1)], []);
+                expect(list()).toEqual(['new1:in:admin', 'old1:out', 'split:in']);
+                expect(await linux.equipmentComputers(g1)).toMatchObject([{ id: '5', level: 'user', people: [{ login: 'new1' }] }]);
+                // an archived group, and a member who leaves, are followed without another save
+                await pool.query('UPDATE setup_equipment_groups SET archived_at = NOW() WHERE id = ?', [g2]);
+                await settled();
+                await settled();
+                expect(list()).toEqual(['new1:in:admin', 'old1:out', 'split:out']);
+                expect((await computer()).equipment.groups).toEqual(['Robot A']);
+                // detached: the Users box applies again
+                pc.equipmentId = null;
+                await settled();
+                await settled();
+                expect(list()).toEqual(['new1:in:admin', 'old1:in', 'split:out']);
+                expect((await computer()).equipment).toBeNull();
+                delete pc.equipmentId;
+                delete pc.equipmentName;
+            });
+
             it('needs no yes for somebody put into an equipment group: nobody presses anything, also as administrator', async () => {
                 await asFound();
                 await pool.query('DELETE FROM setup_equipment_group_members');

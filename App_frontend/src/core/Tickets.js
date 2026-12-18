@@ -177,17 +177,9 @@ function Tickets({ userData }) {
         <div style={{ padding: '20px' }}>
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '20px' }}>
                 <h2 style={{ margin: 0, color: 'var(--ink)' }}>Support Tickets<HelpIcon module="core" page="tickets" /></h2>
-                <button
+                <button className="mff-btn mff-btn-primary"
                     onClick={() => setShowNewTicketForm(true)}
-                    style={{
-                        padding: '10px 20px',
-                        backgroundColor: 'var(--brand)',
-                        color: 'var(--on-chrome)',
-                        border: 'none',
-                        borderRadius: '4px',
-                        cursor: 'pointer',
-                        fontSize: '14px'
-                    }}
+                   
                 >
                     + New Ticket
                 </button>
@@ -278,17 +270,11 @@ function Tickets({ userData }) {
                                 <label style={{ display: 'block', marginBottom: '5px', fontWeight: 'bold' }}>
                                     Title *
                                 </label>
-                                <input
+                                <input className="mff-input mff-input-block"
                                     type="text"
                                     value={newTicket.title}
                                     onChange={(e) => setNewTicket({...newTicket, title: e.target.value})}
-                                    style={{
-                                        width: '100%',
-                                        padding: '8px',
-                                        border: '1px solid var(--line)',
-                                        borderRadius: '4px',
-                                        fontSize: '14px'
-                                    }}
+                                   
                                     placeholder="Brief description of the issue"
                                 />
                             </div>
@@ -298,16 +284,10 @@ function Tickets({ userData }) {
                                     <label style={{ display: 'block', marginBottom: '5px', fontWeight: 'bold' }}>
                                         Category
                                     </label>
-                                    <select
+                                    <select className="mff-input mff-input-block"
                                         value={newTicket.category}
                                         onChange={(e) => setNewTicket({...newTicket, category: e.target.value})}
-                                        style={{
-                                            width: '100%',
-                                            padding: '8px',
-                                            border: '1px solid var(--line)',
-                                            borderRadius: '4px',
-                                            fontSize: '14px'
-                                        }}
+                                       
                                     >
                                         <option value="technical">Technical Issue</option>
                                         <option value="software">Software/System</option>
@@ -320,16 +300,10 @@ function Tickets({ userData }) {
                                     <label style={{ display: 'block', marginBottom: '5px', fontWeight: 'bold' }}>
                                         <HelpTip module="core" tab="tickets" tipKey="priority">Priority</HelpTip>
                                     </label>
-                                    <select
+                                    <select className="mff-input mff-input-block"
                                         value={newTicket.priority}
                                         onChange={(e) => setNewTicket({...newTicket, priority: e.target.value})}
-                                        style={{
-                                            width: '100%',
-                                            padding: '8px',
-                                            border: '1px solid var(--line)',
-                                            borderRadius: '4px',
-                                            fontSize: '14px'
-                                        }}
+                                       
                                     >
                                         <option value="low">Low</option>
                                         <option value="medium">Medium</option>
@@ -342,47 +316,25 @@ function Tickets({ userData }) {
                                 <label style={{ display: 'block', marginBottom: '5px', fontWeight: 'bold' }}>
                                     Description *
                                 </label>
-                                <textarea
+                                <textarea className="mff-input mff-input-block"
                                     value={newTicket.description}
                                     onChange={(e) => setNewTicket({...newTicket, description: e.target.value})}
-                                    style={{
-                                        width: '100%',
-                                        height: '100px',
-                                        padding: '8px',
-                                        border: '1px solid var(--line)',
-                                        borderRadius: '4px',
-                                        fontSize: '14px',
-                                        resize: 'vertical'
-                                    }}
+                                   
                                     placeholder="Detailed description of the issue..."
                                 />
                             </div>
 
                             <div style={{ display: 'flex', gap: '10px', justifyContent: 'flex-end' }}>
-                                <button
+                                <button className="mff-btn"
                                     type="button"
                                     onClick={() => { setShowNewTicketForm(false); resetNewTicket(); }}
-                                    style={{
-                                        padding: '10px 20px',
-                                        backgroundColor: 'var(--neutral)',
-                                        color: 'var(--on-chrome)',
-                                        border: 'none',
-                                        borderRadius: '4px',
-                                        cursor: 'pointer'
-                                    }}
+                                   
                                 >
                                     Cancel
                                 </button>
-                                <button
+                                <button className="mff-btn mff-btn-primary"
                                     type="submit"
-                                    style={{
-                                        padding: '10px 20px',
-                                        backgroundColor: 'var(--brand)',
-                                        color: 'var(--on-chrome)',
-                                        border: 'none',
-                                        borderRadius: '4px',
-                                        cursor: 'pointer'
-                                    }}
+                                   
                                 >
                                     Create Ticket
                                 </button>
@@ -465,97 +417,57 @@ function Tickets({ userData }) {
                                     )}
                                 </div>
                                 <div style={{ display: 'flex', gap: '10px' }}>
-                                    <button 
+                                    <button className="mff-btn mff-btn-primary mff-btn-small" 
                                         onClick={() => {
                                             // In a real app, this would open a detailed view modal
                                             alert(`Ticket Details:\n\nID: #${ticket.id}\nTitle: ${ticket.title}\nCategory: ${ticket.category}\nPriority: ${ticket.priority}\nStatus: ${ticket.status}\nUser: ${ticket.user_name} (${ticket.user_email})\nCreated: ${formatDateTime(ticket.created_at)}\nDescription: ${ticket.description}`);
                                         }}
-                                        style={{
-                                            padding: '5px 10px',
-                                            backgroundColor: 'var(--info)',
-                                            color: 'var(--on-chrome)',
-                                            border: 'none',
-                                            borderRadius: '4px',
-                                            cursor: 'pointer',
-                                            fontSize: '12px'
-                                        }}
+                                       
                                     >
                                         View Details
                                     </button>
                                     {ticket.status !== 'resolved' && (
                                         <>
-                                            <select
+                                            <select className="mff-input"
                                                 onChange={(e) => {
                                                     if (e.target.value && e.target.value !== ticket.status) {
                                                         handleStatusUpdate(ticket.id, e.target.value);
                                                         e.target.value = ticket.status; // Reset select
                                                     }
                                                 }}
-                                                style={{
-                                                    padding: '5px 8px',
-                                                    backgroundColor: 'var(--status-ok)',
-                                                    color: 'var(--on-chrome)',
-                                                    border: 'none',
-                                                    borderRadius: '4px',
-                                                    cursor: 'pointer',
-                                                    fontSize: '12px'
-                                                }}
+                                               
                                             >
                                                 <option value="">Update Status</option>
                                                 {ticket.status !== 'open' && <option value="open">Mark as Open</option>}
                                                 {ticket.status !== 'resolved' && <option value="resolved">Mark as Resolved</option>}
                                             </select>
-                                            <button 
+                                            <button className="mff-btn mff-btn-accent mff-btn-small" 
                                                 onClick={() => {
                                                     const response = prompt('Enter your response to this ticket:');
                                                     if (response && response.trim()) {
                                                         handleAddResponse(ticket.id, response.trim());
                                                     }
                                                 }}
-                                                style={{
-                                                    padding: '5px 10px',
-                                                    backgroundColor: 'var(--accent)',
-                                                    color: 'var(--on-accent)',
-                                                    border: 'none',
-                                                    borderRadius: '4px',
-                                                    cursor: 'pointer',
-                                                    fontSize: '12px'
-                                                }}
+                                               
                                             >
                                                 Add Response
                                             </button>
                                         </>
                                     )}
-                                    <button
+                                    <button className="mff-btn mff-btn-primary mff-btn-small"
                                         onClick={() => {
                                             const emailSubject = `Re: Ticket #${ticket.id} - ${ticket.title}`;
                                             const emailBody = `Dear ${ticket.user_name},\n\nRegarding your ticket #${ticket.id}:\n\n${ticket.description}\n\nBest regards,\nFacility Management Team`;
                                             window.location.href = `mailto:${ticket.user_email}?subject=${encodeURIComponent(emailSubject)}&body=${encodeURIComponent(emailBody)}`;
                                         }}
-                                        style={{
-                                            padding: '5px 10px',
-                                            backgroundColor: 'var(--chart-5)',
-                                            color: 'var(--on-chrome)',
-                                            border: 'none',
-                                            borderRadius: '4px',
-                                            cursor: 'pointer',
-                                            fontSize: '12px'
-                                        }}
+                                       
                                     >
                                         📧 Email User
                                     </button>
                                     {canDeleteTickets && (
-                                        <button
+                                        <button className="mff-btn mff-btn-danger mff-btn-small"
                                             onClick={() => handleDeleteTicket(ticket.id, ticket.title)}
-                                            style={{
-                                                padding: '5px 10px',
-                                                backgroundColor: 'var(--danger)',
-                                                color: 'var(--on-chrome)',
-                                                border: 'none',
-                                                borderRadius: '4px',
-                                                cursor: 'pointer',
-                                                fontSize: '12px'
-                                            }}
+                                           
                                         >
                                             Delete
                                         </button>

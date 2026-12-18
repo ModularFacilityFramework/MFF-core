@@ -20,7 +20,6 @@ import PeopleBoxes from '../components/PeopleBoxes';
 // renames a Linux account, home folder or windows_home.
 
 const REAL = { __realToken: true };
-const cell = { textAlign: 'left', padding: '6px 8px', borderBottom: '1px solid var(--line)', verticalAlign: 'top' };
 const note = { display: 'block', color: 'var(--ink-muted)', fontSize: '11px' };
 
 export const WINDOWS_STATE_WORDS = { done: 'Done', waiting: 'Waiting', failed: 'Failed', blocked: 'Blocked' };
@@ -53,22 +52,22 @@ function PeopleTable({ people }) {
     const table = useSortedRows(people, PEOPLE_COLUMNS, { rememberAs: 'core.resources.windows.people' });
     if (!people.length) return <div style={note}>Nobody has access to this computer yet.</div>;
     return (
-        <table style={{ borderCollapse: 'collapse', margin: '4px 0' }}>
+        <table className="mff-table" style={{ margin: '4px 0' }}>
             <thead>
                 <tr>
-                    <SortHeader table={table} column="name" style={cell}>Person</SortHeader>
-                    <SortHeader table={table} column="login" style={cell}>Login</SortHeader>
-                    <SortHeader table={table} column="level" style={cell}>As</SortHeader>
-                    <SortHeader table={table} column="state" style={cell}>On the computer</SortHeader>
+                    <SortHeader table={table} column="name">Person</SortHeader>
+                    <SortHeader table={table} column="login">Login</SortHeader>
+                    <SortHeader table={table} column="level">As</SortHeader>
+                    <SortHeader table={table} column="state">On the computer</SortHeader>
                 </tr>
             </thead>
             <tbody>
                 {table.rows.map((p) => (
                     <tr key={p.login}>
-                        <td style={cell}>{p.name}</td>
-                        <td style={cell}>{p.login}</td>
-                        <td style={cell}>{LEVEL_WORDS[p.level]}{p.via !== 'user' && <span style={note}>through {VIA_WORDS[p.via] || `a ${p.via}`}</span>}</td>
-                        <td style={cell}>
+                        <td>{p.name}</td>
+                        <td>{p.login}</td>
+                        <td>{LEVEL_WORDS[p.level]}{p.via !== 'user' && <span style={note}>through {VIA_WORDS[p.via] || `a ${p.via}`}</span>}</td>
+                        <td>
                             <strong>{WINDOWS_STATE_WORDS[p.state]}</strong>
                             {p.reason && <span style={note}>{p.reason}</span>}
                         </td>
@@ -90,30 +89,30 @@ function FormerTable({ computer, busy, onChange }) {
     return (
         <div style={{ marginTop: '10px' }}>
             <strong>No longer have access</strong>
-            <table style={{ borderCollapse: 'collapse', margin: '4px 0' }}>
+            <table className="mff-table" style={{ margin: '4px 0' }}>
                 <thead>
                     <tr>
-                        <SortHeader table={table} column="name" style={cell}>Person</SortHeader>
-                        <SortHeader table={table} column="login" style={cell}>Login</SortHeader>
-                        <SortHeader table={table} column="since" style={cell}>Since</SortHeader>
-                        <SortHeader table={table} column="why" style={cell}>Why</SortHeader>
-                        <SortHeader table={table} column="state" style={cell}>On the computer</SortHeader>
-                        <th style={cell} />
+                        <SortHeader table={table} column="name">Person</SortHeader>
+                        <SortHeader table={table} column="login">Login</SortHeader>
+                        <SortHeader table={table} column="since">Since</SortHeader>
+                        <SortHeader table={table} column="why">Why</SortHeader>
+                        <SortHeader table={table} column="state">On the computer</SortHeader>
+                        <th />
                     </tr>
                 </thead>
                 <tbody>
                     {table.rows.map((p) => (
                         <tr key={p.login}>
-                            <td style={cell}>{p.name}</td>
-                            <td style={cell}>{p.login}</td>
-                            <td style={cell}>{formatDate(p.since)}</td>
-                            <td style={cell}>{WHY_WORDS[p.why] || p.why}</td>
-                            <td style={cell}>
+                            <td>{p.name}</td>
+                            <td>{p.login}</td>
+                            <td>{formatDate(p.since)}</td>
+                            <td>{WHY_WORDS[p.why] || p.why}</td>
+                            <td>
                                 <strong>{WINDOWS_STATE_WORDS[p.state]}</strong>
                                 {p.reason && <span style={note}>{p.reason}</span>}
                             </td>
-                            <td style={cell}>
-                                <button type="button" disabled={busy || p.deleting} aria-label={`Delete ${p.name} from ${computer.name}`} onClick={() => remove(p)}>
+                            <td>
+                                <button type="button" className="mff-btn mff-btn-danger" disabled={busy || p.deleting} aria-label={`Delete ${p.name} from ${computer.name}`} onClick={() => remove(p)}>
                                     Delete from this computer
                                 </button>
                             </td>

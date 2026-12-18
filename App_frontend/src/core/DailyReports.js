@@ -11,9 +11,7 @@ import { HelpIcon } from './userHelp/HelpIcon';
 // Daily reports: every night's report as it was sent, whether the e-mail went out, who receives it, and a button that
 // makes today's report so far and sends it to the person who clicks only. The server says what each person may see.
 
-const cell = { textAlign: 'left', padding: '6px 8px', borderBottom: '1px solid var(--line)', verticalAlign: 'top' };
 const muted = { color: 'var(--ink-muted)', fontSize: '12px' };
-const box = { marginBottom: '20px', padding: '14px 16px', border: '1px solid var(--line)', borderRadius: '6px' };
 const row = { display: 'flex', gap: '8px', alignItems: 'center', margin: '8px 0', flexWrap: 'wrap' };
 
 export const LIGHTS = {
@@ -101,12 +99,12 @@ function Report({ report, onClose }) {
     };
     const title = `Report of ${report.date}${report.test ? ' (test)' : ''}`;
     return (
-        <section aria-label={title} style={box}>
+        <section aria-label={title} className="mff-box">
             <div style={{ display: 'flex', justifyContent: 'space-between', gap: '10px', flexWrap: 'wrap' }}>
                 <h3 style={{ margin: 0 }}>{title}</h3>
                 <span style={{ display: 'flex', gap: '8px' }}>
-                    <button type="button" onClick={download}>Download PDF</button>
-                    <button type="button" onClick={onClose}>Close</button>
+                    <button type="button" className="mff-btn" onClick={download}>Download PDF</button>
+                    <button type="button" className="mff-btn" onClick={onClose}>Close</button>
                 </span>
             </div>
             <div style={muted}>{report.when}</div>
@@ -153,7 +151,7 @@ function Recipients({ recipients, mayManage, onChange }) {
     const offered = sortUsersByName(users.filter((u) => u.status === 'active' && u.email && !chosen.has(Number(u.id))));
     const listed = recipients.map((r) => ({ type: 'user', id: r.id, label: `${r.name} (${r.username})${r.active ? '' : ' - not active, gets nothing'}` }));
     return (
-        <section aria-label="Who receives it" style={box}>
+        <section aria-label="Who receives it" className="mff-box">
             <h3 style={{ margin: '0 0 4px' }}>Who receives it<HelpIcon module="core" page="daily-reports" anchor="recipients" /></h3>
             <div style={muted}>Each person gets only the modules they can open.</div>
             <PeopleBoxes boxes={RECIPIENT_BOXES} outTitle="Does not receive it" readOnly={!mayManage}
@@ -255,7 +253,7 @@ export default function DailyReports() {
         <div style={{ padding: '8px' }}>
             <h2 style={{ marginTop: 0 }}>Daily reports<HelpIcon module="core" page="daily-reports" /></h2>
             <div style={row}>
-                <button type="button" onClick={makeNow} disabled={asking || making}>{asking || making ? 'Making the report…' : "Make today's report now"}</button>
+                <button type="button" className="mff-btn" onClick={makeNow} disabled={asking || making}>{asking || making ? 'Making the report…' : "Make today's report now"}</button>
                 <span style={muted}>Today so far, e-mailed to you only.</span>
             </div>
             {message && <div role="status" style={{ margin: '8px 0' }}>{message}</div>}
@@ -264,28 +262,28 @@ export default function DailyReports() {
             {report && <Report report={report} onClose={() => setOpenId(null)} />}
 
             <label style={row}>Search
-                <input type="search" value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Date, module or words" />
+                <input className="mff-input" type="search" value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Date, module or words" />
             </label>
             {data === null ? <p>Loading…</p> : !table.rows.length ? <p>{search.trim() ? 'No report matches.' : 'No report yet. The first is made just after midnight.'}</p> : (
-                <table style={{ borderCollapse: 'collapse', marginBottom: '20px' }}>
+                <table className="mff-table" style={{ marginBottom: '20px' }}>
                     <thead>
                         <tr>
-                            <SortHeader table={table} column="date" label="Date" style={cell}>Date</SortHeader>
-                            <SortHeader table={table} column="problems" style={cell}>Problems</SortHeader>
-                            <SortHeader table={table} column="watch" style={cell}>To watch</SortHeader>
-                            <SortHeader table={table} column="email" style={cell}>E-mail</SortHeader>
+                            <SortHeader table={table} column="date" label="Date">Date</SortHeader>
+                            <SortHeader table={table} column="problems">Problems</SortHeader>
+                            <SortHeader table={table} column="watch">To watch</SortHeader>
+                            <SortHeader table={table} column="email">E-mail</SortHeader>
                         </tr>
                     </thead>
                     <tbody>
                         {table.rows.map((r) => (
                             <tr key={r.id} aria-selected={openId === r.id}>
-                                <td style={cell}>
-                                    <button type="button" onClick={() => setOpenId(r.id)}>{r.date}</button>
+                                <td>
+                                    <button type="button" className="mff-btn" onClick={() => setOpenId(r.id)}>{r.date}</button>
                                     {r.test && <span style={muted}> test, made {r.madeAt}</span>}
                                 </td>
-                                <td style={cell}>{r.problems}</td>
-                                <td style={cell}>{r.watch}</td>
-                                <td style={cell}>{EMAIL_WORDS[r.email] || r.email}</td>
+                                <td>{r.problems}</td>
+                                <td>{r.watch}</td>
+                                <td>{EMAIL_WORDS[r.email] || r.email}</td>
                             </tr>
                         ))}
                     </tbody>

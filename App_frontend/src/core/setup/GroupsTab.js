@@ -234,22 +234,16 @@ function GroupsTab({ userData }) {
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '20px' }}>
                 <h2>Group Management<HelpIcon module="core" page="groups" /></h2>
                 <div style={{ display: 'flex', gap: '10px' }}>
-                    <button 
+                    <button className="mff-btn mff-btn-primary" 
                         onClick={() => setShowArchived(!showArchived)}
-                        style={{ 
-                            padding: '10px 20px', 
-                            backgroundColor: showArchived ? 'var(--neutral)' : 'var(--info)', 
-                            color: 'var(--on-chrome)', 
-                            border: 'none',
-                            borderRadius: '4px'
-                        }}
+                       
                     >
                         {showArchived ? 'Show Active' : 'Show Archived'}
                     </button>
                     {canManageGroups && (
-                        <button 
+                        <button className="mff-btn mff-btn-primary" 
                             onClick={() => setShowCreateForm(true)}
-                            style={{ padding: '10px 20px', backgroundColor: 'var(--brand)', color: 'var(--on-chrome)', border: 'none', borderRadius: '4px' }}
+                           
                         >
                             Create New Group
                         </button>
@@ -265,21 +259,21 @@ function GroupsTab({ userData }) {
                     <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '15px' }}>
                         <div>
                             <label>Group Name:</label>
-                            <input 
+                            <input className="mff-input mff-input-block" 
                                 type="text" 
                                 name="group_name" 
                                 value={createForm.group_name} 
                                 onChange={handleCreateFormChange} 
-                                style={{ width: '100%', padding: '8px', marginBottom: '10px' }} 
+                                style={{ marginBottom: '10px' }} 
                                 required
                             />
                         </div>
                         <PiEditor value={createForm.pis} onChange={(pis) => setCreateForm(prev => ({ ...prev, pis }))} candidates={candidates} />
                     </div>
                     <div style={{ marginTop: '15px', display: 'flex', gap: '10px' }}>
-                        <button 
+                        <button className="mff-btn mff-btn-primary" 
                             onClick={handleCreateGroup}
-                            style={{ padding: '10px 20px', backgroundColor: 'var(--brand)', color: 'var(--on-chrome)', border: 'none' }}
+                           
                         >
                             Create Group
                         </button>
@@ -299,12 +293,12 @@ function GroupsTab({ userData }) {
                     <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '15px' }}>
                         <div>
                             <label>Group Name:</label>
-                            <input 
+                            <input className="mff-input mff-input-block" 
                                 type="text" 
                                 name="group_name" 
                                 value={editForm.group_name} 
                                 onChange={handleFormChange} 
-                                style={{ width: '100%', padding: '8px', marginBottom: '10px' }} 
+                                style={{ marginBottom: '10px' }} 
                             />
                         </div>
                         {editForm.legacyPi && (
@@ -315,9 +309,9 @@ function GroupsTab({ userData }) {
                         <PiEditor value={editForm.pis || []} onChange={(pis) => setEditForm(prev => ({ ...prev, pis }))} candidates={candidates} />
                     </div>
                     <div style={{ marginTop: '15px', display: 'flex', gap: '10px' }}>
-                        <button 
+                        <button className="mff-btn mff-btn-primary" 
                             onClick={handleSaveGroup}
-                            style={{ padding: '10px 20px', backgroundColor: 'var(--brand)', color: 'var(--on-chrome)', border: 'none' }}
+                           
                         >
                             Save Changes
                         </button>
@@ -331,7 +325,7 @@ function GroupsTab({ userData }) {
                 </div>
             )}
 
-            <table style={{ width: '100%', borderCollapse: 'collapse' }}>
+            <table className="mff-table">
                 <thead>
                     <tr>
                         <SortHeader table={table} column="name" style={{ textAlign: 'left', padding: '8px', borderBottom: '1px solid var(--line)' }}>Group Name</SortHeader>
@@ -383,24 +377,24 @@ function GroupsTab({ userData }) {
                                                         >
                                                             Edit
                                                         </button>
-                                                        <button
+                                                        <button className="mff-btn mff-btn-accent mff-btn-small"
                                                             onClick={() => handleArchiveGroup(group.id, group.group_name)}
-                                                            style={{ marginRight: '5px', padding: '5px 10px', backgroundColor: 'var(--accent)', color: 'var(--on-accent)', border: 'none' }}
+                                                            style={{ marginRight: '5px' }}
                                                         >
                                                             Archive
                                                         </button>
                                                     </>
                                                 ) : (
-                                                    <button
+                                                    <button className="mff-btn mff-btn-primary mff-btn-small"
                                                         onClick={() => handleRestoreGroup(group.id, group.group_name)}
-                                                        style={{ marginRight: '5px', padding: '5px 10px', backgroundColor: 'var(--status-ok)', color: 'var(--on-chrome)', border: 'none' }}
+                                                        style={{ marginRight: '5px' }}
                                                     >
                                                         Restore
                                                     </button>
                                                 )}
-                                                <button
+                                                <button className="mff-btn mff-btn-danger mff-btn-small"
                                                     onClick={() => handleDeleteGroup(group.id, group.group_name)}
-                                                    style={{ padding: '5px 10px', backgroundColor: 'var(--danger)', color: 'var(--on-chrome)', border: 'none' }}
+                                                   
                                                 >
                                                     Delete
                                                 </button>

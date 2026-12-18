@@ -99,7 +99,7 @@ function CollaborationPage() {
       <h2>Collaboration<HelpIcon module="core" page="collaboration" /></h2>
       {error && <div style={{ color: 'var(--danger)' }}>{error}</div>}
       <form onSubmit={onLoad} style={{ display: 'flex', gap: 8, marginBottom: 12 }}>
-        <select value={entity} onChange={(e) => setEntity(e.target.value)}>
+        <select className="mff-input" value={entity} onChange={(e) => setEntity(e.target.value)}>
           <option value="files">Files</option>
           <option value="users">Users</option>
         </select>
@@ -107,9 +107,9 @@ function CollaborationPage() {
           <UserPicker value={Number(entityId) || null} includeNoLogin placeholder="Search people"
             onChange={(id) => setEntityId(id ? String(id) : '')} />
         ) : (
-          <input type="number" min="1" placeholder="Entity ID" value={entityId} onChange={(e) => setEntityId(e.target.value)} />
+          <input className="mff-input" type="number" min="1" placeholder="Entity ID" value={entityId} onChange={(e) => setEntityId(e.target.value)} />
         )}
-        <button type="submit">Load</button>
+        <button className="mff-btn mff-btn-primary" type="submit">Load</button>
       </form>
 
       {canLoad && (
@@ -117,8 +117,8 @@ function CollaborationPage() {
           <section>
             <h3>Comments</h3>
             <div style={{ display: 'flex', gap: 8, marginBottom: 8 }}>
-              <input value={newComment} onChange={(e) => setNewComment(e.target.value)} placeholder="Write a comment" />
-              <button onClick={addComment}>Add</button>
+              <input className="mff-input" value={newComment} onChange={(e) => setNewComment(e.target.value)} placeholder="Write a comment" />
+              <button className="mff-btn mff-btn-primary" onClick={addComment}>Add</button>
             </div>
             <ul>
               {comments.map(c => (

@@ -244,14 +244,14 @@ export default function AccessEditor({ mode, moduleId, moduleLabel, pageKey, pag
                     {everyone.filter(item => named[keyOf(item)]).map(item => (
                         <label key={keyOf(item)} style={{ display: 'flex', gap: '8px', alignItems: 'center', marginBottom: '4px' }}>
                             <span style={{ minWidth: '220px' }}>{TYPE_ICON[item.type]} {item.name}</span>
-                            <select aria-label={`Level for ${item.name}`} value={named[keyOf(item)]} onChange={(e) => setLevel(keyOf(item), e.target.value)}>
+                            <select className="mff-input" aria-label={`Level for ${item.name}`} value={named[keyOf(item)]} onChange={(e) => setLevel(keyOf(item), e.target.value)}>
                                 {levelOptions}
                             </select>
                         </label>
                     ))}
                     <label style={{ display: 'flex', gap: '8px', alignItems: 'center', marginTop: '8px' }}>
                         <span style={{ minWidth: '220px', fontWeight: 'bold' }}>Everyone else with the module</span>
-                        <select aria-label="Everyone else with the module" value={others} onChange={(e) => setOthers(e.target.value)}>
+                        <select className="mff-input" aria-label="Everyone else with the module" value={others} onChange={(e) => setOthers(e.target.value)}>
                             <option value="">Not set ({levelLabel(unstored, accessLevels)})</option>
                             {levelOptions}
                         </select>
@@ -262,17 +262,17 @@ export default function AccessEditor({ mode, moduleId, moduleLabel, pageKey, pag
             {error && <div style={{ color: RED, fontSize: '13px', marginBottom: '10px' }}>{error}</div>}
 
             <div style={{ display: 'flex', gap: '8px', borderTop: '1px solid var(--line)', paddingTop: '12px' }}>
-                <button
+                <button className="mff-btn mff-btn-primary"
                     onClick={save}
                     disabled={loading || saving}
-                    style={{ padding: '6px 16px', backgroundColor: 'var(--brand)', color: 'var(--on-chrome)', border: 'none', borderRadius: '4px', cursor: 'pointer' }}
+                   
                 >
                     {saving ? 'Saving...' : 'Save Changes'}
                 </button>
-                <button
+                <button className="mff-btn"
                     onClick={onClose}
                     disabled={saving}
-                    style={{ padding: '6px 16px', backgroundColor: 'var(--surface-alt)', color: 'var(--ink)', border: '1px solid var(--line)', borderRadius: '4px', cursor: 'pointer' }}
+                   
                 >
                     Cancel
                 </button>

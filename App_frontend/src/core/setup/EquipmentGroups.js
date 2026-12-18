@@ -15,10 +15,7 @@ import { WINDOWS_STATE_WORDS } from './WindowsComputers';
 // list (Resources -> Windows computers), this page also says how each member stands there, and why not where they cannot
 // sign in.
 
-const cell = { textAlign: 'left', padding: '6px 8px', borderBottom: '1px solid var(--line)', verticalAlign: 'top' };
 const note = { display: 'block', color: 'var(--ink-muted)', fontSize: '12px' };
-const box = { marginBottom: '20px', padding: '14px 16px', border: '1px solid var(--line)', borderRadius: '6px' };
-const field = { display: 'flex', gap: '8px', alignItems: 'center', margin: '8px 0', flexWrap: 'wrap' };
 
 const EMPTY = { name: '', equipmentId: '', bookingNeeded: false };
 const NOT_COUNTING = { inactive: 'inactive', pending: 'waiting for approval' };
@@ -45,11 +42,11 @@ function Fields({ value, onChange, equipment, current, disabled }) {
     const missing = value.equipmentId !== '' && !list.some((e) => String(e.id) === String(value.equipmentId));
     return (
         <>
-            <label style={field}>Name
-                <input type="text" value={value.name} disabled={disabled} maxLength={255} onChange={(e) => set({ name: e.target.value })} />
+            <label className="mff-toolbar">Name
+                <input className="mff-input" type="text" value={value.name} disabled={disabled} maxLength={255} onChange={(e) => set({ name: e.target.value })} />
             </label>
-            <label style={field}>Equipment
-                <select value={String(value.equipmentId)} disabled={disabled} onChange={(e) => set({ equipmentId: e.target.value })}>
+            <label className="mff-toolbar">Equipment
+                <select className="mff-input" value={String(value.equipmentId)} disabled={disabled} onChange={(e) => set({ equipmentId: e.target.value })}>
                     <option value="">None</option>
                     {missing && <option value={String(value.equipmentId)}>{current || `Lab item ${value.equipmentId}`}</option>}
                     {list.map((e) => (
@@ -60,7 +57,7 @@ function Fields({ value, onChange, equipment, current, disabled }) {
                 </select>
             </label>
             {equipment.reason && <span style={note}>{equipment.reason} The group works by its name.</span>}
-            <label style={field}>
+            <label className="mff-toolbar">
                 <input type="checkbox" checked={!!value.bookingNeeded} disabled={disabled} onChange={(e) => set({ bookingNeeded: e.target.checked })} />
                 Booking needed
             </label>
@@ -123,19 +120,19 @@ function Group({ group, equipment, mayChange, onChange, refresh, onClose }) {
     const editing = !!draft && mayChange && !off;
     const save = async () => { if (await onChange(() => api.put(`/equipment-groups/${group.id}`, bodyOf(draft)))) clearDraft(); };
     return (
-        <section aria-label={group.name} style={box}>
+        <section aria-label={group.name} className="mff-box">
             <div style={{ display: 'flex', justifyContent: 'space-between', gap: '10px', flexWrap: 'wrap' }}>
                 <h3 style={{ margin: 0 }}>{group.name}{group.archived ? ' (archived)' : ''}</h3>
-                <button type="button" onClick={onClose}>Close</button>
+                <button type="button" className="mff-btn" onClick={onClose}>Close</button>
             </div>
             {mayChange && off && <p role="note" style={{ margin: '8px 0', fontWeight: 600 }}>{group.lockedReason}</p>}
             {editing ? (
                 <section aria-label={`Edit ${group.name}`}>
                     <h4 style={{ margin: '12px 0 4px' }}>Edit {group.name}</h4>
                     <Fields value={draft} onChange={setDraft} equipment={equipment} current={group.equipmentName} />
-                    <div style={field}>
-                        <button type="button" onClick={save} disabled={!draft.name.trim()}>Save</button>
-                        <button type="button" onClick={clearDraft}>Cancel</button>
+                    <div className="mff-toolbar">
+                        <button type="button" className="mff-btn mff-btn-primary" onClick={save} disabled={!draft.name.trim()}>Save</button>
+                        <button type="button" className="mff-btn" onClick={clearDraft}>Cancel</button>
                     </div>
                 </section>
             ) : (
@@ -143,9 +140,9 @@ function Group({ group, equipment, mayChange, onChange, refresh, onClose }) {
                     <div style={{ margin: '8px 0' }}>Equipment: <strong>{group.equipmentName || 'None'}</strong></div>
                     <div style={{ margin: '8px 0' }}>Booking: <strong>{BOOKING_WORDS(group.bookingNeeded)}</strong></div>
                     {mayChange && (
-                        <div style={field}>
-                            <button type="button" disabled={off} onClick={() => setDraft(saved)}>Edit</button>
-                            <button type="button" disabled={off} onClick={() => onChange(() => api.patch(`/equipment-groups/${group.id}/${group.archived ? 'restore' : 'archive'}`, {}))}>
+                        <div className="mff-toolbar">
+                            <button type="button" className="mff-btn" disabled={off} onClick={() => setDraft(saved)}>Edit</button>
+                            <button type="button" className="mff-btn" disabled={off} onClick={() => onChange(() => api.patch(`/equipment-groups/${group.id}/${group.archived ? 'restore' : 'archive'}`, {}))}>
                                 {group.archived ? 'Restore' : 'Archive'}
                             </button>
                         </div>
@@ -224,19 +221,19 @@ export default function EquipmentGroups({ mayChange }) {
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '10px', flexWrap: 'wrap' }}>
                 <h2>Equipment groups<HelpIcon module="core" page="equipment-groups" /></h2>
                 <div style={{ display: 'flex', gap: '10px' }}>
-                    <button type="button" onClick={() => setShowArchived(!showArchived)}>{showArchived ? 'Show active' : 'Show archived'}</button>
-                    {mayChange && <button type="button" onClick={add}>Add an equipment group</button>}
+                    <button type="button" className="mff-btn" onClick={() => setShowArchived(!showArchived)}>{showArchived ? 'Show active' : 'Show archived'}</button>
+                    {mayChange && <button type="button" className="mff-btn mff-btn-primary" onClick={add}>Add an equipment group</button>}
                 </div>
             </div>
             {error && <div role="alert" style={{ color: 'var(--danger)', marginBottom: '12px' }}>{error}</div>}
 
             {creating && mayChange && (
-                <section aria-label="New equipment group" style={box}>
+                <section aria-label="New equipment group" className="mff-box">
                     <h3 style={{ margin: 0 }}>New equipment group</h3>
                     <Fields value={draft} onChange={setDraft} equipment={equipment} />
-                    <div style={field}>
-                        <button type="button" onClick={create} disabled={!draft.name.trim()}>Create</button>
-                        <button type="button" onClick={() => { clearDraft(); setCreating(false); }}>Cancel</button>
+                    <div className="mff-toolbar">
+                        <button type="button" className="mff-btn mff-btn-primary" onClick={create} disabled={!draft.name.trim()}>Create</button>
+                        <button type="button" className="mff-btn" onClick={() => { clearDraft(); setCreating(false); }}>Cancel</button>
                     </div>
                 </section>
             )}
@@ -244,27 +241,27 @@ export default function EquipmentGroups({ mayChange }) {
             {open && <Group key={open.id} group={open} equipment={equipment} mayChange={mayChange} onChange={change} refresh={load} onClose={() => setOpenId(null)} />}
 
             {!shown.length ? <span style={note}>{showArchived ? 'No archived equipment group.' : 'No equipment group yet.'}</span> : (
-                <table style={{ width: '100%', borderCollapse: 'collapse' }}>
+                <table className="mff-table">
                     <thead>
                         <tr>
-                            <SortHeader table={table} column="name" style={cell}>Group</SortHeader>
-                            <SortHeader table={table} column="equipment" style={cell}>Equipment</SortHeader>
-                            <SortHeader table={table} column="booking" style={cell}>Booking</SortHeader>
-                            <SortHeader table={table} column="members" style={cell}>People</SortHeader>
+                            <SortHeader table={table} column="name">Group</SortHeader>
+                            <SortHeader table={table} column="equipment">Equipment</SortHeader>
+                            <SortHeader table={table} column="booking">Booking</SortHeader>
+                            <SortHeader table={table} column="members">People</SortHeader>
                         </tr>
                     </thead>
                     <tbody>
                         {table.rows.map((g) => (
                             <tr key={g.id}>
-                                <td style={cell}>
+                                <td>
                                     <button type="button" aria-expanded={g.id === openId} onClick={() => setOpenId(g.id)}
                                         style={{ background: 'none', border: 'none', padding: 0, color: 'var(--brand)', cursor: 'pointer', fontWeight: g.id === openId ? 'bold' : 'normal' }}>
                                         {g.name}
                                     </button>
                                 </td>
-                                <td style={cell}>{g.equipmentName || 'None'}</td>
-                                <td style={cell}>{BOOKING_WORDS(g.bookingNeeded)}</td>
-                                <td style={cell}>{active(g).length}</td>
+                                <td>{g.equipmentName || 'None'}</td>
+                                <td>{BOOKING_WORDS(g.bookingNeeded)}</td>
+                                <td>{active(g).length}</td>
                             </tr>
                         ))}
                     </tbody>

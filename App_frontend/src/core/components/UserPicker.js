@@ -205,9 +205,9 @@ function OnePerson({ value, onChange, includeNoLogin = false, forMail = false, p
             )}
             {!disabled && ((selectedIds.length === 0 && !typedText) || open) && (
                 <div>
-                    <input type="search" value={search} placeholder={placeholder} aria-label={label || placeholder}
+                    <input className="mff-input mff-input-block" type="search" value={search} placeholder={placeholder} aria-label={label || placeholder}
                         onFocus={() => setOpen(true)} onChange={(e) => { setSearch(e.target.value); setOpen(true); }}
-                        style={{ width: '100%', padding: '6px', boxSizing: 'border-box' }} />
+                        />
                     {open && (
                         <ul role="listbox" style={{ listStyle: 'none', margin: '2px 0 0', padding: 0, maxHeight: '220px', overflow: 'auto', border: '1px solid var(--line)', borderRadius: '4px', backgroundColor: 'var(--surface)' }}>
                             {error && <li role="alert" style={{ padding: '6px 8px', color: 'var(--danger)', fontSize: '13px' }}>{error}</li>}
@@ -222,8 +222,8 @@ function OnePerson({ value, onChange, includeNoLogin = false, forMail = false, p
                             ))}
                             {freeText && search.trim() && (
                                 <li role="option" aria-selected={false}>
-                                    <button type="button" onClick={useTyped}
-                                        style={{ display: 'block', width: '100%', textAlign: 'left', padding: '6px 8px', border: 'none', cursor: 'pointer', backgroundColor: 'var(--warn-soft)' }}>
+                                    <button type="button" className="mff-btn" onClick={useTyped}
+                                        style={{ width: '100%' }}>
                                         {`Use "${search.trim()}" (not in the app)`}
                                     </button>
                                 </li>
@@ -233,7 +233,7 @@ function OnePerson({ value, onChange, includeNoLogin = false, forMail = false, p
                 </div>
             )}
             {!disabled && (selectedIds.length > 0 || !!typedText) && !open && (
-                <button type="button" onClick={() => setOpen(true)} style={{ padding: '3px 10px', border: '1px solid var(--line)', backgroundColor: 'var(--surface)', borderRadius: '4px', cursor: 'pointer', fontSize: '12px' }}>Change</button>
+                <button type="button" className="mff-btn mff-btn-small" onClick={() => setOpen(true)}>Change</button>
             )}
         </div>
     );

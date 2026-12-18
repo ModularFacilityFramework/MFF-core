@@ -7,6 +7,7 @@ import SuppliersTab from './setup/SuppliersTab';
 import TagsTab from './setup/TagsTab';
 import Tickets from './Tickets.js';
 import Feedback from './Feedback.js';
+import RequestsTab from './RequestsTab.js';
 import AnnouncementsTab from './AnnouncementsTab.js';
 import DailyReports from './DailyReports';
 import { useRoles } from './hooks/useRoles';
@@ -41,7 +42,7 @@ function Dashboard({ page }) {
     // for this user falls back below, silently. ?tab=<key> still lands on a specific tab (effect further down).
     const [activeTab, setActiveTab] = usePageState('core.dashboard.tab', 'setup');
     const [activeSetupTab, setActiveSetupTab] = usePageState('core.dashboard.setupTab', 'preferences', ['preferences', 'file-upload', 'suppliers', 'tags']);
-    const [activeSupportTab, setActiveSupportTab] = usePageState('core.dashboard.supportTab', 'tickets', ['tickets', 'feedback', 'announcements']);
+    const [activeSupportTab, setActiveSupportTab] = usePageState('core.dashboard.supportTab', 'tickets', ['tickets', 'feedback', 'requests', 'announcements']);
     const { canManageUsers, hasAnyRole } = useRoles(userData);
     // Suppliers are kept by the facility staff (the server refuses anyone else the details)
     const seesSuppliers = accessiblePages['setup_suppliers'] !== false && hasAnyRole(['developer', 'administrator', 'facility_manager', 'facility_staff']);
@@ -327,6 +328,21 @@ function Dashboard({ page }) {
                                     Feedback
                                 </div>
                             )}
+                            {accessiblePages['support_requests'] !== false && (
+                                <div
+                                    onClick={() => setActiveSupportTab('requests')}
+                                    style={{
+                                        padding: '10px 20px',
+                                        cursor: 'pointer',
+                                        backgroundColor: activeSupportTab === 'requests' ? 'var(--surface)' : 'transparent',
+                                        borderBottom: activeSupportTab === 'requests' ? '2px solid var(--brand)' : 'none',
+                                        fontWeight: activeSupportTab === 'requests' ? 'bold' : 'normal',
+                                        border: activeSupportTab === 'requests' ? '1px solid var(--line)' : 'none'
+                                    }}
+                                >
+                                    Requests
+                                </div>
+                            )}
                             {canManageUsers && accessiblePages['support_announcements'] !== false && (
                                 <div
                                     onClick={() => setActiveSupportTab('announcements')}
@@ -349,6 +365,9 @@ function Dashboard({ page }) {
                             )}
                             {activeSupportTab === 'feedback' && accessiblePages['support_feedback'] !== false && (
                                 <Feedback userData={userData} />
+                            )}
+                            {activeSupportTab === 'requests' && accessiblePages['support_requests'] !== false && (
+                                <RequestsTab />
                             )}
                             {activeSupportTab === 'announcements' && canManageUsers && accessiblePages['support_announcements'] !== false && (
                                 <AnnouncementsTab userData={userData} />

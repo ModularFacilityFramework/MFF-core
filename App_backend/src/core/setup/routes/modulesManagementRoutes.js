@@ -240,6 +240,15 @@ router.get('/health', ...staffOnly, (req, res) => {
     }
 });
 
+// Requests (REQ-<id> in a pulled commit message) installed by an update of this module. Never stops the update.
+async function markRequestsInstalled(id, dir, before, after) {
+    const service = require('../../services/requestsService').getShared();
+    if (!service) return [];
+    let version = null;
+    try { version = JSON.parse(fs.readFileSync(path.join(dir, 'module.manifest.json'), 'utf8')).version || null; } catch (_) { /* no readable manifest: no version */ }
+    return service.markPulled({ moduleId: id, dir, before, after, version });
+}
+
 function updateAllDeps() {
     const dirOf = (id) => path.join(modulesDir(), id);
     const git = updateAll.defaultGit;
@@ -289,6 +298,8 @@ function updateAllDeps() {
                     (manual.length ? ` ${manual.length} column(s) need a manual change: ${manual.map((e) => `${e.table}.${e.column}`).join(', ')}.` : '')
             };
         },
+        // the requests whose REQ-<id> is in the commits just pulled: done, installed in production (module, version, date)
+        installed: (id, { before, after }) => markRequestsInstalled(id, dirOf(id), before, after),
         config: async (id) => {
             const manifest = JSON.parse(fs.readFileSync(path.join(dirOf(id), 'module.manifest.json'), 'utf8'));
             const r = ensureModuleConfig(id, manifest);
@@ -516,6 +527,7 @@ router.post('/:id/update', ...staffOnly, async (req, res) => {
         getModuleHealth().recordFailure(id, 'pull', pulled.error);
         return res.status(500).json({ success: false, message: pulled.error, error: pulled.error });
     }
+    markRequestsInstalled(id, targetPath, pulled.before, pulled.after).catch((err) => console.warn(`requests: ${id}: ${err.message}`));
     const result = { stdout: pulled.output };
     const resetNote = pulled.reset ? ` ${describeReset(pulled.reset)}` : '';
     const repairNote = [

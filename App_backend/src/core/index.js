@@ -228,6 +228,17 @@ const rooms = require('./services/roomsService').createRooms({ pool });
 app.use(`${config.apiBasePath}/rooms`, require('./setup/routes/roomsRoutes').createRoomsRouter({
     service: rooms, authenticate: authenticateToken, checkRole, logger: require('./services/logger').getLogger('rooms')
 }));
+// "Request a feature or change" (header button) and Support -> Requests; REQ-<id> in a pulled commit marks a request done
+const requests = require('./services/requestsService').createRequests({
+    pool, git: require('./services/moduleUpdateAll').defaultGit, appName: config.appName,
+    sendMail: (to, subject, body) => require('./services/emailService').sendLocalMail(to, subject, body),
+    link: () => { const l = require('./utils/emailLinks'); const url = l.supportUrl(); return url ? `Open Support to see it: ${url}\n\n` : ''; },
+    logger: require('./services/logger').getLogger('requests')
+});
+require('./services/requestsService').setShared(requests);
+app.use(`${config.apiBasePath}/requests`, require('./routes/requestsRoutes').createRequestsRouter({
+    service: requests, authenticate: authenticateToken, superuserRole: config.superuserRole, logger: require('./services/logger').getLogger('requests')
+}));
 app.use(`${config.apiBasePath}/feedback`, require('./routes/feedbackRoutes').createFeedbackRouter({ service: feedbackService, authenticate: authenticateToken, checkRole }));
 // Page Access routes
 const pageAccessRoutes = require('./setup/routes/pageAccessRoutes');
@@ -797,6 +808,7 @@ if (require.main === module) {
             ['storage grants', require('./services/resourcesService').ensureStorageGrantSchema],
             ['Equipment groups', require('./services/equipmentGroupsService').ensureEquipmentSchema],
             ['Rooms', require('./services/roomsService').ensureRoomsSchema],
+            ['Requests', require('./services/requestsService').ensureRequestsSchema],
             ['Daily reports', require('./services/dailyReportService').ensureDailyReportSchema],
             ['Linux accounts', require('./services/linuxRegisterService').ensureLinuxSchema],
             ['job access', require('./services/jobAccessService').ensureJobSchema]
@@ -895,6 +907,10 @@ if (require.main === module) {
         // the update steps of the modules the last job touched, now that their new code is loaded and served
         require('./services/moduleFinalizeJob').getFinalizeJob().runUpdateSteps()
             .catch((err) => logger.warn({ err: err.message }, 'Could not run the modules\' update steps'));
+        // the commits pulled since the last start: every REQ-<id> in them is a request now installed in production
+        requests.markCoreSinceLastStart({ dir: path.join(__dirname, '..', '..', '..'), version: `${config.version}${gitCommitCount ? `.${gitCommitCount}` : ''}` })
+            .then((done) => { if (done.length) logger.info({ requests: done.map((d) => d.code) }, 'Requests installed with this update'); })
+            .catch((err) => logger.warn({ err: err.message }, 'Could not read the requests fixed by this update'));
         require('./services/linuxRegisterService').start();   // compares the machines with the register every few minutes
         const jobAccess = require('./services/jobAccessService');
         require('./services/linuxRegisterService').setBeforeDisable(jobAccess.beforeDisable);   // jobs are blocked first

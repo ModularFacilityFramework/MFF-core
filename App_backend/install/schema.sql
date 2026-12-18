@@ -821,6 +821,46 @@ CREATE TABLE IF NOT EXISTS core_ticket_responses (
   CONSTRAINT fk_ticket_responses_user FOREIGN KEY (user_id) REFERENCES setup_users(id) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 
+CREATE TABLE IF NOT EXISTS core_requests (
+  id BIGINT AUTO_INCREMENT PRIMARY KEY,
+  user_id BIGINT NOT NULL,
+  text TEXT NOT NULL,
+  page_path VARCHAR(500) NOT NULL DEFAULT '',
+  page_title VARCHAR(255) NOT NULL DEFAULT '',
+  project_label VARCHAR(255) NULL,
+  status ENUM('open','in_progress','declined','done') NOT NULL DEFAULT 'open',
+  assigned_to_id BIGINT NULL,
+  done_module VARCHAR(64) NULL,
+  done_version VARCHAR(64) NULL,
+  done_commit VARCHAR(40) NULL,
+  done_at DATETIME NULL,
+  created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+  updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  KEY idx_core_requests_user (user_id),
+  KEY idx_core_requests_status (status),
+  CONSTRAINT fk_core_requests_user FOREIGN KEY (user_id) REFERENCES setup_users(id) ON DELETE CASCADE,
+  CONSTRAINT fk_core_requests_assigned FOREIGN KEY (assigned_to_id) REFERENCES setup_users(id) ON DELETE SET NULL
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+CREATE TABLE IF NOT EXISTS core_request_notes (
+  id BIGINT AUTO_INCREMENT PRIMARY KEY,
+  request_id BIGINT NOT NULL,
+  user_id BIGINT NOT NULL,
+  note TEXT NOT NULL,
+  created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+  KEY idx_core_request_notes_request (request_id),
+  CONSTRAINT fk_core_request_notes_request FOREIGN KEY (request_id) REFERENCES core_requests(id) ON DELETE CASCADE,
+  CONSTRAINT fk_core_request_notes_user FOREIGN KEY (user_id) REFERENCES setup_users(id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+CREATE TABLE IF NOT EXISTS core_request_marks (
+  module_id VARCHAR(64) PRIMARY KEY,
+  commit_hash VARCHAR(40) NOT NULL,
+  updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+-- (the read-only view core_requests_open is made at start-up by services/requestsService.js)
+
 CREATE TABLE IF NOT EXISTS core_notifications (
   id BIGINT AUTO_INCREMENT PRIMARY KEY,
   user_id BIGINT NOT NULL,
@@ -897,4 +937,5 @@ INSERT IGNORE INTO setup_page_access (page_key, page_name, parent_key, page_orde
   ('support', 'Support', NULL, 2, NULL, 1),
   ('support_tickets', 'Tickets', 'support', 1, NULL, 1),
   ('support_feedback', 'Feedback', 'support', 2, NULL, 1),
+  ('support_requests', 'Requests', 'support', 4, NULL, 1),
   ('support_announcements', 'Announcements', 'support', 3, NULL, 1);

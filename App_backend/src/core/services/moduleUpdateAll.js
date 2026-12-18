@@ -81,6 +81,7 @@ async function runUpdateAll({ modules, requiresOf, deps, report, log }) {
     const failed = [];
     const changedIds = new Set();
     const byId = new Map(modules.map((m) => [m.id, m]));
+    const pulled = new Map();   // id -> { before, after } of what was really pulled
     const fail = (id, step, err) => {
         ok.delete(id);
         failed.push(id);
@@ -106,7 +107,7 @@ async function runUpdateAll({ modules, requiresOf, deps, report, log }) {
             const { retry, noPull } = byId.get(id);
             if (retry) log(`${id}: its last update is not finished (${(byId.get(id).reasons || []).join('; ')}) - installing, building and restarting again`);
             const r = noPull ? null : await deps.pull(id);
-            if (r && r.before !== r.after) changedIds.add(id);
+            if (r && r.before !== r.after) { changedIds.add(id); pulled.set(id, { before: r.before, after: r.after }); }
             if (r) report(id, { commits: { from: r.before, to: r.after } });
             if (r && r.note) log(`${id}: ${r.note}`);
             if (noPull) log(`${id}: not pulled (the remote could not be checked)`);
@@ -133,6 +134,13 @@ async function runUpdateAll({ modules, requiresOf, deps, report, log }) {
             const message = [s && s.message, c && c.message].filter(Boolean).join(' ');
             report(id, { status: 'done', step: 'done', message: message || 'Updated.' });
             log(`${id}: ${message || 'updated'}`);
+            // the requests (REQ-<id> in its commit messages) this update installed: marked done, requesters told
+            if (deps.installed && pulled.get(id)) {
+                try {
+                    const marked = await deps.installed(id, pulled.get(id));
+                    if (marked && marked.length) log(`${id}: requests installed: ${marked.map((m) => m.code).join(', ')}`);
+                } catch (err) { log(`${id}: could not mark the requests it installed: ${err.message}`); }
+            }
         } catch (err) { fail(id, 'schema', err); }
     }
     // A module whose code was pulled counts as changed even when a later step failed: its new files are on disk.

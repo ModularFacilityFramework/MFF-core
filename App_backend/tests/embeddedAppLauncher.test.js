@@ -152,8 +152,12 @@ describe('launcher tickets', () => {
         const { url } = await t.json();
         const path = `/api/demo/app${url.slice(LOCAL.length)}`;
         const first = await call(path, { headers: NAV_FROM_MFF });            // MFF's own page sends the browser here: cross-site
-        expect(first.status).toBe(303);
-        expect(first.headers.get('location')).toBe('/projects');
+        expect(first.status).toBe(200);                                       // a page that goes on by itself, not a redirect
+        expect(first.headers.get('location')).toBeNull();
+        expect(first.headers.get('content-type')).toMatch(/text\/html/);
+        const goes = await first.text();
+        expect(goes).toContain('location.replace("/projects");');
+        expect(goes).toContain('href="/projects"');
         const cookie = first.headers.get('set-cookie');
         expect(cookie).toMatch(/^mffembed_demo=[0-9a-f]{64}; Path=\/; HttpOnly; SameSite=Lax; Max-Age=\d+$/);
         expect(cookie).not.toMatch(/Secure|Domain/i);
@@ -163,7 +167,7 @@ describe('launcher tickets', () => {
         const t = await call('/api/demo/app-ticket', { method: 'POST', headers: { Authorization: 'Bearer good' }, body: { launcher: { origin: LOCAL } } });
         const ticket = (await t.json()).url.split('ticket=')[1];
         expect((await call(`/api/demo/app/page?ticket=${ticket}`, { headers: { 'Sec-Fetch-Site': 'same-origin', Accept: 'application/json' } })).status).toBe(401);
-        expect((await call(`/api/demo/app/__mff/open?ticket=${ticket}`, { headers: NAV_FROM_MFF })).status).toBe(303);
+        expect((await call(`/api/demo/app/__mff/open?ticket=${ticket}`, { headers: NAV_FROM_MFF })).status).toBe(200);
     });
     test('the cross-site exception is for the launcher ticket only: an ordinary one still refuses a cross-site request', async () => {
         const t = await call('/api/demo/app-ticket', { method: 'POST', headers: { Authorization: 'Bearer good' }, body: {} });
@@ -235,7 +239,7 @@ describe('POST /open-app', () => {
         const { url } = await res.json();
         expect(url).toMatch(/^http:\/\/127\.0\.0\.1:4000\/__mff\/open\?ticket=[0-9a-f]{64}$/);
         const redeemed = await call(`/api/demo/app${url.slice('http://127.0.0.1:4000'.length)}`, { headers: NAV_FROM_MFF });
-        expect(redeemed.status).toBe(303);
+        expect(redeemed.status).toBe(200);
     });
     test('refuses an address that is not the person\'s own computer', async () => {
         expect((await ask({ module: 'demo', return: 'https://evil.example' })).status).toBe(400);

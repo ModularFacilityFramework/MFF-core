@@ -5,6 +5,9 @@ All notable changes to this project will be documented in this file.
 The format is based on Keep a Changelog, and this project adheres to Semantic Versioning.
 
 ## [Unreleased]
+### Fixed
+- **Starting a program from the person's own computer failed with "Cross-site request refused"** (v0.1.427; found by the user's first real ccp4cloud-remote test on 0.1.426). `/__mff/open` answered `303` to the program's root: the person had come from MFF's own page, so the browser called every request of that redirect chain cross-site, and the apps address refused the last one. It now answers `200` with a tiny page that sets the cookie and goes on with `location.replace(<to>)`: that is a new navigation from the person's own localhost address (same-origin). Nothing else is let through. Tests updated in `embeddedAppLauncher.test.js`. NOT tried in a real browser.
+
 ### Added
 - **Programs shown inside MFF can be started from the person's own computer** (v0.1.425+; the user's order of 18/12/2026, for CCP4 10's `ccp4cloud-config` and `ccp4cloud-remote`). Two options of `coreApi.createEmbeddedApp`, both off unless the module sets them:
   - `open: async ({ req, res, method, path }) => boolean`: the module answers a request under its program's address BEFORE any sign-in, cross-site or module-access check, for the few calls a local program makes with no browser (`path` has no query, repeated slashes made one, no leading slash: `GET whoareyou` is `whoareyou`). `true` = answered; anything else goes on the normal way, with the normal sign-in. Never asked for the ticket route or for `/__mff/...`; core reads no body; the module itself must check what it lets through (CCP4 Cloud: a job or login token it knows). An error in it answers 500. Registered through `registerIdentifiedRoute` (new options `open`, `exemptCrossSite`, `trustOrigin`, `unauthenticated`, used by embedded apps).

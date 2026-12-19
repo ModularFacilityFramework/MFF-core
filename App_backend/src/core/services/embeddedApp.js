@@ -469,7 +469,17 @@ function createEmbeddedAppService({
                         // the person's own computer: the address they see starts at the program's root, there is no Secure
                         // (it is plain http on localhost) and no Domain (the cookie belongs to that one host name)
                         res.setHeader('Set-Cookie', `${cookieName}=${sid}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${minutes * 60}`);
-                        return res.redirect(303, req.mffEmbedFirst.to || '/');
+                        // NOT a redirect: the person came from MFF's page, so every request of a redirect chain is "cross-site" to
+                        // the browser and the program's own address would be refused. A page that goes on by itself starts a
+                        // new navigation from the person's own address (same-origin).
+                        const to = req.mffEmbedFirst.to || '/';
+                        const where = JSON.stringify(to).replace(/</g, '\\u003c');
+                        const link = to.replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;');
+                        return res.status(200).type('text/html; charset=utf-8').send(
+                            `<!doctype html><meta charset="utf-8"><title>${String(label).replace(/[<>&"]/g, '')}</title>` +
+                            `<p>Opening ${String(label).replace(/[<>&"]/g, '')}... <a href="${link}">Continue</a></p>` +
+                            `<script>location.replace(${where});</script>`
+                        );
                     }
                     const secure = String(getAppsOrigin() || '').startsWith('https:');
                     res.setHeader('Set-Cookie', `${cookieName}=${sid}; Path=${base}; HttpOnly; SameSite=Lax; Max-Age=${minutes * 60}${secure ? '; Secure' : ''}`);

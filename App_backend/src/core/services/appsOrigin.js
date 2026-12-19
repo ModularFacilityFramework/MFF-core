@@ -60,10 +60,10 @@ function readAppsSettings({ appsOrigin, appsPort, backendPort, frontendUrl, cors
 
 // The cross-site rule of the apps port, for a request or a WebSocket handshake. Only the apps origin is "own": not
 // FRONTEND_URL, not CORS_ORIGINS, and not whatever the Host header says. -> why it is refused, or null.
-function appsCrossSiteRefusal(req, appsOrigin, options) {
+function appsCrossSiteRefusal(req, appsOrigin, options, alsoOwn = []) {
     const headers = { ...req.headers };
     delete headers.host;
-    const refusal = crossSiteRefusal({ method: req.method, headers }, new Set([appsOrigin]), options);
+    const refusal = crossSiteRefusal({ method: req.method, headers }, new Set([appsOrigin, ...alsoOwn]), options);
     if (!refusal) return null;
     // The app opening the application in a window or frame: a "same-site" GET navigation, and nothing else.
     if (req.method === 'GET' && req.headers['sec-fetch-site'] === 'same-site' && req.headers['sec-fetch-mode'] === 'navigate'

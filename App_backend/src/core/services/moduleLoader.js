@@ -282,7 +282,9 @@ function loadModule(app, coreApi, entry, loadedIds) {
       // A program of its own shown inside MFF through core's one proxy (services/embeddedApp.js): the one-use ticket, the
       // cookie, the proxy for HTTP and WebSocket, hooks to sign the person in to the program. Needs the manifest's
       // "identifiedRoutes": [{ "path": <options.path, default "/app">, "origin": "apps" }] and, unless options.websocket
-      // is false, "websocket": true. Bound to this module.
+      // is false, "websocket": true. Bound to this module. Also: options.open(ctx) answers the few requests a program on the
+      // person's own computer makes with no browser sign-in, and options.launcher: true accepts a browser on their own
+      // http://localhost:PORT through their local proxy (see the header of services/embeddedApp.js).
       createEmbeddedApp: (options) => {
         if (!_embedded || !_identify) throw new Error('Embedded apps are not available');
         return _embedded.create(manifest.id, {

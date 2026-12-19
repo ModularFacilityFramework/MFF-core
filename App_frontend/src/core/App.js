@@ -1,6 +1,7 @@
 import React, { Suspense, lazy, useEffect, useState } from 'react';
 import { BrowserRouter, Routes, Route, Navigate, useLocation } from 'react-router-dom';
 import ProtectedRoute from './components/ProtectedRoute.js';
+import OpenApp from './OpenApp.js';
 import Layout from './components/Layout.js';
 import { AuthProvider, useAuth } from './context/AuthContext';
 import { useRoles } from './hooks/useRoles';
@@ -225,6 +226,8 @@ function App() {
 
                                 {/* Protected routes */}
                                 <Route element={<ProtectedRoute />}>
+                                    {/* Start of a program on the person's own computer (CCP4 Cloud launchers): signed in, it goes on at once */}
+                                    <Route path="/open-app" element={<OpenApp />} />
                                     {/* Persistent shell (banner + sidebar) - nested routes render inside
                                         it via Outlet, so the shell never unmounts between them. */}
                                     <Route element={<LayoutWrapper />}>

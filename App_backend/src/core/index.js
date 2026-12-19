@@ -398,18 +398,27 @@ app.use(`${config.apiBasePath}/daily-reports`, require('./routes/dailyReportsRou
     reports: dailyReports, pool, authenticate: authenticateToken, checkRole, superuserRole: config.superuserRole, logger: require('./services/logger').getLogger('daily-report')
 }));
 
-const moduleCoreApi = {
-    _upgrade: upgradeService,
-    _identify: identifyService,
-    // Programs shown inside MFF through core's one proxy: coreApi.createEmbeddedApp (services/embeddedApp.js).
-    _embedded: require('./services/embeddedApp').createEmbeddedAppService({
+// Programs shown inside MFF through core's one proxy: coreApi.createEmbeddedApp (services/embeddedApp.js).
+const embeddedService = require('./services/embeddedApp').createEmbeddedAppService({
         apiBasePath: config.apiBasePath, getAppsOrigin: () => (appsSettings ? appsSettings.origin : null), authenticateToken,
+        // MFF's own sign-in for a person who starts a program from their own computer: the page "open-app" of the web app
+        getSignInUrl: () => {
+            try { return `${new URL(config.frontendUrl).origin}${String(process.env.PUBLIC_URL_PATH || '').replace(/\/+$/, '')}/open-app`; } catch (_) { return null; }
+        },
         apps: appsListener, upgrade: upgradeService, loadActiveUser: loadActiveUserById,
         canAccess: moduleAccess.canAccess, canAccessPage: moduleAccess.canAccessPage,
         refuseCrossSite: appsSettings ? (req) => appsCrossSiteRefusal(req, appsSettings.origin) : null,
         refuseCrossSiteSocket: appsSettings ? (req) => appsCrossSiteRefusal(req, appsSettings.origin, { safe: true }) : null,
         logger: require('./services/logger').getLogger('embedded-app')
-    }),
+});
+app.use(`${config.apiBasePath}/open-app`, require('./routes/openAppRoutes').createOpenAppRouter({
+    embedded: embeddedService, authenticate: authenticateToken, logger: require('./services/logger').getLogger('embedded-app')
+}));
+
+const moduleCoreApi = {
+    _upgrade: upgradeService,
+    _identify: identifyService,
+    _embedded: embeddedService,
     _apps: appsListener,
     // The public address of the apps origin ("http(s)://host[:port]"), or null when this deployment has none. A module
     // with "origin": "apps" routes builds their URL from it, and keeps that feature off when it is not a string.

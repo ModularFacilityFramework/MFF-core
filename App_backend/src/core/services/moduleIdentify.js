@@ -121,7 +121,18 @@ function createModuleIdentifyService({ loadActiveUser, trusted = new Set(), apps
         const list = routes.get(moduleId) || [];
         if (list.some((r) => r.path === normalized)) throw new Error(`Module '${moduleId}' already registered an identified route for "${normalized}"`);
         const page = typeof options.page === 'string' && options.page ? options.page : null;
-        list.push({ path: normalized, ...compile(normalized), identify: options.identify, page });
+        // Optional, for a program shown on this path (services/embeddedApp.js), each a function or absent:
+        //   open(ctx)                  answers a request BEFORE any sign-in (see askOpen below)
+        //   exemptCrossSite(req, path) true for a request the cross-site rule must not refuse (a one-time ticket)
+        //   trustOrigin(req)           one more origin this request may come from (the person's own localhost address)
+        //   unauthenticated(req, res)  answers a request with no sign-in itself (true) instead of the plain 401
+        const hooks = {};
+        for (const name of ['open', 'exemptCrossSite', 'trustOrigin', 'unauthenticated']) {
+            if (options[name] === undefined) continue;
+            if (typeof options[name] !== 'function') throw new Error(`registerIdentifiedRoute: options.${name} must be a function`);
+            hooks[name] = options[name];
+        }
+        list.push({ path: normalized, ...compile(normalized), identify: options.identify, page, ...hooks });
         list.sort((a, b) => b.path.split('/').length - a.path.split('/').length);
         routes.set(moduleId, list);
     }
@@ -141,15 +152,46 @@ function createModuleIdentifyService({ loadActiveUser, trusted = new Set(), apps
         }
     }
 
+    // The part of the request path after the entry's own path, query removed, repeated slashes made one: "/whoareyou".
+    const innerPathOf = (req, match) => {
+        const after = String(req.path || '').slice(match[0].length).replace(/\/{2,}/g, '/');
+        return after === '' ? '/' : after;
+    };
+
+    // entry.open(ctx): the module answers a request ITSELF, before core asks who it is: no cross-site check, no sign-in, no
+    // module access check. Only what the module names exactly may be answered here (the module decides, and checks its
+    // own secret in the request). It gets no body read by core (the main address's JSON parser has run before it, as
+    // for any request). true = answered (or being answered); anything else = the request goes on the normal way.
+    // Never for an address core keeps for itself ("/__mff/...").
+    async function askOpen(moduleId, entry, req, res, match) {
+        if (!entry.open) return false;
+        const inner = innerPathOf(req, match);
+        if (inner.startsWith('/__mff/') || inner === '/__mff') return false;
+        try {
+            return (await entry.open({ req, res, method: req.method, path: inner.slice(1) })) === true;
+        } catch (err) {
+            logger.warn({ module: moduleId, route: entry.path, error: String(err && err.message).slice(0, 200) }, 'open() failed');
+            if (!res.headersSent && !res.writableEnded) res.status(500).json({ error: 'An unexpected error occurred' });
+            return true;
+        }
+    }
+
     function middleware(moduleId, entry, match) {
         return async (req, res, next) => {
             const refuse = (status, error) => res.status(status).json({ error });
             if (isUnsafePath(req.url)) return refuse(400, 'Bad request path');
+            if (await askOpen(moduleId, entry, req, res, match)) return;
             // Before identify(): a refused request must not use up a one-time ticket or do anything else.
             const onApps = req.mffListener === 'apps';     // set by the apps port's own app, never from a header
-            const crossSite = onApps
-                ? (appsOrigin ? appsCrossSiteRefusal(req, appsOrigin) : 'there is no apps origin')
-                : crossSiteRefusal(req, trusted);
+            let extraOrigin = null;
+            let exempt = false;
+            try {
+                extraOrigin = entry.trustOrigin ? entry.trustOrigin(req) : null;
+                exempt = !!(entry.exemptCrossSite && entry.exemptCrossSite(req, innerPathOf(req, match)));
+            } catch (_) { /* no extra trust, no exemption */ }
+            const crossSite = exempt ? null : onApps
+                ? (appsOrigin ? appsCrossSiteRefusal(req, appsOrigin, undefined, extraOrigin ? [extraOrigin] : []) : 'there is no apps origin')
+                : crossSiteRefusal(req, extraOrigin ? new Set([...trusted, extraOrigin]) : trusted);
             if (crossSite) {
                 logger.warn({ module: moduleId, route: entry.path, method: req.method, reason: crossSite, origin: req.headers.origin }, onApps
                     ? 'cross-site request refused on the apps origin (only its own pages, and the app opening it in a window or frame)'
@@ -165,7 +207,12 @@ function createModuleIdentifyService({ loadActiveUser, trusted = new Set(), apps
                 return err && err.timedOut ? refuse(503, 'Your sign-in could not be checked. Try again shortly.') : refuse(401, 'Authentication required');
             }
             if (who && typeof who === 'object') who = who.userId;
-            if (who === null || who === undefined || who === '' || who === false) return refuse(401, 'Authentication required');
+            if (who === null || who === undefined || who === '' || who === false) {
+                if (entry.unauthenticated) {
+                    try { if (await entry.unauthenticated(req, res)) return; } catch (_) { /* the plain answer */ }
+                }
+                return refuse(401, 'Authentication required');
+            }
             let user;
             try {
                 user = await loadActiveUser(who);

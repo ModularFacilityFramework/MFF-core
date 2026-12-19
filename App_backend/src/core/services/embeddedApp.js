@@ -23,6 +23,13 @@
 //          location.pathname sees the proxy path.
 //   4. hooks of the module: prepare (once per ticket), upstream (every request: headers and cookies to add) and
 //      injectScript (JavaScript for the page, per person, served at <path>/__mff/inject.js after the shim).
+//   5. For the programs that offer it (options.launcher: true), a browser on the person's OWN computer can use the same
+//      address through a local proxy (CCP4 10's ccp4cloud-remote): http://localhost:PORT/<x> is sent to <base>/<x>.
+//      The ticket route then accepts { launcher: { origin: "http://localhost:PORT" } } (only http://localhost and
+//      http://127.0.0.1, with a port), or the core route POST <apiBasePath>/open-app does it for MFF's "open-app"
+//      page: a person with no session is sent to MFF's sign-in (MFA included) and back. That session's cookie is host
+//      only with Path=/, no Secure, and nothing is moved under the base (the browser already is "inside" it).
+//      Once only, options.open(ctx) may answer the few requests a local program makes with no browser sign-in.
 // A session ends when its time is up, when the person signs out (coreApi.onUserSignOut) or when the account can no
 // longer sign in (core's identified-route check, on every request).
 const http = require('http');
@@ -40,11 +47,20 @@ const MAX_HTML_BYTES = 10 * 1024 * 1024;
 const SHIM = '/__mff/shim.js';
 const INJECT = '/__mff/inject.js';
 const OPEN = '/__mff/open';
+const OPEN_PATH = /\/__mff\/open\/?$/;
 const TRACK = '/__mff/track.js';
 
 const HOP = new Set(['connection', 'keep-alive', 'proxy-authenticate', 'proxy-authorization', 'te', 'trailer', 'transfer-encoding', 'upgrade']);
 
 const randomId = () => crypto.randomBytes(32).toString('hex');
+// The only addresses a launcher session may belong to: the person's own computer, with a port.
+const LAUNCHER_ORIGIN = /^http:\/\/(?:localhost|127\.0\.0\.1):(\d{1,5})$/;
+function launcherOriginOf(value) {
+    const text = typeof value === 'string' ? value : '';
+    const m = LAUNCHER_ORIGIN.exec(text);
+    if (!m || Number(m[1]) < 1 || Number(m[1]) > 65535) throw new EmbedError(400, 'That address is not allowed (only http://localhost or http://127.0.0.1 with a port)');
+    return text;
+}
 const trimSlash = (p) => (p.length > 1 ? p.replace(/\/+$/, '') : p);
 
 class EmbedError extends Error {
@@ -75,11 +91,11 @@ function rewriteLocation(location, base, targetOrigin) {
 
 // HTML: src/href/action/poster/formaction with a quoted root path -> under the proxy; then the scripts, as the first
 // children of <head> (or of <html>, or at the very start).
-function transformHtml(html, { base, roots, injectInline, shim = true }) {
+function transformHtml(html, { base, roots, injectInline, shim = true, track = true }) {
     const moved = html.replace(/(\s(?:src|href|action|poster|formaction)\s*=\s*)(["'])(\/(?!\/)[^"']*)\2/gi,
         (all, head, quote, value) => (matchesRoot(value, roots, base) ? `${head}${quote}${base}${value}${quote}` : all));
     const tags = shim ? [`<script src="${base}${SHIM}"></script>`] : [];
-    tags.push(`<script src="${base}${TRACK}"></script>`);
+    if (track) tags.push(`<script src="${base}${TRACK}"></script>`);
     if (injectInline) tags.push(`<script src="${base}${INJECT}"></script>`);
     const insert = tags.join('');
     for (const pattern of [/<head(\s[^>]*)?>/i, /<html(\s[^>]*)?>/i]) {
@@ -212,13 +228,15 @@ function refuseSocket(socket, status, text) {
 // (options.root). loadActiveUser, canAccess, canAccessPage and the two cross-site rules do for it what core's gate does
 // for a module path.
 function createEmbeddedAppService({
-    apiBasePath, getAppsOrigin = () => null, authenticateToken, logger = console, now = () => Date.now(),
+    apiBasePath, getAppsOrigin = () => null, getSignInUrl = () => null, authenticateToken, logger = console, now = () => Date.now(),
     apps = null, upgrade = null, loadActiveUser = null, canAccess = null, canAccessPage = null, refuseCrossSite = null, refuseCrossSiteSocket = null
 }) {
+    const launchers = new Map();     // moduleId -> launch({ user, req, origin, to }) for the programs with options.launcher
+
     function create(moduleId, { mountPath, registerIdentifiedRoute, registerUpgradeHandler, onUserSignOut }, options = {}) {
         const {
             router, target, rootPaths = [], cookies = 'hold', root = false, page, ticketGuards = [], websocket = true,
-            prepare, upstream, upstreamResponse, injectScript, intercept, transformHtml: changeHtml, responseHeaders = {}, sessionMinutes = DEFAULT_SESSION_MINUTES, rewriteOrigin = true, label = moduleId
+            prepare, upstream, upstreamResponse, injectScript, intercept, open, launcher = false, transformHtml: changeHtml, responseHeaders = {}, sessionMinutes = DEFAULT_SESSION_MINUTES, rewriteOrigin = true, label = moduleId
         } = options;
         const path = trimSlash(options.path === undefined ? '/app' : String(options.path));
         if (!router || typeof router.use !== 'function') throw new Error('createEmbeddedApp: options.router (the module\'s Express router) is required');
@@ -228,7 +246,7 @@ function createEmbeddedAppService({
         if (rootPaths !== '*' && !(Array.isArray(rootPaths) && rootPaths.every((r) => typeof r === 'string' && /^\/[A-Za-z0-9._~/-]+$/.test(r) && !r.endsWith('/')))) {
             throw new Error('createEmbeddedApp: options.rootPaths is "*" or a list like ["/api", "/websocket"]');
         }
-        for (const [name, fn] of [['prepare', prepare], ['upstream', upstream], ['upstreamResponse', upstreamResponse], ['injectScript', injectScript], ['intercept', intercept], ['transformHtml', changeHtml]]) {
+        for (const [name, fn] of [['prepare', prepare], ['upstream', upstream], ['upstreamResponse', upstreamResponse], ['injectScript', injectScript], ['intercept', intercept], ['open', open], ['transformHtml', changeHtml]]) {
             if (fn !== undefined && typeof fn !== 'function') throw new Error(`createEmbeddedApp: options.${name} must be a function`);
         }
         if (!responseHeaders || typeof responseHeaders !== 'object' || Array.isArray(responseHeaders)) throw new Error('createEmbeddedApp: options.responseHeaders is an object { name: value }');
@@ -270,10 +288,12 @@ function createEmbeddedAppService({
             const ticket = req.query && typeof req.query.ticket === 'string' ? req.query.ticket : null;
             const issued = ticket && tickets.get(ticket);
             if (!issued) return null;
+            // a launcher ticket works at one address only, and is not used up by a request to any other
+            if (issued.launcher && !OPEN_PATH.test(req.path)) return null;
             tickets.delete(ticket);                                       // one use, also when refused below
             const s = sessions.get(issued.sid);
             if (!s || issued.expires <= now()) return null;
-            req.mffEmbedFirst = { sid: issued.sid, session: s };
+            req.mffEmbedFirst = { sid: issued.sid, session: s, to: issued.to };
             req.mffEmbedSession = s;
             return s.userId;
         };
@@ -285,44 +305,107 @@ function createEmbeddedAppService({
         };
 
         if (!root) {
-            registerIdentifiedRoute(path, { identify, ...(page ? { page } : {}) });
+            const hooks = {};
+            if (open) hooks.open = (ctx) => open(ctx);
+            if (launcher) {
+                // the person's own address counts as "own" for requests that carry their launcher session
+                hooks.trustOrigin = (req) => { const f = sessionOf(req); return (f && f.session.launcher) || null; };
+                // the one navigation that comes from MFF's own page to the person's localhost: a read, with a secret in it
+                hooks.exemptCrossSite = (req, inner) => {
+                    if (req.method !== 'GET' || !OPEN_PATH.test(inner)) return false;
+                    const t = req.query && typeof req.query.ticket === 'string' ? tickets.get(req.query.ticket) : null;
+                    return !!(t && t.launcher && t.expires > now());
+                };
+                hooks.unauthenticated = (req, res) => signInPage(req, res);
+            }
+            registerIdentifiedRoute(path, { identify, ...(page ? { page } : {}), ...hooks });
             if (websocket) registerUpgradeHandler(path, (req, socket, head) => proxyUpgrade(req, socket, head), { identify: identifyUpgrade, ...(page ? { page } : {}) });
         }
 
         // ---- 1. the ticket
+        // A session for this person and a one-use ticket for it. launcherOrigin: the person's own localhost address (launcher).
+        async function issue({ user, req, to, launcherOrigin = null }) {
+            const userId = Number(user.id);
+            // the person's own sessions: the oldest go first
+            const mine = [...sessions].filter(([, s]) => s.userId === userId).sort((a, b) => a[1].expires - b[1].expires);
+            while (mine.length >= MAX_SESSIONS_PER_USER) sessions.delete(mine.shift()[0]);
+            const session = { userId, expires: now() + minutes * 60 * 1000, jar: {}, data: undefined, launcher: launcherOrigin };
+            if (prepare) {
+                const made = await prepare({ user, req });
+                if (made && typeof made === 'object') {
+                    session.data = made.data;
+                    for (const [k, v] of Object.entries(made.cookies || {})) session.jar[k] = String(v);
+                }
+            }
+            const sid = randomId();
+            sessions.set(sid, session);
+            const ticket = randomId();
+            tickets.set(ticket, { sid, to, expires: now() + TICKET_MS, launcher: launcherOrigin });
+            return ticket;
+        }
+
+        const fail500 = (err, what) => {
+            const status = err && err.status >= 400 && err.status < 600 ? err.status : 500;
+            if (status === 500) logger.error && logger.error({ module: moduleId, err: err && err.message }, `embedded app: ${what}`);
+            return { status, error: status === 500 ? 'The program could not be opened' : String(err.message).slice(0, 300) };
+        };
+
         router.post(ticketPath, authenticateToken, ...ticketGuards, async (req, res) => {
             try {
                 if (req.user && req.user.viewAs) throw new EmbedError(403, 'This is not available while viewing as another person');
+                const to = safeInside(req.body && req.body.to);
+                res.set('Cache-Control', 'no-store');
+                if (req.body && req.body.launcher !== undefined) {
+                    // for a browser on the person's own computer, through their local proxy (see the header)
+                    if (!launcher) throw new EmbedError(404, 'Not found');
+                    const origin = launcherOriginOf(req.body.launcher && req.body.launcher.origin);
+                    const ticket = await issue({ user: req.user, req, to, launcherOrigin: origin });
+                    return res.json({ url: `${origin}${OPEN}?ticket=${ticket}`, base, expiresIn: TICKET_MS / 1000 });
+                }
                 const origin = getAppsOrigin();
                 if (typeof origin !== 'string' || !origin) throw new EmbedError(409, `${label} is shown on a second address of this site, and that address is not set up (APPS_ORIGIN and APPS_BACKEND_PORT in the backend .env). Ask an administrator.`);
-                const to = safeInside(req.body && req.body.to);
-                const userId = Number(req.user.id);
-                // the person's own sessions: the oldest go first
-                const mine = [...sessions].filter(([, s]) => s.userId === userId).sort((a, b) => a[1].expires - b[1].expires);
-                while (mine.length >= MAX_SESSIONS_PER_USER) sessions.delete(mine.shift()[0]);
-                const session = { userId, expires: now() + minutes * 60 * 1000, jar: {}, data: undefined };
-                if (prepare) {
-                    const made = await prepare({ user: req.user, req });
-                    if (made && typeof made === 'object') {
-                        session.data = made.data;
-                        for (const [k, v] of Object.entries(made.cookies || {})) session.jar[k] = String(v);
-                    }
-                }
-                const sid = randomId();
-                sessions.set(sid, session);
-                const ticket = randomId();
-                tickets.set(ticket, { sid, to, expires: now() + TICKET_MS });
+                const ticket = await issue({ user: req.user, req, to });
                 const url = root
                     ? `${origin}${OPEN}?ticket=${ticket}&to=${encodeURIComponent(to)}`
                     : `${origin}${base}${to}${to.includes('?') ? '&' : '?'}ticket=${ticket}`;
-                res.set('Cache-Control', 'no-store');
                 return res.json({ url, base, expiresIn: TICKET_MS / 1000 });
             } catch (err) {
-                const status = err && err.status >= 400 && err.status < 600 ? err.status : 500;
-                if (status === 500) logger.error && logger.error({ module: moduleId, err: err && err.message }, 'embedded app: the ticket could not be made');
-                return res.status(status).json({ error: status === 500 ? 'The program could not be opened' : String(err.message).slice(0, 300) });
+                const f = fail500(err, 'the ticket could not be made');
+                return res.status(f.status).json({ error: f.error });
             }
         });
+
+        // The MFF page "open-app" (core route POST /open-app): the same, for a person who is signed in to MFF.
+        if (launcher) {
+            launchers.set(moduleId, async ({ user, req, origin, to }) => {
+                const where = launcherOriginOf(origin);
+                // the same module access (and page) check as for the ticket route; a person with no access learns nothing
+                if (!canAccess || !(await canAccess(user, moduleId))) throw new EmbedError(404, 'Not found');
+                if (page && canAccessPage && !(await canAccessPage(user, moduleId, page))) throw new EmbedError(404, 'Not found');
+                if (user.viewAs) throw new EmbedError(403, 'This is not available while viewing as another person');
+                const ticket = await issue({ user, req, to: safeInside(to), launcherOrigin: where });
+                return `${where}${OPEN}?ticket=${ticket}`;
+            });
+        }
+
+        // The answer for a browser with no session that asks for a PAGE (a person starting the launcher while signed out):
+        // a page that sends it to MFF's sign-in, and back, from its own address. Never for a frame of MFF.
+        function signInPage(req, res) {
+            if (req.method !== 'GET') return false;
+            const dest = req.headers['sec-fetch-dest'];
+            const wantsPage = dest === 'document' || (dest === undefined && String(req.headers.accept || '').includes('text/html'));
+            const signIn = getSignInUrl();
+            if (!wantsPage || typeof signIn !== 'string' || !signIn) return false;
+            const js = (v) => JSON.stringify(v).replace(/</g, '\\u003c');
+            res.status(401).set({ 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' }).send(
+                `<!doctype html><meta charset="utf-8"><title>${String(label).replace(/[<>&"]/g, '')} - sign in to MFF</title>` +
+                '<p id="m">Opening MFF so that you can sign in...</p>' +
+                `<noscript>Open MFF in your browser, sign in, and start ${String(label).replace(/[<>&"]/g, '')} again from the program on your computer.</noscript>` +
+                `<script>(function(){var o=location.origin;if(!/^http:\\/\\/(localhost|127\\.0\\.0\\.1):\\d{1,5}$/.test(o)){document.getElementById('m').textContent='Sign in to MFF first, then open this program from MFF.';return;}` +
+                `location.replace(${js(signIn)}+'?module='+encodeURIComponent(${js(moduleId)})+'&return='+encodeURIComponent(o));})();</script>`
+            );
+            return true;
+        }
 
         // ---- the target
         async function targetFor(ctx) {
@@ -355,7 +438,8 @@ function createEmbeddedAppService({
                 if (out.referer) {
                     try {
                         const r = new URL(out.referer);
-                        const inner = r.pathname.startsWith(base) ? r.pathname.slice(base.length) || '/' : r.pathname;
+                        const mine = req.mffEmbedSession.launcher ? '' : base;       // a launcher browser sees the program's own paths
+                        const inner = r.pathname.startsWith(mine) ? r.pathname.slice(mine.length) || '/' : r.pathname;
                         out.referer = `${t.origin}${inner}${r.search}`;
                     } catch (_) { delete out.referer; }
                 }
@@ -380,9 +464,15 @@ function createEmbeddedAppService({
                 // the ticket, once: the cookie goes to the browser and it is sent on to the same address without it
                 if (req.mffEmbedFirst) {
                     const sid = req.mffEmbedFirst.sid;
+                    res.setHeader('Cache-Control', 'no-store');
+                    if (req.mffEmbedFirst.session.launcher) {
+                        // the person's own computer: the address they see starts at the program's root, there is no Secure
+                        // (it is plain http on localhost) and no Domain (the cookie belongs to that one host name)
+                        res.setHeader('Set-Cookie', `${cookieName}=${sid}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${minutes * 60}`);
+                        return res.redirect(303, req.mffEmbedFirst.to || '/');
+                    }
                     const secure = String(getAppsOrigin() || '').startsWith('https:');
                     res.setHeader('Set-Cookie', `${cookieName}=${sid}; Path=${base}; HttpOnly; SameSite=Lax; Max-Age=${minutes * 60}${secure ? '; Secure' : ''}`);
-                    res.setHeader('Cache-Control', 'no-store');
                     const { path: p, search } = restOf(req.url);
                     const rest = new URLSearchParams(search);
                     rest.delete('ticket');
@@ -393,7 +483,7 @@ function createEmbeddedAppService({
                 if (isUnsafePath(req.url) || rest.startsWith('//')) throw new EmbedError(400, 'Bad request path');
                 if (rest === SHIM) {
                     res.set({ 'Content-Type': 'application/javascript; charset=utf-8', 'Cache-Control': 'no-cache' });
-                    return res.send(shimSource({ base, roots: rootPaths }));
+                    return res.send(shimSource({ base: req.mffEmbedSession.launcher ? '' : base, roots: rootPaths }));
                 }
                 if (rest === TRACK) {
                     res.set({ 'Content-Type': 'application/javascript; charset=utf-8', 'Cache-Control': 'no-cache' });
@@ -464,7 +554,8 @@ function createEmbeddedAppService({
         // ---- the answer back
         async function answer(req, res, upRes, t, rest) {
             const session = req.mffEmbedSession;
-            const secure = String(getAppsOrigin() || '').startsWith('https:');
+            const mine = session.launcher ? '' : base;                      // what the BROWSER sees: a launcher browser has no base
+            const secure = !session.launcher && String(getAppsOrigin() || '').startsWith('https:');
             const out = {};
             const cookiesToBrowser = [];
             for (const [k, v] of Object.entries(upRes.headers)) {
@@ -472,7 +563,7 @@ function createEmbeddedAppService({
                 if (HOP.has(key)) continue;
                 if (key === 'set-cookie') {
                     for (const line of [].concat(v)) {
-                        if (cookies === 'pass') { cookiesToBrowser.push(movedCookie(line, base, secure)); continue; }
+                        if (cookies === 'pass') { cookiesToBrowser.push(movedCookie(line, mine, secure)); continue; }
                         const c = parseSetCookie(line);
                         if (c) { if (c.remove) delete session.jar[c.name]; else session.jar[c.name] = c.value; }
                     }
@@ -484,7 +575,7 @@ function createEmbeddedAppService({
                     if (kept) out[key] = kept;
                     continue;
                 }
-                if (key === 'location') { out[key] = rewriteLocation(v, base, t.origin); continue; }
+                if (key === 'location') { out[key] = rewriteLocation(v, mine, t.origin); continue; }
                 out[key] = v;
             }
             if (cookiesToBrowser.length) out['set-cookie'] = cookiesToBrowser;
@@ -518,7 +609,8 @@ function createEmbeddedAppService({
                 const changed = await changeHtml({ user: req.user, req, session: { data: session.data }, path: rest, html: text });
                 if (typeof changed === 'string') text = changed;
             }
-            const html = transformHtml(text, { base, roots: root ? [] : rootPaths, injectInline: !!injectScript, shim: !root });
+            const plain = root || !!session.launcher;      // nothing is moved under a path
+            const html = transformHtml(text, { base: mine, roots: plain ? [] : rootPaths, injectInline: !!injectScript, shim: !plain, track: !session.launcher });
             const data = Buffer.from(html, 'utf8');
             out['content-length'] = String(data.length);
             delete out.etag;
@@ -640,7 +732,7 @@ function createEmbeddedAppService({
         };
     }
 
-    return { create };
+    return { create, launcherFor: (moduleId) => launchers.get(moduleId) || null };
 }
 
-module.exports = { createEmbeddedAppService, transformHtml, shimSource, rewriteLocation, matchesRoot, parseSetCookie, movedCookie, safeInside, readCookie };
+module.exports = { createEmbeddedAppService, launcherOriginOf, transformHtml, shimSource, rewriteLocation, matchesRoot, parseSetCookie, movedCookie, safeInside, readCookie };

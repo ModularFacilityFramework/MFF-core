@@ -15,7 +15,8 @@ const MODULE_PLACES = Object.freeze({
     // under CryoEM
     cremp: 'cryoem',
     temcontrol: 'cryoem',
-    cryosparc: 'cryoem'
+    cryosparc: 'cryoem',
+    doppio: 'cryoem'
 });
 
 /** The module `id` sits under (core's list above), or null for a module of its own. */

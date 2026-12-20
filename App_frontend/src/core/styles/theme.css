@@ -41,6 +41,13 @@
   /* AlphaFold's pLDDT confidence bands, read by coreApi.ui.StructureViewer: very high (>90), confident (70-90), low (50-70), very low (<50) */
   --plddt-very-high: #0053d6; --plddt-confident: #65cbf3; --plddt-low: #ffdb13; --plddt-very-low: #ff7d45;
 
+  /* Physical items drawn by coreApi.ui.GridBoxDiagram and PuckDiagram: the copper of a grid, the grey of a box with no colour in its
+     record, and the violet of the MiTeGen Gen 2.0 cryo-EM puck. These are the colours of the real objects, so dark mode keeps them. */
+  --item-copper: #c8814a; --item-copper-dark: #7d4a22;
+  --item-box-grey: #c8cacd;
+  --item-puck-violet: #8a63b8;
+  --item-on-light: #231f20; --item-on-dark: #ffffff;
+
   /* Soft backgrounds of messages and chosen rows: made from the colours above, so dark mode follows by itself */
   --brand-soft: color-mix(in srgb, var(--brand) 12%, var(--surface));
   --info-soft: color-mix(in srgb, var(--info) 10%, var(--surface));

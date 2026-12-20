@@ -42,10 +42,13 @@
   --plddt-very-high: #0053d6; --plddt-confident: #65cbf3; --plddt-low: #ffdb13; --plddt-very-low: #ff7d45;
 
   /* Physical items drawn by coreApi.ui.GridBoxDiagram and PuckDiagram: the copper of a grid, the grey of a box with no colour in its
-     record, and the violet of the MiTeGen Gen 2.0 cryo-EM puck. These are the colours of the real objects, so dark mode keeps them. */
+     record, the anodised puck colours (a light top-left to a dark bottom-right), the steel of a Unipuck. These are the colours of the
+     real objects, so dark mode keeps them. */
   --item-copper: #c8814a; --item-copper-dark: #7d4a22;
   --item-box-grey: #c8cacd;
-  --item-puck-violet: #8a63b8;
+  --item-puck-violet-a: #8a52d6; --item-puck-violet-b: #5a2a9e; --item-puck-violet-well: #43206e; --item-puck-violet-floor: #4c2880;
+  --item-puck-red-a: #e2747c; --item-puck-red-b: #b53e4b;
+  --item-unipuck-a: #3a3d43; --item-unipuck-b: #17181b; --item-steel: #c9ccd1;
   --item-on-light: #231f20; --item-on-dark: #ffffff;
 
   /* Soft backgrounds of messages and chosen rows: made from the colours above, so dark mode follows by itself */

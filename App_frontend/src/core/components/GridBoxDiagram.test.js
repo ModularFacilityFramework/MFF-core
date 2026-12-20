@@ -25,8 +25,9 @@ test('draws the box: 4 diamond pockets, 2 clipped pockets, 4 seats, 6 holes and 
     expect(screen.getAllByText('3')).toHaveLength(2);        // position 3 numbered on both sides
 });
 
-test('the outline is a circle of 125 with a round bite: two arcs, the second the notch of radius 20', () => {
+test('the outline is a circle of 125 with a round bite exactly on the line between the two sides: two arcs, the second the notch of radius 20', () => {
     const d = outlinePath();
+    expect(d.startsWith('M19.94,-123.40')).toBe(true);          // the rim meets the notch at (+-19.9, -123.4)
     expect(d).toMatch(/A125,125 0 1 1/);
     expect(d).toMatch(/A20,20 0 0 0/);
 });

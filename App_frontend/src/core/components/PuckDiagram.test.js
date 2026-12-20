@@ -1,43 +1,80 @@
 /* eslint-disable testing-library/no-node-access, testing-library/no-container */
-// The shared puck drawing (coreApi.ui.PuckDiagram).
+// The shared puck drawing (coreApi.ui.PuckDiagram): three kinds, measured from photographs.
 import React from 'react';
 import { render, screen, fireEvent } from '@testing-library/react';
-import PuckDiagram, { rimPath } from './PuckDiagram';
+import PuckDiagram from './PuckDiagram';
+import { PUCK_KINDS, UNIPUCK_SOCKETS } from './puckKinds';
+import { bitePath } from './itemGeometry';
 
 const parts = (c, name) => [...c.querySelectorAll(`[data-part="${name}"]`)];
 
-test('the MiTeGen Gen 2.0 cryo-EM puck: 12 wells, numbers 1 to 8 engraved on the rim, the lid and the screw', () => {
+test('the three kinds', () => {
+    expect(PuckDiagram.kinds).toEqual(['mitegen-gen2-cryoem', 'moldim-cryoem', 'unipuck']);
+});
+
+test('MiTeGen Gen 2.0: 12 wells with two tweezer lobes each, numbers printed on the lid, lid with a slot, screw under a window, centre pin, 3 holes', () => {
     const { container } = render(<PuckDiagram kind="mitegen-gen2-cryoem" />);
     expect(parts(container, 'well')).toHaveLength(12);
-    expect(parts(container, 'engraved-number').map((t) => t.textContent)).toEqual(['1', '2', '3', '4', '5', '6', '7', '8']);
+    expect(parts(container, 'lobe')).toHaveLength(24);
+    expect(parts(container, 'number').map((t) => t.textContent)).toEqual(['1', '2', '3', '4', '5', '6', '7', '8', '9', '10', '11', '12']);
     expect(parts(container, 'lid')).toHaveLength(1);
     expect(parts(container, 'screw')).toHaveLength(1);
-    expect(parts(container, 'box-top')).toHaveLength(0);
+    expect(parts(container, 'centre-pin')).toHaveLength(1);
+    expect(parts(container, 'hole')).toHaveLength(2);
+    expect(parts(container, 'big-hole')).toHaveLength(1);
     expect(parts(container, 'empty-number')).toHaveLength(12);
-    expect(PuckDiagram.kinds).toEqual(['mitegen-gen2-cryoem']);
+    // the slot runs from the bottom edge: its path starts below the centre of the puck
+    const slotStart = parts(container, 'lid')[0].querySelectorAll('path')[1].getAttribute('d');
+    expect(Number(slotStart.match(/^M[\d.]+,([\d.]+)/)[1])).toBeGreaterThan(385 + 200);
 });
 
-test('the rim has two round notches, at the top and the bottom', () => {
-    const d = rimPath({ cx: 925, cy: 925, radius: 900, notches: [{ angle: -90, r: 75 }, { angle: 90, r: 75 }] });
-    expect(d.match(/A75,75 0 0 0/g)).toHaveLength(2);
-    expect(d.match(/A900,900 0 0 1/g)).toHaveLength(2);
+test('Molecular Dimensions: 11 wells, no lid, no lobes, numbers turned to read outward, hex screw, through hole and two dark holes', () => {
+    const { container } = render(<PuckDiagram kind="moldim-cryoem" />);
+    expect(parts(container, 'well')).toHaveLength(11);
+    expect(parts(container, 'lid')).toHaveLength(0);
+    expect(parts(container, 'lobe')).toHaveLength(0);
+    expect(parts(container, 'hex-screw')).toHaveLength(1);
+    expect(parts(container, 'through-hole')).toHaveLength(1);
+    expect(parts(container, 'hole')).toHaveLength(2);
+    expect(parts(container, 'number').every((t) => t.getAttribute('transform') && t.getAttribute('transform').startsWith('rotate('))).toBe(true);
 });
 
-test('a grid box in a well is its top: a disc in the box colour with the position and box numbers; grey when no colour', () => {
-    const { container } = render(<PuckDiagram positions={{ 3: { boxNumber: '629', colour: '#7b4fa3', label: 'Lysozyme' }, 9: { boxNumber: '7' } }} />);
-    const tops = parts(container, 'box-top');
-    expect(tops).toHaveLength(2);
+test('Unipuck: 16 sockets, inner ring 1-5 and outer ring 6-16, a pin is a cap with a coloured dot', () => {
+    const { container } = render(<PuckDiagram kind="unipuck" positions={{ 2: { colour: '#e9ab40', sample: 'X' }, 16: {} }} />);
+    expect(parts(container, 'socket')).toHaveLength(16);
+    expect(parts(container, 'pin')).toHaveLength(2);
+    expect(parts(container, 'pin-dot')[0].style.fill).toBe('#e9ab40');
+    expect(parts(container, 'pin-dot')[1].style.fill).toBe('var(--item-box-grey)');
+    expect(Object.keys(UNIPUCK_SOCKETS)).toHaveLength(16);
+    expect(Object.values(UNIPUCK_SOCKETS).filter((s) => s.ring === 'inner')).toHaveLength(5);
+    // 16 sits beside the key notch at the top, to the right of it
+    const s16 = PUCK_KINDS.unipuck.wells.find((w) => w.n === 16);
+    expect(s16.y).toBeLessThan(PUCK_KINDS.unipuck.cy - 150);
+    expect(s16.x).toBeGreaterThan(PUCK_KINDS.unipuck.cx);
+});
+
+test('a bite on the rim: round, centred on the rim gives the small inner arc, centred inside gives the large one', () => {
+    expect(bitePath({ R: 100, bite: { x: 0, y: -100, r: 10 } })).toMatch(/A10,10 0 0 0/);
+    expect(bitePath({ R: 100, bite: { x: 0, y: -95, r: 20 } })).toMatch(/A20,20 0 1 0/);
+});
+
+test('a grid box in a cryo-EM well is a small grid box, notch down, with its number on a label at the top of the well; grey when no colour', () => {
+    const { container } = render(<PuckDiagram positions={{ 3: { boxNumber: '629', colour: '#7b4fa3', label: 'Lysozyme', clipped: [1] }, 9: { boxNumber: '7' } }} />);
+    expect(parts(container, 'box-top')).toHaveLength(2);
     const three = container.querySelector('[data-part="well"][data-position="3"]');
-    expect(three.querySelector('[data-part="box-top"] circle').style.fill).toBe('#7b4fa3');
-    expect(three.querySelector('[data-part="position-number"]').textContent).toBe('3');
+    expect(three.querySelector('[data-part="outline"]').style.fill).toBe('#7b4fa3');
+    expect(three.querySelector('g[transform="rotate(180)"]')).toBeTruthy();                     // notch down
+    expect(three.querySelectorAll('[data-part="autogrid"]')).toHaveLength(1);
     expect(three.querySelector('[data-part="box-number"]').textContent).toBe('629');
     expect(three.querySelector('title').textContent).toBe('Position 3: box 629 - Lysozyme');
+    // the label sits in the upper half of the well
+    expect(Number(three.querySelector('[data-part="box-number"]').getAttribute('y'))).toBeLessThan(Number(three.querySelector('circle').getAttribute('cy')));
     const nine = container.querySelector('[data-part="well"][data-position="9"]');
-    expect(nine.querySelector('[data-part="box-top"] circle').style.fill).toBe('var(--item-box-grey)');
+    expect(nine.querySelector('[data-part="outline"]').style.fill).toBe('var(--item-box-grey)');
     expect(parts(container, 'empty-number')).toHaveLength(10);
 });
 
-test('onSelect: a click, Enter or Space on a well gives its position; the selected well has a ring', () => {
+test('onSelect: a click, Enter or Space gives its position; the selected one has a gold ring', () => {
     const seen = [];
     const { container } = render(<PuckDiagram selected={5} onSelect={(n) => seen.push(n)} />);
     fireEvent.click(screen.getByRole('button', { name: 'Position 2: empty' }));
@@ -45,24 +82,24 @@ test('onSelect: a click, Enter or Space on a well gives its position; the select
     fireEvent.keyDown(screen.getByRole('button', { name: 'Position 12: empty' }), { key: ' ' });
     expect(seen).toEqual([2, 11, 12]);
     expect(parts(container, 'selection')).toHaveLength(1);
+    expect(parts(container, 'selection')[0].style.stroke).toBe('var(--accent)');
     expect(screen.getByRole('button', { name: 'Position 5: empty' }).getAttribute('aria-pressed')).toBe('true');
-    expect(screen.getByRole('button', { name: 'Position 6: empty' }).getAttribute('aria-pressed')).toBe('false');
 });
 
-test('without onSelect the wells are not buttons', () => {
-    render(<PuckDiagram />);
+test('without onSelect nothing is a button; an unknown kind shows a notice', () => {
+    const { unmount } = render(<PuckDiagram />);
     expect(screen.queryAllByRole('button')).toHaveLength(0);
-});
-
-test('an unknown kind shows a notice and does not crash', () => {
+    unmount();
     render(<PuckDiagram kind="nothing-like-it" />);
     expect(screen.getByRole('alert').textContent).toContain('nothing-like-it');
 });
 
-test('no two wells of the Gen 2.0 puck overlap (the given centres are at least 320 apart)', () => {
-    const { container } = render(<PuckDiagram />);
-    const circles = parts(container, 'well').map((w) => { const c = w.querySelector('circle'); return [Number(c.getAttribute('cx')), Number(c.getAttribute('cy')), Number(c.getAttribute('r'))]; });
-    for (let i = 0; i < circles.length; i += 1) for (let j = i + 1; j < circles.length; j += 1) {
-        expect(Math.hypot(circles[i][0] - circles[j][0], circles[i][1] - circles[j][1])).toBeGreaterThanOrEqual(circles[i][2] + circles[j][2] - 1);
-    }
+test('no two wells or sockets of any kind overlap', () => {
+    Object.entries(PUCK_KINDS).forEach(([name, k]) => {
+        const r = k.family === 'pins' ? k.socketR : k.wellR;
+        for (let i = 0; i < k.wells.length; i += 1) for (let j = i + 1; j < k.wells.length; j += 1) {
+            const d = Math.hypot(k.wells[i].x - k.wells[j].x, k.wells[i].y - k.wells[j].y);
+            expect([name, d >= 2 * r]).toEqual([name, true]);
+        }
+    });
 });

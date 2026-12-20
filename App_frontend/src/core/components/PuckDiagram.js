@@ -1,159 +1,173 @@
-import React from 'react';
-import { colourOr, darker, lighter, inkOn } from './itemColours';
+import React, { useId } from 'react';
+import { colourOr, darker, lighter } from './itemColours';
+import { bitePath } from './itemGeometry';
+import { GridBoxArt } from './GridBoxDiagram';
+import { PUCK_KINDS } from './puckKinds';
 import { errorBox } from './plainStyles';
 
-// THE drawing of a puck (coreApi.ui.PuckDiagram): a round holder of wells, each well holding one grid box (or, for another kind,
-// a cane or a pin), seen from above. It is an item viewer, not a graph. The kind says which puck is drawn; every module that shows
-// a puck (CryoEM, Lab, MX, Help) uses this one drawing.
+// THE drawing of a puck (coreApi.ui.PuckDiagram): a round holder seen from above, its wells (or pin sockets) holding grid boxes
+// (or pins). It is an item viewer, not a graph. The kind says which puck is drawn; every module that shows a puck (CryoEM, Lab, MX,
+// Help) uses this one drawing. The numbers of each kind are measured from photographs of the real puck and are in puckKinds.js.
 //
-//   <coreApi.ui.PuckDiagram kind="mitegen-gen2-cryoem" positions={{ 1: { boxNumber: '629', colour: '#7b4fa3', label: 'Lysozyme' } }}
-//        selected={1} onSelect={(n) => setSelected(n)} />
+//   <coreApi.ui.PuckDiagram kind="mitegen-gen2-cryoem" positions={{ 1: { boxNumber: '629', colour: '#7b4fa3', label: 'Lysozyme',
+//        clipped: [1], unclipped: [2] } }} selected={1} onSelect={(n) => setSelected(n)} />
 //
-//   kind        which puck: 'mitegen-gen2-cryoem' (the MiTeGen Gen 2.0 cryo-EM puck, M-CEMG2-1, 12 wells, violet). More kinds come
-//               when the facility names them; PuckDiagram.kinds lists the ones this core draws. An unknown kind shows a short notice.
-//   positions   what is in each well: { position: { boxNumber, colour, label } }. colour is a hex value of the box's record (none: grey,
-//               #C8CACD); label is the tooltip. A well that is not in the list is drawn empty, with its number faintly in it.
-//   selected    the position that is chosen (drawn with a ring), if any
-//   onSelect    (position) => ... when a well is clicked (or Enter or Space on it). Not given: the wells are not clickable.
+//   kind        'mitegen-gen2-cryoem' (MiTeGen Gen 2.0 cryo-EM puck M-CEMG2-1, 12 wells, violet, clear lid with a slot),
+//               'moldim-cryoem' (Molecular Dimensions cryo-EM puck, 11 wells, red, no lid) or
+//               'unipuck' (the MX Unipuck, 16 pin sockets, dark). PuckDiagram.kinds lists them. An unknown kind shows a short notice.
+//   positions   what is in each position: { number: { boxNumber, colour, label, sample, clipped, unclipped } }.
+//               Cryo-EM pucks: a grid box is drawn in the well as a small GridBoxDiagram, notch down, with its number on a small
+//               white label at the top of the well; colour is the hex value of the box's record (none: grey); clipped / unclipped
+//               (optional, positions 1-4) show which of its places hold a grid. Unipuck: a pin is a steel cap with a small dot in
+//               colour. label (and sample / boxNumber) is the tooltip. A position not in the list is empty.
+//   selected    the position that is chosen: a gold ring
+//   onSelect    (position) => ... when a position is clicked (or Enter or Space on it). Not given: not clickable.
 //   size        width in px (default 360)
-// A grid box in a well is drawn as its top: a disc in the box's colour with the position number and the box number on it.
-// mitegen-gen2-cryoem: wells 1 to 8 on the outside with their numbers engraved on the rim beside them, 9 to 12 inside; two round
-// notches in the rim (top and bottom); a clear lid with a slot from the top rim down to near the centre, drawn as a faint outline;
-// a screw in the centre. Colours: the puck's own violet and the theme's --item-* variables.
 
-const point = (name, x, y) => ({ n: name, x, y });
-const PUCK_KINDS = {
-    'mitegen-gen2-cryoem': {
-        label: 'MiTeGen Gen 2.0 cryo-EM puck (M-CEMG2-1)',
-        frame: 1850, cx: 925, cy: 925, radius: 900,
-        colour: 'var(--item-puck-violet)',
-        wellRadius: 158,
-        lobe: { r: 40 },                                   // the two tweezer slots of a well
-        notches: [{ angle: -90, r: 75 }, { angle: 90, r: 75 }],
-        wells: [
-            point(1, 1140, 380), point(2, 1500, 680), point(3, 1520, 1110), point(4, 1100, 1400),
-            point(5, 650, 1400), point(6, 250, 1040), point(7, 300, 640), point(8, 680, 380),
-            point(9, 1110, 700), point(10, 1080, 1080), point(11, 650, 1080), point(12, 690, 700)
-        ],
-        numbered: [1, 2, 3, 4, 5, 6, 7, 8],                 // engraved on the rim
-        lid: { slotHalf: 150, slotEndY: 810, radius: 885 }, // slot 300 wide, rounded end centred at y 810, so down to y 960
-        screw: { r: 70 }
-    }
+const toDeg = (r) => (r * 180) / Math.PI;
+const tipOf = (n, item) => {
+    if (!item || typeof item !== 'object') return `Position ${n}: empty`;
+    const what = item.boxNumber != null && item.boxNumber !== '' ? `box ${item.boxNumber}` : item.sample ? String(item.sample) : 'in place';
+    return `Position ${n}: ${what}${item.label ? ` - ${item.label}` : ''}`;
 };
 
-// the rim with a round bite out of it at each notch. The bite's centre is on the rim, so its end points are at a = R - r^2 / 2R, h = sqrt(R^2 - a^2).
-export function rimPath(kind) {
-    const { cx, cy, radius: R, notches } = kind;
-    const f = (n) => n.toFixed(1);
-    const order = [...notches].sort((p, q) => p.angle - q.angle);          // clockwise on the screen (y points down)
-    const pts = order.map(({ angle, r }) => {
-        const t = (angle * Math.PI) / 180;
-        const a = R - (r * r) / (2 * R);
-        const h = Math.sqrt(R * R - a * a);
-        const [ux, uy] = [Math.cos(t), Math.sin(t)];
-        const [vx, vy] = [-uy, ux];
-        return { r, enter: [cx + ux * a - vx * h, cy + uy * a - vy * h], exit: [cx + ux * a + vx * h, cy + uy * a + vy * h] };
-    });
-    // exit of one bite, clockwise along the rim to the entry of the next, then through the bite (the concave arc)
-    let d = `M${f(pts[0].exit[0])},${f(pts[0].exit[1])}`;
-    for (let i = 0; i < pts.length; i += 1) {
-        const next = pts[(i + 1) % pts.length];
-        d += ` A${R},${R} 0 0 1 ${f(next.enter[0])},${f(next.enter[1])} A${next.r},${next.r} 0 0 0 ${f(next.exit[0])},${f(next.exit[1])}`;
-    }
-    return `${d} Z`;
-}
-
-// the clear lid: a faint disc outline with the slot cut from the top rim down to near the centre
-function lidPath(kind) {
-    const { cx, cy } = kind;
-    const { slotHalf, slotEndY, radius } = kind.lid;
-    const edgeY = cy - Math.sqrt(radius * radius - slotHalf * slotHalf);
-    const x1 = cx - slotHalf, x2 = cx + slotHalf;
-    return `M${x1},${edgeY.toFixed(1)} L${x1},${slotEndY} A${slotHalf},${slotHalf} 0 0 0 ${x2},${slotEndY} L${x2},${edgeY.toFixed(1)} A${radius},${radius} 0 1 1 ${x1},${edgeY.toFixed(1)} Z`;
-}
-
-// the two tweezer slots of a well sit on opposite sides, along the ring (at right angles to the way to the puck's centre)
-function lobesOf(kind, well) {
-    const dx = well.x - kind.cx, dy = well.y - kind.cy;
-    const len = Math.hypot(dx, dy) || 1;
-    const tx = -dy / len, ty = dx / len;
-    return [1, -1].map((s) => ({ x: well.x + s * tx * kind.wellRadius, y: well.y + s * ty * kind.wellRadius }));
-}
-
-const sizeOfText = (text) => { const l = String(text).length; return l <= 3 ? 84 : l <= 5 ? 64 : 48; };
-
 export default function PuckDiagram({ kind = 'mitegen-gen2-cryoem', positions, selected, onSelect, size = 360 }) {
+    const gradient = `puck${useId().replace(/[^a-zA-Z0-9_-]/g, '')}`;
     const k = PUCK_KINDS[kind];
     if (!k) return <div style={errorBox} role="alert">This puck kind is not drawn here: {String(kind)}.</div>;
-    const body = k.colour;
-    const recess = darker(body, 42);
-    const edge = darker(body, 55);
-    const engraved = lighter(body, 55);
     const items = positions && typeof positions === 'object' ? positions : {};
     const clickable = typeof onSelect === 'function';
-    const select = (n) => clickable && onSelect(n);
+    const u = k.R / 275;                                        // one drawing unit of the MiTeGen frame, for strokes and text
+    const margin = 12 * u;
+    const view = `${k.cx - k.R - margin} ${k.cy - k.R - margin} ${2 * (k.R + margin)} ${2 * (k.R + margin)}`;
+    const wells = k.family === 'wells';
+    const slot = k.lid;
+
+    const interactive = (n, tip, isSelected) => (clickable ? {
+        role: 'button', tabIndex: 0, 'aria-label': tip, 'aria-pressed': isSelected,
+        onClick: () => onSelect(n),
+        onKeyDown: (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onSelect(n); } },
+        style: { cursor: 'pointer' }
+    } : {});
+
+    // the lid: a faint white overlay on the whole puck, cut away at the slot and at the window over the screw; thin white lines on their edges
+    const lid = slot && (() => {
+        const half = (slot.slotRight - slot.slotLeft) / 2;
+        const bottomY = k.cy + Math.sqrt(k.R * k.R - half * half);
+        const c = slot.slotTopCentreY;
+        const slotD = `M${slot.slotLeft},${bottomY.toFixed(1)} L${slot.slotLeft},${c} A${half},${half} 0 0 1 ${slot.slotRight},${c} L${slot.slotRight},${bottomY.toFixed(1)} A${k.R},${k.R} 0 0 1 ${slot.slotLeft},${bottomY.toFixed(1)} Z`;
+        const circle = (x, y, r) => `M${x - r},${y} a${r},${r} 0 1 0 ${2 * r},0 a${r},${r} 0 1 0 ${-2 * r},0 Z`;
+        return { slotD, discD: `${circle(k.cx, k.cy, k.R)} ${slotD} ${circle(k.screw.x, k.screw.y, k.screw.window)}` };
+    })();
 
     return (
-        <svg role="img" aria-label={k.label} viewBox={`0 0 ${k.frame} ${k.frame}`} style={{ width: size, maxWidth: '100%', height: 'auto', display: 'block' }}>
+        <svg role="img" aria-label={k.label} viewBox={view} style={{ width: size, maxWidth: '100%', height: 'auto', display: 'block' }}>
             <title>{k.label}</title>
-            <path data-part="rim" d={rimPath(k)} style={{ fill: body, stroke: edge, strokeWidth: 14 }} strokeLinejoin="round" />
-            {/* the numbers engraved on the rim, beside wells 1 to 8, further out than the well */}
-            {k.wells.filter((w) => k.numbered.includes(w.n)).map((w) => {
-                const dx = w.x - k.cx, dy = w.y - k.cy;
-                const dist = Math.hypot(dx, dy);
-                const at = k.radius - 34;      // all on the rim, just inside its edge (wells 6 and 7 leave no more room than this)
-                return (
-                    <text key={`e${w.n}`} data-part="engraved-number" data-position={w.n} x={k.cx + (dx / dist) * at} y={k.cy + (dy / dist) * at} textAnchor="middle" dominantBaseline="central"
-                        style={{ fill: engraved, fontSize: 58, fontWeight: 600 }}>{w.n}</text>
-                );
-            })}
-            {/* wells: the strokes of every well and slot first, then their fill, so each well and its two slots read as one shape */}
-            <g data-part="well-outlines" style={{ fill: edge, stroke: edge, strokeWidth: 14 }}>
-                {k.wells.map((w) => (
-                    <g key={`o${w.n}`}>
-                        <circle cx={w.x} cy={w.y} r={k.wellRadius} />
-                        {lobesOf(k, w).map((l, i) => <circle key={i} cx={l.x} cy={l.y} r={k.lobe.r} />)}
-                    </g>
-                ))}
-            </g>
-            {k.wells.map((w) => {
-                const item = items[w.n];
+            <defs>
+                <linearGradient id={gradient} x1="0" y1="0" x2="1" y2="1">
+                    <stop offset="0" style={{ stopColor: k.body[0] }} />
+                    <stop offset="1" style={{ stopColor: k.body[1] }} />
+                </linearGradient>
+            </defs>
+            <path data-part="body" d={bitePath({ cx: k.cx, cy: k.cy, R: k.R, bite: k.bite })} fill={`url(#${gradient})`} style={{ stroke: darker(k.body[1], 40), strokeWidth: 3 * u }} strokeLinejoin="round" />
+
+            {/* holes of the metal, under the wells */}
+            {k.smallHoles && k.smallHoles.map((h) => <circle key={`sh${h.x}`} data-part="hole" cx={h.x} cy={h.y} r={h.r} style={{ fill: k.wellFill }} />)}
+            {k.bigHole && <g data-part="big-hole"><circle cx={k.bigHole.x} cy={k.bigHole.y} r={k.bigHole.r} style={{ fill: k.wellFill, stroke: lighter(k.body[0], 40), strokeWidth: 3 * u }} /></g>}
+            {k.throughHole && <circle data-part="through-hole" cx={k.throughHole.x} cy={k.throughHole.y} r={k.throughHole.r} style={{ fill: 'var(--surface)', stroke: darker(k.body[1], 30), strokeWidth: 3 * u }} />}
+            {k.darkHoles && k.darkHoles.map((h) => <circle key={`dh${h.x}`} data-part="hole" cx={h.x} cy={h.y} r={h.r} style={{ fill: k.wellFill }} />)}
+
+            {wells ? k.wells.map((well) => {
+                const item = items[well.n];
                 const hasBox = item && typeof item === 'object';
+                const tip = tipOf(well.n, item);
+                const isSelected = selected === well.n;
+                const theta = Math.atan2(well.y - k.cy, well.x - k.cx);
                 const colour = hasBox ? colourOr(item.colour, 'var(--item-box-grey)') : null;
                 const shown = hasBox && item.boxNumber != null && item.boxNumber !== '' ? String(item.boxNumber) : '';
-                const tip = hasBox ? `Position ${w.n}${shown ? `: box ${shown}` : ''}${item.label ? ` - ${item.label}` : ''}` : `Position ${w.n}: empty`;
-                const isSelected = selected === w.n;
-                const interactive = clickable ? {
-                    role: 'button', tabIndex: 0, 'aria-label': tip, 'aria-pressed': isSelected,
-                    onClick: () => select(w.n),
-                    onKeyDown: (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); select(w.n); } },
-                    style: { cursor: 'pointer' }
-                } : {};
+                const scale = (k.wellR - 2 * u) / 125;
+                const labelW = Math.max(0.78 * k.wellR, (shown.length * 0.2 + 0.3) * k.wellR);
+                const edge = darker(k.wellFill, 40);
                 return (
-                    <g key={`w${w.n}`} data-part="well" data-position={w.n} data-selected={isSelected ? 'true' : undefined} {...interactive}>
+                    <g key={`w${well.n}`} data-part="well" data-position={well.n} data-selected={isSelected ? 'true' : undefined} {...interactive(well.n, tip, isSelected)}>
                         <title>{tip}</title>
-                        <circle cx={w.x} cy={w.y} r={k.wellRadius} style={{ fill: recess }} />
-                        {lobesOf(k, w).map((l, i) => <circle key={i} cx={l.x} cy={l.y} r={k.lobe.r} style={{ fill: recess }} />)}
+                        {k.lobes && [1, -1].map((s) => (
+                            <circle key={s} data-part="lobe" cx={well.x + k.wellR * Math.cos(theta + s * k.lobes.angle)} cy={well.y + k.wellR * Math.sin(theta + s * k.lobes.angle)} r={k.lobes.r}
+                                style={{ fill: k.wellFill, stroke: edge, strokeWidth: 1.5 * u }} />
+                        ))}
+                        <circle cx={well.x} cy={well.y} r={k.wellR} style={{ fill: k.wellFill, stroke: edge, strokeWidth: 1.5 * u }} />
+                        <circle cx={well.x} cy={well.y} r={k.wellR - 5 * u} style={{ fill: k.floorFill }} />
                         {hasBox ? (
                             <g data-part="box-top">
-                                <circle cx={w.x} cy={w.y} r={k.wellRadius - 14} style={{ fill: colour, stroke: darker(colour, 45), strokeWidth: 8 }} />
-                                <text x={w.x} y={w.y - 52} textAnchor="middle" dominantBaseline="central" style={{ fill: inkOn(colour), fontSize: 54, fontWeight: 500 }} data-part="position-number">{w.n}</text>
-                                {shown && <text x={w.x} y={w.y + 34} textAnchor="middle" dominantBaseline="central" style={{ fill: inkOn(colour), fontSize: sizeOfText(shown), fontWeight: 700 }} data-part="box-number">{shown}</text>}
+                                <g transform={`translate(${well.x} ${well.y}) scale(${scale})`}>
+                                    <GridBoxArt base={colour} down clippedSet={new Set((item.clipped || []).map(Number))} unclippedSet={new Set((item.unclipped || []).map(Number))} />
+                                </g>
+                                {shown && (
+                                    <g data-part="box-label">
+                                        <rect x={well.x - labelW / 2} y={well.y - k.wellR * 0.86} width={labelW} height={0.32 * k.wellR} rx={3 * u} style={{ fill: 'var(--item-on-dark)', stroke: edge, strokeWidth: u }} />
+                                        <text data-part="box-number" x={well.x} y={well.y - k.wellR * 0.86 + 0.16 * k.wellR} textAnchor="middle" dominantBaseline="central"
+                                            style={{ fill: 'var(--item-on-light)', fontSize: 0.24 * k.wellR, fontWeight: 700 }}>{shown}</text>
+                                    </g>
+                                )}
                             </g>
                         ) : (
-                            <text x={w.x} y={w.y} textAnchor="middle" dominantBaseline="central" style={{ fill: engraved, fontSize: 70, fontWeight: 500, opacity: 0.8 }} data-part="empty-number">{w.n}</text>
+                            <text data-part="empty-number" x={well.x} y={well.y} textAnchor="middle" dominantBaseline="central" style={{ fill: lighter(k.floorFill, 45), fontSize: 46 * u, fontWeight: 600 }}>{well.n}</text>
                         )}
-                        {isSelected && <circle data-part="selection" cx={w.x} cy={w.y} r={k.wellRadius + 34} style={{ fill: 'none', stroke: 'var(--brand)', strokeWidth: 22 }} />}
-                        {clickable && <circle cx={w.x} cy={w.y} r={k.wellRadius + 30} style={{ fill: 'transparent' }} />}
+                        {isSelected && <circle data-part="selection" cx={well.x} cy={well.y} r={k.wellR + 7 * u} style={{ fill: 'none', stroke: 'var(--accent)', strokeWidth: 6 * u }} />}
+                        {clickable && <circle cx={well.x} cy={well.y} r={k.wellR + 8 * u} style={{ fill: 'transparent' }} />}
+                    </g>
+                );
+            }) : k.wells.map((well) => {
+                // Unipuck: a steel ring round a dark hole; a pin in place is a steel cap with a small coloured dot
+                const item = items[well.n];
+                const hasPin = item && typeof item === 'object';
+                const tip = tipOf(well.n, item);
+                const isSelected = selected === well.n;
+                return (
+                    <g key={`s${well.n}`} data-part="socket" data-position={well.n} data-selected={isSelected ? 'true' : undefined} {...interactive(well.n, tip, isSelected)}>
+                        <title>{tip}</title>
+                        <circle cx={well.x} cy={well.y} r={k.socketR} style={{ fill: 'var(--item-steel)', stroke: darker('var(--item-steel)', 45), strokeWidth: 1.5 * u }} />
+                        <circle cx={well.x} cy={well.y} r={k.holeR} style={{ fill: 'var(--item-unipuck-b)' }} />
+                        {hasPin && (
+                            <g data-part="pin">
+                                <circle cx={well.x} cy={well.y} r={k.holeR - 3 * u} style={{ fill: lighter('var(--item-steel)', 25), stroke: darker('var(--item-steel)', 45), strokeWidth: 2 * u }} />
+                                <circle data-part="pin-dot" cx={well.x} cy={well.y} r={7 * u} style={{ fill: colourOr(item.colour, 'var(--item-box-grey)'), stroke: darker('var(--item-steel)', 55), strokeWidth: u }} />
+                            </g>
+                        )}
+                        {isSelected && <circle data-part="selection" cx={well.x} cy={well.y} r={k.socketR + 6 * u} style={{ fill: 'none', stroke: 'var(--accent)', strokeWidth: 6 * u }} />}
+                        {clickable && <circle cx={well.x} cy={well.y} r={k.socketR + 8 * u} style={{ fill: 'transparent' }} />}
                     </g>
                 );
             })}
-            {/* the clear lid with its slot, over the puck, faint; the screw in the middle */}
-            <path data-part="lid" d={lidPath(k)} style={{ fill: 'none', stroke: lighter(body, 60), strokeWidth: 9, opacity: 0.7, pointerEvents: 'none' }} strokeLinejoin="round" />
-            <g data-part="screw" style={{ pointerEvents: 'none' }}>
-                <circle cx={k.cx} cy={k.cy} r={k.screw.r} style={{ fill: lighter(body, 25), stroke: edge, strokeWidth: 10 }} />
-                <line x1={k.cx - k.screw.r * 0.7} y1={k.cy + k.screw.r * 0.3} x2={k.cx + k.screw.r * 0.7} y2={k.cy - k.screw.r * 0.3} style={{ stroke: edge, strokeWidth: 16, strokeLinecap: 'round' }} />
-            </g>
+
+            {/* the screw under the lid's window, the centre pin, the hex screw */}
+            {k.screw && <g data-part="screw" style={{ pointerEvents: 'none' }}><circle cx={k.screw.x} cy={k.screw.y} r={k.screw.r} style={{ fill: lighter(k.body[0], 20), stroke: darker(k.body[1], 40), strokeWidth: 2 * u }} />
+                <line x1={k.screw.x - k.screw.r * 0.7} y1={k.screw.y + k.screw.r * 0.3} x2={k.screw.x + k.screw.r * 0.7} y2={k.screw.y - k.screw.r * 0.3} style={{ stroke: darker(k.body[1], 40), strokeWidth: 3 * u, strokeLinecap: 'round' }} /></g>}
+            {k.pin && <g data-part="centre-pin" style={{ pointerEvents: 'none' }}><circle cx={k.pin.x} cy={k.pin.y} r={k.pin.r} style={{ fill: lighter(k.body[0], 20), stroke: darker(k.body[1], 40), strokeWidth: 2 * u }} />
+                <line x1={k.pin.x - k.pin.r * 0.7} y1={k.pin.y + k.pin.r * 0.3} x2={k.pin.x + k.pin.r * 0.7} y2={k.pin.y - k.pin.r * 0.3} style={{ stroke: darker(k.body[1], 40), strokeWidth: 3 * u, strokeLinecap: 'round' }} /></g>}
+            {k.hexScrew && (
+                <polygon data-part="hex-screw" style={{ fill: 'var(--item-steel)', stroke: darker('var(--item-steel)', 50), strokeWidth: 2 * u, pointerEvents: 'none' }} strokeLinejoin="round"
+                    points={[0, 1, 2, 3, 4, 5].map((i) => `${(k.hexScrew.x + k.hexScrew.r * Math.cos(i * Math.PI / 3)).toFixed(1)},${(k.hexScrew.y + k.hexScrew.r * Math.sin(i * Math.PI / 3)).toFixed(1)}`).join(' ')} />
+            )}
+
+            {lid && (
+                <g data-part="lid" style={{ pointerEvents: 'none' }}>
+                    <path d={lid.discD} fillRule="evenodd" style={{ fill: 'var(--item-on-dark)', fillOpacity: 0.12 }} />
+                    <circle cx={k.cx} cy={k.cy} r={k.R - 4 * u} style={{ fill: 'none', stroke: 'var(--item-on-dark)', strokeWidth: 1.5 * u, opacity: 0.7 }} />
+                    <path d={lid.slotD} style={{ fill: 'none', stroke: 'var(--item-on-dark)', strokeWidth: 1.5 * u, opacity: 0.7 }} />
+                    <circle cx={k.screw.x} cy={k.screw.y} r={k.screw.window} style={{ fill: 'none', stroke: 'var(--item-on-dark)', strokeWidth: 1.5 * u, opacity: 0.7 }} />
+                </g>
+            )}
+
+            {/* the numbers: printed on the lid (MiTeGen), engraved reading outward (Molecular Dimensions), engraved beside each socket (Unipuck) */}
+            {k.numbers.map((num) => {
+                const rotate = k.rotateNumbers ? toDeg(Math.atan2(num.y - k.cy, num.x - k.cx)) : 0;
+                return (
+                    <text key={`n${num.n}`} data-part="number" data-position={num.n} x={num.x} y={num.y} textAnchor="middle" dominantBaseline="central"
+                        transform={rotate ? `rotate(${rotate.toFixed(1)} ${num.x} ${num.y})` : undefined}
+                        style={{ fill: k.family === 'pins' ? 'var(--item-steel)' : 'var(--item-on-dark)', fontSize: k.numberSize, fontWeight: 600, opacity: 0.88, pointerEvents: 'none' }}>{num.n}</text>
+                );
+            })}
         </svg>
     );
 }

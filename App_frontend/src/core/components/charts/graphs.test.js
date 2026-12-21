@@ -81,6 +81,11 @@ test('Gauge and UsageBar write the word as well as the colour; no value draws no
     const { container, rerender } = render(<Gauge label="/scratch" value={93.4} status="critical" limit={90} />);
     expect(screen.getByRole('img', { name: '/scratch: 93% CRITICAL' })).toBeInTheDocument();
     expect(screen.getByText('limit 90%')).toBeInTheDocument();
+    // another unit: the number and its unit, the arc filled by value / max, the limit in the same unit
+    rerender(<Gauge label="CPU temp" value={36} unit="°C" max={90} status="warning" limit={33} />);
+    expect(screen.getByRole('img', { name: 'CPU temp: 36 °C WARNING' })).toBeInTheDocument();
+    expect(screen.getByText('limit 33 °C')).toBeInTheDocument();
+    expect(container.querySelectorAll('path')[1]).toHaveAttribute('stroke-dasharray', '40 100');
     rerender(<Gauge label="x" value={null} />);
     expect(container).toBeEmptyDOMElement();
     rerender(<UsageBar label="RAM" value={85} warn={80} crit={95} limit={90} />);

@@ -269,6 +269,8 @@ textarea.mff-input { resize: vertical; }
 .mff-spark { position: relative; display: inline-block; line-height: 0; }
 .mff-spark > .mff-graph-tip { bottom: 100%; left: 0; line-height: 1.4; }
 .mff-gauges { display: grid; grid-template-columns: repeat(auto-fill, minmax(130px, 1fr)); gap: 12px; margin-bottom: 12px; }
+.mff-gauges.mff-gauges-row { display: flex; flex-wrap: nowrap; overflow-x: auto; }   /* one row: the gauges share the width and shrink; it scrolls sideways only below 70px each */
+.mff-gauges-row > .mff-gauge { flex: 1 1 0; min-width: 70px; }
 .mff-gauge { display: flex; flex-direction: column; align-items: center; gap: 2px; text-align: center; font-size: 12px; }
 .mff-gauge svg { width: 100%; max-width: 140px; }
 .mff-gauge-label { overflow-wrap: anywhere; }

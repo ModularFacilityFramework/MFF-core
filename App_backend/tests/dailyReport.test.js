@@ -82,7 +82,7 @@ if (!SOCKET) console.warn('dailyReport.test.js: the database part is skipped: ru
 d('the daily report (real SQL)', () => {
     let admin, pool, reports, parts, dir, mails, clock, asked, pdfFails, mailFails;
     const ids = {};
-    const users = { adm: ['administrator'], ann: ['facility_user'], bob: ['facility_user'] };
+    const users = { adm: ['administrator'], ann: ['facility_user'], bob: ['facility_user'], dee: ['facility_user'] };
     const loadUser = async (id) => {
         const name = Object.keys(ids).find((n) => ids[n] === Number(id));
         return name ? { id: ids[name], username: name, roles: users[name] } : null;
@@ -90,7 +90,8 @@ d('the daily report (real SQL)', () => {
     const make = () => createDailyReports({
         pool, parts, dir, loadUser, logger: quiet, now: () => new Date(clock),
         getModules: () => [{ id: 'jobs', label: 'Jobs' }, { id: 'shop', label: 'Shop' }, { id: 'desk', label: 'Desk' }, { id: 'idle', label: 'Idle' }],
-        canAccess: async (user, moduleId) => user.username === 'adm' || (user.username === 'ann' && moduleId === 'jobs'),
+        // Desk is private: its own rule alone decides, administrators included (here only dee)
+        canAccess: async (user, moduleId) => (moduleId === 'desk' ? user.username === 'dee' : user.username === 'adm') || (user.username === 'ann' && moduleId === 'jobs'),
         coreNumbers: createCoreNumbers({ pool, getModules: () => [], folders: () => [], health: { reasons: () => [], hasRecordedFailure: () => false } }),
         renderPdf: async (html) => { if (pdfFails) throw new Error('no Chrome'); return Buffer.from(`%PDF-${html}`); },
         sendMail: async (message) => { if (mailFails) throw new Error('no mail server'); mails.push(message); },
@@ -122,6 +123,7 @@ d('the daily report (real SQL)', () => {
         parts = createDailyReportParts({ logger: quiet });
         parts.register('jobs', (when) => { asked.push(when); return { light: 'problem', sentence: '3 jobs failed.', links: [{ label: 'Jobs', path: '/dashboard?tab=jobs' }] }; }, { area: 'computing' });
         parts.register('shop', () => ({ light: 'watch', sentence: 'Stock is low.' }), { area: 'people' });
+        parts.register('desk', () => ({ light: 'watch', sentence: 'Two desks are full.' }), { area: 'people' });
         reports = make();
     });
 
@@ -152,6 +154,20 @@ d('the daily report (real SQL)', () => {
         clock = new Date(2030, 2, 6, 0, 2).getTime();
         await reports.tick();
         expect(mails).toHaveLength(4);
+    });
+
+    test('Desk reports too, but its line is only in the copy of the person Desk\'s own rule lets in', async () => {
+        for (const n of ['adm', 'ann', 'dee']) await reports.addRecipient(ids[n]);
+        await reports.tick();
+        const to = (n) => mails.find((m) => m.to === `${n}@example.org`);
+        expect(to('dee').html).toContain('Two desks are full.');
+        expect(to('dee').html).not.toContain('Stock is low.');
+        expect(to('adm').html).not.toContain('Two desks are full.');
+        expect(to('ann').html).not.toContain('Two desks are full.');
+        const names = async (n) => { const me = await loadUser(ids[n]); const [r] = await reports.list(me); return JSON.stringify(await reports.get(me, r.id)); };
+        expect(await names('dee')).toContain('Two desks are full.');
+        expect(await names('adm')).not.toContain('Two desks are full.');
+        expect(await names('ann')).not.toContain('Two desks are full.');
     });
 
     test('a midnight missed while MFF was off is made at start; just before the minute is up nothing is', async () => {

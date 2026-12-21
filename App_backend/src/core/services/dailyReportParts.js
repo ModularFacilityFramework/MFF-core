@@ -13,7 +13,6 @@
 //
 // jobStates(ids): what Slurm knows about jobs, given by the SLURM module (coreApi.registerJobStates) to every part; null
 // when there is no SLURM. Read only, and no user, job or folder names: only the fields named below are passed on.
-const { MAY_BE_PRIVATE } = require('./moduleRestrictions');
 
 const TIMEOUT_MS = 60 * 1000;
 const LIGHTS = ['problem', 'watch', 'ok'];
@@ -118,13 +117,10 @@ function createDailyReportParts({ timeoutMs = TIMEOUT_MS, jobStatesTimeoutMs = J
     let slurmStates = null;
     const log = () => logger || require('./logger').getLogger('daily-report');
 
-    // Desk is private to its user and is never in a report.
+    // Every module reports, Desk too. A private module's part is only shown to people its own rule lets in
+    // (dailyReportService.js asks core's access check, which for Desk is Desk's own rule alone).
     function register(moduleId, build, options) {
         if (typeof build !== 'function') throw new Error('registerDailyReport: a function is needed');
-        if (MAY_BE_PRIVATE.includes(moduleId)) {
-            log().warn({ moduleId }, 'registerDailyReport: a private module is never in the daily report');
-            return false;
-        }
         const area = options && AREAS.includes(options.area) ? options.area : 'other';
         builders.set(moduleId, { build, area });
         return true;

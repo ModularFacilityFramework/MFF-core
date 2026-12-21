@@ -67,11 +67,11 @@ test('nothing to say, a failure, a wrong answer and no answer in time are told a
     expect(await parts.collect('broken', when)).toEqual({ state: 'nothing' });
 });
 
-test('a private module is never in the report, and an unknown area is "other"', () => {
+test('every module can report, Desk too, and an unknown area is "other"', () => {
     const parts = createDailyReportParts({ logger: quiet });
-    expect(parts.register('desk', () => null)).toBe(false);
+    expect(parts.register('desk', () => null)).toBe(true);
     expect(parts.register('chem', () => null, { area: 'nowhere' })).toBe(true);
-    expect(parts.registered()).toEqual([{ moduleId: 'chem', area: 'other' }]);
+    expect(parts.registered()).toEqual([{ moduleId: 'desk', area: 'other' }, { moduleId: 'chem', area: 'other' }]);
     expect(() => parts.register('chem', 'not a function')).toThrow();
 });
 

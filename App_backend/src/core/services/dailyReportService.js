@@ -99,7 +99,7 @@ function createDailyReports({ pool, parts, getModules, canAccess, loadUser, core
     async function collect({ day, from, to }) {
         const installed = new Map(getModules().map((m) => [m.id, m.label || m.id]));
         const registered = new Map(parts.registered().map((p) => [p.moduleId, p.area]));
-        const out = await Promise.all([...installed].filter(([id]) => !MAY_BE_PRIVATE.includes(id)).map(async ([id, label]) => {
+        const out = await Promise.all([...installed].map(async ([id, label]) => {
             const answer = registered.has(id) ? await parts.collect(id, { day, from, to }) : { state: 'nothing' };
             return { id, label, area: registered.get(id) || 'other', state: answer.state, ...(answer.part ? { part: answer.part } : {}) };
         }));
@@ -115,14 +115,15 @@ function createDailyReports({ pool, parts, getModules, canAccess, loadUser, core
 
     // ── who sees what ──────────────────────────────────────────────────────
     const isAdmin = (user) => holdsFixedRole(user, superuserRole);
-    // the ids of a report's parts this user may see: the modules they can open; core's own line, and a module that is no
-    // longer installed, administrators only
+    // the ids of a report's parts this user may see: the modules they can open (Desk: only whom Desk's own rule lets in);
+    // core's own line, and a module that is no longer installed, administrators only
     // asked: answers already had in this request (a list asks about the same modules once per report)
     async function allowedFor(user, data, asked = new Map()) {
         const installed = new Set(getModules().map((m) => m.id));
         const out = [];
         for (const p of data.parts) {
-            if (p.id === 'core' || !installed.has(p.id)) { if (isAdmin(user)) out.push(p.id); continue; }
+            // a private module's part (Desk) is never shown by the administrators' right to old parts, only by its own rule
+            if (p.id === 'core' || !installed.has(p.id)) { if (isAdmin(user) && !MAY_BE_PRIVATE.includes(p.id)) out.push(p.id); continue; }
             if (!asked.has(p.id)) asked.set(p.id, await canAccess(user, p.id));
             if (asked.get(p.id)) out.push(p.id);
         }

@@ -114,17 +114,28 @@ test('caption: a text under the puck, none when not given; the puck stays non-cl
     expect(Number(container.querySelector('svg').getAttribute('viewBox').split(' ')[3])).toBeGreaterThan(Number(h0));
 });
 
-test('side view: a true elevation of the MiTeGen puck (lid band, slot, barcode label, MTG and the number engraved); other kinds fall back to the top view', () => {
+test('side view: the same puck at the same scale as the top view (same colours, diameter, slot), the number split round the barcode label; other kinds fall back to the top view', () => {
     expect(PuckDiagram.sideKinds).toEqual(['mitegen-gen2-cryoem']);
-    const { container, rerender } = render(<PuckDiagram kind="mitegen-gen2-cryoem" view="side" caption="H006" size={200} />);
+    const top = render(<PuckDiagram kind="mitegen-gen2-cryoem" size={200} />).container;
+    const { container, rerender } = render(<PuckDiagram kind="mitegen-gen2-cryoem" view="side" caption="AG03148" size={200} />);
     expect(parts(container, 'well')).toHaveLength(0);
-    ['body', 'lid', 'slot', 'label', 'maker', 'number'].forEach((n) => expect(parts(container, n)).toHaveLength(1));
-    expect(parts(container, 'maker')[0].textContent).toBe('MTG');
-    expect(parts(container, 'number')[0].textContent).toBe('H006');
+    ['body', 'lid', 'slot', 'label', 'letters', 'digits'].forEach((n) => expect(parts(container, n)).toHaveLength(1));
+    expect(parts(container, 'letters')[0].textContent).toBe('AG');
+    expect(parts(container, 'digits')[0].textContent).toBe('03148');
     const vb = container.querySelector('svg').getAttribute('viewBox').split(' ').map(Number);
-    expect((vb[3] - 24) / (vb[2] - 24)).toBeCloseTo(0.36, 2);                   // 0.36 of the diameter high
+    const tvb = top.querySelector('svg').getAttribute('viewBox').split(' ').map(Number);
+    expect(vb[2]).toBe(tvb[2]);                                                  // same width in units, so the same scale at one size
+    expect(container.querySelector('svg').style.width).toBe(top.querySelector('svg').style.width);
+    expect((vb[3] - 24) / (vb[2] - 24)).toBeCloseTo(0.36, 2);                    // 0.36 of the diameter high
+    // the colours are the top view's: both read PUCK_KINDS[kind].body (jsdom drops var() colours, so the render is checked by eye)
+    expect(container.querySelectorAll('stop')).toHaveLength(4);
+    // the slot is as wide as the top view's slot
+    expect(Number(parts(container, 'slot')[0].getAttribute('width'))).toBe(140);
+    rerender(<PuckDiagram kind="mitegen-gen2-cryoem" view="side" caption="03148" />);
+    expect(parts(container, 'letters')).toHaveLength(0);
+    expect(parts(container, 'digits')[0].textContent).toBe('03148');
     rerender(<PuckDiagram kind="mitegen-gen2-cryoem" view="side" />);
-    expect(parts(container, 'number')).toHaveLength(0);
+    expect(parts(container, 'digits')).toHaveLength(0);
     rerender(<PuckDiagram kind="unipuck" view="side" />);
     expect(parts(container, 'socket')).toHaveLength(16);
 });

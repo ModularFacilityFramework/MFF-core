@@ -49,7 +49,7 @@
   --item-puck-violet-a: #8a52d6; --item-puck-violet-b: #5a2a9e; --item-puck-violet-well: #43206e; --item-puck-violet-floor: #4c2880;
   --item-puck-red-a: #e2747c; --item-puck-red-b: #b53e4b;
   --item-unipuck-a: #3a3d43; --item-unipuck-b: #17181b; --item-steel: #c9ccd1;
-  --item-puck-blue-a: #2f66bd; --item-puck-blue-b: #153c80; --item-puck-blue-well: #0d2a5c; --item-puck-lid: #b4bccb; --item-brass: #c2ab7c; --item-brass-dark: #6f5f40;
+  --item-brass: #c2ab7c; --item-brass-dark: #6f5f40;
   --item-on-light: #231f20; --item-on-dark: #ffffff;
 
   /* Soft backgrounds of messages and chosen rows: made from the colours above, so dark mode follows by itself */

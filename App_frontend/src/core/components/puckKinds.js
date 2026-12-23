@@ -30,7 +30,12 @@ const MITEGEN = {
     bigHole: { x: 390, y: 233, r: 16 },
     screw: { x: 520, y: 362, r: 12, window: 22 },            // under a round window of the lid
     pin: { x: 390, y: 378, r: 14 },                          // slotted centre pin
-    lid: { slotLeft: 320, slotRight: 460, slotTopCentreY: 395 }   // the slot runs from the bottom edge up to the pin
+    lid: { slotLeft: 320, slotRight: 460, slotTopCentreY: 395 },  // the slot runs from the bottom edge up to the pin
+    // the side view (PuckSide.js), in the same units as the top view above, so both are drawn at one scale (diameter 2R = 550).
+    // Worked out from the user's oblique photo of 23/12/2026: the top face is an ellipse of minor / major 0.77 (camera 50 degrees
+    // above the horizontal); the wall (170 px) and the lid band (45 px) corrected by cos 50 give a body of 0.285 and a lid of 0.075
+    // of the diameter: the puck is 0.36 of its diameter high. The round barcode label is 0.2 of the diameter across.
+    side: { lidH: 41, bodyH: 157, labelR: 55, labelY: 0.56 }
 };
 
 // Molecular Dimensions cryo-EM puck: red, 11 wells, no lid, numbers engraved reading outward from the centre

@@ -4,6 +4,7 @@ import { bitePath } from './itemGeometry';
 import { GridBoxArt } from './GridBoxDiagram';
 import { PUCK_KINDS } from './puckKinds';
 import { errorBox } from './plainStyles';
+import PuckSide, { PUCK_SIDES } from './PuckSide';
 
 // THE drawing of a puck (coreApi.ui.PuckDiagram): a round holder seen from above, its wells (or pin sockets) holding grid boxes
 // (or pins). It is an item viewer, not a graph. The kind says which puck is drawn; every module that shows a puck (CryoEM, Lab, MX,
@@ -23,6 +24,10 @@ import { errorBox } from './plainStyles';
 //   selected    the position that is chosen: a gold ring
 //   onSelect    (position) => ... when a position is clicked (or Enter or Space on it). Not given: not clickable.
 //   size        width in px (default 360)
+//   view        'top' (default) or 'side': the puck standing on a shelf seen from the front, a true elevation (lid band, slot, round
+//               barcode label, MTG and the number engraved). Drawn for the kinds in PuckDiagram.sideKinds; any other kind is drawn from
+//               the top. In the side view positions / selected / onSelect have no meaning, and caption (the puck's number) is engraved on the
+//               right of the body instead of drawn under the puck.
 //   caption     a short text (e.g. the puck's number) drawn under the puck, large enough to read at 90 px; not given: none
 
 const toDeg = (r) => (r * 180) / Math.PI;
@@ -32,9 +37,10 @@ const tipOf = (n, item) => {
     return `Position ${n}: ${what}${item.label ? ` - ${item.label}` : ''}`;
 };
 
-export default function PuckDiagram({ kind = 'mitegen-gen2-cryoem', positions, selected, onSelect, size = 360, caption }) {
+export default function PuckDiagram({ kind = 'mitegen-gen2-cryoem', positions, selected, onSelect, size = 360, caption, view = 'top' }) {
     const gradient = `puck${useId().replace(/[^a-zA-Z0-9_-]/g, '')}`;
     const k = PUCK_KINDS[kind];
+    if (view === 'side' && PUCK_SIDES[kind]) return <PuckSide kind={kind} size={size} caption={caption} />;
     if (!k) return <div style={errorBox} role="alert">This puck kind is not drawn here: {String(kind)}.</div>;
     const items = positions && typeof positions === 'object' ? positions : {};
     const clickable = typeof onSelect === 'function';
@@ -42,7 +48,7 @@ export default function PuckDiagram({ kind = 'mitegen-gen2-cryoem', positions, s
     const margin = 12 * u;
     const capText = caption != null && caption !== '' ? String(caption) : '';
     const capH = capText ? 0.3 * k.R * 2 : 0;                    // room under the puck for the caption
-    const view = `${k.cx - k.R - margin} ${k.cy - k.R - margin} ${2 * (k.R + margin)} ${2 * (k.R + margin) + capH}`;
+    const viewBox = `${k.cx - k.R - margin} ${k.cy - k.R - margin} ${2 * (k.R + margin)} ${2 * (k.R + margin) + capH}`;
     const wells = k.family === 'wells';
     const slot = k.lid;
 
@@ -64,7 +70,7 @@ export default function PuckDiagram({ kind = 'mitegen-gen2-cryoem', positions, s
     })();
 
     return (
-        <svg role="img" aria-label={k.label} viewBox={view} style={{ width: size, maxWidth: '100%', height: 'auto', display: 'block' }}>
+        <svg role="img" aria-label={k.label} viewBox={viewBox} style={{ width: size, maxWidth: '100%', height: 'auto', display: 'block' }}>
             <title>{k.label}</title>
             <defs>
                 <linearGradient id={gradient} x1="0" y1="0" x2="1" y2="1">
@@ -180,3 +186,4 @@ export default function PuckDiagram({ kind = 'mitegen-gen2-cryoem', positions, s
 }
 
 PuckDiagram.kinds = Object.keys(PUCK_KINDS);
+PuckDiagram.sideKinds = Object.keys(PUCK_SIDES);

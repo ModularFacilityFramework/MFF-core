@@ -113,3 +113,18 @@ test('caption: a text under the puck, none when not given; the puck stays non-cl
     expect(parts(container, 'caption').map((t) => t.textContent)).toEqual(['12']);
     expect(Number(container.querySelector('svg').getAttribute('viewBox').split(' ')[3])).toBeGreaterThan(Number(h0));
 });
+
+test('side view: a true elevation of the MiTeGen puck (lid band, slot, barcode label, MTG and the number engraved); other kinds fall back to the top view', () => {
+    expect(PuckDiagram.sideKinds).toEqual(['mitegen-gen2-cryoem']);
+    const { container, rerender } = render(<PuckDiagram kind="mitegen-gen2-cryoem" view="side" caption="H006" size={200} />);
+    expect(parts(container, 'well')).toHaveLength(0);
+    ['body', 'lid', 'slot', 'label', 'maker', 'number'].forEach((n) => expect(parts(container, n)).toHaveLength(1));
+    expect(parts(container, 'maker')[0].textContent).toBe('MTG');
+    expect(parts(container, 'number')[0].textContent).toBe('H006');
+    const vb = container.querySelector('svg').getAttribute('viewBox').split(' ').map(Number);
+    expect((vb[3] - 24) / (vb[2] - 24)).toBeCloseTo(0.36, 2);                   // 0.36 of the diameter high
+    rerender(<PuckDiagram kind="mitegen-gen2-cryoem" view="side" />);
+    expect(parts(container, 'number')).toHaveLength(0);
+    rerender(<PuckDiagram kind="unipuck" view="side" />);
+    expect(parts(container, 'socket')).toHaveLength(16);
+});

@@ -41,7 +41,6 @@ const SEAT = { x: -88, w: 68, h: 14 };
 const DIAMOND = { x: 47, hw: 35, hh: 20 };
 const THROUGH = [{ x: 2, y: -54, r: 14 }, { x: 96, y: -2, r: 11 }, { x: -1, y: 92, r: 11 }];
 const SHALLOW = [{ x: -104, y: -2, r: 11 }, { x: 87, y: -56, r: 10 }, { x: 88, y: 52, r: 10 }];
-const POSITIONS = [1, 2, 3, 4];
 
 // the outline: circle R with a round bite (the notch) taken out of the rim. Exported for the test.
 export const outlinePath = () => bitePath({ R, bite: NOTCH });
@@ -133,12 +132,12 @@ export default function GridBoxDiagram({ boxNumber, boxName, kind = 'hybrid', co
     const unclippedSet = four ? new Set() : asSet(unclipped);
     const cLabels = { ...labelsIn(clipped), ...(clippedLabels || {}) };
     const uLabels = four ? {} : { ...labelsIn(unclipped), ...(unclippedLabels || {}) };
-    const hasLabels = POSITIONS.some((n) => cLabels[n] || uLabels[n]);
 
     // a point of the drawing as it lands on the screen: notch down turns it 180 degrees about the centre
     const sx = (x) => (down ? -x : x);
     const sy = (y) => (down ? -y : y);
-    const half = hasLabels ? 235 : 150;
+    // the same outer box for every kind, with or without labels: the circle is the same diameter for a given size
+    const half = 235;
     const viewBox = `${-half} -165 ${2 * half} 335`;
     const rim = (y) => Math.sqrt(Math.max(R * R - y * y, 0));      // x of the rim at height y
 

@@ -119,3 +119,14 @@ test('kind clipped4 without boxName shows boxNumber as the name, as written; the
     expect(screen.getByText('Box 629')).toBeTruthy();
     expect(parts(container, 'diamond-pocket')).toHaveLength(4);
 });
+
+test('every kind has the same outer box (same viewBox, so the same circle diameter at one size), with or without labels', () => {
+    const boxes = [
+        <GridBoxDiagram key="a" orientation="up" size="small" />,
+        <GridBoxDiagram key="b" orientation="up" size="small" clipped={[{ position: 1, label: 'Apo' }]} />,
+        <GridBoxDiagram key="c" orientation="up" size="small" kind="clipped4" boxName="Ribosome" />,
+        <GridBoxDiagram key="d" orientation="up" size="small" kind="clipped4" clipped={[{ position: 2, label: 'Apo' }]} />,
+    ];
+    const views = boxes.map((b) => render(b).container.querySelector('svg').getAttribute('viewBox'));
+    expect(new Set(views).size).toBe(1);
+});

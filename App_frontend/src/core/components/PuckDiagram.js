@@ -23,6 +23,7 @@ import { errorBox } from './plainStyles';
 //   selected    the position that is chosen: a gold ring
 //   onSelect    (position) => ... when a position is clicked (or Enter or Space on it). Not given: not clickable.
 //   size        width in px (default 360)
+//   caption     a short text (e.g. the puck's number) drawn under the puck, large enough to read at 90 px; not given: none
 
 const toDeg = (r) => (r * 180) / Math.PI;
 const tipOf = (n, item) => {
@@ -31,7 +32,7 @@ const tipOf = (n, item) => {
     return `Position ${n}: ${what}${item.label ? ` - ${item.label}` : ''}`;
 };
 
-export default function PuckDiagram({ kind = 'mitegen-gen2-cryoem', positions, selected, onSelect, size = 360 }) {
+export default function PuckDiagram({ kind = 'mitegen-gen2-cryoem', positions, selected, onSelect, size = 360, caption }) {
     const gradient = `puck${useId().replace(/[^a-zA-Z0-9_-]/g, '')}`;
     const k = PUCK_KINDS[kind];
     if (!k) return <div style={errorBox} role="alert">This puck kind is not drawn here: {String(kind)}.</div>;
@@ -39,7 +40,9 @@ export default function PuckDiagram({ kind = 'mitegen-gen2-cryoem', positions, s
     const clickable = typeof onSelect === 'function';
     const u = k.R / 275;                                        // one drawing unit of the MiTeGen frame, for strokes and text
     const margin = 12 * u;
-    const view = `${k.cx - k.R - margin} ${k.cy - k.R - margin} ${2 * (k.R + margin)} ${2 * (k.R + margin)}`;
+    const capText = caption != null && caption !== '' ? String(caption) : '';
+    const capH = capText ? 0.3 * k.R * 2 : 0;                    // room under the puck for the caption
+    const view = `${k.cx - k.R - margin} ${k.cy - k.R - margin} ${2 * (k.R + margin)} ${2 * (k.R + margin) + capH}`;
     const wells = k.family === 'wells';
     const slot = k.lid;
 
@@ -168,6 +171,10 @@ export default function PuckDiagram({ kind = 'mitegen-gen2-cryoem', positions, s
                         style={{ fill: k.family === 'pins' ? 'var(--item-steel)' : 'var(--item-on-dark)', fontSize: k.numberSize, fontWeight: 600, opacity: 0.88, pointerEvents: 'none' }}>{num.n}</text>
                 );
             })}
+            {capText && (
+                <text data-part="caption" x={k.cx} y={k.cy + k.R + margin + capH * 0.5} textAnchor="middle" dominantBaseline="central"
+                    style={{ fill: 'var(--ink)', fontSize: capH * 0.7, fontWeight: 700 }}>{capText}</text>
+            )}
         </svg>
     );
 }

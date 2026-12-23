@@ -103,3 +103,13 @@ test('no two wells or sockets of any kind overlap', () => {
         }
     });
 });
+
+test('caption: a text under the puck, none when not given; the puck stays non-clickable without onSelect', () => {
+    const { container, rerender } = render(<PuckDiagram kind="moldim-cryoem" size={90} />);
+    expect(parts(container, 'caption')).toHaveLength(0);
+    expect(container.querySelectorAll('[role="button"]')).toHaveLength(0);
+    const h0 = container.querySelector('svg').getAttribute('viewBox').split(' ')[3];
+    rerender(<PuckDiagram kind="moldim-cryoem" size={90} caption="12" />);
+    expect(parts(container, 'caption').map((t) => t.textContent)).toEqual(['12']);
+    expect(Number(container.querySelector('svg').getAttribute('viewBox').split(' ')[3])).toBeGreaterThan(Number(h0));
+});

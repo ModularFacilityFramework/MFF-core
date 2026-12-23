@@ -96,3 +96,26 @@ test('positions can be given as {position, label} entries, and size can be small
     expect(parts(container, 'clipped-label')[0].textContent).toContain('Apo');
     expect(container.querySelector('svg').style.width).toBe('150px');
 });
+
+test('kind clipped4: the box of 4 clipped grids, identified by a name: 4 pockets, no unclipped side, copper where a grid is, the name under the drawing', () => {
+    expect(GridBoxDiagram.kinds).toEqual(['hybrid', 'clipped4']);
+    const { container } = render(<GridBoxDiagram kind="clipped4" boxName="Ribosome A" clipped={[1, 4]} clippedLabels={{ 1: 'Lysozyme' }} unclipped={[2]} orientation="down" />);
+    expect(parts(container, 'clipped-pocket')).toHaveLength(4);
+    expect(parts(container, 'diamond-pocket')).toHaveLength(0);
+    expect(parts(container, 'grid')).toHaveLength(0);                                   // no unclipped side
+    expect(parts(container, 'autogrid').map((g) => g.getAttribute('data-position'))).toEqual(['1', '4']);
+    expect(parts(container, 'clipped-number').map((t) => t.textContent)).toEqual(['1', '2', '3', '4']);
+    expect(parts(container, 'clipped-label')).toHaveLength(1);
+    expect(parts(container, 'box-name')[0].textContent).toContain('Ribosome A');
+    expect(parts(container, 'box-number')).toHaveLength(0);
+    expect(screen.queryByText('Unclipped')).toBeNull();
+    expect(container.querySelector('svg').getAttribute('aria-label')).toBe('Clipped grid box (4 positions) Ribosome A, notch down; positions in use: 1, 4');
+});
+
+test('kind clipped4 without boxName shows boxNumber as the name, as written; the default kind is unchanged', () => {
+    const { container, rerender } = render(<GridBoxDiagram kind="clipped4" boxNumber="Mix 2" orientation="up" />);
+    expect(parts(container, 'box-name')[0].textContent).toContain('Mix 2');
+    rerender(<GridBoxDiagram boxNumber="629" orientation="up" />);
+    expect(screen.getByText('Box 629')).toBeTruthy();
+    expect(parts(container, 'diamond-pocket')).toHaveLength(4);
+});

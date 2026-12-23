@@ -183,3 +183,14 @@ test('drag and drop: an item of another type is not taken; without onDropWell no
     fireEvent.drop(s5, { dataTransfer: t });
     expect(onDropWell).toHaveBeenCalledWith(5, { type: 'pin', id: 1, data: undefined });
 });
+
+test('a clipped4 box in a well: drawn with its 4 pockets, the box name on the label (long names cut) and in the tooltip', () => {
+    const { container } = render(<PuckDiagram kind="mitegen-gen2-cryoem" positions={{ 2: { kind: 'clipped4', boxName: 'Ribosome A', colour: '#7b4fa3', clipped: [1, 2, 3, 4] }, 3: { boxNumber: '629', colour: '#7b4fa3' } }} />);
+    const well = (n) => container.querySelector(`[data-part="well"][data-position="${n}"]`);
+    expect(well(2).querySelectorAll('[data-part="clipped-pocket"]')).toHaveLength(4);
+    expect(well(2).querySelectorAll('[data-part="autogrid"]')).toHaveLength(4);
+    expect(well(2).querySelector('[data-part="box-number"]').textContent).toBe('Riboso…');
+    expect(well(2).querySelector('title').textContent).toBe('Position 2: box Ribosome A');
+    expect(well(3).querySelectorAll('[data-part="diamond-pocket"]')).toHaveLength(4);
+    expect(well(3).querySelector('[data-part="box-number"]').textContent).toBe('629');
+});

@@ -17,7 +17,9 @@ import PuckSide from './PuckSide';
 //   kind        'mitegen-gen2-cryoem' (MiTeGen Gen 2.0 cryo-EM puck M-CEMG2-1, 12 wells, violet, clear lid with a slot),
 //               'moldim-cryoem' (Molecular Dimensions cryo-EM puck, 11 wells, red, no lid) or
 //               'unipuck' (the MX Unipuck, 16 pin sockets, dark). PuckDiagram.kinds lists them. An unknown kind shows a short notice.
-//   positions   what is in each position: { number: { boxNumber, colour, label, sample, clipped, unclipped } }.
+//   positions   what is in each position: { number: { boxNumber, boxName, kind, colour, label, sample, clipped, unclipped } }. kind 'clipped4' draws
+//               the box of 4 clipped grids (as GridBoxDiagram kind="clipped4"; clipped = [1..4]); boxName (a box with a name, not a number) is written
+//               on the label of the well (long names are cut), and is the tooltip, in place of boxNumber.
 //               Cryo-EM pucks: a grid box is drawn in the well as a small GridBoxDiagram, notch down, with its number on a small
 //               white label at the top of the well; colour is the hex value of the box's record (none: grey); clipped / unclipped
 //               (optional, positions 1-4) show which of its places hold a grid. Unipuck: a pin is a steel cap with a small dot in
@@ -38,10 +40,11 @@ import PuckSide from './PuckSide';
 //               meaning, and caption (the puck's number, e.g. AG03148) is engraved on the body instead of drawn under the puck.
 //   caption     a short text (e.g. the puck's number) drawn under the puck, large enough to read at 90 px; not given: none
 
+const shorten = (t, n = 7) => { const x = String(t); return x.length > n ? `${x.slice(0, n - 1)}…` : x; };   // a box name on the small label of a well
 const toDeg = (r) => (r * 180) / Math.PI;
 const tipOf = (n, item) => {
     if (!item || typeof item !== 'object') return `Position ${n}: empty`;
-    const what = item.boxNumber != null && item.boxNumber !== '' ? `box ${item.boxNumber}` : item.sample ? String(item.sample) : 'in place';
+    const what = item.boxName != null && item.boxName !== '' ? `box ${item.boxName}` : item.boxNumber != null && item.boxNumber !== '' ? `box ${item.boxNumber}` : item.sample ? String(item.sample) : 'in place';
     return `Position ${n}: ${what}${item.label ? ` - ${item.label}` : ''}`;
 };
 
@@ -121,9 +124,9 @@ export default function PuckDiagram({ kind = 'mitegen-gen2-cryoem', positions, s
                 const isSelected = selected === well.n;
                 const theta = Math.atan2(well.y - k.cy, well.x - k.cx);
                 const colour = hasBox ? colourOr(item.colour, 'var(--item-box-grey)') : null;
-                const shown = hasBox && item.boxNumber != null && item.boxNumber !== '' ? String(item.boxNumber) : '';
+                const shown = !hasBox ? '' : item.boxName != null && item.boxName !== '' ? shorten(item.boxName) : item.boxNumber != null && item.boxNumber !== '' ? String(item.boxNumber) : '';
                 const scale = (k.wellR - 2 * u) / 125;
-                const labelW = Math.max(0.78 * k.wellR, (shown.length * 0.2 + 0.3) * k.wellR);
+                const labelW = Math.min(1.6 * k.wellR, Math.max(0.78 * k.wellR, (shown.length * 0.2 + 0.3) * k.wellR));
                 const edge = darker(k.wellFill, 40);
                 return (
                     <g key={`w${well.n}`} data-part="well" data-position={well.n} data-selected={isSelected ? 'true' : undefined} data-over={overPos === well.n ? 'true' : undefined} data-dragging={draggingPos === well.n ? 'true' : undefined} {...interactive(well.n, tip, isSelected)} {...dnd(well.n, item)}>
@@ -137,7 +140,7 @@ export default function PuckDiagram({ kind = 'mitegen-gen2-cryoem', positions, s
                         {hasBox ? (
                             <g data-part="box-top" style={draggingPos === well.n ? { opacity: 0.5 } : undefined}>
                                 <g transform={`translate(${well.x} ${well.y}) scale(${scale})`}>
-                                    <GridBoxArt base={colour} down clippedSet={new Set((item.clipped || []).map(Number))} unclippedSet={new Set((item.unclipped || []).map(Number))} />
+                                    <GridBoxArt base={colour} down kind={item.kind === 'clipped4' ? 'clipped4' : 'hybrid'} clippedSet={new Set((item.clipped || []).map(Number))} unclippedSet={new Set((item.unclipped || []).map(Number))} />
                                 </g>
                                 {shown && (
                                     <g data-part="box-label">

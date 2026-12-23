@@ -10,6 +10,12 @@ import { bitePath } from './itemGeometry';
 //   <coreApi.ui.GridBoxDiagram boxNumber="629" colour="#7b4fa3" clipped={[1, 3]} unclipped={[2]}
 //        clippedLabels={{ 1: 'Lysozyme' }} unclippedLabels={{ 2: 'Apoferritin' }} />
 //
+//   kind             'hybrid' (default: the NanoSoft Hybrid Grid Box described above) or 'clipped4' (core v0.1.437: the box of 4 clipped
+//                    grids, identified by a NAME, not a number). GridBoxDiagram.kinds lists them. The clipped4 box has the same round outline,
+//                    notch, centre hole and colours; 4 pockets in 2 rows of 2, numbered 1 to 4 (notch up: 1 top left, 2 top right, 3 bottom
+//                    left, 4 bottom right), each holding one autogrid (copper) or empty. `clipped` says which are in place; `unclipped` and
+//                    the words Clipped / Unclipped do not exist for it. Its geometry is a sensible drawing, not yet measured from a photograph.
+//   boxName          the box's name, shown under the drawing as written (the clipped4 box has no number); not given: boxNumber as "Box 629"
 //   boxNumber        the box's number (shown under the drawing as "Box 629")
 //   colour           the colour of the box's record, a hex value like '#7b4fa3'; none (or anything else) is grey, #C8CACD
 //   clipped          the positions that hold an autogrid (clipped grid), 1 to 4: [1, 3], or [{ position: 1, label: 'Lysozyme' }]
@@ -53,11 +59,37 @@ const SIZES = { small: 150, normal: 280 };
 const clip = (text, n = 16) => { const t = String(text == null ? '' : text); return t.length > n ? `${t.slice(0, n - 1)}…` : t; };
 const ORIENTATIONS = ['down', 'up'];
 
+// the box of 4 clipped grids ('clipped4'): 4 pockets in 2 rows of 2 round the centre hole; position n is at SEATS4[n - 1] (notch up)
+export const GRID_BOX_KINDS = ['hybrid', 'clipped4'];
+const SEATS4 = [{ x: -50, y: -56 }, { x: 50, y: -56 }, { x: -50, y: 56 }, { x: 50, y: 56 }];
+const POCKET4 = { w: 76, h: 48 };
+
 // the box itself (no words): exported for PuckDiagram, which draws a small one, notch down, in a well
-export function GridBoxArt({ base, down, clippedSet = new Set(), unclippedSet = new Set() }) {
+export function GridBoxArt({ base, down, clippedSet = new Set(), unclippedSet = new Set(), kind = 'hybrid' }) {
     const pocket = darker(base, 24);
     const seat = darker(base, 42);
     const edge = darker(base, 50);
+    if (kind === 'clipped4') {
+        return (
+            <g transform={down ? 'rotate(180)' : undefined}>
+                <path data-part="outline" d={outlinePath()} style={{ fill: base, stroke: edge, strokeWidth: 2.5 }} />
+                <circle data-part="centre-hole" cx="0" cy="0" r="22" style={{ fill: pocket, stroke: edge, strokeWidth: 1.5 }} />
+                <circle data-part="centre-bore" cx="0" cy="0" r="12" style={{ fill: 'var(--surface)', stroke: edge, strokeWidth: 1.5 }} />
+                {SEATS4.map((p, i) => (
+                    <g key={`p${i}`} data-part="clipped-pocket" data-position={i + 1}>
+                        <rect x={p.x - POCKET4.w / 2} y={p.y - POCKET4.h / 2} width={POCKET4.w} height={POCKET4.h} rx="9" style={{ fill: pocket, stroke: edge, strokeWidth: 1.5 }} />
+                        <rect data-part="seat" x={p.x - 30} y={p.y - 7} width="60" height="14" rx="5" style={{ fill: seat, stroke: edge, strokeWidth: 1 }} />
+                        {clippedSet.has(i + 1) && (
+                            <g data-part="autogrid" data-position={i + 1}>
+                                <ellipse cx={p.x} cy={p.y} rx="30" ry="6" style={{ fill: 'var(--item-copper)', stroke: 'var(--item-copper-dark)', strokeWidth: 1.2 }} />
+                                <ellipse cx={p.x} cy={p.y} rx="21" ry="2.6" style={{ fill: 'none', stroke: 'var(--item-copper-dark)', strokeWidth: 1 }} />
+                            </g>
+                        )}
+                    </g>
+                ))}
+            </g>
+        );
+    }
     return (
         <g transform={down ? 'rotate(180)' : undefined}>
             <path data-part="outline" d={outlinePath()} style={{ fill: base, stroke: edge, strokeWidth: 2.5 }} />
@@ -90,16 +122,17 @@ export function GridBoxArt({ base, down, clippedSet = new Set(), unclippedSet = 
     );
 }
 
-export default function GridBoxDiagram({ boxNumber, colour, clipped, unclipped, clippedLabels, unclippedLabels, orientation, size = 'normal', rememberAs = 'core.gridBoxDiagram.orientation' }) {
+export default function GridBoxDiagram({ boxNumber, boxName, kind = 'hybrid', colour, clipped, unclipped, clippedLabels, unclippedLabels, orientation, size = 'normal', rememberAs = 'core.gridBoxDiagram.orientation' }) {
     const [chosen, setChosen] = usePageState(rememberAs, 'down', { validate: ORIENTATIONS });
     const forced = ORIENTATIONS.includes(orientation);
     const way = forced ? orientation : chosen;
     const down = way === 'down';
     const base = colourOr(colour, GRID_BOX_COLOUR);
     const clippedSet = asSet(clipped);
-    const unclippedSet = asSet(unclipped);
+    const four = kind === 'clipped4';
+    const unclippedSet = four ? new Set() : asSet(unclipped);
     const cLabels = { ...labelsIn(clipped), ...(clippedLabels || {}) };
-    const uLabels = { ...labelsIn(unclipped), ...(unclippedLabels || {}) };
+    const uLabels = four ? {} : { ...labelsIn(unclipped), ...(unclippedLabels || {}) };
     const hasLabels = POSITIONS.some((n) => cLabels[n] || uLabels[n]);
 
     // a point of the drawing as it lands on the screen: notch down turns it 180 degrees about the centre
@@ -109,21 +142,42 @@ export default function GridBoxDiagram({ boxNumber, colour, clipped, unclipped, 
     const viewBox = `${-half} -165 ${2 * half} 335`;
     const rim = (y) => Math.sqrt(Math.max(R * R - y * y, 0));      // x of the rim at height y
 
-    const named = boxNumber != null && boxNumber !== '' ? `Grid box ${boxNumber}` : 'Grid box';
+    // the box's name: boxName, else (clipped4, which has no number) boxNumber as the name; shown as written
+    const nameText = boxName != null && boxName !== '' ? String(boxName) : four && boxNumber != null && boxNumber !== '' ? String(boxNumber) : '';
+    const hasName = nameText !== '';
+    const named = hasName ? `Grid box ${nameText}` : boxNumber != null && boxNumber !== '' ? `Grid box ${boxNumber}` : 'Grid box';
     const inUse = (set) => [...set].sort((a, b) => a - b).join(', ') || 'none';
-    const summary = `${named}, notch ${down ? 'down' : 'up'}; clipped positions in use: ${inUse(clippedSet)}; unclipped positions in use: ${inUse(unclippedSet)}`;
+    const summary = four ? `Clipped grid box (4 positions)${hasName ? ` ${nameText}` : ''}, notch ${down ? 'down' : 'up'}; positions in use: ${inUse(clippedSet)}` : `${named}, notch ${down ? 'down' : 'up'}; clipped positions in use: ${inUse(clippedSet)}; unclipped positions in use: ${inUse(unclippedSet)}`;
 
     return (
         <div style={{ display: 'inline-block', maxWidth: '100%' }}>
             <svg role="img" aria-label={summary} viewBox={viewBox} style={{ width: SIZES[size] || size, maxWidth: '100%', height: 'auto', display: 'block' }}>
                 <title>{summary}</title>
-                <GridBoxArt base={base} down={down} clippedSet={clippedSet} unclippedSet={unclippedSet} />
+                <GridBoxArt base={base} down={down} clippedSet={clippedSet} unclippedSet={unclippedSet} kind={kind} />
                 {/* words and numbers stay upright, at the place the drawing puts them */}
-                <g style={{ fill: 'var(--ink)', fontSize: 13, fontFamily: 'inherit' }} textAnchor="middle">
-                    <text data-part="side-clipped" x={sx(-62)} y="-146" style={{ fontWeight: 600 }}>Clipped</text>
-                    <text data-part="side-unclipped" x={sx(52)} y="-146" style={{ fontWeight: 600 }}>Unclipped</text>
-                </g>
-                {SEAT_Y.map((y, i) => {
+                {!four && (
+                    <g style={{ fill: 'var(--ink)', fontSize: 13, fontFamily: 'inherit' }} textAnchor="middle">
+                        <text data-part="side-clipped" x={sx(-62)} y="-146" style={{ fontWeight: 600 }}>Clipped</text>
+                        <text data-part="side-unclipped" x={sx(52)} y="-146" style={{ fontWeight: 600 }}>Unclipped</text>
+                    </g>
+                )}
+                {four && SEATS4.map((p, i) => {
+                    // the clipped4 box: each number and label sits outside the rim on the row of its pocket; the left column of the drawing on the left
+                    const n = i + 1;
+                    const x = sx(p.x < 0 ? -(rim(p.y) + 11) : rim(p.y) + 11);
+                    const left = x < 0;
+                    return (
+                        <g key={`n${n}`} style={{ fill: 'var(--ink)', fontSize: 12 }}>
+                            <text data-part="clipped-number" data-position={n} x={x} y={sy(p.y) + 4} textAnchor="middle" style={{ fontWeight: clippedSet.has(n) ? 700 : 400 }}>{n}</text>
+                            {cLabels[n] && (
+                                <text data-part="clipped-label" data-position={n} x={x + (left ? -10 : 10)} y={sy(p.y) + 4} textAnchor={left ? 'end' : 'start'} style={{ fill: 'var(--ink-muted)', fontSize: 11 }}>
+                                    <title>{String(cLabels[n])}</title>{clip(cLabels[n])}
+                                </text>
+                            )}
+                        </g>
+                    );
+                })}
+                {!four && SEAT_Y.map((y, i) => {
                     const n = i + 1;
                     const edgeX = rim(y) + 11;
                     const labelC = cLabels[n];
@@ -149,7 +203,9 @@ export default function GridBoxDiagram({ boxNumber, colour, clipped, unclipped, 
                         </g>
                     );
                 })}
-                {boxNumber != null && boxNumber !== '' && (
+                {hasName ? (
+                    <text data-part="box-name" x="0" y="160" textAnchor="middle" style={{ fill: 'var(--ink)', fontSize: 14, fontWeight: 700 }}>{clip(nameText, 28)}<title>{nameText}</title></text>
+                ) : boxNumber != null && boxNumber !== '' && (
                     <text data-part="box-number" x="0" y="160" textAnchor="middle" style={{ fill: 'var(--ink)', fontSize: 14, fontWeight: 700 }}>
                         Box {String(boxNumber)}
                     </text>
@@ -164,3 +220,5 @@ export default function GridBoxDiagram({ boxNumber, colour, clipped, unclipped, 
         </div>
     );
 }
+
+GridBoxDiagram.kinds = GRID_BOX_KINDS;

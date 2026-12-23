@@ -139,3 +139,47 @@ test('side view: the same puck at the same scale as the top view (same colours, 
     rerender(<PuckDiagram kind="unipuck" view="side" />);
     expect(parts(container, 'socket')).toHaveLength(16);
 });
+
+test('drag and drop: a position takes accepted items (onDropWell), shows a ring while one is over it, a filled position can be dragged away', () => {
+    const dt = () => ({ data: {}, setData(k, v) { this.data[k] = v; }, getData(k) { return this.data[k]; }, effectAllowed: '', dropEffect: '' });
+    const onDropWell = jest.fn();
+    const positions = { 1: { boxNumber: '5', colour: '#7b4fa3', drag: { type: 'gridbox', id: 5, data: { from: 1 }, label: 'Box 5' } } };
+    const { container } = render(<PuckDiagram kind="mitegen-gen2-cryoem" positions={positions} onDropWell={onDropWell} dropAccept="gridbox" dropDisabled={(n) => n === 3} />);
+    const well = (n) => container.querySelector(`[data-part="well"][data-position="${n}"]`);
+    expect(well(1).getAttribute('draggable')).toBe('true');
+    expect(well(2).getAttribute('draggable')).toBeNull();
+    const t = dt();
+    fireEvent.dragStart(well(1), { dataTransfer: t });
+    expect(well(1).getAttribute('data-dragging')).toBe('true');
+    expect(parts(container, 'box-top')[0].getAttribute('style')).toContain('opacity');
+    fireEvent.dragOver(well(2), { dataTransfer: t });
+    expect(well(2).getAttribute('data-over')).toBe('true');
+    expect(parts(container, 'drop-ring')).toHaveLength(1);
+    fireEvent.dragOver(well(3), { dataTransfer: t });                                // disabled: no ring
+    expect(well(3).getAttribute('data-over')).toBeNull();
+    fireEvent.drop(well(3), { dataTransfer: t });
+    expect(onDropWell).not.toHaveBeenCalled();
+    fireEvent.drop(well(2), { dataTransfer: t });
+    expect(onDropWell).toHaveBeenCalledTimes(1);
+    expect(onDropWell).toHaveBeenCalledWith(2, { type: 'gridbox', id: 5, data: { from: 1 } });
+    expect(well(2).getAttribute('data-over')).toBeNull();
+    fireEvent.dragEnd(well(1), { dataTransfer: t });
+    expect(well(1).getAttribute('data-dragging')).toBeNull();
+});
+
+test('drag and drop: an item of another type is not taken; without onDropWell nothing is dropped; the Unipuck takes drops too', () => {
+    const dt = () => ({ data: {}, setData(k, v) { this.data[k] = v; }, getData(k) { return this.data[k]; }, effectAllowed: '', dropEffect: '' });
+    const onDropWell = jest.fn();
+    const { container, rerender } = render(<PuckDiagram kind="mitegen-gen2-cryoem" positions={{ 1: { boxNumber: '5', drag: { type: 'pin', id: 1 } } }} onDropWell={onDropWell} dropAccept={['gridbox']} />);
+    const t = dt();
+    fireEvent.dragStart(container.querySelector('[data-part="well"][data-position="1"]'), { dataTransfer: t });
+    const w2 = container.querySelector('[data-part="well"][data-position="2"]');
+    fireEvent.dragOver(w2, { dataTransfer: t });
+    fireEvent.drop(w2, { dataTransfer: t });
+    expect(onDropWell).not.toHaveBeenCalled();
+    rerender(<PuckDiagram kind="unipuck" positions={{ 1: { drag: { type: 'pin', id: 1 } } }} onDropWell={onDropWell} />);
+    const s5 = container.querySelector('[data-part="socket"][data-position="5"]');
+    fireEvent.dragOver(s5, { dataTransfer: t });
+    fireEvent.drop(s5, { dataTransfer: t });
+    expect(onDropWell).toHaveBeenCalledWith(5, { type: 'pin', id: 1, data: undefined });
+});

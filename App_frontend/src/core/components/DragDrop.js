@@ -20,6 +20,17 @@ let current = null;                       // the item being dragged (the browser
 
 const accepts = (accept, type) => accept == null || (Array.isArray(accept) ? accept : [accept]).includes(type);
 
+// The same mechanism for a thing that is not a div (a well of PuckDiagram, a part of a drawing): the drag item is set with beginDrag(item, event) on
+// dragstart and cleared with endDrag() on dragend; a target asks dragTakes(accept) on dragover and takeDragged() on drop (the item, or null).
+export const beginDrag = (item, e) => {
+    current = { type: item.type, id: item.id, data: item.data };
+    e.dataTransfer.effectAllowed = 'move';
+    e.dataTransfer.setData('text/plain', JSON.stringify({ type: item.type, id: item.id }));
+};
+export const endDrag = () => { current = null; };
+export const dragTakes = (accept) => !!current && accepts(accept, current.type);
+export const takeDragged = () => { const item = current; current = null; return item; };
+
 export function DragItem({ type, id, data, label, disabled = false, children, style, className }) {
     const [dragging, setDragging] = useState(false);
     return (

@@ -1,4 +1,5 @@
-import React, { useId } from 'react';
+import React, { useId, useState } from 'react';
+import { beginDrag, endDrag, dragTakes, takeDragged } from './DragDrop';
 import { colourOr, darker, lighter } from './itemColours';
 import { bitePath } from './itemGeometry';
 import { GridBoxArt } from './GridBoxDiagram';
@@ -23,6 +24,12 @@ import PuckSide from './PuckSide';
 //               colour. label (and sample / boxNumber) is the tooltip. A position not in the list is empty.
 //   selected    the position that is chosen: a gold ring
 //   onSelect    (position) => ... when a position is clicked (or Enter or Space on it). Not given: not clickable.
+//   dropAccept, onDropWell, dropDisabled   (top view; core v0.1.436) drag and drop onto a position, with coreApi.ui.DragItem items:
+//               onDropWell(n, { type, id, data }) is called when an item whose type is in dropAccept (a type or a list; not given: any) is dropped
+//               on position n; the position shows an accent ring and data-over="true" while one is over it. dropDisabled: true, or a function
+//               of n, for positions that take nothing. onDropWell not given: nothing is dropped.
+//   positions[n].drag   { type, id, data, label }: what is in position n can be picked up and dragged (half opacity while dragged), to be dropped
+//               on a DropZone or on another position (onDropWell). Not given: not draggable.
 //   size        width in px (default 360)
 //   view        'top' (default) or 'side': the SAME puck standing on a shelf seen from the front, a true elevation, at the SAME scale as the
 //               top view (its width is the top view's diameter; same colours, rim and lid slot, all from puckKinds.js). It shows the round
@@ -38,8 +45,10 @@ const tipOf = (n, item) => {
     return `Position ${n}: ${what}${item.label ? ` - ${item.label}` : ''}`;
 };
 
-export default function PuckDiagram({ kind = 'mitegen-gen2-cryoem', positions, selected, onSelect, size = 360, caption, view = 'top' }) {
+export default function PuckDiagram({ kind = 'mitegen-gen2-cryoem', positions, selected, onSelect, size = 360, caption, view = 'top', dropAccept, onDropWell, dropDisabled }) {
     const gradient = `puck${useId().replace(/[^a-zA-Z0-9_-]/g, '')}`;
+    const [overPos, setOverPos] = useState(null);
+    const [draggingPos, setDraggingPos] = useState(null);
     const k = PUCK_KINDS[kind];
     if (view === 'side' && k && k.side) return <PuckSide kind={kind} size={size} caption={caption} />;
     if (!k) return <div style={errorBox} role="alert">This puck kind is not drawn here: {String(kind)}.</div>;
@@ -52,6 +61,24 @@ export default function PuckDiagram({ kind = 'mitegen-gen2-cryoem', positions, s
     const viewBox = `${k.cx - k.R - margin} ${k.cy - k.R - margin} ${2 * (k.R + margin)} ${2 * (k.R + margin) + capH}`;
     const wells = k.family === 'wells';
     const slot = k.lid;
+
+    const droppable = typeof onDropWell === 'function';
+    const dropOff = (n) => (typeof dropDisabled === 'function' ? !!dropDisabled(n) : !!dropDisabled);
+    const hasDrag = (item) => !!item && typeof item === 'object' && !!item.drag && typeof item.drag === 'object';
+    // the handlers of a position: it takes dropped items (onDropWell) and, when what is in it has `drag`, it can be dragged away
+    const dnd = (n, item) => ({
+        ...(droppable && !dropOff(n) ? {
+            onDragOver: (e) => { if (dragTakes(dropAccept)) { e.preventDefault(); e.dataTransfer.dropEffect = 'move'; setOverPos(n); } },
+            onDragLeave: () => setOverPos((o) => (o === n ? null : o)),
+            onDrop: (e) => { setOverPos(null); if (!dragTakes(dropAccept)) return; e.preventDefault(); const dropped = takeDragged(); if (dropped) onDropWell(n, dropped); }
+        } : {}),
+        ...(hasDrag(item) ? {
+            draggable: true,
+            onDragStart: (e) => { beginDrag(item.drag, e); setDraggingPos(n); },
+            onDragEnd: () => { endDrag(); setDraggingPos(null); }
+        } : {})
+    });
+    const hitArea = (n, item) => clickable || (droppable && !dropOff(n)) || hasDrag(item);
 
     const interactive = (n, tip, isSelected) => (clickable ? {
         role: 'button', tabIndex: 0, 'aria-label': tip, 'aria-pressed': isSelected,
@@ -99,7 +126,7 @@ export default function PuckDiagram({ kind = 'mitegen-gen2-cryoem', positions, s
                 const labelW = Math.max(0.78 * k.wellR, (shown.length * 0.2 + 0.3) * k.wellR);
                 const edge = darker(k.wellFill, 40);
                 return (
-                    <g key={`w${well.n}`} data-part="well" data-position={well.n} data-selected={isSelected ? 'true' : undefined} {...interactive(well.n, tip, isSelected)}>
+                    <g key={`w${well.n}`} data-part="well" data-position={well.n} data-selected={isSelected ? 'true' : undefined} data-over={overPos === well.n ? 'true' : undefined} data-dragging={draggingPos === well.n ? 'true' : undefined} {...interactive(well.n, tip, isSelected)} {...dnd(well.n, item)}>
                         <title>{tip}</title>
                         {k.lobes && [1, -1].map((s) => (
                             <circle key={s} data-part="lobe" cx={well.x + k.wellR * Math.cos(theta + s * k.lobes.angle)} cy={well.y + k.wellR * Math.sin(theta + s * k.lobes.angle)} r={k.lobes.r}
@@ -108,7 +135,7 @@ export default function PuckDiagram({ kind = 'mitegen-gen2-cryoem', positions, s
                         <circle cx={well.x} cy={well.y} r={k.wellR} style={{ fill: k.wellFill, stroke: edge, strokeWidth: 1.5 * u }} />
                         <circle cx={well.x} cy={well.y} r={k.wellR - 5 * u} style={{ fill: k.floorFill }} />
                         {hasBox ? (
-                            <g data-part="box-top">
+                            <g data-part="box-top" style={draggingPos === well.n ? { opacity: 0.5 } : undefined}>
                                 <g transform={`translate(${well.x} ${well.y}) scale(${scale})`}>
                                     <GridBoxArt base={colour} down clippedSet={new Set((item.clipped || []).map(Number))} unclippedSet={new Set((item.unclipped || []).map(Number))} />
                                 </g>
@@ -124,7 +151,8 @@ export default function PuckDiagram({ kind = 'mitegen-gen2-cryoem', positions, s
                             <text data-part="empty-number" x={well.x} y={well.y} textAnchor="middle" dominantBaseline="central" style={{ fill: lighter(k.floorFill, 45), fontSize: 46 * u, fontWeight: 600 }}>{well.n}</text>
                         )}
                         {isSelected && <circle data-part="selection" cx={well.x} cy={well.y} r={k.wellR + 7 * u} style={{ fill: 'none', stroke: 'var(--accent)', strokeWidth: 6 * u }} />}
-                        {clickable && <circle cx={well.x} cy={well.y} r={k.wellR + 8 * u} style={{ fill: 'transparent' }} />}
+                        {overPos === well.n && <circle data-part="drop-ring" cx={well.x} cy={well.y} r={k.wellR + 7 * u} style={{ fill: 'none', stroke: 'var(--accent)', strokeWidth: 5 * u, strokeDasharray: `${12 * u} ${7 * u}` }} />}
+                        {hitArea(well.n, item) && <circle cx={well.x} cy={well.y} r={k.wellR + 8 * u} style={{ fill: 'transparent' }} />}
                     </g>
                 );
             }) : k.wells.map((well) => {
@@ -134,18 +162,19 @@ export default function PuckDiagram({ kind = 'mitegen-gen2-cryoem', positions, s
                 const tip = tipOf(well.n, item);
                 const isSelected = selected === well.n;
                 return (
-                    <g key={`s${well.n}`} data-part="socket" data-position={well.n} data-selected={isSelected ? 'true' : undefined} {...interactive(well.n, tip, isSelected)}>
+                    <g key={`s${well.n}`} data-part="socket" data-position={well.n} data-selected={isSelected ? 'true' : undefined} data-over={overPos === well.n ? 'true' : undefined} data-dragging={draggingPos === well.n ? 'true' : undefined} {...interactive(well.n, tip, isSelected)} {...dnd(well.n, item)}>
                         <title>{tip}</title>
                         <circle cx={well.x} cy={well.y} r={k.socketR} style={{ fill: 'var(--item-steel)', stroke: darker('var(--item-steel)', 45), strokeWidth: 1.5 * u }} />
                         <circle cx={well.x} cy={well.y} r={k.holeR} style={{ fill: 'var(--item-unipuck-b)' }} />
                         {hasPin && (
-                            <g data-part="pin">
+                            <g data-part="pin" style={draggingPos === well.n ? { opacity: 0.5 } : undefined}>
                                 <circle cx={well.x} cy={well.y} r={k.holeR - 3 * u} style={{ fill: lighter('var(--item-steel)', 25), stroke: darker('var(--item-steel)', 45), strokeWidth: 2 * u }} />
                                 <circle data-part="pin-dot" cx={well.x} cy={well.y} r={7 * u} style={{ fill: colourOr(item.colour, 'var(--item-box-grey)'), stroke: darker('var(--item-steel)', 55), strokeWidth: u }} />
                             </g>
                         )}
                         {isSelected && <circle data-part="selection" cx={well.x} cy={well.y} r={k.socketR + 6 * u} style={{ fill: 'none', stroke: 'var(--accent)', strokeWidth: 6 * u }} />}
-                        {clickable && <circle cx={well.x} cy={well.y} r={k.socketR + 8 * u} style={{ fill: 'transparent' }} />}
+                        {overPos === well.n && <circle data-part="drop-ring" cx={well.x} cy={well.y} r={k.socketR + 6 * u} style={{ fill: 'none', stroke: 'var(--accent)', strokeWidth: 5 * u, strokeDasharray: `${12 * u} ${7 * u}` }} />}
+                        {hitArea(well.n, item) && <circle cx={well.x} cy={well.y} r={k.socketR + 8 * u} style={{ fill: 'transparent' }} />}
                     </g>
                 );
             })}
